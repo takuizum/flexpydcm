@@ -22,6 +22,7 @@ __all__ = [
     "cavi",
     "class_posterior",
     "em",
+    "expected_counts",
     "expected_logs",
     "item_probabilities",
     "latent_log_probs",
@@ -136,7 +137,13 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
 
 
 def class_posterior(
-    log_p: Array, log_1mp: Array, log_class_probs: Array, X: Array, W: Array
+    log_p: Array,
+    log_1mp: Array,
+    log_class_probs: Array,
+    X: Array,
+    W: Array,
+    *,
+    complete: bool = False,
 ) -> tuple[Array, Array]:
     r"""Posterior class membership and the summed log normalising constants.
 
@@ -147,23 +154,58 @@ def class_posterior(
     With (expected) log probabilities of shape (J, L) this is the E-step of EM and the
     :math:`q(Z)` update of variational Bayes.
 
+    ``complete`` (static under ``jax.jit``) asserts that no response is missing. The log joint
+    is then an offset per class plus one contraction with the contrasts,
+
+    .. math::
+
+        \sum_j \log(1 - P_{jc}) + \sum_j x_{ij}\,[\log P_{jc} - \log(1 - P_{jc})],
+
+    instead of two contractions. The result is the same up to the order of summation.
+
     Returns
     -------
     posterior : Array, shape (N, L)
     log_normaliser : Array, scalar
         The marginal log-likelihood when the inputs are exact log probabilities.
     """
-    joint = (W * X) @ log_p + (W * (1 - X)) @ log_1mp + log_class_probs
+    if complete:
+        joint = log_1mp.sum(axis=0) + X @ (log_p - log_1mp) + log_class_probs
+    else:
+        joint = (W * X) @ log_p + (W * (1 - X)) @ log_1mp + log_class_probs
     normaliser = logsumexp(joint, axis=1, keepdims=True)
     return jnp.exp(joint - normaliser), normaliser.sum()
 
 
 def marginal_loglik(
-    delta: Array, log_class_probs: Array, problem: Problem, bound: float | Array
+    delta: Array,
+    log_class_probs: Array,
+    problem: Problem,
+    bound: float | Array,
+    *,
+    complete: bool = False,
 ) -> Array:
     """Marginal log-likelihood of the item parameters and class proportions."""
     P = item_probabilities(delta, problem.M, problem.link_id, bound)
-    return class_posterior(jnp.log(P), jnp.log1p(-P), log_class_probs, problem.X, problem.W)[1]
+    return class_posterior(
+        jnp.log(P), jnp.log1p(-P), log_class_probs, problem.X, problem.W, complete=complete
+    )[1]
+
+
+def expected_counts(posterior: Array, X: Array, W: Array, *, complete: bool) -> tuple[Array, Array]:
+    r"""Return the expected numbers of correct responses and of examinees, each (J, L).
+
+    .. math::
+
+        R_{jc} = \sum_i w_{ij} x_{ij} r_{ic}, \qquad N_{jc} = \sum_i w_{ij} r_{ic}
+
+    Without missing responses (``complete``) :math:`N_{jc} = \sum_i r_{ic}` for every item.
+    """
+    if complete:
+        return X.T @ posterior, jnp.broadcast_to(
+            posterior.sum(axis=0), (X.shape[1], posterior.shape[1])
+        )
+    return (W * X).T @ posterior, W.T @ posterior
 
 
 def _expected_loglik_item(
@@ -285,28 +327,31 @@ def em(
     bound: float | Array,
     n_newton: int,
     latent_kind: str,
+    complete: bool = False,
 ) -> EMOutput:
     """Marginal maximum likelihood by EM.
 
     The item M-step is closed form for saturated, conjunctive and disjunctive items and
     ``n_newton`` Newton steps for additive items. The latent M-step is closed form for the
     saturated distribution and ``n_newton`` Newton steps otherwise (see
-    :func:`latent_log_probs`). ``n_newton`` and ``latent_kind`` must be static under
-    ``jax.jit``.
+    :func:`latent_log_probs`). ``complete`` selects the faster E-step for data without
+    missing responses (see :func:`class_posterior`). ``n_newton``, ``latent_kind`` and
+    ``complete`` must be static under ``jax.jit``.
     """
     X, W = problem.X, problem.W
 
     def e_step(delta: Array, latent_params: Array) -> tuple[Array, Array, Array, Array]:
         P = item_probabilities(delta, problem.M, problem.link_id, bound)
         log_class_probs = latent_log_probs(latent_kind, latent_params, problem)
-        posterior, loglik = class_posterior(jnp.log(P), jnp.log1p(-P), log_class_probs, X, W)
+        posterior, loglik = class_posterior(
+            jnp.log(P), jnp.log1p(-P), log_class_probs, X, W, complete=complete
+        )
         return P, log_class_probs, posterior, loglik
 
     def iterate(state: tuple[Array, Array, Array, Array]) -> tuple[Array, Array, Array, Array]:
         delta, latent_params, n_iter, _ = state
         P, log_class_probs, posterior, _ = e_step(delta, latent_params)
-        N = W.T @ posterior
-        R = (W * X).T @ posterior
+        R, N = expected_counts(posterior, X, W, complete=complete)
         delta_new = _m_step_items(delta, R, N, problem, bound, n_newton)
         latent_params_new = _m_step_latent(
             latent_kind, latent_params, posterior.mean(axis=0), problem, n_newton
@@ -380,6 +425,7 @@ def cavi(
     prior_dirichlet: Array,
     tol: float | Array,
     max_iter: int | Array,
+    complete: bool = False,
 ) -> CAVIOutput:
     r"""Mean-field variational Bayes by coordinate ascent (Yamaguchi & Okada, 2020).
 
@@ -396,7 +442,8 @@ def cavi(
 
     and :math:`r_{ic}` from :func:`class_posterior` with expected log probabilities. The
     evidence lower bound is the summed log normaliser of :math:`q(Z)` minus the KL divergences
-    of :math:`q(\theta)` and :math:`q(\pi)` from their priors.
+    of :math:`q(\theta)` and :math:`q(\pi)` from their priors. ``complete`` (static under
+    ``jax.jit``) selects the faster path for data without missing responses.
     """
     X, W, H = problem.X, problem.W, problem.H
 
@@ -404,7 +451,9 @@ def cavi(
         log_p, log_1mp, log_class_probs = expected_logs(
             beta_a, beta_b, dirichlet, H, problem.class_mask
         )
-        posterior, log_normaliser = class_posterior(log_p, log_1mp, log_class_probs, X, W)
+        posterior, log_normaliser = class_posterior(
+            log_p, log_1mp, log_class_probs, X, W, complete=complete
+        )
         elbo = (
             log_normaliser
             - _kl_beta(beta_a, beta_b, prior_a, prior_b).sum()
@@ -415,8 +464,9 @@ def cavi(
     def iterate(state: _CAVIState) -> _CAVIState:
         beta_a, beta_b, dirichlet, n_iter, _ = state
         posterior, _ = update_classes(beta_a, beta_b, dirichlet)
-        R_group = jnp.einsum("jl,jlg->jg", (W * X).T @ posterior, H)
-        N_group = jnp.einsum("jl,jlg->jg", W.T @ posterior, H)
+        R, N = expected_counts(posterior, X, W, complete=complete)
+        R_group = jnp.einsum("jl,jlg->jg", R, H)
+        N_group = jnp.einsum("jl,jlg->jg", N, H)
         beta_a_new = prior_a + R_group
         beta_b_new = prior_b + N_group - R_group
         dirichlet_new = prior_dirichlet + posterior.sum(axis=0)

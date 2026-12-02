@@ -28,8 +28,8 @@ SEMethod = Literal["hessian"]
 VB_START_WEIGHT = 10.0
 """Pseudo-observations behind the starting values of the Beta posteriors."""
 
-_em = jax.jit(_core.em, static_argnames=("n_newton", "latent_kind"))
-_cavi = jax.jit(_core.cavi)
+_em = jax.jit(_core.em, static_argnames=("n_newton", "latent_kind", "complete"))
+_cavi = jax.jit(_core.cavi, static_argnames=("complete",))
 
 
 @overload
@@ -143,6 +143,11 @@ def build_problem(design: Design, responses: np.ndarray, observed: np.ndarray) -
     )
 
 
+def _is_complete(problem: _core.Problem) -> bool:
+    """Return whether no response is missing, which enables the faster E-step."""
+    return bool(np.asarray(problem.W).all())
+
+
 def _fit_em(
     spec: Model, design: Design, problem: _core.Problem, method: EM, se: SEMethod | None
 ) -> FitResult:
@@ -160,6 +165,7 @@ def _fit_em(
         bound=method.probability_bound,
         n_newton=method.m_step_newton_steps,
         latent_kind=design.latent_kind,
+        complete=_is_complete(problem),
     )
     delta = np.asarray(out.delta)
     latent_params = np.asarray(out.latent_params)
@@ -212,6 +218,7 @@ def _hessian_standard_errors(
     """
     free = np.nonzero(design.mask)
     n_free = len(free[0])
+    complete = _is_complete(problem)
     saturated = design.latent_kind == "saturated"
     n_classes = len(design.class_mask)
     if saturated:
@@ -233,7 +240,7 @@ def _hessian_standard_errors(
         else:
             log_class_probs = _core.latent_log_probs(design.latent_kind, theta[n_free:], problem)
         return -_core.marginal_loglik(
-            item_params, log_class_probs, problem, method.probability_bound
+            item_params, log_class_probs, problem, method.probability_bound, complete=complete
         )
 
     information = np.asarray(jax.hessian(negative_loglik)(estimate))
@@ -282,6 +289,7 @@ def _fit_vb(spec: Model, design: Design, problem: _core.Problem, method: VB) -> 
         prior_dirichlet=jnp.asarray(prior_dirichlet),
         tol=method.tol,
         max_iter=method.max_iter,
+        complete=_is_complete(problem),
     )
     beta_a, beta_b = np.asarray(out.beta_a), np.asarray(out.beta_b)
     dirichlet = np.asarray(out.dirichlet)
