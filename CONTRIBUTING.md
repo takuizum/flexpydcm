@@ -1,0 +1,106 @@
+# Development workflow
+
+English | [日本語](CONTRIBUTING.ja.md)
+
+The workflow is the same as in [flexpyirt](https://github.com/takuizum/flexpyirt).
+
+## Branches
+
+| Branch | Role | Created from / merged into |
+|---|---|---|
+| `main` | Released state only. Never pushed to directly | Accepts only release PRs from `develop` |
+| `develop` | Integration branch for the next release | Accepts `feature/*` and `fix/*` PRs |
+| `feature/<slug>` | Features, documentation, refactoring, ... | Branch from `develop`, PR into `develop` |
+| `fix/<issue number>-<slug>` | Bug fixes. **Always tied to an issue** | Branch from `develop`, PR into `develop` |
+
+- `<slug>` uses lowercase letters, digits, `.`, `_` and `-` only (e.g. `feature/higher-order`,
+  `fix/12-hessian-se`).
+- The description of a fix PR contains `Closes #<issue number>`, and the issue must be open.
+  (`develop` is not the default branch, so the workflow closes issues **at release time**, not at
+  merge time.)
+- The `PR rules` check (`scripts/check_pr.py`) enforces this on every PR.
+
+## PRs and review
+
+- Every change goes through a PR. `main` and `develop` are protected by rulesets; CI
+  (`test (3.11/3.12/3.13)`) and `pr-rules` must pass before merging.
+- The repository owner reviews and merges PRs (no auto-merge).
+- Numerical changes must pass the agreement tests against a reference implementation (R GDINA,
+  CDM, variationalDCM).
+
+## Releases
+
+The version comes from **git tags** (`vX.Y.Z`, hatch-vcs). `pyproject.toml` holds no version;
+releasing means tagging. Untagged development commits get a development version such as
+`0.0.2.dev3+g1a2b3c4`.
+
+1. Open a `develop` → `main` PR. **The title decides the version bump**:
+   - `release(major): ...` / `release(minor): ...` / `release(patch): ...`
+   - Merge with a **merge commit** (the `main` ruleset allows nothing else).
+2. Merging runs `.github/workflows/release.yml`:
+   1. `plan`: computes the next version from the PR title and the latest `vX.Y.Z` tag.
+   2. `publish` (`release` environment, from `main` only): tags `main` with `vX.Y.Z`, runs
+      `uv build` and creates the GitHub Release (wheel and sdist attached, generated notes). It
+      closes the issues that the fix PRs in this release `Closes`.
+   3. `pypi`: **waits for approval in the `pypi` environment**. Once the owner approves it in the
+      Actions page, the same wheel and sdist are published to PyPI (Trusted Publishing, no API
+      token).
+3. **The first release** (no `v*` tag yet) is **v0.0.1** whatever the title says.
+4. A manual run (`workflow_dispatch`) is a dry run: it computes the next version and builds.
+
+The merge commit on `main` is not merged back into `develop` (`develop` is protected and the bot
+cannot push to it). Development version numbers on `develop` may therefore not refer to the latest
+release tag; releases are unaffected.
+
+Versions follow [Semantic Versioning](https://semver.org/). Before 1.0.0 the public API may change.
+
+## Security (who can release)
+
+- **Only repository admins can update `main`** (ruleset `main-release-gate`). The PR and CI
+  requirements (ruleset `main`) apply to admins too.
+- **The `publish` job runs in the `release` environment, which deploys from `main` only**, so no
+  other branch or fork can create tags or releases.
+- **PyPI uses Trusted Publishing** (OIDC). PyPI trusts only "repository `takuizum/flexpydcm`,
+  workflow `release.yml`, environment `pypi`". The `pypi` environment needs the owner's approval
+  and deploys from protected branches only. A version number uploaded to PyPI can never be reused.
+- The workflows' `GITHUB_TOKEN` is read-only by default (`permissions: contents: read`); only the
+  `publish` job writes.
+- Give collaborators write access at most. More admins means more people who can release.
+
+## Local development
+
+The Python environment is managed with `uv` only (no pip). JAX must run in 64-bit floating point;
+the tests enable it in `tests/conftest.py`.
+
+```bash
+uv sync --all-extras --dev
+uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
+```
+
+### Agreement with reference implementations
+
+Reference values from R are committed under `tests/reference/`; CI does not run R.
+
+```bash
+uv run python benchmarks/compare_r.py                            # EM log-likelihood vs R CDM / GDINA
+uv run python benchmarks/compare_variationaldcm.py               # variational Bayes vs R variationalDCM
+uv run python benchmarks/compare_variationaldcm.py --write-reference  # regenerate the reference values
+```
+
+## Naming
+
+Names follow PEP 8 and read as Python, not R. `ruff` checks the `N` rules.
+
+- Functions, methods, arguments and variables are `snake_case`, classes `CapWords`, module
+  constants `UPPER_SNAKE_CASE`.
+- Do not carry over argument names of R packages; mention the R name in the docstring
+  (`probability_bound` ← GDINA's `lower.p` / `upper.p`).
+- Public names are not abbreviated. Established abbreviations are fine: model names (`GDINA`,
+  `DINA`, `LLM`), methods (`EM`, `VB`), the count prefix `n_`, `se`, `loglik`, `elbo`.
+- One concept has one name across the API (`n_items`, `n_attributes`, `n_classes`). Classes of a
+  family share a suffix (`BetaPrior`, `DirichletPrior`).
+- `Literal` choices are lowercase `snake_case`; established acronyms stay uppercase (`"EAP"`,
+  `"MAP"`).
+- Math symbols are fine where they mirror the formulas: capital symbols inside jit kernels (`X`,
+  `W`, `M`, `H`; this is why ruff's `N803`/`N806` are ignored).
+- Local closures are named by role (`negative_loglik`, `not_converged`; not `obj` or `tmp`).

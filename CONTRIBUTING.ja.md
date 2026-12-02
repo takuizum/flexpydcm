@@ -1,0 +1,98 @@
+# 開発フロー
+
+[English](CONTRIBUTING.md) | 日本語
+
+[flexpyirt](https://github.com/takuizum/flexpyirt) と同じ運用にしている。
+
+## ブランチ
+
+| ブランチ | 役割 | 作り方 / マージ先 |
+|---|---|---|
+| `main` | リリース済みの状態だけを置く。直接 push しない | `develop` からのリリース PR だけを受け付ける |
+| `develop` | 統合ブランチ。次のリリースに入る変更が集まる | `feature/*` と `fix/*` の PR を受け付ける |
+| `feature/<slug>` | 機能追加・ドキュメント・リファクタリングなど | `develop` から切り、`develop` へ PR |
+| `fix/<issue番号>-<slug>` | バグ修正。**必ず issue に対応させる** | `develop` から切り、`develop` へ PR |
+
+- `<slug>` は小文字・数字・`.`・`_`・`-` だけ（例: `feature/higher-order`, `fix/12-hessian-se`）。
+- fix ブランチの PR 説明には `Closes #<issue番号>` を書く。issue は open でなければならない。
+  （`develop` は既定ブランチではないので、issue はマージ時ではなく**リリース時**にワークフローが閉じる。）
+- これらは PR ごとに `PR rules` チェック（`scripts/check_pr.py`）が検査する。
+
+## PR とレビュー
+
+- すべての変更は PR で入れる。`main` と `develop` はルールセットで保護され、CI（`test (3.11/3.12/3.13)`）と
+  `pr-rules` が通らないとマージできない。
+- PR はリポジトリのオーナーがレビューしてからマージする（自動マージしない）。
+- 数値計算に関わる変更は、参照実装（R の GDINA・CDM・variationalDCM）との照合テストが通ることが前提。
+
+## リリース
+
+バージョンは **git タグ**（`vX.Y.Z`）から決まる（hatch-vcs）。`pyproject.toml` にはバージョンを書かず、
+リリースはタグを打つことで行う。タグのない開発中のコミットは `0.0.2.dev3+g1a2b3c4` のような開発版になる。
+
+1. `develop` → `main` の PR を作る。**タイトルでバージョンの上げ方を決める**:
+   - `release(major): ...` / `release(minor): ...` / `release(patch): ...`
+   - PR は**マージコミット**でマージする（`main` のルールセットはマージコミットだけを許可）。
+2. マージされると `.github/workflows/release.yml` が動く:
+   1. `plan` ジョブ: PR タイトルと最新の `vX.Y.Z` タグから次のバージョンを決める。
+   2. `publish` ジョブ（`release` 環境、`main` からのみ）: `main` にタグ `vX.Y.Z` を打って `uv build` し、
+      GitHub Release を作成する（wheel / sdist 添付、リリースノート自動生成）。このリリースに含まれる
+      fix PR が `Closes` していた issue を閉じる。
+   3. `pypi` ジョブ: **`pypi` 環境の承認待ちになる**。オーナーが Actions 画面で承認すると、同じ
+      wheel / sdist を PyPI に公開する（Trusted Publishing。API トークンは使わない）。
+3. **最初のリリース**（`v*` タグがまだない）は、タイトルの上げ方に関係なく **v0.0.1**。
+4. 手動実行（`workflow_dispatch`）は dry run 専用で、次のバージョンの計算とビルドだけを行う。
+
+`main` へのマージコミットは `develop` に戻さない（`develop` は保護されていて、ボットは push できない）。
+このため `develop` 上の開発版の番号は直前のリリースタグを参照しないことがあるが、リリースには影響しない。
+
+バージョンは [Semantic Versioning](https://semver.org/lang/ja/) に従う。1.0.0 までは公開 API が変わりうる。
+
+## セキュリティ（誰がリリースできるか）
+
+- **`main` を更新できるのはリポジトリ管理者だけ**（ルールセット `main-release-gate`）。PR と CI の要件
+  （ルールセット `main`）は管理者にも適用される。
+- **`publish` ジョブは `release` 環境で動き、`main` からしかデプロイできない**ので、他のブランチやフォーク
+  からはタグも Release も作れない。
+- **PyPI への公開は Trusted Publishing**（OIDC）。PyPI 側に「リポジトリ `takuizum/flexpydcm`、
+  ワークフロー `release.yml`、環境 `pypi`」だけを信頼する publisher を登録する。`pypi` 環境はオーナーの
+  承認が必要で、保護ブランチからしかデプロイできない。PyPI に一度上げた番号は削除しても再利用できない。
+- ワークフローの `GITHUB_TOKEN` は既定で読み取り専用（`permissions: contents: read`）。書き込みは
+  `publish` ジョブだけ。
+- 協力者を追加するときは write 権限にとどめる。管理者を増やすとリリースできる人が増える。
+
+## ローカル開発
+
+Python 環境は `uv` だけで管理する（pip は使わない）。JAX は 64 bit 浮動小数点が必須で、テストは
+`tests/conftest.py` で有効にしている。
+
+```bash
+uv sync --all-extras --dev
+uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
+```
+
+### 参照実装との照合
+
+R の参照値は `tests/reference/` にコミットし、CI では R を走らせない。
+
+```bash
+uv run python benchmarks/compare_r.py                            # R CDM / GDINA と EM の対数尤度
+uv run python benchmarks/compare_variationaldcm.py               # R variationalDCM と変分ベイズ
+uv run python benchmarks/compare_variationaldcm.py --write-reference  # 参照値を作り直す
+```
+
+## 命名
+
+名前は PEP 8 に従い、R ではなく Python として読めるものにする。`ruff` が `N` 規則を検査する。
+
+- 関数・メソッド・引数・変数は `snake_case`、クラスは `CapWords`、モジュール定数は `UPPER_SNAKE_CASE`。
+- R パッケージの引数名をそのまま使わない。対応する名前は docstring に書く
+  （`probability_bound` ← GDINA の `lower.p` / `upper.p`）。
+- 公開名は略さない。定着した略語は使ってよい: モデル名（`GDINA`, `DINA`, `LLM`）、推定法（`EM`, `VB`）、
+  個数を表す接頭辞 `n_`、`se`, `loglik`, `elbo`。
+- 同じ概念には API 全体で同じ名前を使う（`n_items`, `n_attributes`, `n_classes`）。同じ系統のクラスは
+  接尾辞を揃える（`BetaPrior`, `DirichletPrior`）。
+- `Literal` の文字列の選択肢は小文字の `snake_case`。定着した頭字語は大文字のまま（`"EAP"`, `"MAP"`）。
+- 数式に対応する場所では数式記号を使ってよい: jit されるカーネル内の大文字の記号（`X`, `W`, `M`, `H`。
+  このため ruff の `N803`/`N806` は無視している）。
+- ローカルのクロージャは役割で名付ける（`negative_loglik`, `not_converged`。`obj` や `tmp` は使わない）。

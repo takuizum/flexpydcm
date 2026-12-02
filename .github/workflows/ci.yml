@@ -1,0 +1,65 @@
+name: CI
+
+# Lint, types and the whole test suite on every PR and every push to develop/main.
+# Reference values from R live in tests/reference/, so CI does not need R.
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the run in progress (pushes to develop/main always finish).
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The job name ("test (3.x)") is a required status check.
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # hatch-vcs derives the version from tags
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+      - name: Install
+        run: uv sync --locked --all-extras --dev
+      - name: Ruff (lint)
+        run: uv run ruff check .
+      - name: Ruff (format)
+        run: uv run ruff format --check .
+      - name: Mypy
+        run: uv run mypy
+      - name: Pytest
+        run: uv run pytest --durations=15
+      - name: Editable install smoke test (isolated env)
+        run: uv run --isolated --no-project --with-editable . python -c "import flexpydcm; print(flexpydcm.__version__)"
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # hatch-vcs derives the version from tags
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Build sdist and wheel
+        run: uv build
+      - name: Check metadata (PyPI rendering of README.md)
+        run: uvx twine check --strict dist/*
+      - name: Smoke test the wheel (isolated env)
+        run: |
+          uv run --isolated --no-project --with dist/*.whl python -c \
+            "import flexpydcm; print(flexpydcm.__version__)"

@@ -75,8 +75,4 @@ fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
 
 ## 開発
 
-```bash
-uv sync
-uv run pytest
-uv run ruff check . && uv run ruff format --check . && uv run mypy
-```
+開発フロー（ブランチ運用・CI・リリース）は [CONTRIBUTING.ja.md](https://github.com/takuizum/flexpydcm/blob/main/CONTRIBUTING.ja.md) を参照。

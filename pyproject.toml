@@ -1,6 +1,6 @@
 [project]
 name = "flexpydcm"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Diagnostic classification models (cognitive diagnosis models) in Python, built on JAX."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -17,6 +17,18 @@ keywords = [
     "variational Bayes",
     "JAX",
 ]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Mathematics",
+    "Typing :: Typed",
+]
 dependencies = [
     "jax>=0.4.30",
     "numpy>=1.26",
@@ -24,8 +36,10 @@ dependencies = [
 ]
 
 [project.urls]
+Homepage = "https://github.com/takuizum/flexpydcm"
 Repository = "https://github.com/takuizum/flexpydcm"
 Issues = "https://github.com/takuizum/flexpydcm/issues"
+Releases = "https://github.com/takuizum/flexpydcm/releases"
 
 [dependency-groups]
 dev = [
@@ -36,11 +50,23 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
+
+# The version comes from the latest vX.Y.Z git tag (CONTRIBUTING.md "Releases").
+[tool.hatch.version]
+source = "vcs"
+
+[tool.hatch.version.raw-options]
+fallback_version = "0.0.0"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/flexpydcm"]
+
+# The sdist carries the sources, tests (with the R reference values) and benchmarks; repository
+# tooling stays out.
+[tool.hatch.build.targets.sdist]
+exclude = ["/.github", "/.python-version", "/CLAUDE.md", "/uv.lock"]
 
 [tool.ruff]
 line-length = 100
@@ -64,7 +90,7 @@ convention = "numpy"
 [tool.mypy]
 python_version = "3.11"
 strict = true
-files = ["src/flexpydcm"]
+files = ["src/flexpydcm", "scripts"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

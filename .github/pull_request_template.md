@@ -1,0 +1,14 @@
+## Summary / 概要
+<!-- What changed and why / 何を・なぜ変えたか -->
+
+## Type / 種類
+- [ ] feature (`feature/<slug>` → `develop`)
+- [ ] fix (`fix/<issue number>-<slug>` → `develop`) — add `Closes #<issue number>` below / 下に `Closes #<issue番号>` を書く
+- [ ] release (`develop` → `main`) — title `release(major|minor|patch): ...` / タイトルを `release(major|minor|patch): ...` にする
+
+Closes #
+
+## Checks / 確認
+- [ ] `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest` passes / が通る
+- [ ] Numerical changes come with agreement tests against a reference implementation (R GDINA, CDM, variationalDCM) / 数値計算の変更なら参照実装（R の GDINA・CDM・variationalDCM）との照合テストを追加・更新した
+- [ ] Public API changes are reflected in README / 公開 API を変えたなら README を更新した
