@@ -1,0 +1,47 @@
+"""flexpydcm: diagnostic classification models, built on JAX."""
+
+from __future__ import annotations
+
+from importlib.metadata import PackageNotFoundError, version
+
+from flexpydcm import errors
+from flexpydcm.fit import fit
+from flexpydcm.items import ACDM, DINA, DINO, GDINA, LLM, RRUM, ItemModel
+from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Saturated
+from flexpydcm.method import EM, VB
+from flexpydcm.model import Model
+from flexpydcm.priors import BetaPrior, DirichletPrior
+from flexpydcm.result import FitResult, VBFitResult
+from flexpydcm.simulate import SimulatedData, simulate
+
+try:
+    __version__ = version("flexpydcm")
+except PackageNotFoundError:  # pragma: no cover - only when running from an unbuilt source tree
+    __version__ = "0.0.0+unknown"
+
+__all__ = [
+    "ACDM",
+    "DINA",
+    "DINO",
+    "EM",
+    "GDINA",
+    "LLM",
+    "RRUM",
+    "VB",
+    "BetaPrior",
+    "DirichletPrior",
+    "FitResult",
+    "HigherOrder",
+    "Independent",
+    "ItemModel",
+    "LatentSpec",
+    "LogLinear",
+    "Model",
+    "Saturated",
+    "SimulatedData",
+    "VBFitResult",
+    "__version__",
+    "errors",
+    "fit",
+    "simulate",
+]

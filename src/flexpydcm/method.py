@@ -1,0 +1,90 @@
+"""Estimation method settings."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from flexpydcm.errors import SpecificationError
+from flexpydcm.priors import BetaPrior, DirichletPrior
+
+__all__ = ["EM", "VB"]
+
+
+def _check_iteration_settings(tol: float, max_iter: int) -> None:
+    if not tol > 0:
+        raise SpecificationError(f"tol must be positive, got {tol}.")
+    if max_iter < 1:
+        raise SpecificationError(f"max_iter must be >= 1, got {max_iter}.")
+
+
+@dataclass(frozen=True)
+class EM:
+    r"""Settings of marginal maximum likelihood estimation by the EM algorithm.
+
+    Parameters
+    ----------
+    tol : float
+        Convergence when the maximum absolute change of the item success probabilities and
+        class proportions between successive iterations is below ``tol``.
+    max_iter : int
+        Maximum number of EM iterations.
+    m_step_newton_steps : int
+        Newton steps per M-step for additive item models (ACDM, LLM, RRUM), whose M-step has
+        no closed form. Each step never decreases the expected complete-data log-likelihood,
+        so EM stays monotone (generalized EM).
+    probability_bound : float
+        Item success probabilities are kept in ``[probability_bound, 1 - probability_bound]``
+        (GDINA's ``lower.p`` / ``upper.p``).
+    """
+
+    tol: float = 1e-5
+    max_iter: int = 2000
+    m_step_newton_steps: int = 5
+    probability_bound: float = 1e-4
+
+    def __post_init__(self) -> None:
+        """Validate settings."""
+        _check_iteration_settings(self.tol, self.max_iter)
+        if self.m_step_newton_steps < 1:
+            raise SpecificationError(
+                f"m_step_newton_steps must be >= 1, got {self.m_step_newton_steps}."
+            )
+        if not 0 < self.probability_bound < 0.5:
+            raise SpecificationError(
+                f"probability_bound must be in (0, 0.5), got {self.probability_bound}."
+            )
+
+
+@dataclass(frozen=True)
+class VB:
+    r"""Settings of mean-field variational Bayes by coordinate ascent.
+
+    The posterior is approximated by :math:`q(Z)\,q(\theta)\,q(\pi)` with conjugate priors, so
+    every update is closed form and the algorithm is deterministic (Yamaguchi & Okada, 2020).
+    Supported item models: ``GDINA``, ``DINA`` and ``DINO``.
+
+    Parameters
+    ----------
+    tol : float
+        Convergence when the maximum absolute change of the posterior means of the item
+        success probabilities and class proportions is below ``tol``.
+    max_iter : int
+        Maximum number of iterations.
+    item_prior : BetaPrior
+        Prior on every item success probability.
+    class_prior : DirichletPrior
+        Prior on the latent class proportions.
+    """
+
+    tol: float = 1e-5
+    max_iter: int = 2000
+    item_prior: BetaPrior = field(default_factory=BetaPrior)
+    class_prior: DirichletPrior = field(default_factory=DirichletPrior)
+
+    def __post_init__(self) -> None:
+        """Validate settings."""
+        _check_iteration_settings(self.tol, self.max_iter)
+        if not isinstance(self.item_prior, BetaPrior):
+            raise SpecificationError("item_prior must be a BetaPrior.")
+        if not isinstance(self.class_prior, DirichletPrior):
+            raise SpecificationError("class_prior must be a DirichletPrior.")

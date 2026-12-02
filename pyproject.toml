@@ -1,0 +1,72 @@
+[project]
+name = "flexpydcm"
+version = "0.1.0"
+description = "Diagnostic classification models (cognitive diagnosis models) in Python, built on JAX."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "takuizum" }]
+keywords = [
+    "diagnostic classification models",
+    "cognitive diagnosis models",
+    "DCM",
+    "CDM",
+    "psychometrics",
+    "EM algorithm",
+    "variational Bayes",
+    "JAX",
+]
+dependencies = [
+    "jax>=0.4.30",
+    "numpy>=1.26",
+    "pandas>=2.1",
+]
+
+[project.urls]
+Repository = "https://github.com/takuizum/flexpydcm"
+Issues = "https://github.com/takuizum/flexpydcm/issues"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "pandas-stubs>=2.1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/flexpydcm"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "RUF", "D"]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # allow Japanese / math characters in strings and comments
+    "N803", "N806",                # allow math-style capital names (Q, J, ...)
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+"benchmarks/**" = ["D"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src/flexpydcm"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+xfail_strict = true

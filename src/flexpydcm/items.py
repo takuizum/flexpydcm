@@ -1,0 +1,99 @@
+r"""Item models (Spec layer).
+
+Every item model is a special case of the G-DINA framework (de la Torre, 2011): for an item
+that requires the attributes :math:`\alpha^*_j`,
+
+.. math::
+
+    g\bigl(P(X_j = 1 \mid \alpha^*_j)\bigr)
+        = \delta_{j0} + \sum_k \delta_{jk}\alpha_k + \sum_{k<k'} \delta_{jkk'}\alpha_k\alpha_{k'}
+          + \dots
+
+with a link :math:`g` and a subset of the effects, called the *structure* here.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import ClassVar, Literal, get_args
+
+from flexpydcm.errors import SpecificationError
+
+__all__ = ["ACDM", "DINA", "DINO", "GDINA", "LLM", "RRUM", "ItemModel", "Link", "Structure"]
+
+Link = Literal["identity", "logit", "log"]
+Structure = Literal["saturated", "conjunctive", "disjunctive", "additive"]
+
+
+@dataclass(frozen=True)
+class ItemModel:
+    """Base class of item models.
+
+    Subclasses define ``structure`` (which effects of the required attributes enter the
+    model) and ``link`` (the scale on which the effects are additive).
+    """
+
+    structure: ClassVar[Structure]
+    link: ClassVar[Link]
+
+
+@dataclass(frozen=True)
+class GDINA(ItemModel):
+    """Saturated G-DINA model: all main effects and interactions (de la Torre, 2011).
+
+    Parameters
+    ----------
+    link : {"identity", "logit", "log"}
+        Link function. The three links give the same fit and differ only in the scale of the
+        reported parameters; ``"logit"`` is the saturated log-linear CDM.
+    """
+
+    structure: ClassVar[Structure] = "saturated"
+    link: Link = "identity"  # type: ignore[misc]
+
+    def __post_init__(self) -> None:
+        """Validate the link."""
+        if self.link not in get_args(Link):
+            raise SpecificationError(
+                f"Unknown link {self.link!r}; use one of {', '.join(get_args(Link))}."
+            )
+
+
+@dataclass(frozen=True)
+class DINA(ItemModel):
+    """DINA model: success requires all required attributes (Junker & Sijtsma, 2001)."""
+
+    structure: ClassVar[Structure] = "conjunctive"
+    link: ClassVar[Link] = "identity"
+
+
+@dataclass(frozen=True)
+class DINO(ItemModel):
+    """DINO model: any one required attribute suffices (Templin & Henson, 2006)."""
+
+    structure: ClassVar[Structure] = "disjunctive"
+    link: ClassVar[Link] = "identity"
+
+
+@dataclass(frozen=True)
+class ACDM(ItemModel):
+    """Additive CDM: main effects on the probability scale (de la Torre, 2011)."""
+
+    structure: ClassVar[Structure] = "additive"
+    link: ClassVar[Link] = "identity"
+
+
+@dataclass(frozen=True)
+class LLM(ItemModel):
+    """Linear logistic model: main effects on the logit scale (Maris, 1999)."""
+
+    structure: ClassVar[Structure] = "additive"
+    link: ClassVar[Link] = "logit"
+
+
+@dataclass(frozen=True)
+class RRUM(ItemModel):
+    """Reduced RUM: main effects on the log scale (Hartz, 2002)."""
+
+    structure: ClassVar[Structure] = "additive"
+    link: ClassVar[Link] = "log"

@@ -1,0 +1,82 @@
+# flexpydcm
+
+Python + JAX による診断分類モデル（DCM / CDM）のライブラリ。
+
+```python
+import jax
+
+jax.config.update("jax_enable_x64", True)  # 倍精度が必須（ライブラリ側では変更しない）
+
+import pandas as pd
+from flexpydcm import DINA, EM, GDINA, VB, BetaPrior, Model, fit
+
+q_matrix = pd.read_csv("q_matrix.csv", index_col=0)  # 行 = 項目, 列 = 属性, 0/1
+df = pd.read_csv("responses.csv")  # 列 = 項目, 0/1, 欠測は NaN
+
+spec = Model.uniform(GDINA(), q_matrix=q_matrix)
+res = fit(spec, df)  # 周辺最尤法 (EM)
+
+res  # 要約
+res.parameters  # DataFrame: item, param, estimate, se
+res.item_probabilities  # DataFrame: item, pattern, probability
+res.classes  # DataFrame: pattern, proportion
+res.attributes  # DataFrame: attribute, prevalence
+res.loglik, res.aic, res.bic
+res.score(df, method="EAP")  # 属性ごとの習得確率。"MAP" / "MLE" は 0/1 の属性パターン
+```
+
+項目ごとにモデルを変える場合:
+
+```python
+spec = Model.from_items({"q1": DINA(), "q2": GDINA(), ...}, q_matrix=q_matrix)
+res = fit(spec, df, method=EM(tol=1e-6, max_iter=5000), se="hessian")
+```
+
+変分ベイズ（決定論的な座標上昇法）:
+
+```python
+res = fit(spec, df, method=VB(item_prior=BetaPrior(1, 1)))
+res.elbo  # 対数周辺尤度の下限（モデル比較に使える）
+res.parameters  # DataFrame: item, param, mean, sd
+res.item_probabilities  # DataFrame: item, pattern, probability, sd
+```
+
+構造モデル（属性パターンの分布）と属性階層:
+
+```python
+from flexpydcm import HigherOrder, Independent, LogLinear
+
+spec = Model.uniform(GDINA(), q_matrix=q_matrix)
+res = fit(spec.with_latent(HigherOrder(slopes="equal")), df)  # 高次モデル
+res.latent  # DataFrame: param, estimate, se（切片・傾き）
+fit(spec.with_latent(Independent()), df)  # 属性が独立
+fit(spec.with_latent(LogLinear(max_order=2)), df)  # 対数線形（2次の交互作用まで）
+
+# 属性階層: A1 を習得していないと A2 は習得できない、…
+fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
+```
+
+## 現在の機能
+
+- 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`
+- 推定法
+  - `EM`: 周辺最尤法。標準誤差は自動微分で求めた観測情報行列から計算
+  - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO` に対応
+- 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed）。
+  `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可
+  - `VB` は `Saturated`（属性階層つきも可）のみ
+- 欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成
+
+## 検証
+
+- `benchmarks/compare_r.py`: R の CDM（および GDINA）と EM の対数尤度を比較
+- `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
+  `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
+
+## 開発
+
+```bash
+uv sync
+uv run pytest
+uv run ruff check . && uv run ruff format --check . && uv run mypy
+```

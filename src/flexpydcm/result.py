@@ -1,0 +1,296 @@
+"""Estimation results."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal, get_args
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pandas as pd
+
+from flexpydcm import _core
+from flexpydcm._data import prepare_responses
+from flexpydcm._design import Design, pattern_labels
+from flexpydcm._precision import check_x64
+from flexpydcm.errors import SpecificationError
+from flexpydcm.model import Model
+
+__all__ = ["FitResult", "ScoreMethod", "VBFitResult"]
+
+ScoreMethod = Literal["EAP", "MAP", "MLE"]
+
+_class_posterior = jax.jit(_core.class_posterior)
+
+
+@dataclass(frozen=True, eq=False, repr=False)
+class _BaseResult:
+    """Fields and person-level methods shared by all results."""
+
+    spec: Model
+    """Model specification that was estimated."""
+    item_class_probs: np.ndarray
+    """Success probability of every item in every latent class, shape (n_items, n_classes)."""
+    class_probs: np.ndarray
+    """Latent class proportions, shape (n_classes,)."""
+    posterior: np.ndarray
+    """Posterior class membership of the fitted persons, shape (n_persons, n_classes)."""
+    n_persons: int
+    """Number of persons."""
+    n_iter: int
+    """Number of iterations."""
+    converged: bool
+    """Whether the convergence criterion was met."""
+    _design: Design = field(kw_only=True)
+    _expected_logs: tuple[np.ndarray, np.ndarray, np.ndarray] = field(kw_only=True)
+
+    def _per_reduced_pattern(self, columns: dict[str, np.ndarray]) -> pd.DataFrame:
+        """Tabulate (n_items, n_classes) arrays by the reduced patterns of each item."""
+        rows = []
+        for j, item in enumerate(self.spec.item_names):
+            labels, classes = self._design.reduced_patterns(j)
+            rows.append(
+                pd.DataFrame(
+                    {
+                        "item": item,
+                        "pattern": labels,
+                        **{name: values[j, classes] for name, values in columns.items()},
+                    }
+                )
+            )
+        return pd.concat(rows, ignore_index=True)
+
+    @property
+    def item_probabilities(self) -> pd.DataFrame:
+        """Success probability for each reduced attribute pattern of each item.
+
+        Columns ``item``, ``pattern`` (over the item's required attributes in Q-matrix column
+        order, e.g. ``"10"``) and ``probability``.
+        """
+        return self._per_reduced_pattern({"probability": self.item_class_probs})
+
+    @property
+    def classes(self) -> pd.DataFrame:
+        """Latent class proportions: columns ``pattern`` and ``proportion``."""
+        return pd.DataFrame(
+            {"pattern": pattern_labels(self._design.patterns), "proportion": self.class_probs}
+        )
+
+    @property
+    def attributes(self) -> pd.DataFrame:
+        """Attribute prevalences: columns ``attribute`` and ``prevalence``."""
+        return pd.DataFrame(
+            {
+                "attribute": self.spec.attribute_names,
+                "prevalence": self.class_probs @ self._design.patterns,
+            }
+        )
+
+    def score(
+        self,
+        data: Any,
+        *,
+        item_names: Sequence[str] | None = None,
+        method: ScoreMethod = "EAP",
+    ) -> pd.DataFrame:
+        """Estimate the attribute profiles of persons.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            Responses coded 0/1; NaN is missing. Columns must be exactly the model's items.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        method : {"EAP", "MAP", "MLE"}
+            ``"EAP"``: posterior mastery probability of each attribute. ``"MAP"`` / ``"MLE"``:
+            the 0/1 attribute pattern of the class with the highest posterior probability /
+            likelihood.
+
+        Returns
+        -------
+        DataFrame
+            One row per person and one column per attribute.
+        """
+        check_x64()
+        if method not in get_args(ScoreMethod):
+            raise SpecificationError(f"Unknown method={method!r}; use 'EAP', 'MAP' or 'MLE'.")
+        responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
+        log_p, log_1mp, log_class_probs = self._expected_logs
+        if method == "MLE":
+            with np.errstate(divide="ignore"):
+                log_class_probs = np.log(self._design.class_mask.astype(float))
+        posterior = np.asarray(
+            _class_posterior(
+                jnp.asarray(log_p),
+                jnp.asarray(log_1mp),
+                jnp.asarray(log_class_probs),
+                jnp.asarray(responses),
+                jnp.asarray(observed),
+            )[0]
+        )
+        patterns = self._design.patterns
+        values = (
+            posterior @ patterns if method == "EAP" else patterns[posterior.argmax(1)].astype(int)
+        )
+        return pd.DataFrame(values, index=index, columns=list(self.spec.attribute_names))
+
+    def _header(self, title: str) -> list[str]:
+        models = ", ".join(sorted({type(model).__name__ for _, model in self.spec.items}))
+        return [
+            f"{title} ({models})",
+            f"  persons: {self.n_persons}  items: {self.spec.n_items}  "
+            f"attributes: {self.spec.n_attributes}",
+            f"  latent distribution: {type(self.spec.latent).__name__}  "
+            f"permitted patterns: {int(self._design.class_mask.sum())} of {self.spec.n_classes}",
+            f"  iterations: {self.n_iter}  converged: {self.converged}",
+        ]
+
+    def _prevalence_line(self) -> str:
+        prevalence = self.attributes
+        return "  attribute prevalence: " + ", ".join(
+            f"{name}={value:.3f}"
+            for name, value in zip(prevalence["attribute"], prevalence["prevalence"], strict=True)
+        )
+
+
+@dataclass(frozen=True, eq=False, repr=False)
+class FitResult(_BaseResult):
+    """Result of marginal maximum likelihood estimation (:class:`flexpydcm.EM`)."""
+
+    parameters: pd.DataFrame
+    """Item parameters: columns ``item``, ``param``, ``estimate`` and ``se``."""
+    latent: pd.DataFrame
+    """Parameters of the latent distribution: columns ``param``, ``estimate`` and ``se``.
+
+    Log-odds and interactions for ``Independent`` / ``LogLinear``, intercepts and slopes for
+    ``HigherOrder``; empty for ``Saturated``, whose proportions are in ``classes``.
+    """
+    loglik: float
+    """Marginal log-likelihood."""
+
+    @property
+    def n_params(self) -> int:
+        """Number of free parameters (item parameters and latent distribution)."""
+        return len(self.parameters) + self._design.n_latent_params
+
+    @property
+    def deviance(self) -> float:
+        """Deviance, ``-2 * loglik``."""
+        return -2 * self.loglik
+
+    @property
+    def aic(self) -> float:
+        """Akaike information criterion."""
+        return self.deviance + 2 * self.n_params
+
+    @property
+    def bic(self) -> float:
+        """Bayesian information criterion."""
+        return float(self.deviance + np.log(self.n_persons) * self.n_params)
+
+    def summary(self) -> str:
+        """Return a short text summary of the fit."""
+        return "\n".join(
+            [
+                *self._header("Diagnostic classification model, EM"),
+                f"  log-likelihood: {self.loglik:.4f}  parameters: {self.n_params}",
+                f"  AIC: {self.aic:.2f}  BIC: {self.bic:.2f}",
+                self._prevalence_line(),
+            ]
+        )
+
+    def __repr__(self) -> str:
+        """Return the summary."""
+        return self.summary()
+
+
+@dataclass(frozen=True, eq=False, repr=False)
+class VBFitResult(_BaseResult):
+    """Result of variational Bayes estimation (:class:`flexpydcm.VB`).
+
+    ``item_class_probs`` and ``class_probs`` are posterior means.
+    """
+
+    elbo: float
+    """Evidence lower bound, a lower bound of the log marginal likelihood."""
+    beta_a: np.ndarray
+    """First shape parameter of the Beta posteriors, shape (n_items, n_groups)."""
+    beta_b: np.ndarray
+    """Second shape parameter of the Beta posteriors, shape (n_items, n_groups)."""
+    dirichlet: np.ndarray
+    """Parameters of the Dirichlet posterior of the class proportions, shape (n_classes,)."""
+
+    def _group_moments(self) -> tuple[np.ndarray, np.ndarray]:
+        """Posterior mean and variance of the group success probabilities."""
+        a, b = self.beta_a, self.beta_b
+        return a / (a + b), a * b / ((a + b) ** 2 * (a + b + 1))
+
+    @property
+    def item_probabilities(self) -> pd.DataFrame:
+        """Posterior of the success probability for each reduced pattern of each item.
+
+        Columns ``item``, ``pattern``, ``probability`` (posterior mean) and ``sd``.
+        """
+        variance = np.einsum("jg,jlg->jl", self._group_moments()[1], self._design.H)
+        return self._per_reduced_pattern(
+            {"probability": self.item_class_probs, "sd": np.sqrt(variance)}
+        )
+
+    @property
+    def classes(self) -> pd.DataFrame:
+        """Posterior of the class proportions: ``pattern``, ``proportion`` (mean) and ``sd``."""
+        mean, total = self.class_probs, self.dirichlet.sum()
+        return super().classes.assign(sd=np.sqrt(mean * (1 - mean) / (total + 1)))
+
+    @property
+    def parameters(self) -> pd.DataFrame:
+        """Posterior of the item parameters: columns ``item``, ``param``, ``mean`` and ``sd``.
+
+        Exact for the identity link, where the parameters are linear in the success
+        probabilities.
+
+        Raises
+        ------
+        SpecificationError
+            If an item uses a logit or log link.
+        """
+        design = self._design
+        if any(link != "identity" for link in design.links):
+            raise SpecificationError(
+                "parameters is only available for the identity link; use item_probabilities."
+            )
+        weights = np.einsum("jpl,jlg->jpg", design.M_pinv, design.H)  # delta_j = weights_j @ p_j
+        group_mean, group_variance = self._group_moments()
+        mean = np.einsum("jpg,jg->jp", weights, group_mean)
+        sd = np.sqrt(np.einsum("jpg,jg->jp", weights**2, group_variance))
+        return parameter_frame(self.spec, design, {"mean": mean, "sd": sd})
+
+    def summary(self) -> str:
+        """Return a short text summary of the fit."""
+        return "\n".join(
+            [
+                *self._header("Diagnostic classification model, variational Bayes"),
+                f"  ELBO: {self.elbo:.4f}",
+                self._prevalence_line(),
+            ]
+        )
+
+    def __repr__(self) -> str:
+        """Return the summary."""
+        return self.summary()
+
+
+def parameter_frame(spec: Model, design: Design, columns: dict[str, np.ndarray]) -> pd.DataFrame:
+    """Tabulate padded (n_items, n_params) arrays as a long ``item``, ``param``, ... table."""
+    item_index, param_index = np.nonzero(design.mask)
+    return pd.DataFrame(
+        {
+            "item": [spec.item_names[j] for j in item_index],
+            "param": [
+                design.param_names[j][p] for j, p in zip(item_index, param_index, strict=True)
+            ],
+            **{name: values[item_index, param_index] for name, values in columns.items()},
+        }
+    )
