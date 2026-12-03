@@ -38,6 +38,17 @@ res = fit(spec, df, method=EM(tol=1e-6, max_iter=5000), se="hessian")
 fit(spec, df, se="opg")  # 標準誤差: "hessian"（既定）/ "opg" / "sandwich"
 ```
 
+項目ごとに縮約モデルを検定し、入れ子のモデルを比べる:
+
+```python
+from flexpydcm import lr_test
+
+full = fit(Model.uniform(GDINA(), q_matrix=q_matrix), df, se="opg")
+full.item_model_tests()  # Wald 検定: item, model, x2, df, p, adj_p（DINA / DINO / ACDM / LLM / RRUM）
+full.item_model_tests(df, test="lr")  # 項目ごとに推定し直す尤度比検定
+lr_test(fit(Model.uniform(DINA(), q_matrix=q_matrix), df), full)  # 入れ子のモデルの尤度比検定
+```
+
 変分ベイズ（決定論的な座標上昇法）:
 
 ```python
@@ -76,6 +87,8 @@ fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
 - 適合度: `FitResult.m2()` による M2・RMSEA2・SRMSR（Maydeu-Olivares & Joe, 2005; Hansen et al., 2016）、
   `item_fit()` / `item_pair_fit()` による項目適合度（Chen, de la Torre & Zhang, 2013）
 - 分類の精度と一貫性: `classification_accuracy()`（Cui, Gierl & Chang, 2012; Wang et al., 2015）。EM・VB の両方
+- モデル比較: `item_model_tests()` による項目ごとの縮約モデルの Wald 検定・尤度比検定（de la Torre & Lee, 2013;
+  Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017）、`lr_test()` による入れ子のモデルの尤度比検定
 
 ## 検証
 
@@ -94,6 +107,9 @@ fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
   欠測ありも含めて一致する（`tests/test_classification.py`）
 - `benchmarks/compare_se.py`: `se="opg"` の項目パラメタの共分散が R の GDINA `vcov(fit, SE.type = 3)` と
   一致する（`tests/test_se.py`）。確率の境界に張り付いたパラメタは、GDINA と同じく内点として微分する
+- `benchmarks/compare_item_model_tests.py`: 項目ごとの Wald 検定が R の GDINA
+  `modelcomp(method = "Wald", Wald.args = list(SE.type = 3))` と GDINA の推定値で評価して一致し、
+  尤度比検定が GDINA で縮約モデルを推定し直した逸脱度の差と一致する（`tests/test_item_model_tests.py`）
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
 
