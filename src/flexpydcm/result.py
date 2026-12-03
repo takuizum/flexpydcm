@@ -14,7 +14,7 @@ from scipy import stats
 
 from flexpydcm import _core
 from flexpydcm._classification import ClassificationAccuracy, classification_statistics
-from flexpydcm._data import prepare_responses
+from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
 from flexpydcm._design import Design, pattern_labels
 from flexpydcm._itemfit import ItemFitTables, item_fit_tables
 from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
@@ -45,7 +45,8 @@ class _BaseResult:
     item_class_probs: np.ndarray
     """Success probability of every item in every latent class, shape (n_items, n_classes)."""
     class_probs: np.ndarray
-    """Latent class proportions, shape (n_classes,)."""
+    """Latent class proportions, shape (n_classes,), or (n_groups, n_classes) for a
+    multiple-group model."""
     posterior: np.ndarray
     """Posterior class membership of the fitted persons, shape (n_persons, n_classes)."""
     n_persons: int
@@ -57,15 +58,25 @@ class _BaseResult:
     _design: Design = field(kw_only=True)
     _expected_logs: tuple[np.ndarray, np.ndarray, np.ndarray] = field(kw_only=True)
 
+    @property
+    def groups(self) -> tuple[str, ...]:
+        """Group names of a multiple-group model (empty for a single population)."""
+        return self.spec.group_names
+
+    def _single_group(self, feature: str) -> None:
+        if self.groups:
+            raise SpecificationError(f"{feature} is not available for multiple-group models yet.")
+
     def _per_reduced_pattern(self, columns: dict[str, np.ndarray]) -> pd.DataFrame:
         """Tabulate (n_items, n_classes) arrays by the reduced patterns of each item."""
         rows = []
-        for j, item in enumerate(self.spec.item_names):
+        for j, (item, group) in enumerate(self._design.item_rows):
             labels, classes = self._design.reduced_patterns(j)
             rows.append(
                 pd.DataFrame(
                     {
                         "item": item,
+                        **({"group": group} if self.groups else {}),
                         "pattern": labels,
                         **{name: values[j, classes] for name, values in columns.items()},
                     }
@@ -78,31 +89,58 @@ class _BaseResult:
         """Success probability for each reduced attribute pattern of each item.
 
         Columns ``item``, ``pattern`` (over the item's required attributes in Q-matrix column
-        order, e.g. ``"10"``) and ``probability``.
+        order, e.g. ``"10"``) and ``probability``. A multiple-group model has a ``group``
+        column after ``item``: the group of an item freed across groups, ``None`` for a shared
+        item.
         """
         return self._per_reduced_pattern({"probability": self.item_class_probs})
 
+    def _by_group(self, labels: Sequence[str], columns: dict[str, np.ndarray]) -> pd.DataFrame:
+        """Long table of (n_groups, n) arrays with a leading ``group`` column, or of (n,)."""
+        if not self.groups:
+            return pd.DataFrame(columns)
+        n = len(labels)
+        return pd.DataFrame(
+            {
+                "group": np.repeat(self.groups, n),
+                **{name: np.ravel(values) for name, values in columns.items()},
+            }
+        )
+
     @property
     def classes(self) -> pd.DataFrame:
-        """Latent class proportions: columns ``pattern`` and ``proportion``."""
-        return pd.DataFrame(
-            {"pattern": pattern_labels(self._design.patterns), "proportion": self.class_probs}
+        """Latent class proportions: columns ``pattern`` and ``proportion``.
+
+        A multiple-group model has a leading ``group`` column.
+        """
+        labels = pattern_labels(self._design.patterns)
+        n_groups = len(self.groups) or 1
+        return self._by_group(
+            labels,
+            {"pattern": np.tile(labels, n_groups), "proportion": self.class_probs},
         )
 
     @property
     def attributes(self) -> pd.DataFrame:
-        """Attribute prevalences: columns ``attribute`` and ``prevalence``."""
-        return pd.DataFrame(
+        """Attribute prevalences: columns ``attribute`` and ``prevalence``.
+
+        A multiple-group model has a leading ``group`` column.
+        """
+        names = self.spec.attribute_names
+        n_groups = len(self.groups) or 1
+        return self._by_group(
+            names,
             {
-                "attribute": self.spec.attribute_names,
+                "attribute": np.tile(names, n_groups),
                 "prevalence": self.class_probs @ self._design.patterns,
-            }
+            },
         )
 
     def score(
         self,
         data: Any,
         *,
+        group: Any = None,
         item_names: Sequence[str] | None = None,
         method: ScoreMethod = "EAP",
     ) -> pd.DataFrame:
@@ -112,6 +150,8 @@ class _BaseResult:
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
             Responses coded 0/1; NaN is missing. Columns must be exactly the model's items.
+        group : array-like of shape (n_persons,), optional
+            Group of every person, for a multiple-group model (required there).
         item_names : sequence of str, optional
             Column names when ``data`` is an array.
         method : {"EAP", "MAP", "MLE"}
@@ -128,7 +168,10 @@ class _BaseResult:
         if method not in get_args(ScoreMethod):
             raise SpecificationError(f"Unknown method={method!r}; use 'EAP', 'MAP' or 'MLE'.")
         responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
-        posterior = self._posterior(responses, observed, uniform_prior=method == "MLE")
+        group_index = prepare_groups(self.spec, group, responses.shape[0])
+        posterior = self._posterior(
+            responses, observed, uniform_prior=method == "MLE", group_index=group_index
+        )
         patterns = self._design.patterns
         values = (
             posterior @ patterns if method == "EAP" else patterns[posterior.argmax(1)].astype(int)
@@ -136,17 +179,29 @@ class _BaseResult:
         return pd.DataFrame(values, index=index, columns=list(self.spec.attribute_names))
 
     def _posterior(
-        self, responses: np.ndarray, observed: np.ndarray, *, uniform_prior: bool
+        self,
+        responses: np.ndarray,
+        observed: np.ndarray,
+        *,
+        uniform_prior: bool,
+        group_index: np.ndarray | None = None,
     ) -> np.ndarray:
         """Posterior class probabilities of persons, shape (n_persons, n_classes).
 
-        With ``uniform_prior`` the class proportions are replaced by a uniform distribution
-        over the permitted classes, so that the posterior is the normalised likelihood.
+        ``responses`` and ``observed`` are in model item order and ``group_index`` gives the
+        group of every person (default: the first). With ``uniform_prior`` the class
+        proportions are replaced by a uniform distribution over the permitted classes, so that
+        the posterior is the normalised likelihood.
         """
+        if group_index is None:
+            group_index = np.zeros(responses.shape[0], dtype=int)
+        responses, observed = expand_responses(self._design, responses, observed, group_index)
         log_p, log_1mp, log_class_probs = self._expected_logs
         if uniform_prior:
             with np.errstate(divide="ignore"):
                 log_class_probs = np.log(self._design.class_mask.astype(float))
+        elif log_class_probs.ndim == 2:
+            log_class_probs = log_class_probs[group_index]
         return np.asarray(
             _class_posterior(
                 jnp.asarray(log_p),
@@ -201,6 +256,7 @@ class _BaseResult:
             Tables ``patterns``, ``attributes``, ``classes`` and ``confusion``.
         """
         check_x64()
+        self._single_group("classification_accuracy()")
         if method not in ("MAP", "MLE"):
             raise SpecificationError(f"Unknown method={method!r}; use 'MAP' or 'MLE'.")
         responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
@@ -241,10 +297,16 @@ class _BaseResult:
 
     def _header(self, title: str) -> list[str]:
         models = ", ".join(sorted({type(model).__name__ for _, model in self.spec.items}))
+        groups = (
+            [f"  groups: {', '.join(self.groups)}  freed items: {len(self.spec.free_items)}"]
+            if self.groups
+            else []
+        )
         return [
             f"{title} ({models})",
             f"  persons: {self.n_persons}  items: {self.spec.n_items}  "
             f"attributes: {self.spec.n_attributes}",
+            *groups,
             f"  latent distribution: {type(self.spec.latent).__name__}  "
             f"permitted patterns: {int(self._design.class_mask.sum())} of {self.spec.n_classes}",
             f"  iterations: {self.n_iter}  converged: {self.converged}",
@@ -252,10 +314,19 @@ class _BaseResult:
 
     def _prevalence_line(self) -> str:
         prevalence = self.attributes
-        return "  attribute prevalence: " + ", ".join(
-            f"{name}={value:.3f}"
-            for name, value in zip(prevalence["attribute"], prevalence["prevalence"], strict=True)
-        )
+        groups = prevalence["group"] if self.groups else [""] * len(prevalence)
+        lines = []
+        for group in dict.fromkeys(groups):
+            rows = prevalence[np.asarray(groups) == group]
+            label = f" ({group})" if group else ""
+            lines.append(
+                f"  attribute prevalence{label}: "
+                + ", ".join(
+                    f"{name}={value:.3f}"
+                    for name, value in zip(rows["attribute"], rows["prevalence"], strict=True)
+                )
+            )
+        return "\n".join(lines)
 
 
 @dataclass(frozen=True, eq=False, repr=False)
@@ -297,7 +368,7 @@ class FitResult(_BaseResult):
     @property
     def n_params(self) -> int:
         """Number of free parameters (item parameters and latent distribution)."""
-        return len(self.parameters) + self._design.n_latent_params
+        return len(self.parameters) + self._design.n_groups * self._design.n_latent_params
 
     @property
     def deviance(self) -> float:
@@ -371,6 +442,7 @@ class FitResult(_BaseResult):
         from flexpydcm.fit import build_problem
 
         check_x64()
+        self._single_group("m2()")
         if not 0.0 < ci < 1.0:
             raise SpecificationError(f"ci must be in (0, 1), got {ci}.")
         if self.spec.n_items < 2:
@@ -396,6 +468,7 @@ class FitResult(_BaseResult):
         self, data: Any, item_names: Sequence[str] | None, p_adjust: PAdjust
     ) -> ItemFitTables:
         check_x64()
+        self._single_group("Item fit")
         check_p_adjust(p_adjust)
         if self.spec.n_items < 2:
             raise SpecificationError("Item fit needs at least two items.")
@@ -553,6 +626,7 @@ class FitResult(_BaseResult):
             or ``test="lr"`` without ``data``.
         """
         check_x64()
+        self._single_group("item_model_tests()")
         check_p_adjust(p_adjust)
         if test not in get_args(ItemModelTest):
             raise SpecificationError(f"Unknown test={test!r}; use 'wald' or 'lr'.")
@@ -718,7 +792,7 @@ class VBFitResult(_BaseResult):
         group_mean, group_variance = self._group_moments()
         mean = np.einsum("jpg,jg->jp", weights, group_mean)
         sd = np.sqrt(np.einsum("jpg,jg->jp", weights**2, group_variance))
-        return parameter_frame(self.spec, design, {"mean": mean, "sd": sd})
+        return parameter_frame(design, {"mean": mean, "sd": sd})
 
     def summary(self) -> str:
         """Return a short text summary of the fit."""
@@ -735,12 +809,17 @@ class VBFitResult(_BaseResult):
         return self.summary()
 
 
-def parameter_frame(spec: Model, design: Design, columns: dict[str, np.ndarray]) -> pd.DataFrame:
-    """Tabulate padded (n_items, n_params) arrays as a long ``item``, ``param``, ... table."""
+def parameter_frame(design: Design, columns: dict[str, np.ndarray]) -> pd.DataFrame:
+    """Tabulate padded (n_items, n_params) arrays as a long ``item``, ``param``, ... table.
+
+    A multiple-group model has a ``group`` column after ``item`` (``None`` for shared items).
+    """
     item_index, param_index = np.nonzero(design.mask)
+    groups = {"group": [design.item_rows[j][1] for j in item_index]} if design.group_names else {}
     return pd.DataFrame(
         {
-            "item": [spec.item_names[j] for j in item_index],
+            "item": [design.item_rows[j][0] for j in item_index],
+            **groups,
             "param": [
                 design.param_names[j][p] for j, p in zip(item_index, param_index, strict=True)
             ],

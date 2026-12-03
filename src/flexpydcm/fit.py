@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from flexpydcm import _core
-from flexpydcm._data import prepare_responses
+from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
 from flexpydcm._design import Design, compile_design, starting_delta
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
@@ -38,6 +38,7 @@ def fit(
     spec: Model,
     data: Any,
     *,
+    group: Any = ...,
     item_names: Sequence[str] | None = ...,
     method: EM | None = ...,
     se: SEMethod | None = ...,
@@ -47,6 +48,7 @@ def fit(
     spec: Model,
     data: Any,
     *,
+    group: Any = ...,
     item_names: Sequence[str] | None = ...,
     method: VB,
     se: SEMethod | None = ...,
@@ -55,6 +57,7 @@ def fit(
     spec: Model,
     data: Any,
     *,
+    group: Any = None,
     item_names: Sequence[str] | None = None,
     method: EM | VB | None = None,
     se: SEMethod | None = "hessian",
@@ -71,6 +74,9 @@ def fit(
         Model specification.
     data : DataFrame or array-like, shape (n_persons, n_items)
         Responses coded 0/1; NaN is missing (MAR). Columns must be exactly the model's items.
+    group : array-like of shape (n_persons,), optional
+        Group of every person, for a model with :meth:`Model.with_groups` (required there and
+        not allowed otherwise).
     item_names : sequence of str, optional
         Column names when ``data`` is an array (default: the model's item order).
     method : EM or VB, optional
@@ -107,11 +113,14 @@ def fit(
     if not isinstance(method, EM | VB):
         raise SpecificationError(f"method must be EM or VB, got {type(method).__name__}.")
 
+    if isinstance(method, VB) and spec.groups is not None:
+        raise SpecificationError("VB does not support multiple-group models; use EM.")
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
+    group_index = prepare_groups(spec, group, responses.shape[0])
     design = compile_design(spec)
     if not design.class_mask.any():
         raise SpecificationError("The attribute hierarchy permits no attribute pattern.")
-    problem = build_problem(design, responses, observed)
+    problem = build_problem(design, responses, observed, group_index)
     result = (
         _fit_em(spec, design, problem, method, se)
         if isinstance(method, EM)
@@ -127,8 +136,21 @@ def fit(
     return result
 
 
-def build_problem(design: Design, responses: np.ndarray, observed: np.ndarray) -> _core.Problem:
-    """Bundle the data and the design arrays for the jit kernels."""
+def build_problem(
+    design: Design,
+    responses: np.ndarray,
+    observed: np.ndarray,
+    group_index: np.ndarray | None = None,
+) -> _core.Problem:
+    """Bundle the data and the design arrays for the jit kernels.
+
+    ``responses`` and ``observed`` are in model item order; they are mapped to the design
+    rows (see :func:`flexpydcm._data.expand_responses`). ``group_index`` is every person's
+    group (default: all in one population).
+    """
+    if group_index is None:
+        group_index = np.zeros(responses.shape[0], dtype=int)
+    responses, observed = expand_responses(design, responses, observed, group_index)
     return _core.Problem(
         X=jnp.asarray(responses),
         W=jnp.asarray(observed),
@@ -143,6 +165,7 @@ def build_problem(design: Design, responses: np.ndarray, observed: np.ndarray) -
         latent_design=jnp.asarray(design.latent_design),
         nodes=jnp.asarray(design.nodes),
         log_weights=jnp.asarray(design.log_weights),
+        group=jnp.asarray(group_index),
     )
 
 
@@ -162,7 +185,7 @@ def _fit_em(
     out = _em(
         problem,
         jnp.asarray(starting_delta(design)),
-        jnp.asarray(latent_start),
+        jnp.asarray(np.tile(latent_start, (design.n_groups, 1))),
         tol=method.tol,
         max_iter=method.max_iter,
         bound=method.probability_bound,
@@ -171,21 +194,16 @@ def _fit_em(
         complete=_is_complete(problem),
     )
     delta = np.asarray(out.delta)
-    latent_params = np.asarray(out.latent_params)
-    log_class_probs = np.asarray(out.log_class_probs)
+    latent_params = np.asarray(out.latent_params)  # (n_groups, n_latent)
+    log_class_probs = np.asarray(out.log_class_probs)  # (n_groups, L)
     item_class_probs = np.asarray(out.item_class_probs)
     parameterization = FreeParameterization.from_estimates(design, latent_params)
     theta = parameterization.pack(delta, latent_params)
     vcov = None if se is None else covariance(parameterization, problem, theta, se)
     delta_se, latent_se = _standard_errors(parameterization, vcov)
-    if design.latent_kind == "saturated":
-        latent = pd.DataFrame({"param": [], "estimate": [], "se": []}).astype(
-            {"param": str, "estimate": float, "se": float}
-        )
-    else:
-        latent = pd.DataFrame(
-            {"param": design.latent_param_names, "estimate": latent_params, "se": latent_se}
-        )
+    latent = _latent_frame(design, latent_params, latent_se)
+    if not design.group_names:
+        latent_params, log_class_probs = latent_params[0], log_class_probs[0]
     return FitResult(
         spec=spec,
         item_class_probs=item_class_probs,
@@ -194,12 +212,12 @@ def _fit_em(
         n_persons=int(problem.X.shape[0]),
         n_iter=int(out.n_iter),
         converged=bool(out.converged),
-        parameters=parameter_frame(spec, design, {"estimate": delta, "se": delta_se}),
+        parameters=parameter_frame(design, {"estimate": delta, "se": delta_se}),
         latent=latent,
         loglik=float(out.loglik),
         vcov=vcov,
         se_method=se,
-        free_parameters=parameterization.frame(spec.item_names, theta),
+        free_parameters=parameterization.frame(theta),
         _design=design,
         _parameterization=parameterization,
         _delta=delta,
@@ -284,12 +302,35 @@ def _scores(
     return np.asarray(columns(theta)).T
 
 
+def _latent_frame(design: Design, latent_params: np.ndarray, latent_se: np.ndarray) -> pd.DataFrame:
+    """Table of the latent parameters (one row per group and parameter; empty if saturated)."""
+    columns: dict[str, Any] = {}
+    if design.group_names:
+        columns["group"] = pd.Series(dtype=str)
+    if design.latent_kind == "saturated":
+        return pd.DataFrame(
+            {**columns, "param": pd.Series(dtype=str), "estimate": [], "se": []}
+        ).astype({"estimate": float, "se": float})
+    n_params = len(design.latent_param_names)
+    if design.group_names:
+        columns["group"] = np.repeat(design.group_names, n_params)
+    return pd.DataFrame(
+        {
+            **columns,
+            "param": list(design.latent_param_names) * design.n_groups,
+            "estimate": np.ravel(latent_params),
+            "se": np.ravel(latent_se),
+        }
+    )
+
+
 def _standard_errors(
     parameterization: FreeParameterization, vcov: np.ndarray | None
 ) -> tuple[np.ndarray, np.ndarray]:
     """Split the square roots of the variances into padded item and latent arrays.
 
-    Non-positive variances give NaN. The saturated log-odds are not reported (empty array).
+    Non-positive variances give NaN. The saturated log-odds are not reported (empty array);
+    the latent array has one row per group.
     """
     design = parameterization.design
     n_items = parameterization.n_item_params
@@ -300,7 +341,11 @@ def _standard_errors(
         se_values = np.sqrt(np.where(variance > 0, variance, np.nan))
     delta_se = np.full(design.mask.shape, np.nan)
     delta_se[parameterization.free] = se_values[:n_items]
-    latent_se = np.full(0, np.nan) if parameterization.saturated else se_values[n_items:]
+    latent_se = (
+        np.full((design.n_groups, 0), np.nan)
+        if parameterization.saturated
+        else se_values[n_items:].reshape(design.n_groups, -1)
+    )
     return delta_se, latent_se
 
 

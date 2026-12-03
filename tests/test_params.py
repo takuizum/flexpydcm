@@ -92,7 +92,7 @@ def test_vcov_matches_reported_standard_errors(q_matrix, latent):
 
 def test_saturated_reference_is_the_largest_class(q_matrix):
     result, _ = make_fit(q_matrix, None, hierarchy=True)
-    reference = result._parameterization.reference
+    (reference,) = result._parameterization.references
     assert reference == int(np.argmax(result.class_probs))
     latent = result.free_parameters.query("block == 'latent'")
     assert len(latent) == int(result._design.class_mask.sum()) - 1

@@ -24,7 +24,7 @@ def setup(q_matrix):
 @pytest.mark.parametrize("max_iter", [0, 1, 5])
 def test_em_complete_path_matches_generic(setup, max_iter):
     design, problem = setup
-    start = (jnp.asarray(starting_delta(design)), jnp.full(8, -np.log(8)))
+    start = (jnp.asarray(starting_delta(design)), jnp.full((1, 8), -np.log(8)))
     settings = {
         "tol": 0.0, "max_iter": max_iter, "bound": 1e-4, "n_newton": 3, "latent_kind": "saturated",
     }  # fmt: skip

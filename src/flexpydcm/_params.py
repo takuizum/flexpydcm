@@ -13,12 +13,15 @@ order of ``FitResult.parameters``, and :math:`\lambda` are the parameters of the
 distribution. For ``Saturated`` :math:`\lambda_c = \log(\pi_c / \pi_r)` are the log-odds of the
 permitted classes against a reference class :math:`r` (the largest estimated class), so that
 :math:`\pi = \operatorname{softmax}(0, \lambda)` needs no constraint. For the other
-distributions :math:`\lambda` are the parameters reported in ``FitResult.latent``.
+distributions :math:`\lambda` are the parameters reported in ``FitResult.latent``. In a
+multiple-group model :math:`\lambda` holds one such block per group, in group order, and every
+group has its own reference class.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -36,37 +39,44 @@ __all__ = ["FreeParameterization"]
 class FreeParameterization:
     """Map between the free-parameter vector and the padded kernel parameters.
 
-    Build it with :meth:`from_estimates`; the reference class of the saturated distribution is
-    fixed at construction.
+    Build it with :meth:`from_estimates`; the reference classes of the saturated distribution
+    are fixed at construction.
 
     Attributes
     ----------
     design : Design
         Compiled design of the model.
-    reference : int
-        Reference class of the saturated distribution (``-1`` for other distributions).
-    others : ndarray of int
-        Permitted classes other than the reference, in class order (empty if not saturated).
+    references : ndarray of int, shape (n_groups,)
+        Reference class of the saturated distribution of every group (empty if not saturated).
+    others : ndarray of int, shape (n_groups, n_permitted - 1)
+        Permitted classes other than the reference of every group, in class order (no columns
+        if not saturated).
     """
 
     design: Design
-    reference: int
+    references: np.ndarray
     others: np.ndarray
 
     @classmethod
     def from_estimates(cls, design: Design, latent_params: np.ndarray) -> FreeParameterization:
-        """Choose the reference class from estimated latent parameters.
+        """Choose the reference classes from estimated latent parameters.
 
-        For the saturated distribution ``latent_params`` are log class proportions and the
-        largest class becomes the reference.
+        ``latent_params`` has one row per group (shape (n_groups, ...)). For the saturated
+        distribution the rows are log class proportions and the largest class of each group
+        becomes its reference.
         """
+        latent_params = np.atleast_2d(latent_params)
+        n_groups = design.n_groups
         if design.latent_kind != "saturated":
-            return cls(design=design, reference=-1, others=np.zeros(0, dtype=int))
-        reference = int(np.argmax(latent_params))
-        others = np.array(
-            [c for c in np.flatnonzero(design.class_mask) if c != reference], dtype=int
-        )
-        return cls(design=design, reference=reference, others=others)
+            return cls(
+                design=design,
+                references=np.zeros(0, dtype=int),
+                others=np.zeros((n_groups, 0), dtype=int),
+            )
+        references = np.argmax(latent_params, axis=1)
+        permitted = np.flatnonzero(design.class_mask)
+        others = np.array([permitted[permitted != reference] for reference in references])
+        return cls(design=design, references=references, others=others.reshape(n_groups, -1))
 
     @classmethod
     def from_probabilities(
@@ -83,7 +93,7 @@ class FreeParameterization:
         design : Design
             Compiled design; its latent distribution must be saturated.
         item_class_probs : ndarray, shape (n_items, n_classes)
-        class_probs : ndarray, shape (n_classes,)
+        class_probs : ndarray, shape (n_classes,) or (n_groups, n_classes)
 
         Returns
         -------
@@ -97,7 +107,7 @@ class FreeParameterization:
         )
         delta = np.einsum("jpl,jl->jp", design.M_pinv, eta)
         with np.errstate(divide="ignore"):
-            log_class_probs = np.log(np.asarray(class_probs, dtype=float))
+            log_class_probs = np.log(np.atleast_2d(np.asarray(class_probs, dtype=float)))
         parameterization = cls.from_estimates(design, log_class_probs)
         return parameterization, parameterization.pack(delta, log_class_probs)
 
@@ -120,20 +130,26 @@ class FreeParameterization:
     @property
     def n_params(self) -> int:
         """Length of the free-parameter vector."""
-        return self.n_item_params + self.design.n_latent_params
+        return self.n_item_params + self.design.n_groups * self.design.n_latent_params
 
     def pack(self, delta: np.ndarray, latent_params: np.ndarray) -> np.ndarray:
         """Return the free-parameter vector of padded item and latent parameters.
 
-        Saturated log proportions below ``log(MIN_CLASS_PROBABILITY)`` are raised to it, so
-        that classes estimated empty keep a finite log-odds.
+        ``latent_params`` has one row per group. Saturated log proportions below
+        ``log(MIN_CLASS_PROBABILITY)`` are raised to it, so that classes estimated empty keep a
+        finite log-odds.
         """
+        latent_params = np.atleast_2d(latent_params)
         if self.saturated:
             floor = np.log(_core.MIN_CLASS_PROBABILITY)
-            latent = np.maximum(latent_params[self.others], floor) - latent_params[self.reference]
+            rows = np.arange(len(self.references))[:, None]
+            latent = (
+                np.maximum(latent_params[rows, self.others], floor)
+                - latent_params[rows[:, 0], self.references][:, None]
+            )
         else:
-            latent = np.asarray(latent_params)
-        return np.concatenate([np.asarray(delta)[self.free], latent])
+            latent = latent_params
+        return np.concatenate([np.asarray(delta)[self.free], np.ravel(latent)])
 
     def unpack(self, theta: Array, problem: _core.Problem) -> tuple[Array, Array]:
         """Return the padded item parameters and the log class proportions.
@@ -143,18 +159,25 @@ class FreeParameterization:
         Returns
         -------
         delta : Array, shape (n_items, n_params)
-        log_class_probs : Array, shape (n_classes,)
+        log_class_probs : Array, shape (n_classes,), or (n_groups, n_classes) for a
+            multiple-group model
         """
         n_items = self.n_item_params
-        delta = jnp.zeros(self.design.mask.shape).at[self.free].set(theta[:n_items])
+        design = self.design
+        n_groups = design.n_groups
+        delta = jnp.zeros(design.mask.shape).at[self.free].set(theta[:n_items])
+        latent = theta[n_items:].reshape(n_groups, -1)
         if self.saturated:
-            log_odds = jnp.zeros(len(self.design.class_mask)).at[self.others].set(theta[n_items:])
-            log_class_probs = jax.nn.log_softmax(jnp.where(problem.class_mask, log_odds, -jnp.inf))
-        else:
-            log_class_probs = _core.latent_log_probs(
-                self.design.latent_kind, theta[n_items:], problem
+            rows = jnp.arange(n_groups)[:, None]
+            log_odds = (
+                jnp.zeros((n_groups, len(design.class_mask))).at[rows, self.others].set(latent)
             )
-        return delta, log_class_probs
+            log_class_probs = jax.nn.log_softmax(
+                jnp.where(problem.class_mask, log_odds, -jnp.inf), axis=1
+            )
+        else:
+            log_class_probs = _core.group_latent_log_probs(design.latent_kind, latent, problem)
+        return delta, log_class_probs if design.group_names else log_class_probs[0]
 
     def log_likelihood(
         self, theta: Array, problem: _core.Problem, bound: float, *, complete: bool = False
@@ -173,28 +196,36 @@ class FreeParameterization:
         delta, log_class_probs = self.unpack(theta, problem)
         return _core.person_logliks(delta, log_class_probs, problem, bound, complete=complete)
 
-    def frame(self, item_names: tuple[str, ...], theta: np.ndarray) -> pd.DataFrame:
+    def frame(self, theta: np.ndarray) -> pd.DataFrame:
         """Describe the free-parameter vector: columns ``block``, ``item``, ``param``, ``estimate``.
 
         Saturated log-odds are named ``log(<class>/<reference>)`` with the attribute patterns of
-        the two classes, e.g. ``log(101/000)``.
+        the two classes, e.g. ``log(101/000)``. A multiple-group model has a ``group`` column
+        after ``item``: the group of a latent parameter or of an item freed across groups,
+        ``None`` for a shared item.
         """
         item_index, param_index = self.free
         design = self.design
         if self.saturated:
             labels = pattern_labels(design.patterns)
-            latent_names = [f"log({labels[c]}/{labels[self.reference]})" for c in self.others]
+            latent_names = [
+                f"log({labels[c]}/{labels[reference]})"
+                for reference, others in zip(self.references, self.others, strict=True)
+                for c in others
+            ]
         else:
-            latent_names = list(design.latent_param_names)
+            latent_names = list(design.latent_param_names) * design.n_groups
         n_latent = len(latent_names)
-        return pd.DataFrame(
-            {
-                "block": ["item"] * len(item_index) + ["latent"] * n_latent,
-                "item": [item_names[j] for j in item_index] + [None] * n_latent,
-                "param": [
-                    design.param_names[j][p] for j, p in zip(item_index, param_index, strict=True)
-                ]
-                + latent_names,
-                "estimate": np.asarray(theta, dtype=float),
-            }
-        )
+        columns: dict[str, Any] = {
+            "block": ["item"] * len(item_index) + ["latent"] * n_latent,
+            "item": [design.item_rows[j][0] for j in item_index] + [None] * n_latent,
+        }
+        if design.group_names:
+            per_group = n_latent // design.n_groups
+            columns["group"] = [design.item_rows[j][1] for j in item_index] + [
+                name for name in design.group_names for _ in range(per_group)
+            ]
+        columns["param"] = [
+            design.param_names[j][p] for j, p in zip(item_index, param_index, strict=True)
+        ] + latent_names
+        return pd.DataFrame({**columns, "estimate": np.asarray(theta, dtype=float)})
