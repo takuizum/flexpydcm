@@ -97,6 +97,16 @@ class Design:
         Starting values of the latent parameters.
     nodes, log_weights : ndarray, shape (n_points,)
         Quadrature grid of the higher-order ability (a single node for other kinds).
+    item_rows : tuple of (str, str or None)
+        Item name and group of every design row. An item freed across groups has one row per
+        group (a *virtual item* answered only by that group); a shared item has one row with
+        group ``None``.
+    item_source : ndarray of int, shape (J,)
+        Column of the response data behind every design row.
+    item_group : ndarray of int, shape (J,)
+        Group index of every design row, ``-1`` for shared items.
+    group_names : tuple of str
+        Groups of a multiple-group model (empty for a single population).
     """
 
     patterns: np.ndarray
@@ -118,10 +128,19 @@ class Design:
     latent_start: np.ndarray
     nodes: np.ndarray
     log_weights: np.ndarray
+    item_rows: tuple[tuple[str, str | None], ...]
+    item_source: np.ndarray
+    item_group: np.ndarray
+    group_names: tuple[str, ...]
+
+    @property
+    def n_groups(self) -> int:
+        """Number of groups (1 for a single population)."""
+        return max(1, len(self.group_names))
 
     @property
     def n_latent_params(self) -> int:
-        """Number of free parameters of the latent distribution."""
+        """Number of free parameters of the latent distribution of one group."""
         if self.latent_kind == "saturated":
             return int(self.class_mask.sum()) - 1
         return len(self.latent_param_names)
@@ -173,7 +192,21 @@ def structure_columns(alpha: np.ndarray, structure: str) -> np.ndarray:
 
 def compile_design(spec: Model) -> Design:
     """Build the design arrays of a model specification."""
-    Q = spec.q_matrix
+    free = set(spec.free_items)
+    rows: list[tuple[str, str | None]] = []
+    source: list[int] = []
+    item_group: list[int] = []
+    for j, name in enumerate(spec.item_names):
+        if name in free:
+            rows += [(name, group) for group in spec.group_names]
+            source += [j] * len(spec.group_names)
+            item_group += list(range(len(spec.group_names)))
+        else:
+            rows.append((name, None))
+            source.append(j)
+            item_group.append(-1)
+    item_models = [spec.items[j][1] for j in source]
+    Q = spec.q_matrix[source]
     J, K = Q.shape
     patterns = attribute_patterns(K)
     L = patterns.shape[0]
@@ -182,7 +215,7 @@ def compile_design(spec: Model) -> Design:
     reduced: list[np.ndarray] = []
     param_names: list[tuple[str, ...]] = []
     structures: list[str] = []
-    for j, (_, item_model) in enumerate(spec.items):
+    for j, item_model in enumerate(item_models):
         required = np.flatnonzero(Q[j])
         n_required = len(required)
         alpha = patterns[:, required]
@@ -223,7 +256,7 @@ def compile_design(spec: Model) -> Design:
         mask[j, :n_params] = True
         H[j, np.arange(L), group] = 1.0
 
-    links = tuple(item_model.link for _, item_model in spec.items)
+    links = tuple(item_model.link for item_model in item_models)
     return Design(
         patterns=patterns,
         M=M,
@@ -238,6 +271,10 @@ def compile_design(spec: Model) -> Design:
         links=links,
         structures=tuple(structures),
         **_compile_latent(spec, patterns),
+        item_rows=tuple(rows),
+        item_source=np.array(source, dtype=int),
+        item_group=np.array(item_group, dtype=int),
+        group_names=spec.group_names,
     )
 
 

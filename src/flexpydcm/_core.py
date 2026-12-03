@@ -2,7 +2,8 @@ r"""Estimation kernels (Core layer): pure functions of arrays, jit-compiled by t
 
 Notation: N persons, J items, L latent classes, K attributes, P (padded) parameters per item,
 G (padded) groups per item. ``X`` holds the responses with missing entries set to 0 and ``W``
-flags the observed entries.
+flags the observed entries. ``problem.group`` gives the population of every person in a
+multiple-group model; the latent distribution then has one row per population.
 """
 
 from __future__ import annotations
@@ -59,6 +60,7 @@ class Problem(NamedTuple):
     latent_design: Array
     nodes: Array
     log_weights: Array
+    group: Array
 
 
 class EMOutput(NamedTuple):
@@ -136,6 +138,18 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
         unnormalised = logsumexp(log_joint + problem.log_weights[:, None], axis=0)
     unnormalised = jnp.where(problem.class_mask, unnormalised, -jnp.inf)
     return unnormalised - logsumexp(unnormalised)
+
+
+def person_log_priors(log_class_probs: Array, group: Array) -> Array:
+    """Log class proportions of every person: rows of a (n_groups, L) array, or (L,) as is."""
+    if log_class_probs.ndim == 2:
+        return log_class_probs[group]
+    return log_class_probs
+
+
+def group_latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
+    """:func:`latent_log_probs` of every group, shape (n_groups, L), from (n_groups, ...)."""
+    return jax.vmap(lambda values: latent_log_probs(kind, values, problem))(params)
 
 
 def class_posterior(
@@ -219,7 +233,12 @@ def person_logliks(
     """
     P = item_probabilities(delta, problem.M, problem.link_id, bound)
     joint = _joint_log_probs(
-        jnp.log(P), jnp.log1p(-P), log_class_probs, problem.X, problem.W, complete=complete
+        jnp.log(P),
+        jnp.log1p(-P),
+        person_log_priors(log_class_probs, problem.group),
+        problem.X,
+        problem.W,
+        complete=complete,
     )
     return logsumexp(joint, axis=1)
 
@@ -253,10 +272,18 @@ def marginal_loglik(
     *,
     complete: bool = False,
 ) -> Array:
-    """Marginal log-likelihood of the item parameters and class proportions."""
+    """Marginal log-likelihood of the item parameters and class proportions.
+
+    ``log_class_probs`` has shape (L,), or (n_groups, L) in a multiple-group model.
+    """
     P = item_probabilities(delta, problem.M, problem.link_id, bound)
     return class_posterior(
-        jnp.log(P), jnp.log1p(-P), log_class_probs, problem.X, problem.W, complete=complete
+        jnp.log(P),
+        jnp.log1p(-P),
+        person_log_priors(log_class_probs, problem.group),
+        problem.X,
+        problem.W,
+        complete=complete,
     )[1]
 
 
@@ -397,7 +424,7 @@ def em(
     latent_kind: str,
     complete: bool = False,
 ) -> EMOutput:
-    """Marginal maximum likelihood by EM.
+    r"""Marginal maximum likelihood by EM.
 
     The item M-step is closed form for saturated, conjunctive and disjunctive items and
     ``n_newton`` Newton steps for additive items. The latent M-step is closed form for the
@@ -405,14 +432,26 @@ def em(
     :func:`latent_log_probs`). ``complete`` selects the faster E-step for data without
     missing responses (see :func:`class_posterior`). ``n_newton``, ``latent_kind`` and
     ``complete`` must be static under ``jax.jit``.
+
+    ``latent_params0`` has one row per group (a single row for one population). Each group's
+    latent M-step uses the mean posterior of its persons,
+    :math:`\bar r^{(g)}_c = N_g^{-1}\sum_{i: g(i) = g} r_{ic}`; the returned
+    ``log_class_probs`` has shape (n_groups, L).
     """
     X, W = problem.X, problem.W
+    membership = jax.nn.one_hot(problem.group, latent_params0.shape[0], dtype=X.dtype)
+    group_sizes = membership.sum(axis=0)
 
     def e_step(delta: Array, latent_params: Array) -> tuple[Array, Array, Array, Array]:
         P = item_probabilities(delta, problem.M, problem.link_id, bound)
-        log_class_probs = latent_log_probs(latent_kind, latent_params, problem)
+        log_class_probs = group_latent_log_probs(latent_kind, latent_params, problem)
         posterior, loglik = class_posterior(
-            jnp.log(P), jnp.log1p(-P), log_class_probs, X, W, complete=complete
+            jnp.log(P),
+            jnp.log1p(-P),
+            log_class_probs[problem.group],
+            X,
+            W,
+            complete=complete,
         )
         return P, log_class_probs, posterior, loglik
 
@@ -421,11 +460,12 @@ def em(
         P, log_class_probs, posterior, _ = e_step(delta, latent_params)
         R, N = expected_counts(posterior, X, W, complete=complete)
         delta_new = _m_step_items(delta, R, N, problem, bound, n_newton)
-        latent_params_new = _m_step_latent(
-            latent_kind, latent_params, posterior.mean(axis=0), problem, n_newton
-        )
+        group_means = (membership.T @ posterior) / group_sizes[:, None]
+        latent_params_new = jax.vmap(
+            lambda params, means: _m_step_latent(latent_kind, params, means, problem, n_newton)
+        )(latent_params, group_means)
         P_new = item_probabilities(delta_new, problem.M, problem.link_id, bound)
-        log_class_probs_new = latent_log_probs(latent_kind, latent_params_new, problem)
+        log_class_probs_new = group_latent_log_probs(latent_kind, latent_params_new, problem)
         change = jnp.maximum(
             jnp.max(jnp.abs(P_new - P)),
             jnp.max(jnp.abs(jnp.exp(log_class_probs_new) - jnp.exp(log_class_probs))),

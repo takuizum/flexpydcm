@@ -73,6 +73,18 @@ fit(spec.with_latent(LogLinear(max_order=2)), df)  # 対数線形（2次の交�
 fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
 ```
 
+多母集団（群ごとに属性の分布を推定。項目パラメタは既定で群の間で共通）:
+
+```python
+from flexpydcm import Saturated
+
+grouped = spec.with_groups(grade4=Saturated(), grade5=Saturated())
+res = fit(grouped, df, group=df_group)  # df_group: 受検者ごとの群ラベル
+res.classes  # DataFrame: group, pattern, proportion
+fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=df_group)  # q3, q7 は群ごとに推定
+res.score(df, group=df_group)
+```
+
 ## 現在の機能
 
 - 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`
@@ -83,6 +95,8 @@ fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
 - 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed）。
   `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可
   - `VB` は `Saturated`（属性階層つきも可）のみ
+- 多母集団: `Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ
+  （George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ
 - 欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成
 - 適合度: `FitResult.m2()` による M2・RMSEA2・SRMSR（Maydeu-Olivares & Joe, 2005; Hansen et al., 2016）、
   `item_fit()` / `item_pair_fit()` による項目適合度（Chen, de la Torre & Zhang, 2013）
@@ -110,6 +124,9 @@ fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
 - `benchmarks/compare_item_model_tests.py`: 項目ごとの Wald 検定が R の GDINA
   `modelcomp(method = "Wald", Wald.args = list(SE.type = 3))` と GDINA の推定値で評価して一致し、
   尤度比検定が GDINA で縮約モデルを推定し直した逸脱度の差と一致する（`tests/test_item_model_tests.py`）
+- `benchmarks/compare_multigroup.py`: 2 群の DINA・G-DINA で、全項目共通・2 項目群別・全項目群別の推定が
+  R の CDM `gdina(group =, invariance =)`（全項目共通は GDINA `GDINA(group =)` とも）と対数尤度・パラメタ数・
+  項目確率・群ごとのクラス割合で一致する（`tests/test_multigroup.py`）
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
 

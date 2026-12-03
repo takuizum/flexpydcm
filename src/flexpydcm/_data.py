@@ -8,10 +8,11 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from flexpydcm._design import Design
 from flexpydcm.errors import SpecificationError
 from flexpydcm.model import Model
 
-__all__ = ["prepare_responses"]
+__all__ = ["expand_responses", "prepare_groups", "prepare_responses"]
 
 
 def prepare_responses(
@@ -65,3 +66,72 @@ def prepare_responses(
     if not np.isin(responses, (0.0, 1.0)).all():
         raise SpecificationError("Responses must be 0, 1 or NaN.")
     return responses, observed.astype(float), frame.index
+
+
+def prepare_groups(spec: Model, group: Any, n_persons: int) -> np.ndarray:
+    """Return the group index of every person.
+
+    Parameters
+    ----------
+    spec : Model
+        Model specification.
+    group : array-like of shape (n_persons,) or None
+        Group label of every person, one of ``spec.group_names`` (compared as strings);
+        required for a multiple-group model and not allowed otherwise.
+    n_persons : int
+        Number of persons in the data.
+
+    Returns
+    -------
+    ndarray of int, shape (n_persons,)
+        Indices into ``spec.group_names`` (all 0 for a single population).
+
+    Raises
+    ------
+    SpecificationError
+        If ``group`` is missing or given when it should not be, has the wrong length, contains
+        an unknown label, or a group has no persons.
+    """
+    names = spec.group_names
+    if not names:
+        if group is not None:
+            raise SpecificationError(
+                "group is given, but the model has no groups; use with_groups()."
+            )
+        return np.zeros(n_persons, dtype=int)
+    if group is None:
+        raise SpecificationError(
+            f"The model has groups ({', '.join(names)}); give every person's group with group=."
+        )
+    labels = np.asarray(group, dtype=object).astype(str)
+    if labels.shape != (n_persons,):
+        raise SpecificationError(
+            f"group has shape {labels.shape}, but the data have {n_persons} persons."
+        )
+    unknown = sorted(set(labels) - set(names))
+    if unknown:
+        raise SpecificationError(
+            f"Unknown groups: {', '.join(unknown)}; the model has {', '.join(names)}."
+        )
+    index = np.array([names.index(label) for label in labels], dtype=int)
+    empty = [name for g, name in enumerate(names) if not (index == g).any()]
+    if empty:
+        raise SpecificationError(f"No persons in group {', '.join(empty)}.")
+    return index
+
+
+def expand_responses(
+    design: Design, responses: np.ndarray, observed: np.ndarray, group_index: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Map responses in model item order to the design rows.
+
+    A virtual item of a group (an item freed across groups) is observed only for the persons
+    of that group.
+
+    Returns
+    -------
+    responses, observed : ndarray, shape (n_persons, n_design_rows)
+    """
+    source = design.item_source
+    belongs = (design.item_group < 0) | (design.item_group == group_index[:, None])
+    return responses[:, source], observed[:, source] * belongs

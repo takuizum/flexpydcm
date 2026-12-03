@@ -66,6 +66,11 @@ def simulate(
     -------
     SimulatedData
     """
+    if spec.groups is not None:
+        raise SpecificationError(
+            "simulate() does not support multiple-group models; simulate each group and "
+            "concatenate."
+        )
     guessing = np.asarray(guessing, dtype=float)
     slip = np.asarray(slip, dtype=float)
     if (guessing <= 0).any() or (slip <= 0).any() or (guessing >= 1 - slip).any():
@@ -97,7 +102,7 @@ def simulate(
         attributes=pd.DataFrame(
             design.patterns[classes].astype(int), columns=list(spec.attribute_names)
         ),
-        parameters=parameter_frame(spec, design, {"value": delta}),
+        parameters=parameter_frame(design, {"value": delta}),
         item_class_probs=probs,
         class_probs=proportions,
     )
