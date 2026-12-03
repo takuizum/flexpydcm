@@ -27,6 +27,7 @@ __all__ = [
     "item_probabilities",
     "latent_log_probs",
     "marginal_loglik",
+    "person_logliks",
 ]
 
 N_LINE_SEARCH_STEPS = 12
@@ -169,12 +170,57 @@ def class_posterior(
     log_normaliser : Array, scalar
         The marginal log-likelihood when the inputs are exact log probabilities.
     """
-    if complete:
-        joint = log_1mp.sum(axis=0) + X @ (log_p - log_1mp) + log_class_probs
-    else:
-        joint = (W * X) @ log_p + (W * (1 - X)) @ log_1mp + log_class_probs
+    joint = _joint_log_probs(log_p, log_1mp, log_class_probs, X, W, complete=complete)
     normaliser = logsumexp(joint, axis=1, keepdims=True)
     return jnp.exp(joint - normaliser), normaliser.sum()
+
+
+def _joint_log_probs(
+    log_p: Array,
+    log_1mp: Array,
+    log_class_probs: Array,
+    X: Array,
+    W: Array,
+    *,
+    complete: bool,
+) -> Array:
+    r"""Joint log probabilities of persons and classes, shape (N, L).
+
+    .. math::
+
+        \log \pi_c + \sum_j w_{ij}\bigl[x_{ij}\log P_{jc} + (1 - x_{ij})\log(1 - P_{jc})\bigr]
+
+    With ``complete`` (no missing response, static) one contraction with the contrasts is used,
+    see :func:`class_posterior`.
+    """
+    if complete:
+        return log_1mp.sum(axis=0) + X @ (log_p - log_1mp) + log_class_probs
+    return (W * X) @ log_p + (W * (1 - X)) @ log_1mp + log_class_probs
+
+
+def person_logliks(
+    delta: Array,
+    log_class_probs: Array,
+    problem: Problem,
+    bound: float | Array,
+    *,
+    complete: bool = False,
+) -> Array:
+    r"""Marginal log-likelihood of each person, shape (N,).
+
+    .. math::
+
+        \log L_i = \log \sum_c \pi_c \prod_j P_{jc}^{w_{ij} x_{ij}}
+        (1 - P_{jc})^{w_{ij}(1 - x_{ij})}
+
+    Their sum is :func:`marginal_loglik`; their gradients are the per-person scores used by
+    outer-product-of-gradients standard errors and limited-information fit statistics.
+    """
+    P = item_probabilities(delta, problem.M, problem.link_id, bound)
+    joint = _joint_log_probs(
+        jnp.log(P), jnp.log1p(-P), log_class_probs, problem.X, problem.W, complete=complete
+    )
+    return logsumexp(joint, axis=1)
 
 
 def marginal_loglik(

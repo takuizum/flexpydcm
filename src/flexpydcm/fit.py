@@ -14,6 +14,7 @@ import pandas as pd
 from flexpydcm import _core
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import Design, compile_design, starting_delta
+from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
 from flexpydcm.errors import ConvergenceWarning, SpecificationError
 from flexpydcm.latent import Saturated
@@ -77,7 +78,8 @@ def fit(
     se : {"hessian"} or None
         Standard-error method for :class:`EM`, or ``None`` to skip. ``"hessian"`` inverts the
         observed information of the item and latent parameters, obtained by automatic
-        differentiation of the marginal log-likelihood. Ignored for :class:`VB`, which reports
+        differentiation of the marginal log-likelihood; its inverse is kept as
+        :attr:`FitResult.vcov`. Ignored for :class:`VB`, which reports
         posterior standard deviations.
 
     Returns
@@ -171,12 +173,10 @@ def _fit_em(
     latent_params = np.asarray(out.latent_params)
     log_class_probs = np.asarray(out.log_class_probs)
     item_class_probs = np.asarray(out.item_class_probs)
-    delta_se = np.full(delta.shape, np.nan)
-    latent_se = np.full(len(design.latent_param_names), np.nan)
-    if se is not None:
-        delta_se, latent_se = _hessian_standard_errors(
-            design, problem, delta, latent_params, method
-        )
+    parameterization = FreeParameterization.from_estimates(design, latent_params)
+    theta = parameterization.pack(delta, latent_params)
+    vcov = None if se is None else _hessian_covariance(parameterization, problem, theta, method)
+    delta_se, latent_se = _standard_errors(parameterization, vcov)
     if design.latent_kind == "saturated":
         latent = pd.DataFrame({"param": [], "estimate": [], "se": []}).astype(
             {"param": str, "estimate": float, "se": float}
@@ -196,59 +196,62 @@ def _fit_em(
         parameters=parameter_frame(spec, design, {"estimate": delta, "se": delta_se}),
         latent=latent,
         loglik=float(out.loglik),
+        vcov=vcov,
+        se_method=se,
+        free_parameters=parameterization.frame(spec.item_names, theta),
         _design=design,
+        _parameterization=parameterization,
+        _delta=delta,
+        _latent_params=latent_params,
+        _method=method,
         _expected_logs=(np.log(item_class_probs), np.log1p(-item_class_probs), log_class_probs),
     )
 
 
-def _hessian_standard_errors(
-    design: Design,
+def _hessian_covariance(
+    parameterization: FreeParameterization,
     problem: _core.Problem,
-    delta: np.ndarray,
-    latent_params: np.ndarray,
+    theta: np.ndarray,
     method: EM,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return standard errors of the item and latent parameters from the observed information.
+) -> np.ndarray:
+    r"""Return the covariance of the free parameters from the observed information.
 
-    The information is the Hessian of the negative marginal log-likelihood with respect to the
-    free item parameters and the latent parameters (for the saturated distribution: the
-    log-odds of the permitted classes against the largest class, which are not reported).
-    Parameters at a probability bound carry no information and get unreliable (possibly NaN)
-    standard errors.
+    .. math::
+
+        \widehat{\mathrm{Cov}}(\hat\theta) = \bigl[-\nabla^2_\theta \ell(\hat\theta)\bigr]^{+}
+
+    with the Hessian by automatic differentiation and the Moore-Penrose inverse, for the free
+    parameters :math:`\theta` of :class:`~flexpydcm._params.FreeParameterization`. Parameters
+    at a probability bound carry no information and get unreliable (possibly NaN) variances.
     """
-    free = np.nonzero(design.mask)
-    n_free = len(free[0])
     complete = _is_complete(problem)
-    saturated = design.latent_kind == "saturated"
-    n_classes = len(design.class_mask)
-    if saturated:
-        reference = int(np.argmax(latent_params))
-        others = np.array(
-            [c for c in np.flatnonzero(design.class_mask) if c != reference], dtype=int
+
+    def negative_loglik(values: jax.Array) -> jax.Array:
+        return -parameterization.log_likelihood(
+            values, problem, method.probability_bound, complete=complete
         )
-        floor = np.log(_core.MIN_CLASS_PROBABILITY)
-        latent_estimate = np.maximum(latent_params[others], floor) - latent_params[reference]
+
+    information = np.asarray(jax.hessian(negative_loglik)(jnp.asarray(theta)))
+    return np.linalg.pinv(information, hermitian=True)
+
+
+def _standard_errors(
+    parameterization: FreeParameterization, vcov: np.ndarray | None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Split the square roots of the variances into padded item and latent arrays.
+
+    Non-positive variances give NaN. The saturated log-odds are not reported (empty array).
+    """
+    design = parameterization.design
+    n_items = parameterization.n_item_params
+    if vcov is None:
+        se_values = np.full(parameterization.n_params, np.nan)
     else:
-        latent_estimate = latent_params
-    estimate = jnp.concatenate([jnp.asarray(delta[free]), jnp.asarray(latent_estimate)])
-
-    def negative_loglik(theta: jax.Array) -> jax.Array:
-        item_params = jnp.zeros(design.mask.shape).at[free].set(theta[:n_free])
-        if saturated:
-            log_odds = jnp.zeros(n_classes).at[others].set(theta[n_free:])
-            log_class_probs = jax.nn.log_softmax(jnp.where(problem.class_mask, log_odds, -jnp.inf))
-        else:
-            log_class_probs = _core.latent_log_probs(design.latent_kind, theta[n_free:], problem)
-        return -_core.marginal_loglik(
-            item_params, log_class_probs, problem, method.probability_bound, complete=complete
-        )
-
-    information = np.asarray(jax.hessian(negative_loglik)(estimate))
-    variance = np.diag(np.linalg.pinv(information, hermitian=True))
-    se_values = np.sqrt(np.where(variance > 0, variance, np.nan))
+        variance = np.diag(vcov)
+        se_values = np.sqrt(np.where(variance > 0, variance, np.nan))
     delta_se = np.full(design.mask.shape, np.nan)
-    delta_se[free] = se_values[:n_free]
-    latent_se = np.full(0, np.nan) if saturated else se_values[n_free:]
+    delta_se[parameterization.free] = se_values[:n_items]
+    latent_se = np.full(0, np.nan) if parameterization.saturated else se_values[n_items:]
     return delta_se, latent_se
 
 
