@@ -3,29 +3,35 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, get_args
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 from flexpydcm import _core
 from flexpydcm._classification import ClassificationAccuracy, classification_statistics
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import Design, pattern_labels
 from flexpydcm._itemfit import ItemFitTables, item_fit_tables
-from flexpydcm._padjust import PAdjust, check_p_adjust
+from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
 from flexpydcm.errors import SpecificationError
+from flexpydcm.items import ACDM, DINA, DINO, LLM, RRUM, ItemModel
 from flexpydcm.method import EM
 from flexpydcm.model import Model
 
-__all__ = ["ClassificationAccuracy", "FitResult", "ScoreMethod", "VBFitResult"]
+__all__ = ["ClassificationAccuracy", "FitResult", "ScoreMethod", "VBFitResult", "lr_test"]
 
 ScoreMethod = Literal["EAP", "MAP", "MLE"]
+ItemModelTest = Literal["wald", "lr"]
+
+REDUCED_MODELS: tuple[ItemModel, ...] = (DINA(), DINO(), ACDM(), LLM(), RRUM())
+"""Reduced models tested by :meth:`FitResult.item_model_tests` by default."""
 
 _class_posterior = jax.jit(_core.class_posterior)
 
@@ -484,6 +490,159 @@ class FitResult(_BaseResult):
             }
         )
 
+    def item_model_tests(
+        self,
+        data: Any | None = None,
+        *,
+        test: ItemModelTest = "wald",
+        items: Sequence[str] | None = None,
+        models: Sequence[ItemModel] = REDUCED_MODELS,
+        p_adjust: PAdjust = "holm",
+        item_names: Sequence[str] | None = None,
+    ) -> pd.DataFrame:
+        r"""Test whether reduced models can replace the saturated G-DINA model item by item.
+
+        For every item fitted with :class:`~flexpydcm.GDINA` that requires at least two
+        attributes, and every reduced model (DINA, DINO, ACDM, LLM, RRUM by default):
+
+        - ``test="wald"``: with the success probabilities :math:`p_j` of the item's
+          :math:`2^{K_j^*}` reduced patterns, the reduced model with link :math:`h` and design
+          matrix :math:`D` holds when :math:`R\,h(p_j) = 0` for rows :math:`R` spanning the
+          orthogonal complement of the columns of :math:`D`, and
+
+          .. math::
+
+              W_j = h(\hat p_j)^\top R^\top \bigl(R J \hat V_{\delta_j} J^\top R^\top\bigr)^{+}
+              R\,h(\hat p_j) \sim \chi^2_{2^{K_j^*} - \operatorname{rank} D}
+
+          with the delta-method Jacobian :math:`J = \partial h(p_j) / \partial \delta_j`
+          (de la Torre & Lee, 2013; Ma, Iaconangelo & de la Torre, 2016). The covariance
+          :math:`\hat V_{\delta_j}` is the item's block of :attr:`vcov`; R GDINA's
+          ``modelcomp()`` uses the outer product of gradients by default, as ``se="opg"``.
+        - ``test="lr"``: the model is fitted again with only item :math:`j` replaced by the
+          reduced model, and :math:`LR_j = 2(\ell - \ell_{j}) \sim \chi^2_{df}` with
+          :math:`df` the difference in the number of item parameters (Sorrel, Abad, Olea, de
+          la Torre & Barrada, 2017). The latent distribution, the hierarchy and the
+          estimation settings stay those of this fit.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items), optional
+            The responses the model was fitted to; needed for ``test="lr"`` only.
+        test : {"wald", "lr"}
+            Wald tests (from :attr:`vcov`) or likelihood ratio tests (by refitting).
+        items : sequence of str, optional
+            Items to test (default: every G-DINA item with at least two attributes).
+        models : sequence of ItemModel
+            Reduced models; any item model other than :class:`~flexpydcm.GDINA`.
+        p_adjust : {"holm", "BH", "none"}
+            Adjustment of the p-values for multiple tests, over all rows (as R GDINA).
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+
+        Returns
+        -------
+        DataFrame
+            One row per item and model: ``item``, ``model``, ``x2``, ``df``, ``p``, ``adj_p``.
+
+        Raises
+        ------
+        SpecificationError
+            If no item can be tested, a requested item is not a G-DINA item with at least two
+            attributes, a model is not a reduced model, ``test="wald"`` without :attr:`vcov`
+            or ``test="lr"`` without ``data``.
+        """
+        check_x64()
+        check_p_adjust(p_adjust)
+        if test not in get_args(ItemModelTest):
+            raise SpecificationError(f"Unknown test={test!r}; use 'wald' or 'lr'.")
+        models = list(models)
+        for model in models:
+            if not isinstance(model, ItemModel) or model.structure == "saturated":
+                raise SpecificationError(
+                    f"models must be reduced item models such as DINA(), got {model!r}."
+                )
+        design = self._design
+        names = self.spec.item_names
+        testable = [
+            j
+            for j in range(len(names))
+            if design.structures[j] == "saturated" and design.n_required[j] > 1
+        ]
+        if items is None:
+            selected = testable
+        else:
+            unknown = [name for name in items if name not in names]
+            if unknown:
+                raise SpecificationError(f"Unknown items: {', '.join(map(str, unknown))}.")
+            selected = [names.index(name) for name in items]
+            wrong = [names[j] for j in selected if j not in testable]
+            if wrong:
+                raise SpecificationError(
+                    "Only GDINA items with at least two attributes can be tested; not "
+                    f"{', '.join(wrong)}."
+                )
+        if not selected:
+            raise SpecificationError("No GDINA item with at least two attributes to test.")
+
+        if test == "wald":
+            rows = self._wald_rows(selected, models)
+        else:
+            if data is None:
+                raise SpecificationError("test='lr' fits the model again and needs data.")
+            rows = self._lr_rows(selected, models, data, item_names)
+        table = pd.DataFrame(rows, columns=["item", "model", "x2", "df", "p"])
+        table["adj_p"] = adjust_p(table["p"].to_numpy(dtype=float), p_adjust)
+        return table
+
+    def _wald_rows(self, selected: list[int], models: list[ItemModel]) -> list[tuple[Any, ...]]:
+        from flexpydcm._wald import item_wald_tests
+
+        if self.vcov is None:
+            raise SpecificationError(
+                "Wald tests need the covariance of the estimates; fit with se='opg' (as R "
+                "GDINA) or another se."
+            )
+        item_index, param_index = self._parameterization.free
+        rows = []
+        for j in selected:
+            position = np.flatnonzero(item_index == j)
+            delta = self._delta[j, param_index[position]]
+            vcov = self.vcov[np.ix_(position, position)]
+            results = item_wald_tests(self._design, j, delta, vcov, models)
+            for model, (x2, df, p) in zip(models, results, strict=True):
+                rows.append((self.spec.item_names[j], type(model).__name__, x2, df, p))
+        return rows
+
+    def _lr_rows(
+        self,
+        selected: list[int],
+        models: list[ItemModel],
+        data: Any,
+        item_names: Sequence[str] | None,
+    ) -> list[tuple[Any, ...]]:
+        from flexpydcm.fit import fit
+
+        rows = []
+        for j in selected:
+            name = self.spec.item_names[j]
+            for model in models:
+                items = tuple(
+                    (other, model if other == name else item_model)
+                    for other, item_model in self.spec.items
+                )
+                reduced = fit(
+                    replace(self.spec, items=items),
+                    data,
+                    item_names=item_names,
+                    method=self._method,
+                    se=None,
+                )
+                x2 = 2 * (self.loglik - reduced.loglik)
+                df = len(self.parameters) - len(reduced.parameters)
+                rows.append((name, type(model).__name__, x2, df, float(stats.chi2.sf(x2, df))))
+        return rows
+
     def summary(self) -> str:
         """Return a short text summary of the fit."""
         return "\n".join(
@@ -587,4 +746,66 @@ def parameter_frame(spec: Model, design: Design, columns: dict[str, np.ndarray])
             ],
             **{name: values[item_index, param_index] for name, values in columns.items()},
         }
+    )
+
+
+def lr_test(restricted: FitResult, full: FitResult) -> pd.DataFrame:
+    r"""Likelihood ratio test of two nested models fitted to the same data.
+
+    .. math::
+
+        X^2 = 2(\ell_{\text{full}} - \ell_{\text{restricted}}) \sim \chi^2_{q_{\text{full}} -
+        q_{\text{restricted}}}
+
+    with :math:`q` the numbers of free parameters (Wilks, 1938). Whether the models are nested
+    is not checked: ``restricted`` must be a special case of ``full``. When the restriction puts
+    parameters on the boundary of the parameter space (for example class proportions of zero)
+    the :math:`\chi^2` distribution does not hold.
+
+    Parameters
+    ----------
+    restricted : FitResult
+        The model with fewer parameters.
+    full : FitResult
+        The model with more parameters.
+
+    Returns
+    -------
+    DataFrame
+        Index ``restricted`` and ``full``; columns ``loglik``, ``n_params``, ``aic``, ``bic``,
+        and ``x2``, ``df``, ``p`` in the ``full`` row (NaN in the ``restricted`` row).
+
+    Raises
+    ------
+    SpecificationError
+        If the results are not :class:`FitResult`, differ in persons or items, or
+        ``restricted`` does not have fewer parameters than ``full``.
+    """
+    if not isinstance(restricted, FitResult) or not isinstance(full, FitResult):
+        raise SpecificationError("lr_test compares two FitResult objects (EM fits).")
+    if restricted.n_persons != full.n_persons:
+        raise SpecificationError(
+            f"The fits have {restricted.n_persons} and {full.n_persons} persons; "
+            "they must be fitted to the same data."
+        )
+    if restricted.spec.item_names != full.spec.item_names:
+        raise SpecificationError("The fits must have the same items in the same order.")
+    df = full.n_params - restricted.n_params
+    if df <= 0:
+        raise SpecificationError(
+            f"restricted has {restricted.n_params} parameters and full {full.n_params}; "
+            "restricted must have fewer."
+        )
+    x2 = 2 * (full.loglik - restricted.loglik)
+    return pd.DataFrame(
+        {
+            "loglik": [restricted.loglik, full.loglik],
+            "n_params": [restricted.n_params, full.n_params],
+            "aic": [restricted.aic, full.aic],
+            "bic": [restricted.bic, full.bic],
+            "x2": [np.nan, x2],
+            "df": [np.nan, df],
+            "p": [np.nan, float(stats.chi2.sf(x2, df))],
+        },
+        index=["restricted", "full"],
     )

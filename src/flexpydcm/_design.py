@@ -134,6 +134,43 @@ class Design:
         return labels, classes
 
 
+def _subsets(n_required: int) -> list[tuple[int, ...]]:
+    """All subsets of the required attributes, by size then lexicographically."""
+    return [
+        subset
+        for size in range(n_required + 1)
+        for subset in itertools.combinations(range(n_required), size)
+    ]
+
+
+def structure_columns(alpha: np.ndarray, structure: str) -> np.ndarray:
+    r"""Return the design matrix of an item structure.
+
+    Parameters
+    ----------
+    alpha : ndarray, shape (n_rows, K*)
+        Patterns of the required attributes.
+    structure : {"saturated", "conjunctive", "disjunctive", "additive"}
+
+    Returns
+    -------
+    ndarray, shape (n_rows, n_params)
+        Columns :math:`\prod_{k \in S}\alpha_k` for all subsets S (saturated), :math:`1,
+        \prod_k\alpha_k` (conjunctive), :math:`1, 1 - \prod_k(1 - \alpha_k)` (disjunctive) or
+        :math:`1, \alpha_1, \dots, \alpha_{K^*}` (additive).
+    """
+    n_rows, n_required = alpha.shape
+    if structure == "saturated":
+        return np.stack(
+            [alpha[:, list(subset)].prod(axis=1) for subset in _subsets(n_required)], axis=1
+        )
+    if structure == "conjunctive":
+        return np.stack([np.ones(n_rows), alpha.prod(axis=1)], axis=1)
+    if structure == "disjunctive":
+        return np.stack([np.ones(n_rows), 1 - (1 - alpha).prod(axis=1)], axis=1)
+    return np.column_stack([np.ones(n_rows), alpha])
+
+
 def compile_design(spec: Model) -> Design:
     """Build the design arrays of a model specification."""
     Q = spec.q_matrix
@@ -153,25 +190,18 @@ def compile_design(spec: Model) -> Design:
         reduced_index = (alpha @ (2 ** np.arange(n_required - 1, -1, -1))).astype(int)
         # With a single required attribute every structure is the same two-group model.
         structure = item_model.structure if n_required > 1 else "saturated"
+        design = structure_columns(alpha, structure)
         if structure == "saturated":
-            subsets = [
-                subset
-                for size in range(n_required + 1)
-                for subset in itertools.combinations(range(n_required), size)
-            ]
-            design = np.stack([alpha[:, list(subset)].prod(axis=1) for subset in subsets], axis=1)
+            subsets = _subsets(n_required)
             labels = ["intercept"] + [":".join(names[i] for i in s) for s in subsets[1:]]
             group = reduced_index
         elif structure == "conjunctive":
-            design = np.stack([np.ones(L), alpha.prod(axis=1)], axis=1)
             labels = ["intercept", ":".join(names)]
             group = design[:, 1].astype(int)
         elif structure == "disjunctive":
-            design = np.stack([np.ones(L), 1 - (1 - alpha).prod(axis=1)], axis=1)
             labels = ["intercept", "|".join(names)]
             group = design[:, 1].astype(int)
         else:  # additive
-            design = np.column_stack([np.ones(L), alpha])
             labels = ["intercept", *names]
             group = reduced_index
         columns.append(design)
