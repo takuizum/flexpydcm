@@ -1,50 +1,57 @@
 # flexpydcm
 
+English | [日本語](https://github.com/takuizum/flexpydcm/blob/main/README.ja.md)
+
 [![PyPI](https://img.shields.io/pypi/v/flexpydcm)](https://pypi.org/project/flexpydcm/)
 [![Python](https://img.shields.io/pypi/pyversions/flexpydcm)](https://pypi.org/project/flexpydcm/)
 [![CI](https://github.com/takuizum/flexpydcm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/takuizum/flexpydcm/actions/workflows/ci.yml)
 [![License](https://img.shields.io/pypi/l/flexpydcm)](https://github.com/takuizum/flexpydcm/blob/main/LICENSE)
 
-Python + JAX による診断分類モデル（DCM / 認知診断モデル, CDM）のライブラリ。G-DINA 族の項目モデルを
-周辺最尤法（EM）または変分ベイズで推定し、属性の習得状態の推定、適合度、モデル比較、Q 行列の検証、DIF まで
-扱う。
+Diagnostic classification models (DCMs, also called cognitive diagnosis models, CDMs) in Python,
+built on JAX. Item models of the G-DINA family are estimated by marginal maximum likelihood (EM)
+or variational Bayes, with attribute mastery scoring, model fit, model comparison, Q-matrix
+validation and DIF tests.
 
-- **R と数値照合済み**: 各機能は R の GDINA・CDM・variationalDCM と数値で照合している
-  （[R との数値比較](https://github.com/takuizum/flexpydcm#r-との数値比較)）。
-- **自動微分による標準誤差**: 情報行列・スコアは JAX の自動微分で厳密に求める。推定は JAX でコンパイルされ、
-  GPU でも動く。
-- **DataFrame で入出力**: 応答と Q 行列は pandas の DataFrame で渡し、推定値も DataFrame で返る。
+- **Checked numerically against R**: every feature is compared with the R packages GDINA, CDM
+  and variationalDCM (see
+  [comparison with R](https://github.com/takuizum/flexpydcm#comparison-with-r)).
+- **Standard errors from automatic differentiation**: information matrices and scores are exact
+  JAX derivatives. Estimation is compiled with JAX and also runs on GPUs.
+- **DataFrames in and out**: responses and Q-matrices are pandas DataFrames, and so are the
+  estimates.
 
-> 開発中（0.x）。1.0.0 までは公開 API が変わりうる。
+> Under development (0.x). The public API may change before 1.0.0.
 
-## インストール
+## Installation
 
-Python 3.11 以上。
+Python 3.11 or later.
 
 ```bash
-pip install flexpydcm  # または: uv add flexpydcm
+pip install flexpydcm  # or: uv add flexpydcm
 ```
 
-GPU で使う場合は、先に CUDA 版の `jax` を入れる（[JAX のインストールガイド](https://docs.jax.dev/en/latest/installation.html)）。
+To use a GPU, install the CUDA build of `jax` first (see the
+[JAX installation guide](https://docs.jax.dev/en/latest/installation.html)).
 
-## 基本的な使い方
+## Basic usage
 
-データは 1 行 1 受検者・1 列 1 項目の DataFrame（0/1、欠測は NaN）と、行 = 項目・列 = 属性の Q 行列
-（0/1）。以下は同梱の ECPE データ（後述）を使うので、そのまま動く。
+The data are a DataFrame with one row per person and one column per item (0/1, missing as NaN)
+and a Q-matrix with items as rows and attributes as columns (0/1). The example uses the bundled
+ECPE data (see below), so it runs as is.
 
 ```python
 import jax
 
-jax.config.update("jax_enable_x64", True)  # 倍精度が必須（ライブラリ側では設定を変えない）
+jax.config.update("jax_enable_x64", True)  # double precision is required
 
 from flexpydcm import GDINA, Model, fit
 from flexpydcm.datasets import load_ecpe
 
 ecpe = load_ecpe()
-df, q_matrix = ecpe.responses, ecpe.q_matrix  # 2922 人 × 28 項目、28 項目 × 3 属性
+df, q_matrix = ecpe.responses, ecpe.q_matrix  # 2922 persons x 28 items; 28 items x 3 attributes
 
-spec = Model.uniform(GDINA(), q_matrix=q_matrix)  # 全項目に G-DINA モデル
-res = fit(spec, df)  # 周辺最尤法 (EM)
+spec = Model.uniform(GDINA(), q_matrix=q_matrix)  # the G-DINA model for every item
+res = fit(spec, df)  # marginal maximum likelihood (EM)
 res
 ```
 
@@ -58,10 +65,11 @@ Diagnostic classification model, EM (GDINA)
   attribute prevalence: morphosyntactic=0.380, cohesive=0.560, lexical=0.670
 ```
 
-`jax_enable_x64` はユーザーのグローバル設定なので、ライブラリは変更しない。`fit()` の前に一度有効にする
-（無効のままだと `fit()` が `PrecisionError` を出す）。
+`jax_enable_x64` is a global setting, so the library leaves it to you. Enable it once before
+`fit()`; otherwise `fit()` raises `PrecisionError`.
 
-**項目パラメタ**（標準誤差つき）と、属性パターンごとの正答確率:
+**Item parameters** (with standard errors) and the success probability of each attribute
+pattern:
 
 ```python
 res.parameters.head(4).round(3)  # item, param, estimate, se
@@ -82,12 +90,12 @@ res.item_probabilities.query("item == 'E1'").round(3)  # item, pattern, probabil
 3   E1      11        0.941
 ```
 
-**属性の習得状態**は `res.score()` で推定する。`"EAP"`（既定）は属性ごとの習得確率、`"MAP"` / `"MLE"` は
-0/1 の属性パターン:
+**Attribute mastery** is estimated with `res.score()`. `"EAP"` (the default) gives the mastery
+probability of each attribute; `"MAP"` and `"MLE"` give a 0/1 attribute pattern:
 
 ```python
-res.score(df).head(3).round(3)  # 属性ごとの事後習得確率
-res.score(df, method="MAP").value_counts()  # 推定された属性パターンの人数
+res.score(df).head(3).round(3)  # posterior mastery probability of each attribute
+res.score(df, method="MAP").value_counts()  # number of persons per estimated pattern
 ```
 
 ```text
@@ -105,28 +113,29 @@ morphosyntactic  cohesive  lexical
                  0         1            16
 ```
 
-ほかの項目モデルも同じように使える: `GDINA()` を `DINA()`, `DINO()`, `ACDM()`, `LLM()`, `RRUM()` に
-置き換える。項目ごとに変える場合は `Model.from_items({"E1": DINA(), "E2": GDINA(), ...}, q_matrix=...)`。
+The other item models work the same way: replace `GDINA()` with `DINA()`, `DINO()`, `ACDM()`,
+`LLM()` or `RRUM()`. To use different models for different items, use
+`Model.from_items({"E1": DINA(), "E2": GDINA(), ...}, q_matrix=...)`.
 
-## 分析例
+## Examples
 
-同梱のデータセット（どちらも R の CDM・GDINA に収録されているものと同一。ファイルは MIT ライセンスの R パッケージ
-[edmdata](https://github.com/tmsalab/edmdata) から取った）:
+Bundled data sets (identical to the copies in R CDM and GDINA; the files come from the
+MIT-licensed R package [edmdata](https://github.com/tmsalab/edmdata)):
 
-| 関数 | データ | 規模 |
+| Function | Data | Size |
 |---|---|---|
-| `load_ecpe()` | ECPE（英語能力検定）の文法セクション（Templin & Hoffman, 2013）。属性は形態統語規則・結束規則・語彙規則 | 2922 人 × 28 項目、3 属性 |
-| `load_fraction_subtraction()` | Tatsuoka の分数の引き算データ。Q 行列は de la Torre & Douglas (2004) | 536 人 × 20 項目、8 属性 |
+| `load_ecpe()` | Grammar section of the Examination for the Certificate of Proficiency in English (Templin & Hoffman, 2013). Attributes: morphosyntactic, cohesive and lexical rules | 2922 persons x 28 items, 3 attributes |
+| `load_fraction_subtraction()` | Tatsuoka's fraction subtraction data, with the Q-matrix of de la Torre & Douglas (2004) | 536 persons x 20 items, 8 attributes |
 
-### ECPE: モデル比較と適合度
+### ECPE: model comparison and fit
 
-上の G-DINA の推定 `res` を、より制約の強い DINA モデルと比べる:
+Compare the G-DINA fit `res` above with the more restrictive DINA model:
 
 ```python
 from flexpydcm import DINA, lr_test
 
 dina = fit(Model.uniform(DINA(), q_matrix=q_matrix), df)
-lr_test(dina, res).round(3)  # 入れ子のモデルの尤度比検定
+lr_test(dina, res).round(3)  # likelihood ratio test of nested models
 ```
 
 ```text
@@ -135,11 +144,12 @@ restricted -42841.496        63  85808.993  86185.734      NaN   NaN  NaN
 full       -42738.561        81  85639.121  86123.503  205.871  18.0  0.0
 ```
 
-AIC・BIC・尤度比検定のいずれも G-DINA を選ぶ。G-DINA の限定情報適合度と分類の精度:
+AIC, BIC and the likelihood ratio test all prefer G-DINA. Its limited-information fit and
+classification accuracy:
 
 ```python
-res.m2(df).round(3)  # M2, RMSEA2 と 90% 区間, SRMSR
-res.classification_accuracy(df)  # 分類の精度と一貫性
+res.m2(df).round(3)  # M2, RMSEA2 with its 90% interval, SRMSR
+res.classification_accuracy(df)  # classification accuracy and consistency
 ```
 
 ```text
@@ -154,10 +164,11 @@ morphosyntactic  0.898479     0.832105
         lexical  0.916607     0.854394
 ```
 
-M2 は有意だが RMSEA2 = 0.014、SRMSR = 0.032 で、近似的な適合はよい。属性ごとの分類精度は 0.86〜0.92。
+M2 is significant, but RMSEA2 = 0.014 and SRMSR = 0.032 indicate good approximate fit. The
+attribute-level classification accuracy is 0.86 to 0.92.
 
-項目ごとに、G-DINA を縮約モデル（DINA / DINO / ACDM / LLM / RRUM）に置き換えてよいかを Wald 検定で調べる
-（標準誤差は R GDINA の既定と同じスコアの外積）:
+Wald tests of whether G-DINA can be replaced by a reduced model (DINA, DINO, ACDM, LLM or RRUM)
+item by item (with the outer-product-of-scores standard errors, the default of R GDINA):
 
 ```python
 full = fit(spec, df, se="opg")
@@ -174,12 +185,13 @@ tests.head(5).round(3)
 4   E1  RRUM   0.790   1  0.374  1.000
 ```
 
-1 属性だけを測る項目は G-DINA と縮約モデルが同じなので表に現れない。Q 行列の検証（PVAF; de la Torre &
-Chiu, 2016）は、専門家の Q 行列に 2 か所の追加を提案する:
+Items that measure a single attribute are not listed, because G-DINA and the reduced models
+coincide for them. Q-matrix validation (PVAF; de la Torre & Chiu, 2016) suggests two additions
+to the expert Q-matrix:
 
 ```python
 check = res.validate_q_matrix(df)
-check.changed  # 提案する Q 行列で変わった要素
+check.changed  # entries that differ in the suggested Q-matrix
 ```
 
 ```text
@@ -188,10 +200,11 @@ check.changed  # 提案する Q 行列で変わった要素
 1  E13          lexical         0          1
 ```
 
-### 分数の引き算: DINA と高次モデル
+### Fraction subtraction: DINA and a higher-order model
 
-8 属性（256 クラス）の DINA モデル。DINA の項目確率は「必要な属性をすべて習得していない」と「すべて習得している」の
-2 つなので、そこから当て推量（guessing）とうっかりミス（slip）が得られる:
+The DINA model with 8 attributes (256 classes). A DINA item has two success probabilities, for
+persons who lack some required attribute and for persons who master all of them, which give
+the guessing and slip parameters:
 
 ```python
 import pandas as pd
@@ -215,12 +228,13 @@ F3       0.000  0.134
 F4       0.224  0.110
 ```
 
-256 クラスの割合を自由に推定する飽和モデル（255 パラメタ）の代わりに、属性が 1 つの連続的な能力に依存する
-高次モデル（de la Torre & Douglas, 2004）を使う:
+Instead of the saturated model, which estimates the proportions of all 256 classes (255
+parameters), use the higher-order model (de la Torre & Douglas, 2004), in which the attributes
+depend on one continuous ability:
 
 ```python
 ho = fit(spec.with_latent(HigherOrder(slopes="equal")), frac.responses)
-ho.latent  # 属性ごとの切片と共通の傾き
+ho.latent  # intercept of each attribute and the common slope
 pd.DataFrame(
     {
         "loglik": [res.loglik, ho.loglik],
@@ -237,15 +251,16 @@ Saturated   -4402.3       295  10658.4
 HigherOrder -4431.6        49   9171.0
 ```
 
-BIC は 246 個少ないパラメタの高次モデルを選ぶ。
+BIC prefers the higher-order model, which has 246 fewer parameters.
 
-## R との数値比較
+## Comparison with R
 
-同梱の 2 つのデータを flexpydcm と R の GDINA 2.13.2・CDM 8.3.14 で推定し（飽和した属性分布、収束判定
-1e-10）、差の最大値を比べた（`benchmarks/compare_datasets.py`。R の結果は `tests/reference/datasets.json` に
-保存し、`tests/test_datasets.py` が R なしで照合する）。
+Both bundled data sets were fitted with flexpydcm and with R GDINA 2.13.2 and CDM 8.3.14
+(saturated attribute distribution, convergence criterion 1e-10), and the largest differences
+were recorded (`benchmarks/compare_datasets.py`; the R results are saved in
+`tests/reference/datasets.json`, which `tests/test_datasets.py` checks against without R).
 
-| データ / モデル | 対数尤度 | パラメタ数 | 対数尤度の差 (GDINA) | 項目の正答確率 | クラスの割合 | 受検者の習得確率 |
+| Data / model | Log-likelihood | Parameters | Log-likelihood difference (GDINA) | Item success probabilities | Class proportions | Person mastery probabilities |
 |---|---:|---:|---:|---:|---:|---:|
 | ECPE / DINA | -42841.4909 | 63 | 1.5e-11 | 8.9e-12 | 8.3e-11 | 5.6e-10 |
 | ECPE / DINO | -42920.3727 | 63 | 5.3e-10 | 7.4e-12 | 1.2e-10 | 8.3e-10 |
@@ -253,122 +268,146 @@ BIC は 246 個少ないパラメタの高次モデルを選ぶ。
 | ECPE / LLM | -42744.7574 | 72 | 2.9e-11 | 1.0e-08 | 5.0e-09 | 4.7e-08 |
 | ECPE / RRUM | -42745.6425 | 72 | 7.3e-12 | 6.8e-09 | 5.7e-09 | 7.5e-08 |
 | ECPE / G-DINA | -42738.5605 | 81 | 7.3e-12 | 3.0e-11 | 1.9e-12 | 7.8e-11 |
-| 分数の引き算 / DINA | -4402.2997 | 295 | 2.7e-12 | 4.5e-11 | 1.6e-12 | 2.5e-10 |
+| Fraction subtraction / DINA | -4402.2997 | 295 | 2.7e-12 | 4.5e-11 | 1.6e-12 | 2.5e-10 |
 
-右 3 列は GDINA との差の絶対値の最大値（項目 × 属性パターン、クラス、受検者 × 属性）。パラメタ数は GDINA・CDM と
-一致する。CDM の対数尤度は ECPE の DINA・DINO で 3e-7 以内で一致し、ほかのモデルでは最大 0.022 ずれる（ACDM・
-LLM・RRUM では CDM の値が低く、G-DINA と分数の DINA では高い。原因は未調査）。
+The last three columns are the largest absolute differences from GDINA (over items x attribute
+patterns, classes, and persons x attributes). The numbers of parameters match GDINA and CDM.
+CDM's log-likelihood agrees within 3e-7 for DINA and DINO on ECPE and differs by up to 0.022 for
+the other models (CDM is lower for ACDM, LLM and RRUM, and higher for G-DINA and the fraction
+DINA; the cause has not been investigated).
 
-照合しているほかの機能（標準誤差、適合度、検定、多母集団、DIF、Q 行列の検証、変分ベイズ）は下の「検証」を参照。
+The other features checked against R (standard errors, fit, tests, multiple groups, DIF,
+Q-matrix validation, variational Bayes) are listed under [Validation](#validation).
 
-## そのほかの使い方
+## More usage
 
-以下の `spec`, `df`, `res` は手元のモデル・データ・推定結果。
+Here `spec`, `df` and `res` stand for your model, data and fit.
 
 ```python
-res.vcov  # 自由パラメタの共分散行列。行と列は res.free_parameters の順
-res.item_fit(df)  # 項目ごと: 正答率の残差と、他項目との相関・対数オッズ比の最大 |z|
-res.item_pair_fit(df)  # 項目対ごとの相関・対数オッズ比の残差
-fit(spec, df, se="opg")  # 標準誤差: "hessian"（既定）/ "opg" / "sandwich"
-full.item_model_tests(df, test="lr")  # 項目ごとに推定し直す尤度比検定
-res.validate_q_matrix(df, method="stepwise_wald")  # stepwise Wald による Q 行列の検証
+res.vcov  # covariance matrix of the free parameters, in the order of res.free_parameters
+res.item_fit(df)  # per item: proportion-correct residual, largest |z| with other items
+res.item_pair_fit(df)  # residual correlations and log odds ratios of item pairs
+fit(spec, df, se="opg")  # standard errors: "hessian" (default) / "opg" / "sandwich"
+full.item_model_tests(df, test="lr")  # likelihood ratio tests, refitting each item
+res.validate_q_matrix(df, method="stepwise_wald")  # Q-matrix validation by stepwise Wald
 ```
 
-変分ベイズ（決定論的な座標上昇法）:
+Variational Bayes (deterministic coordinate ascent):
 
 ```python
 from flexpydcm import VB, BetaPrior
 
 res = fit(spec, df, method=VB(item_prior=BetaPrior(1, 1)))
-res.elbo  # 対数周辺尤度の下限（モデル比較に使える）
+res.elbo  # lower bound of the log marginal likelihood (for model comparison)
 res.parameters  # DataFrame: item, param, mean, sd
 res.item_probabilities  # DataFrame: item, pattern, probability, sd
 ```
 
-構造モデル（属性パターンの分布）と属性階層:
+Structural models (the distribution of attribute patterns) and attribute hierarchies:
 
 ```python
 from flexpydcm import HigherOrder, Independent, LogLinear
 
-res = fit(spec.with_latent(HigherOrder(slopes="equal")), df)  # 高次モデル
-res.latent  # DataFrame: param, estimate, se（切片・傾き）
-fit(spec.with_latent(Independent()), df)  # 属性が独立
-fit(spec.with_latent(LogLinear(max_order=2)), df)  # 対数線形（2次の交互作用まで）
+res = fit(spec.with_latent(HigherOrder(slopes="equal")), df)  # higher-order model
+res.latent  # DataFrame: param, estimate, se (intercepts and slopes)
+fit(spec.with_latent(Independent()), df)  # independent attributes
+fit(spec.with_latent(LogLinear(max_order=2)), df)  # log-linear, up to two-way interactions
 
-# 属性階層: A1 を習得していないと A2 は習得できない、…
+# attribute hierarchy: A2 cannot be mastered without A1, ...
 fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
 ```
 
-多母集団（群ごとに属性の分布を推定。項目パラメタは既定で群の間で共通）:
+Multiple groups (an attribute distribution per group; item parameters are shared across groups
+by default):
 
 ```python
 from flexpydcm import Saturated
 
 grouped = spec.with_groups(grade4=Saturated(), grade5=Saturated())
-res = fit(grouped, df, group=df_group)  # df_group: 受検者ごとの群ラベル
+res = fit(grouped, df, group=df_group)  # df_group: group label of each person
 res.classes  # DataFrame: group, pattern, proportion
-fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=df_group)  # q3, q7 は群ごとに推定
+fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=df_group)  # q3, q7 per group
 res.score(df, group=df_group)
-res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, df, p, adj_p
+res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, adj_p
 ```
 
-## 現在の機能
+## Features
 
-- 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`
-- 推定法
-  - `EM`: 周辺最尤法。共分散（`res.vcov`）は自動微分で求めた観測情報行列（`se="hessian"`）、スコアの外積
-    （`"opg"`）またはサンドイッチ型（`"sandwich"`）
-  - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO` に対応
-- 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed）。
-  `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可
-  - `VB` は `Saturated`（属性階層つきも可）のみ
-- 多母集団: `Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ
-  （George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ
-- Q 行列の検証: `validate_q_matrix()` による PVAF（de la Torre & Chiu, 2016）と stepwise Wald
-  （Ma & de la Torre, 2020）。単一母集団のみ
-- DIF: `FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。
-  アンカーは検定しないほかの全項目
-- 欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成
-- 適合度: `FitResult.m2()` による M2・RMSEA2・SRMSR（Maydeu-Olivares & Joe, 2005; Hansen et al., 2016）、
-  `item_fit()` / `item_pair_fit()` による項目適合度（Chen, de la Torre & Zhang, 2013）
-- 分類の精度と一貫性: `classification_accuracy()`（Cui, Gierl & Chang, 2012; Wang et al., 2015）。EM・VB の両方
-- モデル比較: `item_model_tests()` による項目ごとの縮約モデルの Wald 検定・尤度比検定（de la Torre & Lee, 2013;
-  Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017）、`lr_test()` による入れ子のモデルの尤度比検定
+- Item models: `GDINA` (identity / logit / log link), `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`
+- Estimation
+  - `EM`: marginal maximum likelihood. The covariance matrix (`res.vcov`) is the observed
+    information from automatic differentiation (`se="hessian"`), the outer product of scores
+    (`"opg"`) or the sandwich estimator (`"sandwich"`)
+  - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
+    and `DINO`
+- Structural models: `Saturated` (default), `Independent`, `LogLinear`, `HigherOrder` (slopes
+  free / equal / fixed). Attribute hierarchies (restricting the permitted patterns) via
+  `Model.with_hierarchy` combine with any of them
+  - `VB` supports `Saturated` only (with or without a hierarchy)
+- Multiple groups: a latent distribution per group with `Model.with_groups`, and group-specific
+  item parameters with `free_across_groups` (George & Robitzsch, 2014). EM only. Fit,
+  classification accuracy and `item_model_tests` are for a single group only
+- Q-matrix validation: PVAF (de la Torre & Chiu, 2016) and stepwise Wald (Ma & de la Torre,
+  2020) with `validate_q_matrix()`. Single group only
+- DIF: Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with
+  `FitResult.dif()`. All other items serve as anchors
+- Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, data generation with `simulate`
+- Model fit: M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen et
+  al., 2016); item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)
+- Classification accuracy and consistency: `classification_accuracy()` (Cui, Gierl & Chang,
+  2012; Wang et al., 2015), for both EM and VB
+- Model comparison: Wald and likelihood ratio tests of reduced models per item with
+  `item_model_tests()` (de la Torre & Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et
+  al., 2017), and likelihood ratio tests of nested models with `lr_test()`
 
-## 検証
+## Validation
 
-- `benchmarks/compare_r.py`: R の CDM（および GDINA）と EM の対数尤度を比較
-- `benchmarks/compare_m2.py`: R の GDINA `modelfit()` と M2・RMSEA2・SRMSR を比較。
-  DINA・DINO・LLM・RRUM（欠測ありを含む）では GDINA の推定値で評価した値が一致する（`tests/test_m2.py`）。
-  周辺確率がモデルを局所的に同定しない場合（飽和分布での ACDM、3 属性すべてを要する G-DINA 項目など）は、
-  flexpydcm は df をヤコビアンのランクから数え、GDINA はパラメタ数から数えるので M2 の値が異なる。
-  構造モデルつきでは GDINA が事後確率の平均を周辺確率の計算に使うため、これも値が異なる
-- `benchmarks/compare_item_fit.py`: R の GDINA `itemfit()` と項目適合度を比較。GDINA は期待値を応答の
-  シミュレーションで近似し、flexpydcm は厳密に計算するので、期待値と z はシミュレーション誤差の範囲で一致し、
-  観測値と多重比較の補正は一致する（`tests/test_item_fit.py`）。欠測があるとき、flexpydcm は標準誤差に
-  回答者数を使い、GDINA は全体の人数を使う
-- `benchmarks/compare_classification.py`: R の CDM `cdm.est.class.accuracy()`（`Pa_est`・`Pc_est`、MAP と MLE、
-  パターンと属性）および GDINA `CA()`（`tau`・`tau_k`・`tau_l`）と、各パッケージの推定値で評価した値が
-  欠測ありも含めて一致する（`tests/test_classification.py`）
-- `benchmarks/compare_se.py`: `se="opg"` の項目パラメタの共分散が R の GDINA `vcov(fit, SE.type = 3)` と
-  一致する（`tests/test_se.py`）。確率の境界に張り付いたパラメタは、GDINA と同じく内点として微分する
-- `benchmarks/compare_item_model_tests.py`: 項目ごとの Wald 検定が R の GDINA
-  `modelcomp(method = "Wald", Wald.args = list(SE.type = 3))` と GDINA の推定値で評価して一致し、
-  尤度比検定が GDINA で縮約モデルを推定し直した逸脱度の差と一致する（`tests/test_item_model_tests.py`）
-- `benchmarks/compare_multigroup.py`: 2 群の DINA・G-DINA で、全項目共通・2 項目群別・全項目群別の推定が
-  R の CDM `gdina(group =, invariance =)`（全項目共通は GDINA `GDINA(group =)` とも）と対数尤度・パラメタ数・
-  項目確率・群ごとのクラス割合で一致する（`tests/test_multigroup.py`）
-- `benchmarks/compare_dif.py`: DIF の Wald 検定が R の GDINA `dif(SE.type = 3)` と一致し（GDINA と同じく群の間の
-  共分散を除いた場合。flexpydcm の既定はそれを含めるので値が大きくなる）、尤度比検定が CDM で項目を群別にして
-  推定し直した対数尤度の差と一致する（`tests/test_dif.py`）
-- `benchmarks/compare_q_validation.py`: PVAF の表と提案する Q 行列が R の GDINA `Qval(method = "PVAF")` と、
-  stepwise Wald の検定の p 値（第 1 ステップ）と提案する Q 行列が `Qval(method = "wald")` と一致する
-  （`tests/test_q_validation.py`）。誤指定した 3 項目がどちらの方法でも真の q ベクトルに戻る
-- `benchmarks/compare_datasets.py`: 同梱の ECPE・分数の引き算データで、対数尤度・パラメタ数・項目確率・クラスの割合・
-  受検者の習得確率が R の GDINA `GDINA()` と一致する（`tests/test_datasets.py`。上の「R との数値比較」）
-- `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
-  `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
+- `benchmarks/compare_r.py`: EM log-likelihoods against R CDM (and GDINA)
+- `benchmarks/compare_m2.py`: M2, RMSEA2 and SRMSR against R GDINA `modelfit()`. For DINA, DINO,
+  LLM and RRUM (including missing data) the values evaluated at GDINA's estimates agree
+  (`tests/test_m2.py`). When the marginal probabilities do not locally identify the model (ACDM
+  with the saturated distribution, G-DINA items requiring all three attributes, ...), flexpydcm
+  counts the degrees of freedom from the rank of the Jacobian while GDINA counts parameters, so
+  M2 differs. With structural models GDINA uses the mean of the posterior probabilities for the
+  marginal probabilities, so the values differ as well
+- `benchmarks/compare_item_fit.py`: item fit against R GDINA `itemfit()`. GDINA approximates the
+  expected values by simulating responses and flexpydcm computes them exactly, so the expected
+  values and z agree within simulation error, while the observed values and the multiple
+  comparison adjustment agree (`tests/test_item_fit.py`). With missing data flexpydcm uses the
+  number of respondents for the standard errors and GDINA the total number of persons
+- `benchmarks/compare_classification.py`: agrees with R CDM `cdm.est.class.accuracy()`
+  (`Pa_est`, `Pc_est`; MAP and MLE; patterns and attributes) and GDINA `CA()` (`tau`, `tau_k`,
+  `tau_l`), evaluated at each package's estimates and including missing data
+  (`tests/test_classification.py`)
+- `benchmarks/compare_se.py`: the covariance of the item parameters with `se="opg"` agrees with
+  R GDINA `vcov(fit, SE.type = 3)` (`tests/test_se.py`). Parameters on the probability boundary
+  are differentiated as interior points, as in GDINA
+- `benchmarks/compare_item_model_tests.py`: the Wald tests per item agree with R GDINA
+  `modelcomp(method = "Wald", Wald.args = list(SE.type = 3))` evaluated at GDINA's estimates,
+  and the likelihood ratio tests agree with the deviance differences of the reduced models
+  refitted in GDINA (`tests/test_item_model_tests.py`)
+- `benchmarks/compare_multigroup.py`: for two-group DINA and G-DINA, with all items shared, two
+  items group-specific and all items group-specific, the log-likelihood, number of parameters,
+  item probabilities and class proportions per group agree with R CDM
+  `gdina(group =, invariance =)` (and, for all items shared, GDINA `GDINA(group =)`)
+  (`tests/test_multigroup.py`)
+- `benchmarks/compare_dif.py`: the DIF Wald test agrees with R GDINA `dif(SE.type = 3)` (when the
+  covariance between groups is left out as in GDINA; flexpydcm includes it by default, which
+  gives larger values), and the likelihood ratio test agrees with the log-likelihood difference
+  from refitting in CDM with the item group-specific (`tests/test_dif.py`)
+- `benchmarks/compare_q_validation.py`: the PVAF table and the suggested Q-matrix agree with R
+  GDINA `Qval(method = "PVAF")`, and the p-values of the stepwise Wald tests (first step) and the
+  suggested Q-matrix agree with `Qval(method = "wald")` (`tests/test_q_validation.py`). Three
+  misspecified items return to their true q-vectors with both methods
+- `benchmarks/compare_datasets.py`: on the bundled ECPE and fraction subtraction data, the
+  log-likelihood, number of parameters, item probabilities, class proportions and person
+  mastery probabilities agree with R GDINA `GDINA()` (`tests/test_datasets.py`; see
+  [Comparison with R](#comparison-with-r))
+- `benchmarks/compare_variationaldcm.py`: variational Bayes against R variationalDCM. The
+  reference values saved with `--write-reference` are used by `tests/test_variationaldcm.py`
+  (the tests do not need R)
 
-## 開発
+## Development
 
-開発フロー（ブランチ運用・CI・リリース）は [CONTRIBUTING.ja.md](https://github.com/takuizum/flexpydcm/blob/main/CONTRIBUTING.ja.md) を参照。
+See [CONTRIBUTING.md](https://github.com/takuizum/flexpydcm/blob/main/CONTRIBUTING.md) for the
+development workflow (branches, CI, releases).
