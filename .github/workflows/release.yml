@@ -5,9 +5,10 @@ name: Release
 # The version comes from git tags (hatch-vcs), so releasing = tagging main; nothing is committed.
 #
 # Security (CONTRIBUTING.md): only repository admins can update main (ruleset
-# "main-release-gate"), and the publish job runs in the "release" environment, which needs the
-# owner's approval and only deploys from main. The pypi job uploads the same files to PyPI with
-# Trusted Publishing (OIDC, no API token) from the "pypi" environment.
+# "main-release-gate"), and the publish job runs in the "release" environment, which only deploys
+# from main (no approval: the tag and the GitHub Release follow the merge at once). The pypi job
+# uploads the same files to PyPI with Trusted Publishing (OIDC, no API token) from the "pypi"
+# environment, which waits for the owner's approval.
 on:
   push:
     branches: [main]
@@ -38,10 +39,10 @@ jobs:
       previous: ${{ steps.plan.outputs.previous }}
       dry_run: ${{ steps.plan.outputs.dry_run }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.11"
       - name: Find the release PR and the next version
@@ -86,6 +87,8 @@ jobs:
         run: |
           uv build
           ls dist
+          test -f "dist/flexpydcm-$SETUPTOOLS_SCM_PRETEND_VERSION-py3-none-any.whl"
+          test -f "dist/flexpydcm-$SETUPTOOLS_SCM_PRETEND_VERSION.tar.gz"
           uvx twine check --strict dist/*
 
   publish:
@@ -98,10 +101,10 @@ jobs:
       issues: write
       pull-requests: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.11"
       - name: Tag and build
@@ -119,7 +122,7 @@ jobs:
           uvx twine check --strict dist/*
           uv run --isolated --no-project --with "dist/flexpydcm-$VERSION-py3-none-any.whl" \
             python -c "import flexpydcm; assert flexpydcm.__version__ == '$VERSION'"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: dist
           path: dist/
@@ -162,7 +165,7 @@ jobs:
     permissions:
       id-token: write  # Trusted Publishing
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: dist
           path: dist/
