@@ -213,6 +213,84 @@ class FitResult(_BaseResult):
         """Bayesian information criterion."""
         return float(self.deviance + np.log(self.n_persons) * self.n_params)
 
+    def m2(
+        self, data: Any, *, item_names: Sequence[str] | None = None, ci: float = 0.90
+    ) -> pd.DataFrame:
+        r"""Limited-information fit: :math:`M_2`, RMSEA2 and SRMSR.
+
+        .. math::
+
+            M_2 = N\,e_2^\top \Delta_c(\Delta_c^\top \Xi_2 \Delta_c)^{-1}\Delta_c^\top e_2,
+            \qquad df = \frac{J(J + 1)}{2} - \operatorname{rank}\Delta_2,
+            \qquad \mathrm{RMSEA}_2 = \sqrt{\max\Bigl(0, \frac{M_2 - df}{N\,df}\Bigr)}
+
+        where :math:`e_2` are the residuals of the proportions correct and of the joint
+        proportions correct of item pairs, :math:`\Delta_c` spans the orthogonal complement of
+        their Jacobian :math:`\Delta_2` with respect to the free parameters and :math:`\Xi_2` is
+        their asymptotic covariance (Maydeu-Olivares & Joe, 2005, 2006; Hansen, Cai, Monroe &
+        Li, 2016; Liu, Tian & Xin, 2016). The rank of :math:`\Delta_2` is the number of free
+        parameters unless the margins do not identify the model locally (for example ACDM items,
+        or G-DINA items that require all of three attributes, under the saturated latent
+        distribution); R GDINA then keeps :math:`df = J(J+1)/2 - q` and reports other values.
+        The RMSEA2 interval inverts the noncentral :math:`\chi^2` distribution (MacCallum,
+        Browne & Sugawara, 1996). SRMSR is the root mean square of the differences between the
+        sample and the model-implied inter-item correlations. All model-implied margins use the
+        estimated class proportions of the latent model (R GDINA uses the posterior mean class
+        proportions, which differ for structured latent distributions). With missing responses
+        each sample margin and correlation uses the persons who answered its items.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to (0/1, NaN missing).
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        ci : float
+            Level of the RMSEA2 confidence interval, in (0, 1).
+
+        Returns
+        -------
+        DataFrame
+            One row with columns ``m2``, ``df``, ``p``, ``rmsea``, the interval limits (named
+            by percentile, ``rmsea_5`` and ``rmsea_95`` for ``ci=0.90``) and ``srmsr``.
+
+        Raises
+        ------
+        SpecificationError
+            If ``ci`` is not in (0, 1), there are fewer than two items or the data do not
+            match the model.
+
+        Warns
+        -----
+        FlexpydcmWarning
+            If the degrees of freedom are not positive; ``m2``, ``p`` and the RMSEA2 columns are
+            then NaN.
+        """
+        from flexpydcm import _m2
+        from flexpydcm.fit import build_problem
+
+        check_x64()
+        if not 0.0 < ci < 1.0:
+            raise SpecificationError(f"ci must be in (0, 1), got {ci}.")
+        if self.spec.n_items < 2:
+            raise SpecificationError("M2 needs at least two items.")
+        responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
+        problem = build_problem(self._design, responses, observed)
+        theta = self.free_parameters["estimate"].to_numpy()
+        values = _m2.m2_statistic(self._parameterization, theta, problem, level=ci)
+        lower, upper = _m2.ci_column_names(ci)
+        return pd.DataFrame(
+            {
+                "m2": [values.m2],
+                "df": [values.df],
+                "p": [values.p],
+                "rmsea": [values.rmsea],
+                lower: [values.rmsea_lower],
+                upper: [values.rmsea_upper],
+                "srmsr": [values.srmsr],
+            }
+        )
+
     def summary(self) -> str:
         """Return a short text summary of the fit."""
         return "\n".join(

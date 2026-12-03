@@ -68,6 +68,39 @@ class FreeParameterization:
         )
         return cls(design=design, reference=reference, others=others)
 
+    @classmethod
+    def from_probabilities(
+        cls, design: Design, item_class_probs: np.ndarray, class_probs: np.ndarray
+    ) -> tuple[FreeParameterization, np.ndarray]:
+        r"""Free parameters of a saturated-latent model given by its probabilities.
+
+        The item parameters solve :math:`g(P_j) = M_j \delta_j` by least squares,
+        :math:`\delta_j = M_j^{+} g(P_j)`, exact when :math:`P_j` follows the item model. Used
+        to evaluate statistics at estimates from other software.
+
+        Parameters
+        ----------
+        design : Design
+            Compiled design; its latent distribution must be saturated.
+        item_class_probs : ndarray, shape (n_items, n_classes)
+        class_probs : ndarray, shape (n_classes,)
+
+        Returns
+        -------
+        parameterization : FreeParameterization
+        theta : ndarray
+        """
+        if design.latent_kind != "saturated":
+            raise ValueError("from_probabilities needs the saturated latent distribution.")
+        eta = np.asarray(
+            _core._link(jnp.asarray(item_class_probs), jnp.asarray(design.link_id)[:, None])
+        )
+        delta = np.einsum("jpl,jl->jp", design.M_pinv, eta)
+        with np.errstate(divide="ignore"):
+            log_class_probs = np.log(np.asarray(class_probs, dtype=float))
+        parameterization = cls.from_estimates(design, log_class_probs)
+        return parameterization, parameterization.pack(delta, log_class_probs)
+
     @property
     def saturated(self) -> bool:
         """Whether the latent distribution is saturated."""

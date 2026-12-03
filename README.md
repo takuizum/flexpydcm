@@ -23,6 +23,7 @@ res.classes  # DataFrame: pattern, proportion
 res.attributes  # DataFrame: attribute, prevalence
 res.loglik, res.aic, res.bic
 res.vcov  # 自由パラメタの共分散行列。行と列は res.free_parameters の順
+res.m2(df)  # 限定情報適合度: M2, df, p, RMSEA2 と 90% 区間, SRMSR
 res.score(df, method="EAP")  # 属性ごとの習得確率。"MAP" / "MLE" は 0/1 の属性パターン
 ```
 
@@ -67,10 +68,16 @@ fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
   `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可
   - `VB` は `Saturated`（属性階層つきも可）のみ
 - 欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成
+- 適合度: `FitResult.m2()` による M2・RMSEA2・SRMSR（Maydeu-Olivares & Joe, 2005; Hansen et al., 2016）
 
 ## 検証
 
 - `benchmarks/compare_r.py`: R の CDM（および GDINA）と EM の対数尤度を比較
+- `benchmarks/compare_m2.py`: R の GDINA `modelfit()` と M2・RMSEA2・SRMSR を比較。
+  DINA・DINO・LLM・RRUM（欠測ありを含む）では GDINA の推定値で評価した値が一致する（`tests/test_m2.py`）。
+  周辺確率がモデルを局所的に同定しない場合（飽和分布での ACDM、3 属性すべてを要する G-DINA 項目など）は、
+  flexpydcm は df をヤコビアンのランクから数え、GDINA はパラメタ数から数えるので M2 の値が異なる。
+  構造モデルつきでは GDINA が事後確率の平均を周辺確率の計算に使うため、これも値が異なる
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
 
