@@ -14,8 +14,10 @@ import pandas as pd
 from flexpydcm import _core
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import Design, pattern_labels
+from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
 from flexpydcm.errors import SpecificationError
+from flexpydcm.method import EM
 from flexpydcm.model import Model
 
 __all__ = ["FitResult", "ScoreMethod", "VBFitResult"]
@@ -169,6 +171,27 @@ class FitResult(_BaseResult):
     """
     loglik: float
     """Marginal log-likelihood."""
+    vcov: np.ndarray | None
+    """Covariance matrix of the free parameters, or ``None`` when fitted with ``se=None``.
+
+    Rows and columns follow :attr:`free_parameters`.
+    """
+    se_method: str | None
+    """How :attr:`vcov` was computed (``"hessian"``), or ``None``."""
+    free_parameters: pd.DataFrame
+    """The free parameters indexing :attr:`vcov`: columns ``block``, ``item``, ``param``,
+    ``estimate``.
+
+    ``block`` is ``"item"`` for the item parameters (``item`` is the item name; same rows and
+    order as :attr:`parameters`) and ``"latent"`` for the latent distribution (``item`` is
+    ``None``). For ``Saturated`` the latent rows are the log-odds of the permitted classes
+    against the largest estimated class, named like ``log(101/000)``; for other distributions
+    they are the rows of :attr:`latent`.
+    """
+    _parameterization: FreeParameterization = field(kw_only=True)
+    _delta: np.ndarray = field(kw_only=True)
+    _latent_params: np.ndarray = field(kw_only=True)
+    _method: EM = field(kw_only=True)
 
     @property
     def n_params(self) -> int:

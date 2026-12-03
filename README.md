@@ -22,6 +22,7 @@ res.item_probabilities  # DataFrame: item, pattern, probability
 res.classes  # DataFrame: pattern, proportion
 res.attributes  # DataFrame: attribute, prevalence
 res.loglik, res.aic, res.bic
+res.vcov  # 自由パラメタの共分散行列。行と列は res.free_parameters の順
 res.score(df, method="EAP")  # 属性ごとの習得確率。"MAP" / "MLE" は 0/1 の属性パターン
 ```
 
