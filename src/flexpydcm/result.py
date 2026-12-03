@@ -20,12 +20,20 @@ from flexpydcm._itemfit import ItemFitTables, item_fit_tables
 from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
+from flexpydcm._qmatrix import QMatrixValidation
 from flexpydcm.errors import SpecificationError
 from flexpydcm.items import ACDM, DINA, DINO, LLM, RRUM, ItemModel
 from flexpydcm.method import EM
 from flexpydcm.model import Model
 
-__all__ = ["ClassificationAccuracy", "FitResult", "ScoreMethod", "VBFitResult", "lr_test"]
+__all__ = [
+    "ClassificationAccuracy",
+    "FitResult",
+    "QMatrixValidation",
+    "ScoreMethod",
+    "VBFitResult",
+    "lr_test",
+]
 
 ScoreMethod = Literal["EAP", "MAP", "MLE"]
 ItemModelTest = Literal["wald", "lr"]
@@ -822,6 +830,73 @@ class FitResult(_BaseResult):
         table = pd.DataFrame(rows, columns=["item", "converged", "x2", "df", "p"])
         table["adj_p"] = adjust_p(table["p"].to_numpy(dtype=float), p_adjust)
         return table
+
+    def validate_q_matrix(
+        self,
+        data: Any,
+        *,
+        pvaf_cutoff: float = 0.95,
+        item_names: Sequence[str] | None = None,
+    ) -> QMatrixValidation:
+        r"""Suggest a Q-matrix from the proportion of variance accounted for (PVAF).
+
+        With the posterior class probabilities :math:`r_{ic}` of this fit, the success
+        probabilities :math:`\hat p_{jc} = \sum_i x_{ij} r_{ic} / \sum_i r_{ic}` (over the
+        persons who answered the item) and the class proportions :math:`\pi_c`, every
+        candidate q-vector :math:`q` of item :math:`j` groups the classes by the attributes it
+        requires, and
+
+        .. math::
+
+            \varsigma^2_{jq} = \sum_g w_g\bigl(\hat P_{jg} - \bar P_j\bigr)^2, \qquad
+            \mathrm{PVAF}_{jq} = \varsigma^2_{jq} \big/ \varsigma^2_{j\mathbf 1}
+
+        with group weights :math:`w_g = \sum_{c \in g}\pi_c`, group probabilities
+        :math:`\hat P_{jg} = \sum_{c \in g}\pi_c \hat p_{jc} / w_g` and their mean
+        :math:`\bar P_j` (de la Torre & Chiu, 2016). The suggested q-vector has the fewest
+        attributes among those with :math:`\mathrm{PVAF} > \epsilon`, the largest PVAF among
+        those with the same number, as R GDINA's ``Qval(method = "PVAF")``. The method assumes
+        a saturated G-DINA fit; refit with the suggested Q-matrix to iterate.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to.
+        pvaf_cutoff : float
+            :math:`\epsilon`, in (0, 1).
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+
+        Returns
+        -------
+        QMatrixValidation
+            ``q_matrix`` (suggested), ``changed`` (entries that differ) and ``pvaf`` (every
+            item and candidate q-vector).
+
+        Raises
+        ------
+        SpecificationError
+            If ``pvaf_cutoff`` is not in (0, 1) or the fit has groups.
+        """
+        from flexpydcm._qmatrix import pvaf, validation_tables
+
+        check_x64()
+        self._single_group("validate_q_matrix()")
+        if not 0.0 < pvaf_cutoff < 1.0:
+            raise SpecificationError(f"pvaf_cutoff must be in (0, 1), got {pvaf_cutoff}.")
+        responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
+        posterior = self._posterior(responses, observed, uniform_prior=False)
+        variances, pvaf_values = pvaf(
+            posterior, responses, observed, self.class_probs, self._design.patterns
+        )
+        return validation_tables(
+            self.spec.item_names,
+            self.spec.attribute_names,
+            self.spec.q_matrix,
+            variances,
+            pvaf_values,
+            pvaf_cutoff,
+        )
 
     def summary(self) -> str:
         """Return a short text summary of the fit."""
