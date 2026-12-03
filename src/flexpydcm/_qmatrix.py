@@ -23,10 +23,21 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 
-from flexpydcm._design import pattern_labels
+from flexpydcm._design import attribute_patterns, pattern_labels
+from flexpydcm._wald import wald_statistic
 
-__all__ = ["QMatrixValidation", "candidate_q_vectors", "pvaf", "suggest_q_vectors"]
+__all__ = [
+    "AdditionTests",
+    "QMatrixValidation",
+    "attribute_restrictions",
+    "candidate_q_vectors",
+    "probability_scores",
+    "pvaf",
+    "stepwise_wald",
+    "suggest_q_vectors",
+]
 
 PSEUDO_COUNT = 1e-10
 """Added to the expected counts so that a class without examinees gets probability 0.5."""
@@ -151,10 +162,13 @@ def validation_tables(
     variances: np.ndarray,
     pvaf_values: np.ndarray,
     cutoff: float,
+    *,
+    suggested: np.ndarray | None = None,
 ) -> QMatrixValidation:
-    """Tabulate the PVAF and the suggested Q-matrix."""
+    """Tabulate the PVAF and the suggested Q-matrix (by PVAF unless ``suggested`` is given)."""
     n_attributes = len(attribute_names)
-    suggested = suggest_q_vectors(pvaf_values, n_attributes, cutoff)
+    if suggested is None:
+        suggested = suggest_q_vectors(pvaf_values, n_attributes, cutoff)
     items, attributes = np.nonzero(suggested != q_matrix)
     labels = pattern_labels(candidate_q_vectors(n_attributes))
     n_candidates = len(labels)
@@ -177,3 +191,220 @@ def validation_tables(
             }
         ),
     )
+
+
+def _group_index(patterns: np.ndarray, attributes: list[int]) -> np.ndarray:
+    """Reduced pattern of every class over ``attributes``, the first most significant."""
+    n = len(attributes)
+    return (patterns[:, attributes] @ (2 ** np.arange(n - 1, -1, -1))).astype(int)
+
+
+def probability_scores(
+    posterior: np.ndarray,
+    responses: np.ndarray,
+    observed: np.ndarray,
+    groups: np.ndarray,
+    probabilities: np.ndarray,
+) -> np.ndarray:
+    r"""Per-person scores of one item with respect to its group success probabilities.
+
+    .. math::
+
+        s_{ig} = \sum_{c \in g} r_{ic}\,w_{i}\,\frac{x_{i} - p_g}{p_g (1 - p_g)}
+
+    the derivative of the marginal log-likelihood of person :math:`i` with respect to
+    :math:`p_g` (Louis, 1982), at the posterior :math:`r_{ic}` of the fit.
+
+    Parameters
+    ----------
+    posterior : ndarray, shape (N, L)
+    responses, observed : ndarray, shape (N,)
+        The item's responses and observed-entry mask.
+    groups : ndarray of int, shape (L,)
+        Group of every class.
+    probabilities : ndarray, shape (G,)
+
+    Returns
+    -------
+    ndarray, shape (N, G)
+    """
+    membership = posterior @ np.eye(len(probabilities))[groups]
+    residual = observed[:, None] * (responses[:, None] - probabilities)
+    scores: np.ndarray = membership * residual / (probabilities * (1 - probabilities))
+    return scores
+
+
+def attribute_restrictions(n_attributes: int) -> list[np.ndarray]:
+    """Restrictions that each attribute has no effect, over the reduced patterns.
+
+    Returns
+    -------
+    list of ndarray, shape (2**(n - 1), 2**n)
+        For attribute :math:`a`, one row per pattern of the other attributes contrasting the
+        pattern without and with :math:`a` (the first attribute is the most significant bit).
+    """
+    patterns = attribute_patterns(n_attributes).astype(int)
+    index = patterns @ (2 ** np.arange(n_attributes - 1, -1, -1))
+    restrictions = []
+    for a in range(n_attributes):
+        rows = []
+        for pattern, column in zip(patterns, index, strict=True):
+            if pattern[a] == 0:
+                row = np.zeros(len(index))
+                row[column] = 1.0
+                row[column + 2 ** (n_attributes - 1 - a)] = -1.0
+                rows.append(row)
+        restrictions.append(np.array(rows))
+    return restrictions
+
+
+def _wald_p(estimate: np.ndarray, vcov: np.ndarray, R: np.ndarray) -> float:
+    x2, _ = wald_statistic(estimate, vcov, R)
+    return float(stats.chi2.sf(x2, len(R)))
+
+
+@dataclass(frozen=True, eq=False)
+class AdditionTests:
+    """Wald tests of the attributes of enlarged q-vectors of one fit (see :func:`stepwise_wald`).
+
+    Build it with :meth:`from_fit`; :meth:`__call__` tests adding each attribute to a set.
+    """
+
+    posterior: np.ndarray
+    responses: np.ndarray
+    observed: np.ndarray
+    patterns: np.ndarray
+    blocks: list[np.ndarray]
+    correct: np.ndarray
+    total: np.ndarray
+
+    @classmethod
+    def from_fit(
+        cls,
+        posterior: np.ndarray,
+        responses: np.ndarray,
+        observed: np.ndarray,
+        patterns: np.ndarray,
+        reduced: np.ndarray,
+        item_class_probs: np.ndarray,
+    ) -> AdditionTests:
+        """Precompute every item's probability scores at the fit's estimates.
+
+        ``reduced`` is the reduced pattern of every class for every item of the fitted
+        (saturated) model, shape (J, L).
+        """
+        blocks = []
+        for m in range(responses.shape[1]):
+            n_groups = int(reduced[m].max()) + 1
+            probabilities = np.array(
+                [item_class_probs[m, reduced[m] == g][0] for g in range(n_groups)]
+            )
+            blocks.append(
+                probability_scores(
+                    posterior, responses[:, m], observed[:, m], reduced[m], probabilities
+                )
+            )
+        return cls(
+            posterior=posterior,
+            responses=responses,
+            observed=observed,
+            patterns=patterns,
+            blocks=blocks,
+            correct=(observed * responses).T @ posterior,
+            total=observed.T @ posterior,
+        )
+
+    def __call__(self, item: int, current: list[int]) -> list[tuple[int, list[int], np.ndarray]]:
+        """Test adding each other attribute to ``current`` for ``item``.
+
+        Returns
+        -------
+        list of (attribute, enlarged attributes (sorted), p-values of their effects)
+        """
+        j = item
+        out = []
+        for k in (a for a in range(self.patterns.shape[1]) if a not in current):
+            enlarged = sorted([*current, k])
+            groups = _group_index(self.patterns, enlarged)
+            onehot = np.eye(2 ** len(enlarged))[groups]
+            probabilities = (self.correct[j] @ onehot) / (self.total[j] @ onehot)
+            scores = np.hstack(
+                [
+                    *self.blocks[:j],
+                    probability_scores(
+                        self.posterior,
+                        self.responses[:, j],
+                        self.observed[:, j],
+                        groups,
+                        probabilities,
+                    ),
+                    *self.blocks[j + 1 :],
+                ]
+            )
+            start = sum(block.shape[1] for block in self.blocks[:j])
+            own = slice(start, start + len(probabilities))
+            vcov = np.linalg.pinv(scores.T @ scores, hermitian=True)[own, own]
+            p_values = np.array(
+                [_wald_p(probabilities, vcov, R) for R in attribute_restrictions(len(enlarged))]
+            )
+            out.append((k, enlarged, p_values))
+        return out
+
+
+def stepwise_wald(
+    tests: AdditionTests, pvaf_values: np.ndarray, *, cutoff: float, alpha: float
+) -> np.ndarray:
+    r"""Stepwise Wald Q-matrix validation (Ma & de la Torre, 2020), as R GDINA's ``Qval()``.
+
+    For every item, start from the attribute with the largest PVAF. While the PVAF of the
+    current q-vector is below ``cutoff``, try adding each other attribute: the item is pooled
+    into the groups of the enlarged q-vector, :math:`\hat P_{jg} = \sum_{c \in g} R_{jc} /
+    \sum_{c \in g} N_{jc}`, and the effect of every attribute is tested by a Wald test with the
+    covariance from the outer product of the per-person scores of all items' success
+    probabilities (the other items at their estimates; the latent distribution left out, as
+    GDINA's ``SE.type = 2``). Among the added attributes with a significant effect
+    (:math:`p < \alpha`) the one whose q-vector has the largest PVAF is added, and attributes
+    of the current q-vector whose effect is no longer significant (:math:`p > \alpha`) are
+    removed. Stop when no addition is significant, the PVAF reaches ``cutoff`` or :math:`K - 1`
+    steps were taken.
+
+    Parameters
+    ----------
+    tests : AdditionTests
+        The fit's Wald tests of added attributes.
+    pvaf_values : ndarray, shape (J, 2**K - 1)
+        From :func:`pvaf`.
+    cutoff, alpha : float
+
+    Returns
+    -------
+    ndarray of int, shape (J, K)
+        Suggested q-vectors.
+    """
+    n_items, n_attributes = pvaf_values.shape[0], tests.patterns.shape[1]
+    candidates = candidate_q_vectors(n_attributes)
+    column: dict[tuple[int, ...], int] = {
+        tuple(int(a) for a in np.flatnonzero(q)): index for index, q in enumerate(candidates)
+    }
+    suggested = np.zeros((n_items, n_attributes), dtype=int)
+    for j in range(n_items):
+        current = [int(np.argmax(pvaf_values[j, :n_attributes]))]
+        loop = pvaf_values[j, current[0]] < cutoff
+        iteration = 1
+        while loop and iteration < n_attributes:
+            significant = [
+                (k, enlarged, p_values)
+                for k, enlarged, p_values in tests(j, current)
+                if p_values[enlarged.index(k)] < alpha
+            ]
+            if not significant:
+                break
+            k, enlarged, p_values = max(
+                significant, key=lambda entry: pvaf_values[j, column[tuple(entry[1])]]
+            )
+            removed = [a for a, p in zip(enlarged, p_values, strict=True) if a != k and p > alpha]
+            current = [a for a in enlarged if a not in removed]
+            loop = pvaf_values[j, column[tuple(current)]] < cutoff
+            iteration += 1
+        suggested[j, current] = 1
+    return suggested

@@ -47,7 +47,7 @@ full = fit(Model.uniform(GDINA(), q_matrix=q_matrix), df, se="opg")
 full.item_model_tests()  # Wald 検定: item, model, x2, df, p, adj_p（DINA / DINO / ACDM / LLM / RRUM）
 full.item_model_tests(df, test="lr")  # 項目ごとに推定し直す尤度比検定
 lr_test(fit(Model.uniform(DINA(), q_matrix=q_matrix), df), full)  # 入れ子のモデルの尤度比検定
-check = full.validate_q_matrix(df)  # PVAF による Q 行列の検証
+check = full.validate_q_matrix(df)  # PVAF による Q 行列の検証（method="stepwise_wald" も可）
 check.q_matrix, check.changed  # 提案する Q 行列と、変わった要素
 ```
 
@@ -100,7 +100,8 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   - `VB` は `Saturated`（属性階層つきも可）のみ
 - 多母集団: `Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ
   （George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ
-- Q 行列の検証: `validate_q_matrix()` による PVAF（de la Torre & Chiu, 2016）。単一母集団のみ
+- Q 行列の検証: `validate_q_matrix()` による PVAF（de la Torre & Chiu, 2016）と stepwise Wald
+  （Ma & de la Torre, 2020）。単一母集団のみ
 - DIF: `FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。
   アンカーは検定しないほかの全項目
 - 欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成
@@ -136,8 +137,9 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - `benchmarks/compare_dif.py`: DIF の Wald 検定が R の GDINA `dif(SE.type = 3)` と一致し（GDINA と同じく群の間の
   共分散を除いた場合。flexpydcm の既定はそれを含めるので値が大きくなる）、尤度比検定が CDM で項目を群別にして
   推定し直した対数尤度の差と一致する（`tests/test_dif.py`）
-- `benchmarks/compare_q_validation.py`: PVAF の表と提案する Q 行列が R の GDINA `Qval(method = "PVAF")` と
-  一致する（`tests/test_q_validation.py`）。誤指定した 3 項目がすべて真の q ベクトルに戻る
+- `benchmarks/compare_q_validation.py`: PVAF の表と提案する Q 行列が R の GDINA `Qval(method = "PVAF")` と、
+  stepwise Wald の検定の p 値（第 1 ステップ）と提案する Q 行列が `Qval(method = "wald")` と一致する
+  （`tests/test_q_validation.py`）。誤指定した 3 項目がどちらの方法でも真の q ベクトルに戻る
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
 
