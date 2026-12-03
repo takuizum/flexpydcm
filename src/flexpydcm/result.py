@@ -717,6 +717,112 @@ class FitResult(_BaseResult):
                 rows.append((name, type(model).__name__, x2, df, float(stats.chi2.sf(x2, df))))
         return rows
 
+    def dif(
+        self,
+        data: Any,
+        *,
+        group: Any,
+        items: Sequence[str] | None = None,
+        test: ItemModelTest = "wald",
+        p_adjust: PAdjust = "holm",
+        item_names: Sequence[str] | None = None,
+    ) -> pd.DataFrame:
+        r"""Test every item for differential item functioning (DIF) across groups.
+
+        ``self`` is a multiple-group fit (:meth:`Model.with_groups`) whose items are shared
+        across groups. For every tested item the model is fitted again with only that item
+        freed across groups (:meth:`Model.free_across_groups`), the other items serving as
+        anchors, and
+
+        - ``test="wald"``: its group-specific parameters
+          :math:`\beta_j = (\delta^{(1)}_j, \dots, \delta^{(G)}_j)` are compared,
+
+          .. math::
+
+              W_j = (R\hat\beta_j)^\top \bigl(R\hat\Sigma_{\beta_j}R^\top\bigr)^{+}
+              (R\hat\beta_j) \sim \chi^2_{p_j(G - 1)}
+
+          with :math:`R` contrasting every group with the first (Hou, de la Torre &
+          Nandakumar, 2014). :math:`\hat\Sigma_{\beta_j}` is the refit's covariance with this
+          fit's ``se`` (``"opg"`` if it has none), including the covariances between groups;
+          R GDINA's ``dif()`` uses ``SE.type = 2`` by default (``"opg"`` is ``SE.type = 3``)
+          and leaves out the covariances between groups.
+        - ``test="lr"``: :math:`X^2 = 2(\ell_j - \ell)` against this fit, with :math:`df` the
+          number of added parameters (Ma, Terzi & de la Torre, 2021).
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to.
+        group : array-like of shape (n_persons,)
+            The persons' groups, as given to :func:`~flexpydcm.fit`.
+        items : sequence of str, optional
+            Items to test (default: every item shared across groups).
+        test : {"wald", "lr"}
+            Wald or likelihood ratio tests.
+        p_adjust : {"holm", "BH", "none"}
+            Adjustment of the p-values for multiple tests, over the tested items.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+
+        Returns
+        -------
+        DataFrame
+            One row per item: ``item``, ``converged`` (of the refit), ``x2``, ``df``, ``p``,
+            ``adj_p``.
+
+        Raises
+        ------
+        SpecificationError
+            If the fit has no groups, a requested item is unknown or already freed across
+            groups, or ``test`` is unknown.
+        """
+        from flexpydcm._dif import group_wald_test
+        from flexpydcm.fit import fit
+
+        check_x64()
+        if not self.groups:
+            raise SpecificationError("dif() needs a multiple-group fit; use Model.with_groups().")
+        check_p_adjust(p_adjust)
+        if test not in get_args(ItemModelTest):
+            raise SpecificationError(f"Unknown test={test!r}; use 'wald' or 'lr'.")
+        shared = [name for name in self.spec.item_names if name not in self.spec.free_items]
+        if items is None:
+            selected = shared
+        else:
+            selected = [str(name) for name in items]
+            unknown = [name for name in selected if name not in self.spec.item_names]
+            if unknown:
+                raise SpecificationError(f"Unknown items: {', '.join(unknown)}.")
+            freed = [name for name in selected if name not in shared]
+            if freed:
+                raise SpecificationError(
+                    f"Items already freed across groups cannot be tested: {', '.join(freed)}."
+                )
+        if not selected:
+            raise SpecificationError("No item shared across groups to test.")
+        se = (self.se_method or "opg") if test == "wald" else None
+        rows = []
+        for name in selected:
+            refit = fit(
+                self.spec.free_across_groups(items=[name]),
+                data,
+                group=group,
+                item_names=item_names,
+                method=self._method,
+                se=se,  # type: ignore[arg-type]
+            )
+            if test == "wald":
+                x2, df, p = group_wald_test(refit, name)
+            else:
+                x2 = 2 * (refit.loglik - self.loglik)
+                df = refit.n_params - self.n_params
+                p = float(stats.chi2.sf(x2, df))
+            rows.append((name, refit.converged, x2, df, p))
+        table = pd.DataFrame(rows, columns=["item", "converged", "x2", "df", "p"])
+        table["adj_p"] = adjust_p(table["p"].to_numpy(dtype=float), p_adjust)
+        return table
+
     def summary(self) -> str:
         """Return a short text summary of the fit."""
         return "\n".join(

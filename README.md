@@ -83,6 +83,7 @@ res = fit(grouped, df, group=df_group)  # df_group: 受検者ごとの群ラベ�
 res.classes  # DataFrame: group, pattern, proportion
 fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=df_group)  # q3, q7 は群ごとに推定
 res.score(df, group=df_group)
+res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, df, p, adj_p
 ```
 
 ## 現在の機能
@@ -97,6 +98,8 @@ res.score(df, group=df_group)
   - `VB` は `Saturated`（属性階層つきも可）のみ
 - 多母集団: `Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ
   （George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ
+- DIF: `FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。
+  アンカーは検定しないほかの全項目
 - 欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成
 - 適合度: `FitResult.m2()` による M2・RMSEA2・SRMSR（Maydeu-Olivares & Joe, 2005; Hansen et al., 2016）、
   `item_fit()` / `item_pair_fit()` による項目適合度（Chen, de la Torre & Zhang, 2013）
@@ -127,6 +130,9 @@ res.score(df, group=df_group)
 - `benchmarks/compare_multigroup.py`: 2 群の DINA・G-DINA で、全項目共通・2 項目群別・全項目群別の推定が
   R の CDM `gdina(group =, invariance =)`（全項目共通は GDINA `GDINA(group =)` とも）と対数尤度・パラメタ数・
   項目確率・群ごとのクラス割合で一致する（`tests/test_multigroup.py`）
+- `benchmarks/compare_dif.py`: DIF の Wald 検定が R の GDINA `dif(SE.type = 3)` と一致し（GDINA と同じく群の間の
+  共分散を除いた場合。flexpydcm の既定はそれを含めるので値が大きくなる）、尤度比検定が CDM で項目を群別にして
+  推定し直した対数尤度の差と一致する（`tests/test_dif.py`）
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
 
