@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
-from typing import Any, Literal, overload
+from typing import Any, Literal, get_args, overload
 
 import jax
 import jax.numpy as jnp
@@ -24,7 +24,7 @@ from flexpydcm.result import FitResult, VBFitResult, parameter_frame
 
 __all__ = ["fit"]
 
-SEMethod = Literal["hessian"]
+SEMethod = Literal["hessian", "opg", "sandwich"]
 
 VB_START_WEIGHT = 10.0
 """Pseudo-observations behind the starting values of the Beta posteriors."""
@@ -75,12 +75,13 @@ def fit(
         Column names when ``data`` is an array (default: the model's item order).
     method : EM or VB, optional
         Estimation method and its settings (default ``EM()``).
-    se : {"hessian"} or None
-        Standard-error method for :class:`EM`, or ``None`` to skip. ``"hessian"`` inverts the
-        observed information of the item and latent parameters, obtained by automatic
-        differentiation of the marginal log-likelihood; its inverse is kept as
-        :attr:`FitResult.vcov`. Ignored for :class:`VB`, which reports
-        posterior standard deviations.
+    se : {"hessian", "opg", "sandwich"} or None
+        Covariance of the item and latent parameters for :class:`EM`, kept as
+        :attr:`FitResult.vcov` and giving the standard errors, or ``None`` to skip.
+        ``"hessian"`` inverts the observed information, ``"opg"`` the outer product of the
+        per-person scores (R GDINA's default for Wald tests) and ``"sandwich"`` combines both,
+        robust to misspecification; all by automatic differentiation of the marginal
+        log-likelihood. Ignored for :class:`VB`, which reports posterior standard deviations.
 
     Returns
     -------
@@ -100,8 +101,8 @@ def fit(
         If ``max_iter`` is reached before convergence.
     """
     check_x64()
-    if se not in (None, "hessian"):
-        raise SpecificationError(f"Unknown se={se!r}; use 'hessian' or None.")
+    if se is not None and se not in get_args(SEMethod):
+        raise SpecificationError(f"Unknown se={se!r}; use 'hessian', 'opg', 'sandwich' or None.")
     method = EM() if method is None else method
     if not isinstance(method, EM | VB):
         raise SpecificationError(f"method must be EM or VB, got {type(method).__name__}.")
@@ -175,7 +176,7 @@ def _fit_em(
     item_class_probs = np.asarray(out.item_class_probs)
     parameterization = FreeParameterization.from_estimates(design, latent_params)
     theta = parameterization.pack(delta, latent_params)
-    vcov = None if se is None else _hessian_covariance(parameterization, problem, theta, method)
+    vcov = None if se is None else covariance(parameterization, problem, theta, se)
     delta_se, latent_se = _standard_errors(parameterization, vcov)
     if design.latent_kind == "saturated":
         latent = pd.DataFrame({"param": [], "estimate": [], "se": []}).astype(
@@ -208,31 +209,79 @@ def _fit_em(
     )
 
 
-def _hessian_covariance(
+SCORE_BATCH = 32
+"""Parameters whose score columns are computed together (bounds the memory to a few N x L)."""
+
+
+def covariance(
     parameterization: FreeParameterization,
     problem: _core.Problem,
     theta: np.ndarray,
-    method: EM,
+    kind: SEMethod,
 ) -> np.ndarray:
-    r"""Return the covariance of the free parameters from the observed information.
+    r"""Return the asymptotic covariance of the free parameters.
+
+    With the observed information :math:`H = -\nabla^2_\theta \ell(\hat\theta)` and the
+    outer product of the per-person scores
+    :math:`I = \sum_i s_i s_i^\top`, :math:`s_i = \nabla_\theta \log L_i(\hat\theta)`:
 
     .. math::
 
-        \widehat{\mathrm{Cov}}(\hat\theta) = \bigl[-\nabla^2_\theta \ell(\hat\theta)\bigr]^{+}
+        V_{\text{hessian}} = H^{+}, \qquad V_{\text{opg}} = I^{+}, \qquad
+        V_{\text{sandwich}} = H^{+} I H^{+}
 
-    with the Hessian by automatic differentiation and the Moore-Penrose inverse, for the free
-    parameters :math:`\theta` of :class:`~flexpydcm._params.FreeParameterization`. Parameters
-    at a probability bound carry no information and get unreliable (possibly NaN) variances.
+    (White, 1982; for DCMs Philipp, Strobl, de la Torre & Zeileis, 2018; Liu, Xin, Andersson
+    & Tian, 2019), with Moore-Penrose inverses. The derivatives are taken by automatic
+    differentiation for the free parameters :math:`\theta` of
+    :class:`~flexpydcm._params.FreeParameterization`. The success probabilities are not
+    clipped to the probability bound of :class:`EM` while differentiating, so that a parameter whose
+    probability sits at the bound is treated as an interior point (as R GDINA does) instead
+    of losing its derivative; its standard error then ignores the bound.
     """
     complete = _is_complete(problem)
+    bound = 0.0
+    estimate = jnp.asarray(theta)
+    if kind in ("hessian", "sandwich"):
 
-    def negative_loglik(values: jax.Array) -> jax.Array:
-        return -parameterization.log_likelihood(
-            values, problem, method.probability_bound, complete=complete
+        def negative_loglik(values: jax.Array) -> jax.Array:
+            return -parameterization.log_likelihood(values, problem, bound, complete=complete)
+
+        hessian_inverse = np.linalg.pinv(
+            np.asarray(jax.hessian(negative_loglik)(estimate)), hermitian=True
         )
+        if kind == "hessian":
+            return hessian_inverse
+    scores = _scores(parameterization, problem, estimate, bound, complete)
+    outer = scores.T @ scores
+    if kind == "opg":
+        return np.linalg.pinv(outer, hermitian=True)
+    sandwich = hessian_inverse @ outer @ hessian_inverse
+    return np.asarray(0.5 * (sandwich + sandwich.T), dtype=float)
 
-    information = np.asarray(jax.hessian(negative_loglik)(jnp.asarray(theta)))
-    return np.linalg.pinv(information, hermitian=True)
+
+def _scores(
+    parameterization: FreeParameterization,
+    problem: _core.Problem,
+    theta: jax.Array,
+    bound: float,
+    complete: bool,
+) -> np.ndarray:
+    """Per-person scores, shape (n_persons, n_free_params), by forward-mode derivatives."""
+
+    def person_logliks(values: jax.Array) -> jax.Array:
+        return parameterization.person_log_likelihoods(values, problem, bound, complete=complete)
+
+    @jax.jit
+    def columns(point: jax.Array) -> jax.Array:
+        directions = jnp.eye(point.shape[0])
+        derivatives: jax.Array = jax.lax.map(
+            lambda direction: jax.jvp(person_logliks, (point,), (direction,))[1],
+            directions,
+            batch_size=SCORE_BATCH,
+        )
+        return derivatives
+
+    return np.asarray(columns(theta)).T
 
 
 def _standard_errors(
