@@ -37,6 +37,7 @@ __all__ = [
 
 ScoreMethod = Literal["EAP", "MAP", "MLE"]
 ItemModelTest = Literal["wald", "lr"]
+QValidationMethod = Literal["pvaf", "stepwise_wald"]
 
 REDUCED_MODELS: tuple[ItemModel, ...] = (DINA(), DINO(), ACDM(), LLM(), RRUM())
 """Reduced models tested by :meth:`FitResult.item_model_tests` by default."""
@@ -835,7 +836,9 @@ class FitResult(_BaseResult):
         self,
         data: Any,
         *,
+        method: QValidationMethod = "pvaf",
         pvaf_cutoff: float = 0.95,
+        alpha: float = 0.05,
         item_names: Sequence[str] | None = None,
     ) -> QMatrixValidation:
         r"""Suggest a Q-matrix from the proportion of variance accounted for (PVAF).
@@ -855,15 +858,31 @@ class FitResult(_BaseResult):
         :math:`\hat P_{jg} = \sum_{c \in g}\pi_c \hat p_{jc} / w_g` and their mean
         :math:`\bar P_j` (de la Torre & Chiu, 2016). The suggested q-vector has the fewest
         attributes among those with :math:`\mathrm{PVAF} > \epsilon`, the largest PVAF among
-        those with the same number, as R GDINA's ``Qval(method = "PVAF")``. The method assumes
-        a saturated G-DINA fit; refit with the suggested Q-matrix to iterate.
+        those with the same number, as R GDINA's ``Qval(method = "PVAF")``.
+
+        ``method="stepwise_wald"`` (Ma & de la Torre, 2020; R GDINA's ``Qval(method =
+        "wald")``) starts every item from the attribute with the largest PVAF and, while the
+        PVAF of the current q-vector is below :math:`\epsilon`, adds the attribute whose effect
+        is significant at level ``alpha`` by a Wald test and whose q-vector has the largest
+        PVAF, removing attributes whose effect is no longer significant. The Wald tests use the
+        covariance of the item's pooled success probabilities from the outer product of the
+        per-person scores of all items' success probabilities, at the posterior of this fit
+        (the latent distribution left out, as GDINA's default ``SE.type = 2``); see
+        :func:`flexpydcm._qmatrix.stepwise_wald`.
+
+        Both methods assume a saturated G-DINA fit; refit with the suggested Q-matrix to
+        iterate.
 
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
             The responses the model was fitted to.
+        method : {"pvaf", "stepwise_wald"}
+            How the q-vectors are chosen.
         pvaf_cutoff : float
             :math:`\epsilon`, in (0, 1).
+        alpha : float
+            Significance level of the Wald tests of ``"stepwise_wald"``, in (0, 1).
         item_names : sequence of str, optional
             Column names when ``data`` is an array.
 
@@ -876,19 +895,46 @@ class FitResult(_BaseResult):
         Raises
         ------
         SpecificationError
-            If ``pvaf_cutoff`` is not in (0, 1) or the fit has groups.
+            If ``method`` is unknown, ``pvaf_cutoff`` or ``alpha`` is not in (0, 1), the fit
+            has groups, or for ``"stepwise_wald"`` an item is not a G-DINA item or the
+            attributes have a hierarchy.
         """
-        from flexpydcm._qmatrix import pvaf, validation_tables
+        from flexpydcm._qmatrix import AdditionTests, pvaf, stepwise_wald, validation_tables
 
         check_x64()
         self._single_group("validate_q_matrix()")
+        if method not in get_args(QValidationMethod):
+            raise SpecificationError(f"Unknown method={method!r}; use 'pvaf' or 'stepwise_wald'.")
         if not 0.0 < pvaf_cutoff < 1.0:
             raise SpecificationError(f"pvaf_cutoff must be in (0, 1), got {pvaf_cutoff}.")
+        if not 0.0 < alpha < 1.0:
+            raise SpecificationError(f"alpha must be in (0, 1), got {alpha}.")
+        design = self._design
+        if method == "stepwise_wald":
+            if any(structure != "saturated" for structure in design.structures):
+                raise SpecificationError(
+                    "method='stepwise_wald' needs every item fitted with GDINA()."
+                )
+            if not design.class_mask.all():
+                raise SpecificationError(
+                    "method='stepwise_wald' is not available with an attribute hierarchy."
+                )
         responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
         posterior = self._posterior(responses, observed, uniform_prior=False)
         variances, pvaf_values = pvaf(
-            posterior, responses, observed, self.class_probs, self._design.patterns
+            posterior, responses, observed, self.class_probs, design.patterns
         )
+        suggested = None
+        if method == "stepwise_wald":
+            tests = AdditionTests.from_fit(
+                posterior,
+                responses,
+                observed,
+                design.patterns,
+                design.reduced,
+                self.item_class_probs,
+            )
+            suggested = stepwise_wald(tests, pvaf_values, cutoff=pvaf_cutoff, alpha=alpha)
         return validation_tables(
             self.spec.item_names,
             self.spec.attribute_names,
@@ -896,6 +942,7 @@ class FitResult(_BaseResult):
             variances,
             pvaf_values,
             pvaf_cutoff,
+            suggested=suggested,
         )
 
     def summary(self) -> str:
