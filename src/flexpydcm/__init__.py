@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version
 
-from flexpydcm import errors
+from flexpydcm import datasets, errors
 from flexpydcm.fit import fit
 from flexpydcm.items import ACDM, DINA, DINO, GDINA, LLM, RRUM, ItemModel
 from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Saturated
@@ -49,6 +49,7 @@ __all__ = [
     "SimulatedData",
     "VBFitResult",
     "__version__",
+    "datasets",
     "errors",
     "fit",
     "lr_test",
