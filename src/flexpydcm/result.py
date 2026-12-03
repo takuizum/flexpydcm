@@ -14,6 +14,8 @@ import pandas as pd
 from flexpydcm import _core
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import Design, pattern_labels
+from flexpydcm._itemfit import ItemFitTables, item_fit_tables
+from flexpydcm._padjust import PAdjust, check_p_adjust
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
 from flexpydcm.errors import SpecificationError
@@ -288,6 +290,104 @@ class FitResult(_BaseResult):
                 lower: [values.rmsea_lower],
                 upper: [values.rmsea_upper],
                 "srmsr": [values.srmsr],
+            }
+        )
+
+    def _item_fit_tables(
+        self, data: Any, item_names: Sequence[str] | None, p_adjust: PAdjust
+    ) -> ItemFitTables:
+        check_x64()
+        check_p_adjust(p_adjust)
+        if self.spec.n_items < 2:
+            raise SpecificationError("Item fit needs at least two items.")
+        responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
+        return item_fit_tables(
+            self.item_class_probs, self.class_probs, responses, observed, p_adjust=p_adjust
+        )
+
+    def item_fit(
+        self,
+        data: Any,
+        *,
+        item_names: Sequence[str] | None = None,
+        p_adjust: PAdjust = "holm",
+    ) -> pd.DataFrame:
+        r"""Item-level fit: proportion correct and the worst-fitting pair of each item.
+
+        The residual of the proportion correct, and of the Fisher-transformed correlation and
+        the log odds ratio with every other item, each divided by its standard error under the
+        model (Chen, de la Torre & Zhang, 2013):
+
+        .. math::
+
+            z_j = \frac{p_j - \hat p_j}{\sqrt{\hat p_j (1 - \hat p_j) / N_j}}, \qquad
+            z^{(r)}_{jk} = \frac{Z(r_{jk}) - Z(\hat r_{jk})}{\sqrt{1 / (N_{jk} - 3)}}, \qquad
+            z^{(l)}_{jk} = \frac{l_{jk} - \hat l_{jk}}
+            {\sqrt{\sum_{a, b} 1 / (N_{jk} \hat p^{ab}_{jk})}}
+
+        with :math:`Z(r) = \tfrac12\log\tfrac{1 + r}{1 - r}` and model-implied values (hats)
+        from the estimated item and class probabilities, computed exactly. R GDINA's
+        ``itemfit()`` approximates them by simulating responses. :math:`N_j` and
+        :math:`N_{jk}` count the persons who answered the item(s); R GDINA uses all persons.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to (0/1, NaN missing).
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        p_adjust : {"holm", "BH", "none"}
+            Adjustment of the pair p-values for multiple tests, over the :math:`J - 1` pairs of
+            each item.
+
+        Returns
+        -------
+        DataFrame
+            One row per item: ``item``, ``proportion``, ``expected_proportion``,
+            ``z_proportion``, ``p_proportion``, then for ``correlation`` and
+            ``log_odds_ratio``: ``max_z_<statistic>`` (the largest :math:`|z|` over the item's
+            pairs), ``p_max_z_<statistic>`` and ``adj_p_max_z_<statistic>`` (its p-value,
+            unadjusted and adjusted). A pair with an empty cell has no log odds ratio (NaN).
+        """
+        tables = self._item_fit_tables(data, item_names, p_adjust)
+        return pd.DataFrame({"item": list(self.spec.item_names), **tables.items})
+
+    def item_pair_fit(
+        self,
+        data: Any,
+        *,
+        item_names: Sequence[str] | None = None,
+        p_adjust: PAdjust = "holm",
+    ) -> pd.DataFrame:
+        """Fit of every item pair: correlation and log odds ratio residuals.
+
+        The statistics of :meth:`item_fit` for each pair, with signed :math:`z`
+        (observed minus expected).
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to (0/1, NaN missing).
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        p_adjust : {"holm", "BH", "none"}
+            Adjustment of the p-values for multiple tests, over all pairs.
+
+        Returns
+        -------
+        DataFrame
+            One row per pair: ``item_1``, ``item_2``, ``n`` (persons who answered both),
+            ``correlation``, ``expected_correlation``, ``z_correlation``, ``p_correlation``,
+            ``adj_p_correlation``, ``log_odds_ratio``, ``expected_log_odds_ratio``,
+            ``z_log_odds_ratio``, ``p_log_odds_ratio``, ``adj_p_log_odds_ratio``.
+        """
+        tables = self._item_fit_tables(data, item_names, p_adjust)
+        names = np.asarray(self.spec.item_names, dtype=object)
+        return pd.DataFrame(
+            {
+                "item_1": names[tables.first_item],
+                "item_2": names[tables.second_item],
+                **tables.pairs,
             }
         )
 
