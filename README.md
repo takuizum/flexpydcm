@@ -26,6 +26,7 @@ res.vcov  # 自由パラメタの共分散行列。行と列は res.free_paramet
 res.m2(df)  # 限定情報適合度: M2, df, p, RMSEA2 と 90% 区間, SRMSR
 res.item_fit(df)  # 項目ごと: 正答率の残差と、他項目との相関・対数オッズ比の最大 |z|
 res.item_pair_fit(df)  # 項目対ごとの相関・対数オッズ比の残差
+res.classification_accuracy(df)  # 分類の精度と一貫性（パターン・属性ごと、分類行列）
 res.score(df, method="EAP")  # 属性ごとの習得確率。"MAP" / "MLE" は 0/1 の属性パターン
 ```
 
@@ -72,6 +73,7 @@ fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
 - 欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成
 - 適合度: `FitResult.m2()` による M2・RMSEA2・SRMSR（Maydeu-Olivares & Joe, 2005; Hansen et al., 2016）、
   `item_fit()` / `item_pair_fit()` による項目適合度（Chen, de la Torre & Zhang, 2013）
+- 分類の精度と一貫性: `classification_accuracy()`（Cui, Gierl & Chang, 2012; Wang et al., 2015）。EM・VB の両方
 
 ## 検証
 
@@ -85,6 +87,9 @@ fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
   シミュレーションで近似し、flexpydcm は厳密に計算するので、期待値と z はシミュレーション誤差の範囲で一致し、
   観測値と多重比較の補正は一致する（`tests/test_item_fit.py`）。欠測があるとき、flexpydcm は標準誤差に
   回答者数を使い、GDINA は全体の人数を使う
+- `benchmarks/compare_classification.py`: R の CDM `cdm.est.class.accuracy()`（`Pa_est`・`Pc_est`、MAP と MLE、
+  パターンと属性）および GDINA `CA()`（`tau`・`tau_k`・`tau_l`）と、各パッケージの推定値で評価した値が
+  欠測ありも含めて一致する（`tests/test_classification.py`）
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
 
