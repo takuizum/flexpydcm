@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from flexpydcm import _core
+from flexpydcm._classification import ClassificationAccuracy, classification_statistics
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import Design, pattern_labels
 from flexpydcm._itemfit import ItemFitTables, item_fit_tables
@@ -22,7 +23,7 @@ from flexpydcm.errors import SpecificationError
 from flexpydcm.method import EM
 from flexpydcm.model import Model
 
-__all__ = ["FitResult", "ScoreMethod", "VBFitResult"]
+__all__ = ["ClassificationAccuracy", "FitResult", "ScoreMethod", "VBFitResult"]
 
 ScoreMethod = Literal["EAP", "MAP", "MLE"]
 
@@ -121,11 +122,26 @@ class _BaseResult:
         if method not in get_args(ScoreMethod):
             raise SpecificationError(f"Unknown method={method!r}; use 'EAP', 'MAP' or 'MLE'.")
         responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
+        posterior = self._posterior(responses, observed, uniform_prior=method == "MLE")
+        patterns = self._design.patterns
+        values = (
+            posterior @ patterns if method == "EAP" else patterns[posterior.argmax(1)].astype(int)
+        )
+        return pd.DataFrame(values, index=index, columns=list(self.spec.attribute_names))
+
+    def _posterior(
+        self, responses: np.ndarray, observed: np.ndarray, *, uniform_prior: bool
+    ) -> np.ndarray:
+        """Posterior class probabilities of persons, shape (n_persons, n_classes).
+
+        With ``uniform_prior`` the class proportions are replaced by a uniform distribution
+        over the permitted classes, so that the posterior is the normalised likelihood.
+        """
         log_p, log_1mp, log_class_probs = self._expected_logs
-        if method == "MLE":
+        if uniform_prior:
             with np.errstate(divide="ignore"):
                 log_class_probs = np.log(self._design.class_mask.astype(float))
-        posterior = np.asarray(
+        return np.asarray(
             _class_posterior(
                 jnp.asarray(log_p),
                 jnp.asarray(log_1mp),
@@ -134,11 +150,88 @@ class _BaseResult:
                 jnp.asarray(observed),
             )[0]
         )
-        patterns = self._design.patterns
-        values = (
-            posterior @ patterns if method == "EAP" else patterns[posterior.argmax(1)].astype(int)
+
+    def classification_accuracy(
+        self,
+        data: Any,
+        *,
+        item_names: Sequence[str] | None = None,
+        method: Literal["MAP", "MLE"] = "MAP",
+    ) -> ClassificationAccuracy:
+        r"""Estimate the accuracy and consistency of classifying persons.
+
+        Each person is classified into the class with the highest posterior probability
+        (``"MAP"``) or likelihood (``"MLE"``), as by :meth:`score`. With posterior class
+        probabilities :math:`r_{ic}` (under the estimated class proportions :math:`\pi_c`):
+
+        .. math::
+
+            \hat P(\hat c = c' \mid c) = \frac{\sum_i r_{ic}\,1[\hat c_i = c']}{\sum_i r_{ic}},
+            \qquad
+            \tau = \frac1N \sum_i r_{i \hat c_i}, \qquad
+            \gamma = \sum_c \pi_c \sum_{c'} \hat P(\hat c = c' \mid c)^2
+
+        :math:`\tau` estimates the probability that a person is classified correctly and
+        :math:`\gamma` the probability that two independent administrations classify a person
+        alike (Cui, Gierl & Chang, 2012; Wang, Song, Chen, Meng & Ding, 2015). For attribute
+        :math:`k` the same with the classified :math:`\hat\alpha_{ik}` and the posterior
+        mastery probabilities. These are the ``Pa_est`` and ``Pc_est`` of R CDM's
+        ``cdm.est.class.accuracy()``; the accuracies are also ``tau`` and ``tau_k`` of R
+        GDINA's ``CA()``. For :class:`VBFitResult` the posterior uses the variational
+        expectations.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            Responses coded 0/1; NaN is missing.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        method : {"MAP", "MLE"}
+            How persons are classified.
+
+        Returns
+        -------
+        ClassificationAccuracy
+            Tables ``patterns``, ``attributes``, ``classes`` and ``confusion``.
+        """
+        check_x64()
+        if method not in ("MAP", "MLE"):
+            raise SpecificationError(f"Unknown method={method!r}; use 'MAP' or 'MLE'.")
+        responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
+        posterior = self._posterior(responses, observed, uniform_prior=False)
+        ranking = (
+            self._posterior(responses, observed, uniform_prior=True)
+            if method == "MLE"
+            else posterior
         )
-        return pd.DataFrame(values, index=index, columns=list(self.spec.attribute_names))
+        patterns = self._design.patterns
+        (
+            accuracy,
+            consistency,
+            attribute_accuracy,
+            attribute_consistency,
+            class_accuracy,
+            confusion,
+        ) = classification_statistics(posterior, ranking.argmax(axis=1), self.class_probs, patterns)
+        labels = pattern_labels(patterns)
+        return ClassificationAccuracy(
+            patterns=pd.DataFrame({"accuracy": [accuracy], "consistency": [consistency]}),
+            attributes=pd.DataFrame(
+                {
+                    "attribute": list(self.spec.attribute_names),
+                    "accuracy": attribute_accuracy,
+                    "consistency": attribute_consistency,
+                }
+            ),
+            classes=pd.DataFrame(
+                {"pattern": labels, "proportion": self.class_probs, "accuracy": class_accuracy}
+            ),
+            confusion=pd.DataFrame(
+                confusion,
+                index=pd.Index(labels, name="true"),
+                columns=pd.Index(labels, name="classified"),
+            ),
+        )
 
     def _header(self, title: str) -> list[str]:
         models = ", ".join(sorted({type(model).__name__ for _, model in self.spec.items}))

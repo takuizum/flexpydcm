@@ -11,7 +11,7 @@ from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Sa
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
 from flexpydcm.priors import BetaPrior, DirichletPrior
-from flexpydcm.result import FitResult, VBFitResult
+from flexpydcm.result import ClassificationAccuracy, FitResult, VBFitResult
 from flexpydcm.simulate import SimulatedData, simulate
 
 try:
@@ -29,6 +29,7 @@ __all__ = [
     "RRUM",
     "VB",
     "BetaPrior",
+    "ClassificationAccuracy",
     "DirichletPrior",
     "FitResult",
     "HigherOrder",
