@@ -27,6 +27,7 @@ __all__ = [
     "item_probabilities",
     "latent_log_probs",
     "marginal_loglik",
+    "model_margins",
     "person_logliks",
 ]
 
@@ -221,6 +222,27 @@ def person_logliks(
         jnp.log(P), jnp.log1p(-P), log_class_probs, problem.X, problem.W, complete=complete
     )
     return logsumexp(joint, axis=1)
+
+
+def model_margins(P: Array, class_probs: Array) -> tuple[Array, Array]:
+    r"""Model-implied first- and second-order margins of the responses.
+
+    .. math::
+
+        \pi_j = \sum_c \pi_c P_{jc}, \qquad \pi_{jk} = \sum_c \pi_c P_{jc} P_{kc}
+
+    Returns
+    -------
+    first : Array, shape (J,)
+        Proportions correct :math:`\pi_j`.
+    second : Array, shape (J, J)
+        Joint proportions correct :math:`\pi_{jk}`; the diagonal is :math:`\pi_j`, not a
+        margin of two distinct items.
+    """
+    first = P @ class_probs
+    second = (P * class_probs) @ P.T
+    second = second.at[jnp.diag_indices(P.shape[0])].set(first)
+    return first, second
 
 
 def marginal_loglik(

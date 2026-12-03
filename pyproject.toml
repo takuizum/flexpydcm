@@ -33,6 +33,7 @@ dependencies = [
     "jax>=0.4.30",
     "numpy>=1.26",
     "pandas>=2.1",
+    "scipy>=1.11",
 ]
 
 [project.urls]
@@ -91,6 +92,10 @@ convention = "numpy"
 python_version = "3.11"
 strict = true
 files = ["src/flexpydcm", "scripts"]
+
+[[tool.mypy.overrides]]
+module = ["scipy.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
