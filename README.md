@@ -35,6 +35,7 @@ res.score(df, method="EAP")  # 属性ごとの習得確率。"MAP" / "MLE" は 0
 ```python
 spec = Model.from_items({"q1": DINA(), "q2": GDINA(), ...}, q_matrix=q_matrix)
 res = fit(spec, df, method=EM(tol=1e-6, max_iter=5000), se="hessian")
+fit(spec, df, se="opg")  # 標準誤差: "hessian"（既定）/ "opg" / "sandwich"
 ```
 
 変分ベイズ（決定論的な座標上昇法）:
@@ -65,7 +66,8 @@ fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
 
 - 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`
 - 推定法
-  - `EM`: 周辺最尤法。標準誤差は自動微分で求めた観測情報行列から計算
+  - `EM`: 周辺最尤法。共分散（`res.vcov`）は自動微分で求めた観測情報行列（`se="hessian"`）、スコアの外積
+    （`"opg"`）またはサンドイッチ型（`"sandwich"`）
   - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO` に対応
 - 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed）。
   `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可
@@ -90,6 +92,8 @@ fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
 - `benchmarks/compare_classification.py`: R の CDM `cdm.est.class.accuracy()`（`Pa_est`・`Pc_est`、MAP と MLE、
   パターンと属性）および GDINA `CA()`（`tau`・`tau_k`・`tau_l`）と、各パッケージの推定値で評価した値が
   欠測ありも含めて一致する（`tests/test_classification.py`）
+- `benchmarks/compare_se.py`: `se="opg"` の項目パラメタの共分散が R の GDINA `vcov(fit, SE.type = 3)` と
+  一致する（`tests/test_se.py`）。確率の境界に張り付いたパラメタは、GDINA と同じく内点として微分する
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
 
