@@ -42,6 +42,10 @@
       wheel / sdist を PyPI に公開する（Trusted Publishing。API トークンは使わない）。
 3. **最初のリリース**（`v*` タグがまだない）は、タイトルの上げ方に関係なく **v0.0.1**。
 4. 手動実行（`workflow_dispatch`）は dry run 専用で、次のバージョンの計算とビルドだけを行う。
+5. **PyPI の初回設定（一度だけ）**: 最初のリリースの前に、オーナーが PyPI の
+   [Publishing 設定](https://pypi.org/manage/account/publishing/)で pending publisher を登録する
+   （PyPI プロジェクト名 `flexpydcm`、オーナー `takuizum`、リポジトリ `flexpydcm`、ワークフロー `release.yml`、
+   環境 `pypi`）。最初の公開でプロジェクトが作られ、以後はこの publisher だけが公開できる。
 
 `main` へのマージコミットは `develop` に戻さない（`develop` は保護されていて、ボットは push できない）。
 このため `develop` 上の開発版の番号は直前のリリースタグを参照しないことがあるが、リリースには影響しない。
