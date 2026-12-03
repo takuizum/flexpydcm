@@ -1,9 +1,10 @@
 """Real data sets for examples and checks.
 
 Both data sets are widely analysed with diagnostic classification models and ship with the R
-packages CDM (``data.ecpe``, ``fraction.subtraction.data``) and GDINA (``ecpe``,
-``frac20``). The files bundled here come from the R package edmdata 1.3.0 (MIT License; see
-``flexpydcm/data/LICENSE-edmdata``) and are identical to the copies in CDM and GDINA.
+packages CDM (``data.ecpe``, ``fraction.subtraction.data``) and GDINA (``realdata_ECPE``,
+``realdata_Tatsuoka1990``). The files bundled here come from the R package edmdata 1.3.0
+(MIT License; see ``flexpydcm/data/LICENSE-edmdata``) and are identical to the copies in CDM
+and GDINA.
 """
 
 from __future__ import annotations
