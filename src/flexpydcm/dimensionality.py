@@ -199,8 +199,8 @@ def compare_n_attributes(
     (:class:`flexpydcm.FactorLoading`) and, unless ``validation`` is None, replaced by the
     suggestion of that method from a G-DINA fit (:meth:`flexpydcm.FitResult.validate_q_matrix`,
     applied once); the model with that Q-matrix is fitted, and the number with the smallest
-    information criterion is suggested (Nájera, Abad & Sorrel, 2021, who validate with the Hull method and recommend
-    the AIC).
+    information criterion is suggested (Nájera, Abad & Sorrel, 2021, who validate with the Hull
+    method and recommend the AIC).
 
     The suggestion is not more than a comparison of these particular Q-matrices. An item that
     requires several attributes together (:math:`\\alpha_1\\alpha_2 = 1`, as in the DINA model)
