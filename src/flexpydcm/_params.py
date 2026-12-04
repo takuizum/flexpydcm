@@ -9,10 +9,12 @@ function of one vector :math:`\theta` of free parameters instead:
     \theta = (\delta_{\text{free}}, \lambda)
 
 where :math:`\delta_{\text{free}}` are the item parameters not removed by padding, in the row
-order of ``FitResult.parameters``, and :math:`\lambda` are the parameters of the latent
-distribution. For ``Saturated`` :math:`\lambda_c = \log(\pi_c / \pi_r)` are the log-odds of the
-permitted classes against a reference class :math:`r` (the largest estimated class), so that
-:math:`\pi = \operatorname{softmax}(0, \lambda)` needs no constraint. For the other
+order of ``FitResult.parameters`` (with fixed and equal item parameters, the free parameters
+:math:`\phi` of :math:`\delta = A\phi + b`: a fixed parameter is not in :math:`\theta`, and
+equal parameters appear once, at the first of them), and :math:`\lambda` are the parameters
+of the latent distribution. For ``Saturated`` :math:`\lambda_c = \log(\pi_c / \pi_r)` are the
+log-odds of the permitted classes against a reference class :math:`r` (the largest estimated
+class), so that :math:`\pi = \operatorname{softmax}(0, \lambda)` needs no constraint. For the other
 distributions :math:`\lambda` are the parameters reported in ``FitResult.latent``. In a
 multiple-group model :math:`\lambda` holds one such block per group, in group order, and every
 group has its own reference class.
@@ -118,14 +120,17 @@ class FreeParameterization:
 
     @property
     def free(self) -> tuple[np.ndarray, np.ndarray]:
-        """Indices of the free item parameters in the padded (n_items, n_params) array."""
-        item_index, param_index = np.nonzero(self.design.mask)
-        return item_index, param_index
+        """Indices of the free item parameters in the padded (n_items, n_params) array.
+
+        With equal parameters, the first of each tied set.
+        """
+        entries = self.design.free_entries
+        return entries[:, 0], entries[:, 1]
 
     @property
     def n_item_params(self) -> int:
         """Number of free item parameters."""
-        return int(self.design.mask.sum())
+        return self.design.n_free_item_params
 
     @property
     def n_params(self) -> int:
@@ -165,7 +170,9 @@ class FreeParameterization:
         n_items = self.n_item_params
         design = self.design
         n_groups = design.n_groups
-        delta = jnp.zeros(design.mask.shape).at[self.free].set(theta[:n_items])
+        delta = _core.constrained_delta(
+            theta[:n_items], jnp.asarray(design.item_map), jnp.asarray(design.item_offset)
+        )
         latent = theta[n_items:].reshape(n_groups, -1)
         if self.saturated:
             rows = jnp.arange(n_groups)[:, None]

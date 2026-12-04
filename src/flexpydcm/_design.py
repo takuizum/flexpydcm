@@ -19,6 +19,7 @@ from typing import Any
 
 import numpy as np
 
+from flexpydcm.errors import SpecificationError
 from flexpydcm.latent import HigherOrder, Independent, LogLinear
 from flexpydcm.model import Model
 
@@ -58,7 +59,7 @@ def pattern_labels(patterns: np.ndarray) -> list[str]:
 
 @dataclass(frozen=True, eq=False)
 class Design:
-    """Padded design arrays of a model.
+    r"""Padded design arrays of a model.
 
     Attributes
     ----------
@@ -107,6 +108,16 @@ class Design:
         Group index of every design row, ``-1`` for shared items.
     group_names : tuple of str
         Groups of a multiple-group model (empty for a single population).
+    entry_column : ndarray of int, shape (J, P)
+        Free parameter :math:`\phi_f` behind every item parameter, ``-1`` for a fixed or
+        padded one. Equal parameters share a column.
+    item_offset : ndarray, shape (J, P)
+        Values of the fixed item parameters (0 elsewhere), so that
+        :math:`\delta = A\phi + b` with :attr:`item_map` :math:`A` and this :math:`b`.
+    free_entries : ndarray of int, shape (F, 2)
+        (design row, parameter) of the first item parameter of every free parameter.
+    constrained : ndarray of bool, shape (J,)
+        Items with a fixed parameter or a parameter equal to another item's.
     """
 
     patterns: np.ndarray
@@ -132,6 +143,29 @@ class Design:
     item_source: np.ndarray
     item_group: np.ndarray
     group_names: tuple[str, ...]
+    entry_column: np.ndarray
+    item_offset: np.ndarray
+    free_entries: np.ndarray
+    constrained: np.ndarray
+
+    @property
+    def n_free_item_params(self) -> int:
+        """Number of free item parameters :math:`F`."""
+        return len(self.free_entries)
+
+    @property
+    def has_constraints(self) -> bool:
+        """Whether any item parameter is fixed or equal to another."""
+        return bool(self.constrained.any())
+
+    @property
+    def item_map(self) -> np.ndarray:
+        r"""Matrix :math:`A`, shape (J * P, F), with :math:`\delta = A\phi + b` (flattened)."""
+        columns = self.entry_column.ravel()
+        item_map = np.zeros((columns.size, self.n_free_item_params))
+        rows = np.flatnonzero(columns >= 0)
+        item_map[rows, columns[rows]] = 1.0
+        return item_map
 
     @property
     def n_groups(self) -> int:
@@ -257,6 +291,7 @@ def compile_design(spec: Model) -> Design:
         H[j, np.arange(L), group] = 1.0
 
     links = tuple(item_model.link for item_model in item_models)
+    constraints = _compile_constraints(spec, rows, tuple(param_names), mask)
     return Design(
         patterns=patterns,
         M=M,
@@ -275,7 +310,75 @@ def compile_design(spec: Model) -> Design:
         item_source=np.array(source, dtype=int),
         item_group=np.array(item_group, dtype=int),
         group_names=spec.group_names,
+        **constraints,
     )
+
+
+def _compile_constraints(
+    spec: Model,
+    rows: list[tuple[str, str | None]],
+    param_names: tuple[tuple[str, ...], ...],
+    mask: np.ndarray,
+) -> dict[str, Any]:
+    r"""Map the free item parameters :math:`\phi` to the padded item parameters.
+
+    Without constraints every real item parameter is its own free parameter, in the row order
+    of ``FitResult.parameters``. A fixed parameter gets no column and its value in the offset;
+    equal parameters share the column of the first of them.
+    """
+    J, P = mask.shape
+    row_of = {name: j for j, (name, _) in enumerate(rows)}  # constrained items have one row
+
+    def entry(item: str, param: str) -> tuple[int, int]:
+        j = row_of[item]
+        if param not in param_names[j]:
+            raise SpecificationError(
+                f"Item {item!r} has no parameter {param!r}; available: {', '.join(param_names[j])}."
+            )
+        return j, param_names[j].index(param)
+
+    offset = np.zeros((J, P))
+    fixed = np.zeros((J, P), dtype=bool)
+    for item, param, value in spec.fixed:
+        j, p = entry(item, param)
+        offset[j, p] = value
+        fixed[j, p] = True
+    # Equal parameters: union of the tied entries, represented by the first in row order.
+    parent = {(j, p): (j, p) for j, p in zip(*np.nonzero(mask), strict=True)}
+
+    def root(key: tuple[int, int]) -> tuple[int, int]:
+        while parent[key] != key:
+            key = parent[key]
+        return key
+
+    for items, params in spec.equal_items:
+        for param in params:
+            keys = sorted(entry(item, param) for item in items)
+            for key in keys:
+                if fixed[key]:
+                    raise SpecificationError(
+                        f"Parameter {param!r} of item {rows[key[0]][0]!r} is both fixed and "
+                        "equal to other items."
+                    )
+                parent[root(key)] = root(keys[0])
+    entry_column = np.full((J, P), -1)
+    first: dict[tuple[int, int], int] = {}
+    free_entries: list[tuple[int, int]] = []
+    for j, p in sorted(parent):
+        if fixed[j, p]:
+            continue
+        representative = root((j, p))
+        if representative not in first:
+            first[representative] = len(free_entries)
+            free_entries.append((j, p))
+        entry_column[j, p] = first[representative]
+    constrained = np.array([name in spec.constrained_items for name, _ in rows])
+    return {
+        "entry_column": entry_column,
+        "item_offset": offset,
+        "free_entries": np.array(free_entries, dtype=int).reshape(-1, 2),
+        "constrained": constrained,
+    }
 
 
 HIGHER_ORDER_BOUNDS = (-6.0, 6.0)

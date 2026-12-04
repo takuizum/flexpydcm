@@ -77,6 +77,12 @@ class _BaseResult:
         if self.groups:
             raise SpecificationError(f"{feature} is not available for multiple-group models yet.")
 
+    def _unconstrained(self, feature: str) -> None:
+        if self.spec.constrained_items:
+            raise SpecificationError(
+                f"{feature} is not available for models with fixed or equal item parameters yet."
+            )
+
     def _per_reduced_pattern(self, columns: dict[str, np.ndarray]) -> pd.DataFrame:
         """Tabulate (n_items, n_classes) arrays by the reduced patterns of each item."""
         rows = []
@@ -471,8 +477,11 @@ class FitResult(_BaseResult):
 
     @property
     def n_params(self) -> int:
-        """Number of free parameters (item parameters and latent distribution)."""
-        return len(self.parameters) + self._design.n_groups * self._design.n_latent_params
+        """Number of free parameters (item parameters and latent distribution).
+
+        A fixed item parameter is not counted and equal item parameters count once.
+        """
+        return self._parameterization.n_params
 
     @property
     def deviance(self) -> float:
@@ -730,6 +739,7 @@ class FitResult(_BaseResult):
             or ``test="lr"`` without ``data``.
         """
         check_x64()
+        self._unconstrained("item_model_tests()")
         self._single_group("item_model_tests()")
         check_p_adjust(p_adjust)
         if test not in get_args(ItemModelTest):
@@ -885,6 +895,7 @@ class FitResult(_BaseResult):
         from flexpydcm.fit import fit
 
         check_x64()
+        self._unconstrained("dif()")
         if not self.groups:
             raise SpecificationError("dif() needs a multiple-group fit; use Model.with_groups().")
         check_p_adjust(p_adjust)
@@ -997,6 +1008,7 @@ class FitResult(_BaseResult):
         from flexpydcm._qmatrix import AdditionTests, pvaf, stepwise_wald, validation_tables
 
         check_x64()
+        self._unconstrained("validate_q_matrix()")
         self._single_group("validate_q_matrix()")
         if method not in get_args(QValidationMethod):
             raise SpecificationError(f"Unknown method={method!r}; use 'pvaf' or 'stepwise_wald'.")

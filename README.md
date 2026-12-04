@@ -318,6 +318,15 @@ fit(spec.with_latent(LogLinear(max_order=2)), df)  # log-linear, up to two-way i
 fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
 ```
 
+Fixed and equal item parameters (names as in `res.parameters`, on the scale of the item's
+link):
+
+```python
+fit(spec.fix(item="q3", intercept=0.1), df)  # fix the intercept of q3 at 0.1
+fit(spec.fix(item="q3", **{"A1:A2": 0.0}), df)  # drop an interaction
+fit(spec.equal_across_items(items=None, params=["intercept"]), df)  # one guessing for all
+```
+
 Multiple groups (an attribute distribution per group; item parameters are shared across groups
 by default):
 
@@ -335,6 +344,10 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
 ## Features
 
 - Item models: `GDINA` (identity / logit / log link), `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`
+- Fixed item parameters (`Model.fix`) and parameters equal across items
+  (`Model.equal_across_items`), EM only; the items connected by such constraints are estimated
+  jointly. Not yet with VB, with items freed across groups, or for `item_model_tests`, `dif`
+  and `validate_q_matrix`
 - Estimation
   - `EM`: marginal maximum likelihood. The covariance matrix (`res.vcov`) is the observed
     information from automatic differentiation (`se="hessian"`), the outer product of scores
@@ -408,6 +421,13 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   log-likelihood, number of parameters, item probabilities, class proportions and person
   mastery probabilities agree with R GDINA `GDINA()` (`tests/test_datasets.py`; see
   [Comparison with R](#comparison-with-r))
+- `benchmarks/compare_constraints.py`: fixed parameters agree with R CDM `gdina(delta.fixed =)`
+  (a whole item fixed) and GDINA `GDINA(model = "UDF")` (interactions fixed at 0) in the
+  log-likelihood (3e-10), the number of parameters and the item and class probabilities
+  (`tests/test_constraints.py`). For parameters equal across items CDM's `delta.designmatrix`
+  counts the same parameters but stops far below the maximum likelihood, so those fits are
+  checked by the gradient of the marginal log-likelihood at the estimate and by a duplicated
+  item, whose equal parameters reproduce the unconstrained fit
 - `benchmarks/compare_person_fit.py`: the appropriateness tests against R CDM
   `personfit.appropriateness()` given flexpydcm's estimates (ECPE with G-DINA, also with
   missing responses, and fraction subtraction with DINA). The person log-likelihood agrees to

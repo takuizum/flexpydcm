@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -40,6 +41,11 @@ class Model:
     free_items : tuple of str
         Items whose parameters are estimated separately in every group (see
         :meth:`free_across_groups`); the other items are shared by all groups.
+    fixed : tuple of (str, str, float)
+        Item parameters fixed at a value, as (item, parameter, value) (see :meth:`fix`).
+    equal_items : tuple of (tuple of str, tuple of str)
+        Parameters made equal across items, as (items, parameters) (see
+        :meth:`equal_across_items`).
     """
 
     items: tuple[tuple[str, ItemModel], ...]
@@ -49,6 +55,8 @@ class Model:
     prerequisites: tuple[tuple[str, str], ...] = ()
     groups: tuple[tuple[str, LatentSpec], ...] | None = None
     free_items: tuple[str, ...] = ()
+    fixed: tuple[tuple[str, str, float], ...] = ()
+    equal_items: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the specification."""
@@ -101,6 +109,16 @@ class Model:
             if prerequisite == attribute:
                 raise SpecificationError(f"{attribute!r} cannot be its own prerequisite.")
         self._validate_groups()
+        constrained = self.constrained_items
+        missing = sorted(constrained - set(self.item_names))
+        if missing:
+            raise SpecificationError(f"Unknown items: {', '.join(missing)}.")
+        both = sorted(constrained & set(self.free_items))
+        if both:
+            raise SpecificationError(
+                f"Items freed across groups cannot have fixed or equal parameters yet: "
+                f"{', '.join(both)}."
+            )
 
     def _validate_groups(self) -> None:
         if self.groups is None:
@@ -282,6 +300,78 @@ class Model:
         """
         pairs = tuple((str(first), str(second)) for first, second in prerequisites)
         return replace(self, prerequisites=pairs)
+
+    def fix(self, *, item: str, **values: float) -> Model:
+        """Return a model with parameters of ``item`` fixed at given values.
+
+        Parameters are named as in ``FitResult.parameters``: ``intercept``, an attribute name
+        for a main effect and names joined by ``:`` for an interaction (``|`` for the DINO
+        parameter), on the scale of the item's link. Names that are not Python identifiers go
+        through a dictionary, e.g. ``fix(item="q3", **{"A1:A2": 0.5})``. The names are checked
+        when the model is fitted, since they follow from the Q-matrix and the item model.
+
+        Parameters
+        ----------
+        item : str
+            Item name.
+        **values : float
+            Parameter values by name.
+
+        Returns
+        -------
+        Model
+        """
+        item = str(item)
+        if item not in self.item_names:
+            raise SpecificationError(f"Cannot fix unknown item {item!r}.")
+        if not values:
+            raise SpecificationError("fix() needs at least one parameter value.")
+        new = {(i, p): v for i, p, v in self.fixed}
+        for param, value in values.items():
+            if not math.isfinite(float(value)):
+                raise SpecificationError(f"Fixed value of {item!r} {param!r} must be finite.")
+            new[(item, str(param))] = float(value)
+        return replace(self, fixed=tuple((i, p, v) for (i, p), v in new.items()))
+
+    def equal_across_items(self, *, items: Iterable[str] | None, params: Iterable[str]) -> Model:
+        """Return a model where each of ``params`` is one common parameter of ``items``.
+
+        For example ``equal_across_items(items=None, params=["intercept"])`` gives every DINA
+        item the same guessing parameter. Each name in ``params`` is a separate common
+        parameter, and every selected item must have it (names as in :meth:`fix`; checked when
+        the model is fitted). A parameter cannot be both fixed and equal to others. The items
+        connected by such constraints are estimated jointly.
+
+        Parameters
+        ----------
+        items : iterable of str, or None
+            At least two items (``None`` selects every item).
+        params : iterable of str
+            Parameter names.
+
+        Returns
+        -------
+        Model
+        """
+        chosen = self.item_names if items is None else tuple(str(name) for name in items)
+        unknown = [name for name in chosen if name not in self.item_names]
+        if unknown:
+            raise SpecificationError(f"Unknown items: {', '.join(unknown)}.")
+        if len(set(chosen)) < 2:
+            raise SpecificationError("equal_across_items() needs at least two items.")
+        if isinstance(params, str):
+            raise SpecificationError("params must be an iterable of parameter names, not a str.")
+        names = tuple(dict.fromkeys(str(param) for param in params))
+        if not names:
+            raise SpecificationError("equal_across_items() needs at least one parameter.")
+        return replace(self, equal_items=(*self.equal_items, (tuple(dict.fromkeys(chosen)), names)))
+
+    @property
+    def constrained_items(self) -> set[str]:
+        """Items with a fixed parameter or a parameter equal to another item's."""
+        return {item for item, _, _ in self.fixed} | {
+            item for chosen, _ in self.equal_items for item in chosen
+        }
 
     @property
     def item_names(self) -> tuple[str, ...]:
