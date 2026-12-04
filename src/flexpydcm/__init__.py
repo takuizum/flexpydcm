@@ -11,6 +11,13 @@ from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Sa
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
 from flexpydcm.priors import BetaPrior, DirichletPrior
+from flexpydcm.q_estimation import (
+    QMatrixEstimate,
+    StochasticVB,
+    StochasticVBEstimate,
+    align_q_matrix,
+    estimate_q_matrix,
+)
 from flexpydcm.result import (
     ClassificationAccuracy,
     FitResult,
@@ -44,13 +51,18 @@ __all__ = [
     "LatentSpec",
     "LogLinear",
     "Model",
+    "QMatrixEstimate",
     "QMatrixValidation",
     "Saturated",
     "SimulatedData",
+    "StochasticVB",
+    "StochasticVBEstimate",
     "VBFitResult",
     "__version__",
+    "align_q_matrix",
     "datasets",
     "errors",
+    "estimate_q_matrix",
     "fit",
     "lr_test",
     "simulate",
