@@ -227,6 +227,8 @@ class FreeParameterization:
             "block": ["item"] * len(item_index) + ["latent"] * n_latent,
             "item": [design.item_rows[j][0] for j in item_index] + [None] * n_latent,
         }
+        if design.sequential:
+            columns["step"] = [int(design.item_step[j]) for j in item_index] + [None] * n_latent
         if design.group_names:
             per_group = n_latent // design.n_groups
             columns["group"] = [design.item_rows[j][1] for j in item_index] + [

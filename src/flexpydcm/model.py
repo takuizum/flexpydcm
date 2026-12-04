@@ -46,6 +46,10 @@ class Model:
     equal_items : tuple of (tuple of str, tuple of str)
         Parameters made equal across items, as (items, parameters) (see
         :meth:`equal_across_items`).
+    steps : tuple of int
+        Step of every Q-matrix row of a sequential model for polytomous responses (see
+        :meth:`sequential`); the rows of an item with responses ``0, ..., H`` are its steps
+        ``1, ..., H`` and share its name in ``items``. Empty for binary items.
     """
 
     items: tuple[tuple[str, ItemModel], ...]
@@ -57,6 +61,7 @@ class Model:
     free_items: tuple[str, ...] = ()
     fixed: tuple[tuple[str, str, float], ...] = ()
     equal_items: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = ()
+    steps: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the specification."""
@@ -68,7 +73,9 @@ class Model:
                 f"q_matrix has shape {q.shape}, but the model has {len(self.items)} items and "
                 f"{len(self.attribute_names)} attributes."
             )
-        if len(set(self.item_names)) != len(self.items):
+        if self.steps:
+            self._validate_steps()
+        elif len(set(self.item_names)) != len(self.items):
             raise SpecificationError("Item names must be unique.")
         if len(set(self.attribute_names)) != len(self.attribute_names):
             raise SpecificationError("Attribute names must be unique.")
@@ -118,6 +125,24 @@ class Model:
             raise SpecificationError(
                 f"Items freed across groups cannot have fixed or equal parameters yet: "
                 f"{', '.join(both)}."
+            )
+
+    def _validate_steps(self) -> None:
+        if len(self.steps) != len(self.items):
+            raise SpecificationError(
+                f"steps has {len(self.steps)} entries, but the q_matrix has {len(self.items)} rows."
+            )
+        for name in self.response_items:
+            pairs = zip(self.item_names, self.steps, strict=True)
+            steps = sorted(step for row, step in pairs if row == name)
+            if steps != list(range(1, len(steps) + 1)):
+                raise SpecificationError(
+                    f"The steps of item {name!r} must be 1, 2, ..., H once each; got {steps}."
+                )
+        if self.fixed or self.equal_items or self.free_items:
+            raise SpecificationError(
+                "Fixed, equal and group-specific item parameters are not available for "
+                "sequential models yet."
             )
 
     def _validate_groups(self) -> None:
@@ -210,6 +235,78 @@ class Model:
         q, _, attributes = _resolve_q_matrix(q_matrix, names, attribute_names)
         return cls(tuple(zip(names, items.values(), strict=True)), q, attributes)
 
+    @classmethod
+    def sequential(
+        cls,
+        item_model: ItemModel | Mapping[str, ItemModel],
+        *,
+        q_matrix: pd.DataFrame,
+        attribute_names: Iterable[Any] | None = None,
+    ) -> Model:
+        r"""Model polytomous responses ``0, 1, ..., H`` by the sequential G-DINA model.
+
+        An item with responses :math:`0, \dots, H_j` is solved in :math:`H_j` steps; step
+        :math:`h` succeeds with the processing function
+
+        .. math::
+
+            S_{jh}(\alpha) = P(X_j \ge h \mid X_j \ge h - 1, \alpha),
+
+        an item model with its own row of the Q-matrix, so that
+
+        .. math::
+
+            P(X_j = h \mid \alpha) = \bigl[1 - S_{j,h+1}(\alpha)\bigr]
+            \prod_{x=1}^{h} S_{jx}(\alpha), \qquad S_{j,H_j+1} = 0
+
+        (Ma & de la Torre, 2016). The likelihood is that of binary *virtual items*, one per
+        step, with response :math:`1\{X_j \ge h\}` observed only when :math:`X_j \ge h - 1`.
+        Items with one step are binary items.
+
+        Parameters
+        ----------
+        item_model : ItemModel or mapping of str to ItemModel
+            One model for every step, or a model per item (used for all its steps).
+        q_matrix : DataFrame, shape (n_steps, n_attributes)
+            Binary Q-matrix with one row per step and a two-level index (item, step); the
+            steps of an item are numbered ``1, ..., H``. The columns give the attribute names.
+        attribute_names : iterable of str, optional
+            Attribute names; default: the Q-matrix columns.
+
+        Returns
+        -------
+        Model
+
+        Examples
+        --------
+        >>> q = pd.DataFrame(
+        ...     [[1, 0], [0, 1], [1, 1]],
+        ...     index=pd.MultiIndex.from_tuples([("q1", 1), ("q1", 2), ("q2", 1)]),
+        ...     columns=["A1", "A2"],
+        ... )
+        >>> spec = Model.sequential(GDINA(), q_matrix=q)  # doctest: +SKIP
+        """
+        if not isinstance(q_matrix, pd.DataFrame) or q_matrix.index.nlevels != 2:
+            raise SpecificationError(
+                "q_matrix of a sequential model must be a DataFrame indexed by (item, step)."
+            )
+        rows = [str(item) for item in q_matrix.index.get_level_values(0)]
+        try:
+            steps = tuple(int(step) for step in q_matrix.index.get_level_values(1))
+        except (TypeError, ValueError) as error:
+            raise SpecificationError("The steps in the q_matrix index must be integers.") from error
+        q, _, attributes = _resolve_q_matrix(q_matrix.reset_index(drop=True), rows, attribute_names)
+        if isinstance(item_model, ItemModel):
+            models = [item_model] * len(rows)
+        else:
+            chosen = {str(name): model for name, model in item_model.items()}
+            if set(chosen) != set(rows):
+                raise SpecificationError(
+                    "The items and the q_matrix index must contain the same names."
+                )
+            models = [chosen[name] for name in rows]
+        return cls(tuple(zip(rows, models, strict=True)), q, attributes, steps=steps)
+
     def with_latent(self, dist: LatentSpec) -> Model:
         """Return a model with another distribution of the attribute patterns.
 
@@ -275,6 +372,7 @@ class Model:
         -------
         Model
         """
+        self._binary_only("free_across_groups()")
         chosen = {str(name) for name in items} | set(self.free_items)
         unknown = sorted(chosen - set(self.item_names))
         if unknown:
@@ -321,6 +419,7 @@ class Model:
         -------
         Model
         """
+        self._binary_only("fix()")
         item = str(item)
         if item not in self.item_names:
             raise SpecificationError(f"Cannot fix unknown item {item!r}.")
@@ -353,6 +452,7 @@ class Model:
         -------
         Model
         """
+        self._binary_only("equal_across_items()")
         chosen = self.item_names if items is None else tuple(str(name) for name in items)
         unknown = [name for name in chosen if name not in self.item_names]
         if unknown:
@@ -366,6 +466,10 @@ class Model:
             raise SpecificationError("equal_across_items() needs at least one parameter.")
         return replace(self, equal_items=(*self.equal_items, (tuple(dict.fromkeys(chosen)), names)))
 
+    def _binary_only(self, feature: str) -> None:
+        if self.steps:
+            raise SpecificationError(f"{feature} is not available for sequential models yet.")
+
     @property
     def constrained_items(self) -> set[str]:
         """Items with a fixed parameter or a parameter equal to another item's."""
@@ -375,8 +479,28 @@ class Model:
 
     @property
     def item_names(self) -> tuple[str, ...]:
-        """Item names in Q-matrix row order."""
+        """Item names in Q-matrix row order (repeated for the steps of a sequential item)."""
         return tuple(name for name, _ in self.items)
+
+    @property
+    def response_items(self) -> tuple[str, ...]:
+        """Items of the response data (one per item, also for a sequential model)."""
+        return tuple(dict.fromkeys(self.item_names))
+
+    @property
+    def is_sequential(self) -> bool:
+        """Whether the model has polytomous items (see :meth:`sequential`)."""
+        return bool(self.steps)
+
+    @property
+    def max_scores(self) -> tuple[int, ...]:
+        """Highest response of every item in :attr:`response_items` (1 for binary items)."""
+        if not self.steps:
+            return (1,) * len(self.items)
+        counts = dict.fromkeys(self.response_items, 0)
+        for name in self.item_names:
+            counts[name] += 1
+        return tuple(counts.values())
 
     @property
     def group_names(self) -> tuple[str, ...]:
@@ -385,8 +509,8 @@ class Model:
 
     @property
     def n_items(self) -> int:
-        """Number of items."""
-        return len(self.items)
+        """Number of items (columns of the response data)."""
+        return len(self.response_items)
 
     @property
     def n_attributes(self) -> int:
