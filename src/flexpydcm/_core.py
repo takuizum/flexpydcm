@@ -726,3 +726,185 @@ def cavi(
     beta_a, beta_b, dirichlet, n_iter, change = jax.lax.while_loop(not_converged, iterate, initial)
     posterior, elbo = update_classes(beta_a, beta_b, dirichlet)
     return CAVIOutput(beta_a, beta_b, dirichlet, n_iter, change <= tol, elbo, posterior)
+
+
+class HMMOutput(NamedTuple):
+    """Result of :func:`hmm_em`."""
+
+    delta: Array
+    log_initial: Array
+    log_transition: Array
+    n_iter: Array
+    converged: Array
+    loglik: Array
+    posterior: Array
+    item_class_probs: Array
+
+
+def time_log_likelihoods(log_p: Array, log_1mp: Array, X: Array, W: Array) -> Array:
+    r"""Log-likelihood of every person's responses at every time point in every class.
+
+    .. math::
+
+        e_{itc} = \sum_j w_{ijt}\bigl[x_{ijt}\log P_{jc} + (1 - x_{ijt})\log(1 - P_{jc})\bigr]
+
+    Parameters
+    ----------
+    log_p, log_1mp : Array, shape (J, L)
+    X, W : Array, shape (N, T, J)
+        Responses and observation indicators of the design rows at every time point.
+
+    Returns
+    -------
+    Array, shape (N, T, L)
+    """
+    return jnp.einsum("ntj,jl->ntl", W * X, log_p) + jnp.einsum("ntj,jl->ntl", W * (1 - X), log_1mp)
+
+
+def forward_backward(
+    emission: Array, log_initial: Array, log_transition: Array
+) -> tuple[Array, Array, Array]:
+    r"""Posterior of the hidden attribute patterns of a first-order Markov chain.
+
+    With the forward and backward quantities (Baum, Petrie, Soules & Weiss, 1970; Rabiner, 1989)
+
+    .. math::
+
+        a_{i1c} = \pi_c e^{e_{i1c}}, \qquad
+        a_{i,t+1,c'} = e^{e_{i,t+1,c'}} \sum_c a_{itc}\tau^{(t)}_{cc'}, \qquad
+        b_{iTc} = 1, \qquad
+        b_{itc} = \sum_{c'} \tau^{(t)}_{cc'} e^{e_{i,t+1,c'}} b_{i,t+1,c'},
+
+    the likelihood is :math:`L_i = \sum_c a_{iTc}`, the posterior of the pattern at time
+    :math:`t` is :math:`a_{itc} b_{itc} / L_i`, and the expected transitions are
+    :math:`\xi^{(t)}_{cc'} = \sum_i a_{itc}\tau^{(t)}_{cc'} e^{e_{i,t+1,c'}} b_{i,t+1,c'}
+    / L_i`. Everything is computed on the log scale.
+
+    Parameters
+    ----------
+    emission : Array, shape (N, T, L)
+        :func:`time_log_likelihoods`.
+    log_initial : Array, shape (L,)
+    log_transition : Array, shape (T - 1, L, L)
+
+    Returns
+    -------
+    posterior : Array, shape (N, T, L)
+    transitions : Array, shape (T - 1, L, L)
+        Expected numbers of transitions :math:`\xi^{(t)}_{cc'}`, summed over persons.
+    person_logliks : Array, shape (N,)
+    """
+    n_times = emission.shape[1]
+    forward = [log_initial + emission[:, 0]]
+    for t in range(1, n_times):
+        forward.append(
+            logsumexp(forward[-1][:, :, None] + log_transition[t - 1][None], axis=1)
+            + emission[:, t]
+        )
+    backward = [jnp.zeros_like(forward[-1])]
+    for t in range(n_times - 2, -1, -1):
+        backward.insert(
+            0,
+            logsumexp(
+                log_transition[t][None] + (emission[:, t + 1] + backward[0])[:, None, :], axis=2
+            ),
+        )
+    person_logliks = logsumexp(forward[-1], axis=1)
+    log_a, log_b = jnp.stack(forward, axis=1), jnp.stack(backward, axis=1)
+    posterior = jnp.exp(log_a + log_b - person_logliks[:, None, None])
+    transitions = jnp.stack(
+        [
+            jnp.exp(
+                log_a[:, t, :, None]
+                + log_transition[t][None]
+                + (emission[:, t + 1] + log_b[:, t + 1])[:, None, :]
+                - person_logliks[:, None, None]
+            ).sum(axis=0)
+            for t in range(n_times - 1)
+        ]
+    )
+    return posterior, transitions, person_logliks
+
+
+def hmm_person_logliks(
+    delta: Array,
+    log_initial: Array,
+    log_transition: Array,
+    problem: Problem,
+    bound: float | Array,
+) -> Array:
+    """Marginal log-likelihood of every person of a longitudinal model, shape (N,).
+
+    ``problem.X`` and ``problem.W`` have shape (N, T, J); see :func:`forward_backward`.
+    """
+    P = item_probabilities(delta, problem.M, problem.link_id, bound)
+    emission = time_log_likelihoods(jnp.log(P), jnp.log1p(-P), problem.X, problem.W)
+    return forward_backward(emission, log_initial, log_transition)[2]
+
+
+def hmm_em(
+    problem: Problem,
+    delta0: Array,
+    log_initial0: Array,
+    log_transition0: Array,
+    *,
+    tol: float | Array,
+    max_iter: int | Array,
+    bound: float | Array,
+    n_newton: int,
+) -> HMMOutput:
+    r"""Marginal maximum likelihood of a longitudinal (hidden Markov) DCM by EM.
+
+    The E-step is :func:`forward_backward`. The item M-step is that of :func:`em` with the
+    expected counts summed over the time points,
+    :math:`R_{jc} = \sum_{i,t} w_{ijt} x_{ijt} r_{itc}` and
+    :math:`N_{jc} = \sum_{i,t} w_{ijt} r_{itc}`; the latent M-step is closed form,
+    :math:`\hat\pi_c = N^{-1}\sum_i r_{i1c}` and
+    :math:`\hat\tau^{(t)}_{cc'} = \xi^{(t)}_{cc'} / \sum_{c''}\xi^{(t)}_{cc''}`
+    (Baum-Welch). ``problem.X`` and ``problem.W`` have shape (N, T, J); ``n_newton`` must be
+    static under ``jax.jit``.
+    """
+    X, W = problem.X, problem.W
+
+    def e_step(
+        delta: Array, log_initial: Array, log_transition: Array
+    ) -> tuple[Array, Array, Array, Array]:
+        P = item_probabilities(delta, problem.M, problem.link_id, bound)
+        emission = time_log_likelihoods(jnp.log(P), jnp.log1p(-P), X, W)
+        posterior, transitions, person_logliks = forward_backward(
+            emission, log_initial, log_transition
+        )
+        return P, posterior, transitions, person_logliks.sum()
+
+    def iterate(
+        state: tuple[Array, Array, Array, Array, Array],
+    ) -> tuple[Array, Array, Array, Array, Array]:
+        delta, log_initial, log_transition, n_iter, _ = state
+        P, posterior, transitions, _ = e_step(delta, log_initial, log_transition)
+        R = jnp.einsum("ntj,ntl->jl", W * X, posterior)
+        N = jnp.einsum("ntj,ntl->jl", W, posterior)
+        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton)
+        log_initial_new = jnp.log(jnp.maximum(posterior[:, 0].mean(axis=0), MIN_CLASS_PROBABILITY))
+        rows = transitions / jnp.maximum(transitions.sum(axis=2, keepdims=True), 1e-300)
+        log_transition_new = jnp.log(jnp.maximum(rows, MIN_CLASS_PROBABILITY))
+        P_new = item_probabilities(delta_new, problem.M, problem.link_id, bound)
+        change = jnp.maximum(
+            jnp.max(jnp.abs(P_new - P)),
+            jnp.maximum(
+                jnp.max(jnp.abs(jnp.exp(log_initial_new) - jnp.exp(log_initial))),
+                jnp.max(jnp.abs(jnp.exp(log_transition_new) - jnp.exp(log_transition))),
+            ),
+        )
+        return delta_new, log_initial_new, log_transition_new, n_iter + 1, change
+
+    def not_converged(state: tuple[Array, Array, Array, Array, Array]) -> Array:
+        return (state[3] < max_iter) & (state[4] > tol)
+
+    initial = (delta0, log_initial0, log_transition0, jnp.asarray(0), jnp.asarray(jnp.inf))
+    delta, log_initial, log_transition, n_iter, change = jax.lax.while_loop(
+        not_converged, iterate, initial
+    )
+    P, posterior, _, loglik = e_step(delta, log_initial, log_transition)
+    return HMMOutput(
+        delta, log_initial, log_transition, n_iter, change <= tol, loglik, posterior, P
+    )

@@ -14,6 +14,7 @@ import pandas as pd
 from flexpydcm import _core
 from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
 from flexpydcm._design import Design, compile_design, starting_delta
+from flexpydcm._longitudinal import fit_longitudinal
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
 from flexpydcm.errors import ConvergenceWarning, SpecificationError
@@ -95,7 +96,9 @@ def fit(
     Returns
     -------
     FitResult or VBFitResult
-        :class:`FitResult` for :class:`EM`, :class:`VBFitResult` for :class:`VB`.
+        :class:`FitResult` for :class:`EM`, :class:`VBFitResult` for :class:`VB`; a
+        :class:`LongitudinalFitResult` for a longitudinal model (:meth:`Model.longitudinal`,
+        EM only).
 
     Raises
     ------
@@ -116,6 +119,19 @@ def fit(
     if not isinstance(method, EM | VB):
         raise SpecificationError(f"method must be EM or VB, got {type(method).__name__}.")
 
+    if spec.is_longitudinal:
+        if isinstance(method, VB):
+            raise SpecificationError("VB does not support longitudinal models yet; use EM.")
+        if group is not None:
+            raise SpecificationError("group is given, but the model has no groups.")
+        longitudinal = fit_longitudinal(spec, data, method=method, se=se, item_names=item_names)
+        if not longitudinal.converged:
+            warnings.warn(
+                f"EM did not converge in {method.max_iter} iterations (tol={method.tol}).",
+                ConvergenceWarning,
+                stacklevel=2,
+            )
+        return longitudinal  # type: ignore[return-value]
     if isinstance(method, VB) and spec.groups is not None:
         raise SpecificationError("VB does not support multiple-group models; use EM.")
     if isinstance(method, VB) and spec.constrained_items:

@@ -367,6 +367,19 @@ res.parameters  # item, group (options coded for the group), option, estimate, s
 res.category_probs  # P(X_j = option | class)
 ```
 
+Longitudinal data with the hidden Markov DCM: the attribute patterns follow a first-order
+Markov chain over the time points (with two time points, the transition DCM). The data have
+one column per item and time point, `f"{item}_{time}"`:
+
+```python
+long = spec.longitudinal(times=["pre", "post"])  # invariant=False: item parameters per time
+res = fit(long, df_long)  # columns q1_pre, ..., q1_post, ...
+res.transitions  # from_time, to_time, from, to, probability
+res.attribute_transitions  # P(attribute at t + 1 | attribute at t)
+res.attributes  # time, attribute, prevalence
+res.score(df_long)  # mastery per person; columns (time, attribute)
+```
+
 Multiple groups (an attribute distribution per group; item parameters are shared across groups
 by default):
 
@@ -399,6 +412,12 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   standard errors of the option probabilities by the delta method. Not yet with VB,
   `simulate`, fixed or equal parameters, items freed across groups, or the binary-response
   diagnostics
+- Longitudinal data with the hidden Markov DCM (`Model.longitudinal`): initial class
+  proportions and a transition matrix per pair of consecutive time points, estimated by EM
+  with the forward-backward algorithm; item parameters invariant across time or per time
+  point; persons may miss time points. Standard errors of the item parameters. Not yet with
+  VB, `simulate`, multiple groups, attribute hierarchies, fixed or equal parameters, or the
+  cross-sectional diagnostics
 - Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the
   isotonic regression of the success proportions on the order of the attribute patterns, the
   exact maximum under the order. G-DINA items with at most 4 required attributes. The
@@ -497,6 +516,17 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   flexpydcm's; both form the same groups, and flexpydcm's likelihood at CDM's estimates is
   CDM's to 5e-11 (`tests/test_mcdina.py`). The delta-method standard errors are checked by
   two-option items, which reproduce the DINA fit and its standard errors
+- `benchmarks/compare_longitudinal.py`: two time points against R CDM `gdina` called as R
+  TDCM `tdcm()` does (the transition DCM), with tighter convergence. Without measurement
+  invariance (simulated data) the log-likelihood agrees to 3e-6, the item probabilities to
+  1.2e-5, the joint class proportions to 9e-7 and the mastery probabilities to 4e-5 (CDM
+  stops a little early). On TDCM's `data.tdcm01` CDM stops at a local maximum 0.88 below
+  flexpydcm's (the same likelihood; CDM's estimates are an EM fixed point). With invariance
+  CDM's `delta.designmatrix` fit stops below the maximum and reports a log-likelihood that
+  does not match its estimates; there flexpydcm's maximum is higher and its gradient vanishes.
+  Three time points are checked by the likelihood of all paths of patterns and by the
+  gradient at the estimate; two time points without invariance reproduce the G-DINA model
+  over 2K attributes, standard errors included (`tests/test_longitudinal.py`)
 - `benchmarks/compare_monotone.py`: monotone items against R GDINA `mono.constraint = TRUE`
   (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free;
   DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and

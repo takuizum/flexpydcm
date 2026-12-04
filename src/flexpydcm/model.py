@@ -53,6 +53,11 @@ class Model:
     options : tuple of tuple of int
         Response codes of the options of every item of an MC-DINA model (see
         :meth:`mc_dina`), in :attr:`response_items` order; empty otherwise.
+    times : tuple of str
+        Time points of a longitudinal (hidden Markov) model (see :meth:`longitudinal`); empty
+        for a single time point.
+    invariant : bool
+        Whether the item parameters of a longitudinal model are the same at every time point.
     """
 
     items: tuple[tuple[str, ItemModel], ...]
@@ -66,6 +71,8 @@ class Model:
     equal_items: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = ()
     steps: tuple[int, ...] = ()
     options: tuple[tuple[int, ...], ...] = ()
+    times: tuple[str, ...] = ()
+    invariant: bool = True
 
     def __post_init__(self) -> None:
         """Validate the specification."""
@@ -124,6 +131,8 @@ class Model:
             if prerequisite == attribute:
                 raise SpecificationError(f"{attribute!r} cannot be its own prerequisite.")
         self._validate_groups()
+        if self.times:
+            self._validate_times()
         constrained = self.constrained_items
         missing = sorted(constrained - set(self.item_names))
         if missing:
@@ -151,6 +160,24 @@ class Model:
             raise SpecificationError(
                 "Fixed, equal and group-specific item parameters are not available for "
                 f"{self.polytomous_kind} yet."
+            )
+
+    def _validate_times(self) -> None:
+        if len(self.times) < 2 or len(set(self.times)) != len(self.times):
+            raise SpecificationError("times must name at least two distinct time points.")
+        if not isinstance(self.invariant, bool):
+            raise SpecificationError(f"invariant must be True or False, got {self.invariant!r}.")
+        if (
+            self.steps
+            or self.groups is not None
+            or self.fixed
+            or self.equal_items
+            or self.prerequisites
+            or not isinstance(self.latent, Saturated)
+        ):
+            raise SpecificationError(
+                "A longitudinal model needs a single-population model of binary items with the "
+                "saturated attribute distribution and no hierarchy, fixed or equal parameters."
             )
 
     def _validate_groups(self) -> None:
@@ -409,6 +436,74 @@ class Model:
             options=tuple(options),
         )
 
+    def longitudinal(self, *, times: int | Iterable[Any], invariant: bool = True) -> Model:
+        r"""Return the hidden Markov model of this model observed at several time points.
+
+        The attribute pattern :math:`\alpha_{it}` of person :math:`i` at time :math:`t` follows
+        a first-order Markov chain with initial class proportions :math:`\pi_c` and a
+        transition matrix per pair of consecutive time points,
+        :math:`\tau^{(t)}_{cc'} = P(\alpha_{i,t+1} = c' \mid \alpha_{it} = c)`; given the
+        patterns, the responses at every time point follow this model's items:
+
+        .. math::
+
+            L_i = \sum_{c_1, \dots, c_T} \pi_{c_1} \prod_{t=1}^{T-1} \tau^{(t)}_{c_t c_{t+1}}
+            \prod_{t=1}^{T} \prod_j P_{jc_t}^{x_{ijt}} (1 - P_{jc_t})^{1 - x_{ijt}}
+
+        (Li, Cohen, Bottge & Templin, 2016; Wang, Yang, Culpepper & Douglas, 2018), computed by
+        the forward algorithm. With two time points this is the transition DCM of Madison &
+        Bradshaw (2018): the joint distribution of the two patterns is unrestricted.
+
+        Parameters
+        ----------
+        times : int or iterable of str
+            Number of time points (named ``"t1", "t2", ...``) or their names, in order.
+        invariant : bool, default True
+            Use the same item parameters at every time point (measurement invariance);
+            otherwise every item has its own parameters at every time point.
+
+        Returns
+        -------
+        Model
+            The response data have one column per item and time point, named
+            ``f"{item}_{time}"`` (see :attr:`response_items`); a person may miss a time point.
+
+        Raises
+        ------
+        SpecificationError
+            For multiple-group, sequential or MC-DINA models, an attribute hierarchy, a
+            structured attribute distribution, or fixed or equal item parameters.
+        """
+        if self.times:
+            raise SpecificationError("The model is already longitudinal.")
+        labels = (
+            tuple(f"t{t + 1}" for t in range(times))
+            if isinstance(times, int)
+            else tuple(str(time) for time in times)
+        )
+        return replace(self, times=labels, invariant=invariant)
+
+    def measurement_model(self) -> Model:
+        """Return the cross-sectional model of the item parameters of a longitudinal model.
+
+        With invariant item parameters it is the model of one time point; otherwise its items
+        are the items at every time point, named like the data columns.
+        """
+        if not self.times:
+            return self
+        if self.invariant:
+            return replace(self, times=())
+        items = tuple(
+            (f"{name}_{time}", model) for time in self.times for name, model in self.items
+        )
+        return replace(
+            self, items=items, q_matrix=np.tile(self.q_matrix, (len(self.times), 1)), times=()
+        )
+
+    def _cross_sectional_only(self, feature: str) -> None:
+        if self.times:
+            raise SpecificationError(f"{feature} is not available for longitudinal models yet.")
+
     def with_latent(self, dist: LatentSpec) -> Model:
         """Return a model with another distribution of the attribute patterns.
 
@@ -427,6 +522,7 @@ class Model:
         SpecificationError
             If the model has groups; give their distributions to :meth:`with_groups`.
         """
+        self._cross_sectional_only("with_latent()")
         if self.groups is not None:
             raise SpecificationError("This model has groups; set latents with with_groups().")
         return replace(self, latent=dist)
@@ -458,6 +554,7 @@ class Model:
         -------
         Model
         """
+        self._cross_sectional_only("with_groups()")
         groups = tuple((str(name), dist) for name, dist in latents.items())
         first = groups[0][1] if groups else self.latent
         return replace(self, groups=groups, latent=first)
@@ -498,6 +595,7 @@ class Model:
         -------
         Model
         """
+        self._cross_sectional_only("with_hierarchy()")
         pairs = tuple((str(first), str(second)) for first, second in prerequisites)
         return replace(self, prerequisites=pairs)
 
@@ -569,6 +667,7 @@ class Model:
         return replace(self, equal_items=(*self.equal_items, (tuple(dict.fromkeys(chosen)), names)))
 
     def _binary_only(self, feature: str) -> None:
+        self._cross_sectional_only(feature)
         if self.steps:
             raise SpecificationError(f"{feature} is not available for {self.polytomous_kind} yet.")
 
@@ -596,8 +695,20 @@ class Model:
 
     @property
     def response_items(self) -> tuple[str, ...]:
-        """Items of the response data (one per item, also for a sequential model)."""
-        return tuple(dict.fromkeys(self.item_names))
+        """Items of the response data (one per item, also for a sequential model).
+
+        A longitudinal model has one column per item and time point, ``f"{item}_{time}"``,
+        time by time.
+        """
+        items = tuple(dict.fromkeys(self.item_names))
+        if self.times:
+            return tuple(f"{item}_{time}" for time in self.times for item in items)
+        return items
+
+    @property
+    def is_longitudinal(self) -> bool:
+        """Whether the model is a longitudinal (hidden Markov) model (see :meth:`longitudinal`)."""
+        return bool(self.times)
 
     @property
     def is_sequential(self) -> bool:
@@ -608,7 +719,7 @@ class Model:
     def max_scores(self) -> tuple[int, ...]:
         """Highest response of every item in :attr:`response_items` (1 for binary items)."""
         if not self.steps:
-            return (1,) * len(self.items)
+            return (1,) * len(self.response_items)
         counts = dict.fromkeys(self.response_items, 0)
         for name in self.item_names:
             counts[name] += 1
