@@ -14,6 +14,10 @@ With the posterior class probabilities :math:`r_{ic}` of a fit and the class pro
 
 is the variance of the success probabilities that :math:`q` accounts for, relative to the
 q-vector requiring all attributes (de la Torre & Chiu, 2016).
+
+The Hull method (Nájera, Sorrel, de la Torre & Abad, 2021) replaces the PVAF cutoff by the
+elbow of the fit of the best q-vector with :math:`k = 1, \dots, K` attributes against its
+number of parameters :math:`2^k`; see :func:`hull_statistics`.
 """
 
 from __future__ import annotations
@@ -32,10 +36,14 @@ __all__ = [
     "AdditionTests",
     "QMatrixValidation",
     "attribute_restrictions",
+    "best_by_size",
     "candidate_q_vectors",
+    "hull_statistics",
+    "mcfadden_r2",
     "probability_scores",
     "pvaf",
     "stepwise_wald",
+    "suggest_by_hull",
     "suggest_q_vectors",
 ]
 
@@ -57,11 +65,17 @@ class QMatrixValidation:
     pvaf : DataFrame
         Every item and candidate q-vector: ``item``, ``pattern`` (e.g. ``"101"``),
         ``variance`` (:math:`\varsigma^2`) and ``pvaf``.
+    hull : DataFrame or None
+        For ``method="hull"``, every item and number of attributes: ``item``,
+        ``n_attributes``, ``pattern`` (the q-vector with the largest fit index among those with
+        that many attributes), ``index`` (its PVAF or :math:`R^2`), ``st`` (the ratio of slopes,
+        NaN for a point that is not an interior vertex of the hull) and ``selected``.
     """
 
     q_matrix: pd.DataFrame
     changed: pd.DataFrame
     pvaf: pd.DataFrame
+    hull: pd.DataFrame | None = None
 
     def __repr__(self) -> str:
         """Summarise the suggested changes."""
@@ -164,6 +178,7 @@ def validation_tables(
     cutoff: float,
     *,
     suggested: np.ndarray | None = None,
+    hull: pd.DataFrame | None = None,
 ) -> QMatrixValidation:
     """Tabulate the PVAF and the suggested Q-matrix (by PVAF unless ``suggested`` is given)."""
     n_attributes = len(attribute_names)
@@ -190,6 +205,200 @@ def validation_tables(
                 "pvaf": pvaf_values.ravel(),
             }
         ),
+        hull=hull,
+    )
+
+
+def mcfadden_r2(
+    posterior: np.ndarray,
+    responses: np.ndarray,
+    observed: np.ndarray,
+    patterns: np.ndarray,
+) -> np.ndarray:
+    r"""McFadden's pseudo :math:`R^2` of every item and candidate q-vector.
+
+    A candidate q-vector :math:`q` groups the classes by the attributes it requires. With the
+    posterior class probabilities :math:`r_{ic}`, the pooled success probability of group
+    :math:`g` and the expected success probability of person :math:`i` are
+
+    .. math::
+
+        \hat P_{jg} = \frac{\sum_i w_{ij} x_{ij} \sum_{c \in g} r_{ic}}
+                           {\sum_i w_{ij} \sum_{c \in g} r_{ic}}, \qquad
+        e_{ijq} = \sum_g \Bigl(\sum_{c \in g} r_{ic}\Bigr) \hat P_{jg},
+
+    and, with :math:`\bar x_j` the proportion of correct responses,
+
+    .. math::
+
+        R^2_{jq} = 1 - \frac{\sum_i w_{ij}\{x_{ij}\log e_{ijq} + (1-x_{ij})\log(1-e_{ijq})\}}
+                            {\sum_i w_{ij}\{x_{ij}\log \bar x_j + (1-x_{ij})\log(1-\bar x_j)\}}
+
+    (McFadden, 1974; as a fit index of q-vectors, Nájera et al., 2021).
+
+    Parameters
+    ----------
+    posterior : ndarray, shape (N, L)
+    responses, observed : ndarray, shape (N, J)
+        Responses (missing set to 0) and the observed-entry mask.
+    patterns : ndarray, shape (L, K)
+
+    Returns
+    -------
+    ndarray, shape (J, 2**K - 1)
+        Columns follow :func:`candidate_q_vectors`.
+    """
+    candidates = candidate_q_vectors(patterns.shape[1])
+    answered = observed.sum(axis=0)
+    mean = (observed * responses).sum(axis=0) / answered
+    with np.errstate(divide="ignore", invalid="ignore"):
+        null = np.nan_to_num(
+            (observed * responses).sum(axis=0) * np.log(mean)
+            + (observed * (1 - responses)).sum(axis=0) * np.log1p(-mean)
+        )
+    values = np.empty((responses.shape[1], len(candidates)))
+    for index, q in enumerate(candidates):
+        required = np.flatnonzero(q)
+        group = (patterns[:, required] @ (2 ** np.arange(len(required)))).astype(int)
+        membership = posterior @ np.eye(2 ** len(required))[group]  # (N, G)
+        correct = (observed * responses).T @ membership  # (J, G)
+        total = observed.T @ membership
+        p = (correct + PSEUDO_COUNT) / (total + 2 * PSEUDO_COUNT)
+        expected = np.clip(membership @ p.T, 1e-15, 1 - 1e-15)  # (N, J)
+        loglik = (
+            observed * (responses * np.log(expected) + (1 - responses) * np.log1p(-expected))
+        ).sum(axis=0)
+        values[:, index] = 1 - loglik / null
+    return values
+
+
+def best_by_size(values: np.ndarray, n_attributes: int) -> tuple[np.ndarray, np.ndarray]:
+    """Best candidate q-vector of every item for every number of attributes.
+
+    Parameters
+    ----------
+    values : ndarray, shape (J, 2**K - 1)
+        Fit index of every candidate, columns as :func:`candidate_q_vectors`.
+
+    Returns
+    -------
+    position : ndarray of int, shape (J, K)
+        Column of the candidate with the largest value among those with ``k + 1`` attributes
+        (the first on ties).
+    best : ndarray, shape (J, K)
+        Its value.
+    """
+    sizes = candidate_q_vectors(n_attributes).sum(axis=1)
+    position = np.empty((values.shape[0], n_attributes), dtype=int)
+    for size in range(1, n_attributes + 1):
+        columns = np.flatnonzero(sizes == size)
+        position[:, size - 1] = columns[np.argmax(values[:, columns], axis=1)]
+    return position, np.take_along_axis(values, position, axis=1)
+
+
+def hull_statistics(best: np.ndarray) -> np.ndarray:
+    r"""Ratio of slopes at the vertices of the upper convex hull of fit against complexity.
+
+    For one item, the points are :math:`(n_0, f_0) = (0, 0)` and :math:`(n_k, f_k) = (2^k,
+    f_k)` for :math:`k = 1, \dots, K`, with :math:`f_k` the fit index of the best q-vector
+    with :math:`k` attributes and :math:`2^k` its number of parameters in the saturated model.
+    Points below the upper convex hull are removed (a point is removed when the slope from its
+    predecessor to its successor exceeds the slope from its predecessor to itself), and for
+    every remaining interior point, with neighbours :math:`h` and :math:`l` on the hull,
+
+    .. math::
+
+        st_k = \frac{(f_k - f_h)/(n_k - n_h)}{(f_l - f_k)/(n_l - n_k)}
+
+    (Lorenzo-Seva, Timmerman & Kiers, 2011; for q-vectors, Nájera et al., 2021). When only the
+    end points remain, the q-vector with all attributes gets :math:`st_K = 1`.
+
+    Parameters
+    ----------
+    best : ndarray, shape (J, K)
+        Fit index of the best q-vector for every number of attributes.
+
+    Returns
+    -------
+    ndarray, shape (J, K)
+        :math:`st_k`, NaN where the point is not an interior vertex of the hull. Infinite when
+        the fit does not increase beyond the point.
+    """
+    n_items, n_attributes = best.shape
+    statistics = np.full((n_items, n_attributes), np.nan)
+    complexity = np.concatenate([[0.0], 2.0 ** np.arange(1, n_attributes + 1)])
+    for j in range(n_items):
+        fit = np.concatenate([[0.0], best[j]])
+        kept = list(range(n_attributes + 1))
+        i = 0
+        while i + 2 < len(kept):
+            a, b, c = kept[i], kept[i + 1], kept[i + 2]
+            slope_next = (fit[b] - fit[a]) / (complexity[b] - complexity[a])
+            slope_skip = (fit[c] - fit[a]) / (complexity[c] - complexity[a])
+            if slope_skip > slope_next:
+                del kept[i + 1]
+                i = 0
+            else:
+                i += 1
+        if len(kept) == 2:
+            statistics[j, -1] = 1.0
+            continue
+        for before, k, after in zip(kept, kept[1:], kept[2:], strict=False):
+            left = (fit[k] - fit[before]) / (complexity[k] - complexity[before])
+            right = (fit[after] - fit[k]) / (complexity[after] - complexity[k])
+            with np.errstate(divide="ignore", invalid="ignore"):
+                statistics[j, k - 1] = np.divide(left, right)
+    return statistics
+
+
+def suggest_by_hull(
+    values: np.ndarray, n_attributes: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return, per item, the best q-vector with the number of attributes at the largest |st|.
+
+    Parameters
+    ----------
+    values : ndarray, shape (J, 2**K - 1)
+        Fit index (PVAF or :math:`R^2`) of every candidate q-vector.
+
+    Returns
+    -------
+    suggested : ndarray of int, shape (J, K)
+    position : ndarray of int, shape (J, K)
+        Column of the best candidate for every number of attributes.
+    best, statistics : ndarray, shape (J, K)
+        Its fit index and :math:`st` (:func:`hull_statistics`).
+    """
+    candidates = candidate_q_vectors(n_attributes)
+    position, best = best_by_size(values, n_attributes)
+    statistics = hull_statistics(best)
+    magnitude = np.abs(np.nan_to_num(statistics, nan=0.0, posinf=np.inf, neginf=np.inf))
+    selected = np.argmax(magnitude, axis=1)
+    suggested = candidates[position[np.arange(len(position)), selected]]
+    return suggested, position, best, statistics
+
+
+def hull_table(
+    item_names: tuple[str, ...],
+    n_attributes: int,
+    suggested: np.ndarray,
+    position: np.ndarray,
+    best: np.ndarray,
+    statistics: np.ndarray,
+) -> pd.DataFrame:
+    """Tabulate the hull of every item (see :class:`QMatrixValidation`)."""
+    candidates = candidate_q_vectors(n_attributes)
+    labels = np.array(pattern_labels(candidates))
+    sizes = np.tile(np.arange(1, n_attributes + 1), len(item_names))
+    return pd.DataFrame(
+        {
+            "item": np.repeat(item_names, n_attributes),
+            "n_attributes": sizes,
+            "pattern": labels[position.ravel()],
+            "index": best.ravel(),
+            "st": statistics.ravel(),
+            "selected": sizes == np.repeat(suggested.sum(axis=1), n_attributes),
+        }
     )
 
 

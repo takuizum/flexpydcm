@@ -38,7 +38,8 @@ __all__ = [
 
 ScoreMethod = Literal["EAP", "MAP", "MLE"]
 ItemModelTest = Literal["wald", "lr"]
-QValidationMethod = Literal["pvaf", "stepwise_wald"]
+QValidationMethod = Literal["pvaf", "stepwise_wald", "hull"]
+HullIndex = Literal["pvaf", "r2"]
 
 REDUCED_MODELS: tuple[ItemModel, ...] = (DINA(), DINO(), ACDM(), LLM(), RRUM())
 """Reduced models tested by :meth:`FitResult.item_model_tests` by default."""
@@ -1006,6 +1007,7 @@ class FitResult(_BaseResult):
         method: QValidationMethod = "pvaf",
         pvaf_cutoff: float = 0.95,
         alpha: float = 0.05,
+        hull_index: HullIndex = "pvaf",
         item_names: Sequence[str] | None = None,
     ) -> QMatrixValidation:
         r"""Suggest a Q-matrix from the proportion of variance accounted for (PVAF).
@@ -1037,43 +1039,66 @@ class FitResult(_BaseResult):
         (the latent distribution left out, as GDINA's default ``SE.type = 2``); see
         :func:`flexpydcm._qmatrix.stepwise_wald`.
 
-        Both methods assume a saturated G-DINA fit; refit with the suggested Q-matrix to
+        ``method="hull"`` (Nájera, Sorrel, de la Torre & Abad, 2021; R cdmTools'
+        ``valQ(iterative = "none")``) needs no cutoff. For every item it takes the q-vector with
+        the largest fit index among those with :math:`k = 1, \dots, K` attributes, removes the
+        points :math:`(2^k, f_k)` below the upper convex hull that starts at the origin, and
+        suggests the q-vector at the vertex with the largest ratio of the slope before it to the
+        slope after it; see :func:`flexpydcm._qmatrix.hull_statistics`. The fit index is the
+        PVAF or McFadden's pseudo :math:`R^2` (:func:`flexpydcm._qmatrix.mcfadden_r2`).
+
+        All methods assume a saturated G-DINA fit; refit with the suggested Q-matrix to
         iterate.
 
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
             The responses the model was fitted to.
-        method : {"pvaf", "stepwise_wald"}
+        method : {"pvaf", "stepwise_wald", "hull"}
             How the q-vectors are chosen.
         pvaf_cutoff : float
             :math:`\epsilon`, in (0, 1).
         alpha : float
             Significance level of the Wald tests of ``"stepwise_wald"``, in (0, 1).
+        hull_index : {"pvaf", "r2"}
+            Fit index of ``"hull"``.
         item_names : sequence of str, optional
             Column names when ``data`` is an array.
 
         Returns
         -------
         QMatrixValidation
-            ``q_matrix`` (suggested), ``changed`` (entries that differ) and ``pvaf`` (every
-            item and candidate q-vector).
+            ``q_matrix`` (suggested), ``changed`` (entries that differ), ``pvaf`` (every
+            item and candidate q-vector) and, for ``"hull"``, ``hull``.
 
         Raises
         ------
         SpecificationError
-            If ``method`` is unknown, ``pvaf_cutoff`` or ``alpha`` is not in (0, 1), the fit
+            If ``method`` or ``hull_index`` is unknown, ``pvaf_cutoff`` or ``alpha`` is not in
+            (0, 1), the fit
             has groups, or for ``"stepwise_wald"`` an item is not a G-DINA item or the
             attributes have a hierarchy.
         """
-        from flexpydcm._qmatrix import AdditionTests, pvaf, stepwise_wald, validation_tables
+        from flexpydcm._qmatrix import (
+            AdditionTests,
+            hull_table,
+            mcfadden_r2,
+            pvaf,
+            stepwise_wald,
+            suggest_by_hull,
+            validation_tables,
+        )
 
         check_x64()
         self._unconstrained("validate_q_matrix()")
         self._binary("validate_q_matrix()")
         self._single_group("validate_q_matrix()")
         if method not in get_args(QValidationMethod):
-            raise SpecificationError(f"Unknown method={method!r}; use 'pvaf' or 'stepwise_wald'.")
+            raise SpecificationError(
+                f"Unknown method={method!r}; use 'pvaf', 'stepwise_wald' or 'hull'."
+            )
+        if hull_index not in get_args(HullIndex):
+            raise SpecificationError(f"Unknown hull_index={hull_index!r}; use 'pvaf' or 'r2'.")
         if not 0.0 < pvaf_cutoff < 1.0:
             raise SpecificationError(f"pvaf_cutoff must be in (0, 1), got {pvaf_cutoff}.")
         if not 0.0 < alpha < 1.0:
@@ -1104,6 +1129,18 @@ class FitResult(_BaseResult):
                 self.item_class_probs,
             )
             suggested = stepwise_wald(tests, pvaf_values, cutoff=pvaf_cutoff, alpha=alpha)
+        hull = None
+        if method == "hull":
+            n_attributes = len(self.spec.attribute_names)
+            index_values = (
+                pvaf_values
+                if hull_index == "pvaf"
+                else mcfadden_r2(posterior, responses, observed, design.patterns)
+            )
+            suggested, position, best, statistics = suggest_by_hull(index_values, n_attributes)
+            hull = hull_table(
+                self.spec.item_names, n_attributes, suggested, position, best, statistics
+            )
         return validation_tables(
             self.spec.item_names,
             self.spec.attribute_names,
@@ -1112,6 +1149,7 @@ class FitResult(_BaseResult):
             pvaf_values,
             pvaf_cutoff,
             suggested=suggested,
+            hull=hull,
         )
 
     def summary(self) -> str:

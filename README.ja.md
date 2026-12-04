@@ -274,6 +274,8 @@ res.item_pair_fit(df)  # 項目対ごとの相関・対数オッズ比の残差
 fit(spec, df, se="opg")  # 標準誤差: "hessian"（既定）/ "opg" / "sandwich"
 full.item_model_tests(df, test="lr")  # 項目ごとに推定し直す尤度比検定
 res.validate_q_matrix(df, method="stepwise_wald")  # stepwise Wald による Q 行列の検証
+res.validate_q_matrix(df, method="hull")  # Hull 法。.hull に表
+check_identifiability(q_matrix, model="dina")  # Q 行列が識別できる条件
 res.person_fit(df)  # 受検者ごと: lz と、異常に高い / 低い反応の尤度比検定
 ```
 
@@ -384,8 +386,11 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   - `VB` は `Saturated`（属性階層つきも可）のみ
 - 多母集団: `Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ
   （George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ
-- Q 行列の検証: `validate_q_matrix()` による PVAF（de la Torre & Chiu, 2016）と stepwise Wald
-  （Ma & de la Torre, 2020）。単一母集団のみ
+- Q 行列の検証: `validate_q_matrix()` による PVAF（de la Torre & Chiu, 2016）、stepwise Wald
+  （Ma & de la Torre, 2020）、Hull 法（指標は PVAF または McFadden の R2; Nájera et al., 2021。1 回の適用で、
+  反復はしない）。単一母集団のみ
+- Q 行列の識別性: `check_identifiability()`（Gu & Xu, 2021）。DINA・DINO モデルの必要十分条件と、一般の
+  モデルの必要条件・generic な識別性の十分条件。定理で決まらない場合は `None` を返す
 - DIF: `FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。
   アンカーは検定しないほかの全項目
 - 個人適合度: `person_fit()` による異常に高い・低い反応の尤度比検定（appropriateness; Liu, Douglas &
@@ -427,6 +432,14 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - `benchmarks/compare_q_validation.py`: PVAF の表と提案する Q 行列が R の GDINA `Qval(method = "PVAF")` と、
   stepwise Wald の検定の p 値（第 1 ステップ）と提案する Q 行列が `Qval(method = "wald")` と一致する
   （`tests/test_q_validation.py`）。誤指定した 3 項目がどちらの方法でも真の q ベクトルに戻る
+- `benchmarks/compare_q_hull.py`: Hull 法を R の cdmTools 1.0.6 `valQ(iterative = "none")` と比較
+  （データは `compare_q_validation.py` と同じ）。GDINA の推定値のもとで、McFadden の R2 は相対 7e-7、
+  傾きの比は 6e-9 まで一致。PVAF では傾きの比が 3e-5 まで一致（cdmTools は GDINA が 8 桁に丸めた PVAF を使う）。
+  凸包の頂点と提案する Q 行列は同じで、flexpydcm 自身の推定からも同じ Q 行列になる（`tests/test_q_hull.py`）。
+  DINA モデルの厳密な識別性の条件は、ランダムな Q 行列 251 個で `is.Qid(model = "DINA")` と一致し、
+  generic な識別性は flexpydcm が判定できる 237 個で一致する。Gu & Xu (2021) のそのほかの場合は論文の例で
+  確認している。ほかのモデルの `is.Qid()` は参照にしていない（十分条件の 2 つのブロックの対角成分を
+  調べていないため）。cdmTools はインストールせず、CRAN のソースを読み込んで実行した（ベンチマークを参照）
 - `benchmarks/compare_datasets.py`: 同梱の ECPE・分数の引き算データで、対数尤度・パラメタ数・項目確率・クラスの割合・
   受検者の習得確率が R の GDINA `GDINA()` と一致する（`tests/test_datasets.py`。上の「R との数値比較」）
 - `benchmarks/compare_constraints.py`: 固定したパラメタは R の CDM `gdina(delta.fixed =)`（項目全体の固定）および
