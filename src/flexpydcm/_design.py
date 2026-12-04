@@ -104,6 +104,12 @@ class Design:
         group ``None``.
     item_source : ndarray of int, shape (J,)
         Column of the response data behind every design row.
+    item_step : ndarray of int, shape (J,)
+        Step :math:`h` of every design row: the row is the binary response
+        :math:`1\{X \ge h\}`, observed when :math:`X \ge h - 1` (1 for binary items; see
+        :meth:`Model.sequential`).
+    sequential : bool
+        Whether the model is sequential (tables then have a ``step`` column).
     item_group : ndarray of int, shape (J,)
         Group index of every design row, ``-1`` for shared items.
     group_names : tuple of str
@@ -148,6 +154,8 @@ class Design:
     log_weights: np.ndarray
     item_rows: tuple[tuple[str, str | None], ...]
     item_source: np.ndarray
+    item_step: np.ndarray
+    sequential: bool
     item_group: np.ndarray
     group_names: tuple[str, ...]
     entry_column: np.ndarray
@@ -251,6 +259,8 @@ def compile_design(spec: Model) -> Design:
             item_group.append(-1)
     item_models = [spec.items[j][1] for j in source]
     Q = spec.q_matrix[source]
+    column = {name: j for j, name in enumerate(spec.response_items)}
+    steps = np.asarray(spec.steps or [1] * len(spec.items), dtype=int)[source]
     J, K = Q.shape
     patterns = attribute_patterns(K)
     L = patterns.shape[0]
@@ -318,7 +328,9 @@ def compile_design(spec: Model) -> Design:
         structures=tuple(structures),
         **_compile_latent(spec, patterns),
         item_rows=tuple(rows),
-        item_source=np.array(source, dtype=int),
+        item_source=np.array([column[spec.item_names[j]] for j in source], dtype=int),
+        item_step=steps,
+        sequential=spec.is_sequential,
         item_group=np.array(item_group, dtype=int),
         group_names=spec.group_names,
         **constraints,

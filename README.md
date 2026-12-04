@@ -334,6 +334,22 @@ guessing below one minus slip):
 fit(Model.uniform(GDINA(monotone=True), q_matrix=q_matrix), df)
 ```
 
+Polytomous responses `0, 1, ..., H` with the sequential model (Ma & de la Torre, 2016): one
+Q-matrix row per step, indexed by (item, step):
+
+```python
+import pandas as pd
+
+q_seq = pd.DataFrame(
+    [[1, 0], [0, 1], [1, 1]],
+    index=pd.MultiIndex.from_tuples([("q1", 1), ("q1", 2), ("q2", 1)], names=["item", "step"]),
+    columns=["A1", "A2"],
+)
+res = fit(Model.sequential(GDINA(), q_matrix=q_seq), df_poly)  # q1 in {0, 1, 2}, q2 in {0, 1}
+res.parameters  # item, step, param, estimate, se
+res.category_probs  # P(X_j = h | class), index (item, category)
+```
+
 Multiple groups (an attribute distribution per group; item parameters are shared across groups
 by default):
 
@@ -355,6 +371,11 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   (`Model.equal_across_items`), EM only; the items connected by such constraints are estimated
   jointly. Not yet with VB, with items freed across groups, or for `item_model_tests`, `dif`
   and `validate_q_matrix`
+- Polytomous responses with the sequential model (`Model.sequential`): every step is a
+  binary item model (G-DINA, DINA, ACDM, ...) answered by those who passed the previous step.
+  EM only; not yet with fixed or equal parameters, items freed across groups, or the
+  binary-response diagnostics (`item_fit`, `m2`, `person_fit`, `item_model_tests`, `dif`,
+  `validate_q_matrix`)
 - Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the
   isotonic regression of the success proportions on the order of the attribute patterns, the
   exact maximum under the order. G-DINA items with at most 4 required attributes. The
@@ -440,6 +461,11 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   counts the same parameters but stops far below the maximum likelihood, so those fits are
   checked by the gradient of the marginal log-likelihood at the estimate and by a duplicated
   item, whose equal parameters reproduce the unconstrained fit
+- `benchmarks/compare_sequential.py`: the sequential DINA, G-DINA and A-CDM (and G-DINA with
+  5% missing responses) on GDINA's `sim21seqDINA` data against R GDINA `GDINA(sequential =
+  TRUE)`: the log-likelihood agrees to 6e-11, the category probabilities to 3e-8, the class
+  proportions to 7e-9, the mastery probabilities to 1.4e-7 and the OPG standard errors to a
+  relative 5e-10 (`tests/test_sequential.py`)
 - `benchmarks/compare_monotone.py`: monotone items against R GDINA `mono.constraint = TRUE`
   (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free;
   DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and

@@ -316,6 +316,22 @@ fit(spec.equal_across_items(items=None, params=["intercept"]), df)  # 当て推�
 fit(Model.uniform(GDINA(monotone=True), q_matrix=q_matrix), df)
 ```
 
+多値反応 `0, 1, ..., H` は sequential モデルで扱う（Ma & de la Torre, 2016）。Q 行列は 1 行が 1 段階で、
+インデックスは (item, step):
+
+```python
+import pandas as pd
+
+q_seq = pd.DataFrame(
+    [[1, 0], [0, 1], [1, 1]],
+    index=pd.MultiIndex.from_tuples([("q1", 1), ("q1", 2), ("q2", 1)], names=["item", "step"]),
+    columns=["A1", "A2"],
+)
+res = fit(Model.sequential(GDINA(), q_matrix=q_seq), df_poly)  # q1 は {0, 1, 2}, q2 は {0, 1}
+res.parameters  # item, step, param, estimate, se
+res.category_probs  # P(X_j = h | クラス)。インデックスは (item, category)
+```
+
 多母集団（群ごとに属性の分布を推定。項目パラメタは既定で群の間で共通）:
 
 ```python
@@ -334,6 +350,9 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`
 - 項目パラメタの固定（`Model.fix`）と項目間の等値（`Model.equal_across_items`）。EM のみで、制約でつながる項目は
   合同に推定する。VB、群別にした項目、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない
+- 多値反応の sequential モデル（`Model.sequential`）。各段階は、前の段階を通過した人だけが答える 2 値の項目モデル
+  （G-DINA, DINA, ACDM など）。EM のみ。固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断（`item_fit`,
+  `m2`, `person_fit`, `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
 - 単調な項目（`GDINA`・`DINA`・`DINO` の `monotone=True`）。EM のみ。M ステップは属性パターンの順序のもとでの正答率の
   単調回帰（isotonic regression）で、順序制約のもとでの厳密な最大化になる。G-DINA は必要な属性が 4 つまでの項目。
   標準誤差は順序制約を考慮しない（制約のない項目と同じ計算）。制約付きの尤度には複数の極大がありうる
@@ -395,6 +414,9 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   GDINA `GDINA(model = "UDF")`（交互作用を 0 に固定）と、対数尤度（3e-10）・パラメタ数・項目とクラスの確率で一致する
   （`tests/test_constraints.py`）。項目間の等値は、CDM の `delta.designmatrix` はパラメタ数こそ同じだが尤度の最大値の
   はるか手前で止まるため、推定値での周辺対数尤度の勾配と、複製した項目（等値にしても制約のない推定と一致する）で確かめる
+- `benchmarks/compare_sequential.py`: GDINA 同梱の `sim21seqDINA` で、sequential の DINA・G-DINA・A-CDM（と 5% を
+  欠測にした G-DINA）を R の GDINA `GDINA(sequential = TRUE)` と比較。対数尤度は 6e-11、カテゴリ確率は 3e-8、
+  クラスの割合は 7e-9、習得確率は 1.4e-7、OPG 標準誤差は相対 5e-10 で一致する（`tests/test_sequential.py`）
 - `benchmarks/compare_monotone.py`: 単調な項目を R の GDINA `mono.constraint = TRUE` と比較（ECPE の G-DINA、属性が
   4 つまでの G-DINA 項目を含み一部は制約なしのシミュレーション、逆転した項目を 2 つ含む DINA）。対数尤度は 5e-11 と
   5e-8、項目とクラスの確率は 3e-7 で一致する（`tests/test_monotone.py`）。逆転項目のケースでは GDINA の最適化が

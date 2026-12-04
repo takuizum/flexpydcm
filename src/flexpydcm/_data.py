@@ -25,7 +25,7 @@ def prepare_responses(
     spec : Model
         Model specification.
     data : DataFrame or array-like, shape (n_persons, n_items)
-        Responses coded 0/1; NaN is missing.
+        Responses coded 0/1 (0, 1, ..., H for a sequential item); NaN is missing.
     item_names : sequence of str, optional
         Column names when ``data`` is an array (default: the model's item order).
 
@@ -41,7 +41,8 @@ def prepare_responses(
     Raises
     ------
     SpecificationError
-        If the columns are not exactly the model's items or a response is not 0, 1 or NaN.
+        If the columns are not exactly the model's items or a response is not 0, 1 (up to
+        the number of steps of a sequential item) or NaN.
     """
     if isinstance(data, pd.DataFrame):
         frame = data.set_axis(data.columns.astype(str), axis=1)
@@ -49,22 +50,31 @@ def prepare_responses(
         values = np.asarray(data, dtype=float)
         if values.ndim != 2:
             raise SpecificationError("data must be a (persons × items) table.")
-        names = spec.item_names if item_names is None else [str(name) for name in item_names]
+        names = spec.response_items if item_names is None else [str(name) for name in item_names]
         if len(names) != values.shape[1]:
             raise SpecificationError(
                 f"data has {values.shape[1]} columns, but {len(names)} item names."
             )
         frame = pd.DataFrame(values, columns=list(names))
-    if set(frame.columns) != set(spec.item_names) or frame.shape[1] != spec.n_items:
+    items = spec.response_items
+    if set(frame.columns) != set(items) or frame.shape[1] != spec.n_items:
         raise SpecificationError("The columns of data must be exactly the model's items.")
     try:
-        values = frame[list(spec.item_names)].to_numpy(dtype=float, na_value=np.nan)
+        values = frame[list(items)].to_numpy(dtype=float, na_value=np.nan)
     except (TypeError, ValueError) as error:
         raise SpecificationError("Responses must be numeric (0, 1 or NaN).") from error
     observed = ~np.isnan(values)
     responses = np.where(observed, values, 0.0)
-    if not np.isin(responses, (0.0, 1.0)).all():
-        raise SpecificationError("Responses must be 0, 1 or NaN.")
+    highest = np.asarray(spec.max_scores, dtype=float)
+    valid = (responses == np.round(responses)) & (responses >= 0) & (responses <= highest)
+    if not valid.all():
+        if not spec.is_sequential:
+            raise SpecificationError("Responses must be 0, 1 or NaN.")
+        bad = [items[j] for j in np.flatnonzero(~valid.all(axis=0))]
+        raise SpecificationError(
+            f"Responses of a sequential item must be 0, 1, ..., H (its number of steps) or NaN; "
+            f"not so for {', '.join(bad)}."
+        )
     return responses, observed.astype(float), frame.index
 
 
@@ -123,15 +133,20 @@ def prepare_groups(spec: Model, group: Any, n_persons: int) -> np.ndarray:
 def expand_responses(
     design: Design, responses: np.ndarray, observed: np.ndarray, group_index: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Map responses in model item order to the design rows.
+    r"""Map responses in model item order to the design rows.
 
     A virtual item of a group (an item freed across groups) is observed only for the persons
-    of that group.
+    of that group. Step :math:`h` of a sequential item is the binary response
+    :math:`1\{X \ge h\}`, observed only when :math:`X \ge h - 1` (for a binary item, step 1
+    is the response itself).
 
     Returns
     -------
     responses, observed : ndarray, shape (n_persons, n_design_rows)
     """
     source = design.item_source
+    step = design.item_step
+    values = responses[:, source]
     belongs = (design.item_group < 0) | (design.item_group == group_index[:, None])
-    return responses[:, source], observed[:, source] * belongs
+    reached = values >= step - 1
+    return (values >= step).astype(float), observed[:, source] * belongs * reached

@@ -77,6 +77,10 @@ class _BaseResult:
         if self.groups:
             raise SpecificationError(f"{feature} is not available for multiple-group models yet.")
 
+    def _binary(self, feature: str) -> None:
+        if self.spec.is_sequential:
+            raise SpecificationError(f"{feature} is not available for sequential models yet.")
+
     def _unconstrained(self, feature: str) -> None:
         if self.spec.constrained_items:
             raise SpecificationError(
@@ -92,6 +96,7 @@ class _BaseResult:
                 pd.DataFrame(
                     {
                         "item": item,
+                        **({"step": self._design.item_step[j]} if self._design.sequential else {}),
                         **({"group": group} if self.groups else {}),
                         "pattern": labels,
                         **{name: values[j, classes] for name, values in columns.items()},
@@ -102,14 +107,58 @@ class _BaseResult:
 
     @property
     def item_probabilities(self) -> pd.DataFrame:
-        """Success probability for each reduced attribute pattern of each item.
+        r"""Success probability for each reduced attribute pattern of each item.
 
         Columns ``item``, ``pattern`` (over the item's required attributes in Q-matrix column
         order, e.g. ``"10"``) and ``probability``. A multiple-group model has a ``group``
         column after ``item``: the group of an item freed across groups, ``None`` for a shared
-        item.
+        item. A sequential model has a ``step`` column after ``item``, and the probability is
+        that of the step (the processing function
+        :math:`P(X_j \ge h \mid X_j \ge h - 1, \alpha)`).
         """
         return self._per_reduced_pattern({"probability": self.item_class_probs})
+
+    @property
+    def category_probs(self) -> pd.DataFrame:
+        r"""Probability of every response of every item in every latent class.
+
+        .. math::
+
+            P(X_j = h \mid \alpha_c) = \bigl[1 - S_{j,h+1}(\alpha_c)\bigr]
+            \prod_{x=1}^{h} S_{jx}(\alpha_c)
+
+        with the step probabilities :math:`S_{jh}` (Ma & de la Torre, 2016); for a binary item
+        the rows are :math:`1 - P_j(\alpha_c)` and :math:`P_j(\alpha_c)`.
+
+        Returns
+        -------
+        DataFrame
+            Index (``item``, ``category``) with categories ``0, ..., H``; one column per class
+            (attribute pattern).
+
+        Raises
+        ------
+        SpecificationError
+            For a multiple-group model with items freed across groups.
+        """
+        if self.spec.free_items:
+            raise SpecificationError(
+                "category_probs is not available for items freed across groups yet."
+            )
+        design = self._design
+        frames, keys = [], []
+        for j, item in enumerate(self.spec.response_items):
+            rows = np.flatnonzero(design.item_source == j)
+            step_probs = self.item_class_probs[rows[np.argsort(design.item_step[rows])]]
+            reach = np.vstack([np.ones(step_probs.shape[1]), np.cumprod(step_probs, axis=0)])
+            stop = np.vstack([1 - step_probs, np.ones(step_probs.shape[1])])
+            frames.append(reach * stop)
+            keys += [(item, h) for h in range(len(rows) + 1)]
+        return pd.DataFrame(
+            np.vstack(frames),
+            index=pd.MultiIndex.from_tuples(keys, names=["item", "category"]),
+            columns=pattern_labels(design.patterns),
+        )
 
     def _by_group(self, labels: Sequence[str], columns: dict[str, np.ndarray]) -> pd.DataFrame:
         """Long table of (n_groups, n) arrays with a leading ``group`` column, or of (n,)."""
@@ -384,6 +433,7 @@ class _BaseResult:
         diagnosis. *Applied Psychological Measurement*, 33(8), 579-598.
         """
         check_x64()
+        self._binary("person_fit()")
         self._single_group("person_fit()")
         if method not in ("MAP", "MLE"):
             raise SpecificationError(f"Unknown method={method!r}; use 'MAP' or 'MLE'.")
@@ -555,6 +605,7 @@ class FitResult(_BaseResult):
         from flexpydcm.fit import build_problem
 
         check_x64()
+        self._binary("m2()")
         self._single_group("m2()")
         if not 0.0 < ci < 1.0:
             raise SpecificationError(f"ci must be in (0, 1), got {ci}.")
@@ -581,6 +632,7 @@ class FitResult(_BaseResult):
         self, data: Any, item_names: Sequence[str] | None, p_adjust: PAdjust
     ) -> ItemFitTables:
         check_x64()
+        self._binary("Item fit")
         self._single_group("Item fit")
         check_p_adjust(p_adjust)
         if self.spec.n_items < 2:
@@ -740,6 +792,7 @@ class FitResult(_BaseResult):
         """
         check_x64()
         self._unconstrained("item_model_tests()")
+        self._binary("item_model_tests()")
         self._single_group("item_model_tests()")
         check_p_adjust(p_adjust)
         if test not in get_args(ItemModelTest):
@@ -895,6 +948,7 @@ class FitResult(_BaseResult):
         from flexpydcm.fit import fit
 
         check_x64()
+        self._binary("dif()")
         self._unconstrained("dif()")
         if not self.groups:
             raise SpecificationError("dif() needs a multiple-group fit; use Model.with_groups().")
@@ -1009,6 +1063,7 @@ class FitResult(_BaseResult):
 
         check_x64()
         self._unconstrained("validate_q_matrix()")
+        self._binary("validate_q_matrix()")
         self._single_group("validate_q_matrix()")
         if method not in get_args(QValidationMethod):
             raise SpecificationError(f"Unknown method={method!r}; use 'pvaf' or 'stepwise_wald'.")
@@ -1147,13 +1202,16 @@ class VBFitResult(_BaseResult):
 def parameter_frame(design: Design, columns: dict[str, np.ndarray]) -> pd.DataFrame:
     """Tabulate padded (n_items, n_params) arrays as a long ``item``, ``param``, ... table.
 
-    A multiple-group model has a ``group`` column after ``item`` (``None`` for shared items).
+    A multiple-group model has a ``group`` column after ``item`` (``None`` for shared items),
+    a sequential model a ``step`` column.
     """
     item_index, param_index = np.nonzero(design.mask)
     groups = {"group": [design.item_rows[j][1] for j in item_index]} if design.group_names else {}
+    steps = {"step": design.item_step[item_index]} if design.sequential else {}
     return pd.DataFrame(
         {
             "item": [design.item_rows[j][0] for j in item_index],
+            **steps,
             **groups,
             "param": [
                 design.param_names[j][p] for j, p in zip(item_index, param_index, strict=True)

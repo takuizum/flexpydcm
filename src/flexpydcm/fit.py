@@ -120,6 +120,8 @@ def fit(
         raise SpecificationError("VB does not support multiple-group models; use EM.")
     if isinstance(method, VB) and spec.constrained_items:
         raise SpecificationError("VB does not support fixed or equal item parameters; use EM.")
+    if isinstance(method, VB) and spec.is_sequential:
+        raise SpecificationError("VB does not support sequential models yet; use EM.")
     if isinstance(method, VB) and any(model.monotone for _, model in spec.items):
         raise SpecificationError("VB does not support monotone=True yet; use EM.")
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
