@@ -407,14 +407,16 @@ res.score(df_long)  # 受検者ごとの習得確率。列は (time, attribute)
 
 ```python
 import numpy as np
-from flexpydcm import GDM
+from flexpydcm import EM, GDM
 
 q_levels = np.array([[1, 0], [2, 0], [0, 1], [2, 1], [1, 2]])
 res = fit(Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3), df)
 res.attributes  # attribute, level, proportion
 res.score(df)  # 受検者ごとの各水準の確率。列は (attribute, level)
 res.score(df, method="MAP")  # 水準
-fit(Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3), df)
+gdm = Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3)
+res = fit(gdm, df, method=EM(n_starts=20, seed=1))  # 局所最大が複数あるので 20 個の初期値を試す
+res.starts  # 初期値ごとの対数尤度
 ```
 
 多母集団（群ごとに属性の分布を推定。項目パラメタは既定で群の間で共通）:
@@ -454,7 +456,8 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   標準誤差は順序制約を考慮しない（制約のない項目と同じ計算）。制約付きの尤度には複数の極大がありうる
 - 推定法
   - `EM`: 周辺最尤法。共分散（`res.vcov`）は自動微分で求めた観測情報行列（`se="hessian"`）、スコアの外積
-    （`"opg"`）またはサンドイッチ型（`"sandwich"`）
+    （`"opg"`）またはサンドイッチ型（`"sandwich"`）。多重初期値（`EM(n_starts=..., seed=...)`）: ランダムな初期値から
+    短い EM を回し、よいものだけ収束まで続けて最も高い最大値を採る（`res.starts`）。縦断モデルではまだ使えない
   - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO` に対応
 - 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed）。
   `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可
@@ -556,7 +559,10 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   `gdm(irtmodel = "2PL", skillspace = "full")` と比較。尤度には局所最大が複数あり、CDM の EM（初期値を指定できない）は
   flexpydcm の最大値より 5.6 と 0.4 低い点で止まる。flexpydcm の推定値では勾配が 1e-6 未満で、CDM の推定値での
   flexpydcm の対数尤度は CDM のものと 3e-11 まで一致し、傾きを flexpydcm の推定値に固定した CDM は対数尤度・切片・クラスの
-  割合を 3e-7 まで再現する（`tests/test_polytomous.py`）。2 値属性の GDM は LLM を再現する
+  割合を 3e-7 まで再現する（`tests/test_polytomous.py`）。pG-DINA から生成したデータでは、既定の初期値だと CDM より
+  11 低い点で止まるが、20 個の初期値（`EM(n_starts=20)`）では CDM より 6.4 高い最大値（CDM の推定値から始めた EM も
+  到達する点）に達する。50 個の初期値（`--multi-start`）では、2 属性のケースは既定の初期値と同じ最大値のままで、3 属性の
+  ケースは 0.10 高い最大値に達する（ほぼ空のクラスを持つ最大値が 0.2 の範囲に複数ある）。2 値属性の GDM は LLM を再現する
 - `benchmarks/compare_monotone.py`: 単調な項目を R の GDINA `mono.constraint = TRUE` と比較（ECPE の G-DINA、属性が
   4 つまでの G-DINA 項目を含み一部は制約なしのシミュレーション、逆転した項目を 2 つ含む DINA）。対数尤度は 5e-11 と
   5e-8、項目とクラスの確率は 3e-7 で一致する（`tests/test_monotone.py`）。逆転項目のケースでは GDINA の最適化が

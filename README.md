@@ -430,14 +430,16 @@ la Torre, 2013); `GDM` (von Davier, 2008) uses the levels themselves on the logi
 
 ```python
 import numpy as np
-from flexpydcm import GDM
+from flexpydcm import EM, GDM
 
 q_levels = np.array([[1, 0], [2, 0], [0, 1], [2, 1], [1, 2]])
 res = fit(Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3), df)
 res.attributes  # attribute, level, proportion
 res.score(df)  # P(level) per person; columns (attribute, level)
 res.score(df, method="MAP")  # levels
-fit(Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3), df)
+gdm = Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3)
+res = fit(gdm, df, method=EM(n_starts=20, seed=1))  # several local maxima: try 20 starts
+res.starts  # log-likelihood of every start
 ```
 
 Multiple groups (an attribute distribution per group; item parameters are shared across groups
@@ -493,7 +495,9 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
 - Estimation
   - `EM`: marginal maximum likelihood. The covariance matrix (`res.vcov`) is the observed
     information from automatic differentiation (`se="hessian"`), the outer product of scores
-    (`"opg"`) or the sandwich estimator (`"sandwich"`)
+    (`"opg"`) or the sandwich estimator (`"sandwich"`). Multi-start (`EM(n_starts=...,
+    seed=...)`): random starting points run a short EM, the best continue to convergence and
+    the highest maximum is kept (`res.starts`); not yet for longitudinal models
   - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
     and `DINO`
 - Structural models: `Saturated` (default), `Independent`, `LogLinear`, `HigherOrder` (slopes
@@ -637,8 +641,12 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   local maxima, and CDM's EM (without starting values) stops 5.6 and 0.4 below flexpydcm's
   maximum, where the gradient is below 1e-6; flexpydcm's likelihood at CDM's estimates is
   CDM's to 3e-11, and CDM with the slopes fixed at flexpydcm's estimates reaches its
-  log-likelihood, intercepts and class proportions to 3e-7 (`tests/test_polytomous.py`). GDM
-  on binary attributes reproduces the LLM
+  log-likelihood, intercepts and class proportions to 3e-7 (`tests/test_polytomous.py`). On
+  data from pG-DINA the default start stops 11 below CDM; with 20 starts (`EM(n_starts=20)`)
+  flexpydcm reaches a maximum 6.4 above CDM, the one that EM started at CDM's estimates also
+  reaches. With 50 starts (`--multi-start`) the 2-attribute case keeps the default start's
+  maximum, and the 3-attribute case reaches one 0.10 higher (several maxima within 0.2, with
+  near-empty classes). GDM on binary attributes reproduces the LLM
 - `benchmarks/compare_monotone.py`: monotone items against R GDINA `mono.constraint = TRUE`
   (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free;
   DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and
