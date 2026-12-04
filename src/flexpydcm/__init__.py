@@ -6,6 +6,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 from flexpydcm import datasets, errors
 from flexpydcm._identifiability import QMatrixIdentifiability, check_identifiability
+from flexpydcm._longitudinal import LongitudinalFitResult
 from flexpydcm.fit import fit
 from flexpydcm.items import ACDM, DINA, DINO, GDINA, LLM, RRUM, ItemModel
 from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Saturated
@@ -44,6 +45,7 @@ __all__ = [
     "ItemModel",
     "LatentSpec",
     "LogLinear",
+    "LongitudinalFitResult",
     "Model",
     "QMatrixIdentifiability",
     "QMatrixValidation",

@@ -350,6 +350,18 @@ res.parameters  # item, group（そのグループに対応する選択肢）, o
 res.category_probs  # P(X_j = 選択肢 | クラス)
 ```
 
+縦断データは隠れマルコフ DCM で扱う。時点の間で属性パターンが 1 次マルコフ連鎖に従う（2 時点なら遷移 DCM と同じ）。
+データは項目と時点ごとに 1 列で、列名は `f"{item}_{time}"`:
+
+```python
+long = spec.longitudinal(times=["pre", "post"])  # invariant=False で時点ごとの項目パラメタ
+res = fit(long, df_long)  # 列は q1_pre, ..., q1_post, ...
+res.transitions  # from_time, to_time, from, to, probability
+res.attribute_transitions  # P(t + 1 時点の属性 | t 時点の属性)
+res.attributes  # time, attribute, prevalence
+res.score(df_long)  # 受検者ごとの習得確率。列は (time, attribute)
+```
+
 多母集団（群ごとに属性の分布を推定。項目パラメタは既定で群の間で共通）:
 
 ```python
@@ -374,6 +386,10 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - 多肢選択の MC-DINA モデル（`Model.mc_dina`）。属性パターンを、q ベクトルが一致する選択肢でグループに分け、
   グループごとに選択肢の確率を持つ。選択肢の確率を逐次的な形に書き直して推定する。EM のみで、選択肢の確率の標準誤差は
   デルタ法。VB、`simulate`、固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断とはまだ併用できない
+- 縦断データの隠れマルコフ DCM（`Model.longitudinal`）。最初の時点のクラスの割合と、隣り合う時点の組ごとの遷移行列を、
+  前向き・後ろ向きアルゴリズムの EM で推定する。項目パラメタは時点の間で共通か時点ごと。途中の時点の欠測も扱える。
+  項目パラメタの標準誤差つき。VB、`simulate`、多母集団、属性の階層、固定・等値のパラメタ、横断データ用の診断とは
+  まだ併用できない
 - 単調な項目（`GDINA`・`DINA`・`DINO` の `monotone=True`）。EM のみ。M ステップは属性パターンの順序のもとでの正答率の
   単調回帰（isotonic regression）で、順序制約のもとでの厳密な最大化になる。G-DINA は必要な属性が 4 つまでの項目。
   標準誤差は順序制約を考慮しない（制約のない項目と同じ計算）。制約付きの尤度には複数の極大がありうる
@@ -455,6 +471,13 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   含むと、CDM の EM は flexpydcm より 2300 低い極大で止まる。グループの分け方は同じで、CDM の推定値での flexpydcm の
   尤度は CDM の値と 5e-11 で一致する（`tests/test_mcdina.py`）。デルタ法の標準誤差は、選択肢が 2 つの項目が DINA の
   推定と標準誤差を再現することで確かめる
+- `benchmarks/compare_longitudinal.py`: 2 時点を、R の TDCM の `tdcm()` と同じ呼び方をした R の CDM `gdina`（遷移 DCM）と、
+  収束基準を厳しくして比較。測定不変性なし（シミュレーション）では、対数尤度は 3e-6、項目の確率は 1.2e-5、同時クラスの
+  割合は 9e-7、習得確率は 4e-5 で一致する（CDM が少し早く止まる）。TDCM 同梱の `data.tdcm01` では、CDM は
+  flexpydcm より 0.88 低い極大で止まる（尤度は同じで、CDM の推定値は EM の不動点）。測定不変性ありでは、CDM の
+  `delta.designmatrix` による推定は最大値の手前で止まり、報告する対数尤度が推定値と合わない。そこでは flexpydcm の
+  極大のほうが高く、勾配が 0 になることを確かめる。3 時点は、パターンの全経路の尤度と推定値での勾配で確かめる。
+  測定不変性なしの 2 時点は、2K 属性の G-DINA を標準誤差まで再現する（`tests/test_longitudinal.py`）
 - `benchmarks/compare_monotone.py`: 単調な項目を R の GDINA `mono.constraint = TRUE` と比較（ECPE の G-DINA、属性が
   4 つまでの G-DINA 項目を含み一部は制約なしのシミュレーション、逆転した項目を 2 つ含む DINA）。対数尤度は 5e-11 と
   5e-8、項目とクラスの確率は 3e-7 で一致する（`tests/test_monotone.py`）。逆転項目のケースでは GDINA の最適化が
