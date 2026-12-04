@@ -274,6 +274,7 @@ res.item_pair_fit(df)  # 項目対ごとの相関・対数オッズ比の残差
 fit(spec, df, se="opg")  # 標準誤差: "hessian"（既定）/ "opg" / "sandwich"
 full.item_model_tests(df, test="lr")  # 項目ごとに推定し直す尤度比検定
 res.validate_q_matrix(df, method="stepwise_wald")  # stepwise Wald による Q 行列の検証
+res.person_fit(df)  # 受検者ごと: lz と、異常に高い / 低い反応の尤度比検定
 ```
 
 変分ベイズ（決定論的な座標上昇法）:
@@ -330,6 +331,9 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   （Ma & de la Torre, 2020）。単一母集団のみ
 - DIF: `FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。
   アンカーは検定しないほかの全項目
+- 個人適合度: `person_fit()` による異常に高い・低い反応の尤度比検定（appropriateness; Liu, Douglas &
+  Henson, 2009）と `lz`（Drasgow, Levine & Williams, 1985; Cui & Li, 2015）。`lz` は R の GDINA・CDM に
+  参照がないため、式との照合だけ
 - 欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成
 - 適合度: `FitResult.m2()` による M2・RMSEA2・SRMSR（Maydeu-Olivares & Joe, 2005; Hansen et al., 2016）、
   `item_fit()` / `item_pair_fit()` による項目適合度（Chen, de la Torre & Zhang, 2013）
@@ -368,6 +372,11 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   （`tests/test_q_validation.py`）。誤指定した 3 項目がどちらの方法でも真の q ベクトルに戻る
 - `benchmarks/compare_datasets.py`: 同梱の ECPE・分数の引き算データで、対数尤度・パラメタ数・項目確率・クラスの割合・
   受検者の習得確率が R の GDINA `GDINA()` と一致する（`tests/test_datasets.py`。上の「R との数値比較」）
+- `benchmarks/compare_person_fit.py`: appropriateness の検定を、flexpydcm の推定値を渡した R の CDM
+  `personfit.appropriateness()` と比較（ECPE の G-DINA、その欠測あり、分数の引き算の DINA）。受検者の対数尤度は
+  5e-12 で一致し、両者が同じ最大値に達した受検者では rho が 2e-6、統計量が 1e-4 で一致する（CDM は有限差分）。
+  1.5〜6.5% の受検者では、受検者の尤度に複数の極大があり CDM はより低い停留点で止まる。flexpydcm は先に格子を
+  探索し、CDM を下回らない（`tests/test_person_fit.py`）
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
 

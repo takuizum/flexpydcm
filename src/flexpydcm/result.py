@@ -19,6 +19,7 @@ from flexpydcm._design import Design, pattern_labels
 from flexpydcm._itemfit import ItemFitTables, item_fit_tables
 from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
 from flexpydcm._params import FreeParameterization
+from flexpydcm._personfit import appropriateness, lz_statistic
 from flexpydcm._precision import check_x64
 from flexpydcm._qmatrix import QMatrixValidation
 from flexpydcm.errors import SpecificationError
@@ -303,6 +304,100 @@ class _BaseResult:
                 columns=pd.Index(labels, name="classified"),
             ),
         )
+
+    def person_fit(
+        self,
+        data: Any,
+        *,
+        item_names: Sequence[str] | None = None,
+        method: Literal["MAP", "MLE"] = "MAP",
+    ) -> pd.DataFrame:
+        r"""Person fit: the :math:`l_z` statistic and appropriateness likelihood ratio tests.
+
+        **Appropriateness** (Liu, Douglas & Henson, 2009). A person's success probabilities
+        are mixed with a target, :math:`P^*_{jc} = (1 - \rho)P_{jc} + \rho t`: :math:`t = 1`
+        for spuriously high responding (e.g. cheating, items known in advance) and
+        :math:`t = 0` for spuriously low responding (e.g. carelessness). The marginal
+        likelihood
+
+        .. math::
+
+            L_i(\rho) = \sum_c \pi_c \prod_j P^{*x_{ij}}_{jc} (1 - P^*_{jc})^{1 - x_{ij}}
+
+        is maximized over :math:`\rho \in [0, 1]`, and :math:`\rho = 0` is tested by
+        :math:`T = 2[\log L_i(\hat\rho) - \log L_i(0)]` with
+        :math:`p = \tfrac12 P(\chi^2_1 > T)`, since the null value is on the boundary. This
+        is R CDM's ``personfit.appropriateness()``; CDM maximizes by finite-difference Newton
+        steps on :math:`[2h, 1 - 2h]` and evaluates the null at :math:`\rho = h / 2`.
+
+        **lz** (Drasgow, Levine & Williams, 1985; Cui & Li, 2015). With :math:`P_{ij}` the
+        success probability of item :math:`j` in the class the person is classified into
+        (``method``):
+
+        .. math::
+
+            l_z = \frac{l_0 - E[l_0]}{\sqrt{\mathrm{Var}[l_0]}}, \qquad
+            l_0 = \sum_j x_{ij}\log P_{ij} + (1 - x_{ij})\log(1 - P_{ij}),
+
+        with :math:`E[l_0] = \sum_j P_{ij}\log P_{ij} + (1 - P_{ij})\log(1 - P_{ij})` and
+        :math:`\mathrm{Var}[l_0] = \sum_j P_{ij}(1 - P_{ij})[\log\{P_{ij}/(1 - P_{ij})\}]^2`.
+        Large negative values flag misfit. Neither R GDINA nor CDM computes :math:`l_z`, so
+        it is not checked against a reference implementation.
+
+        All sums run over the items the person answered. Probabilities are clipped to
+        :math:`[10^{-10}, 1 - 10^{-10}]`. For :class:`VBFitResult` the posterior means are
+        used.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            Responses coded 0/1; NaN is missing.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        method : {"MAP", "MLE"}
+            Classification used by :math:`l_z`, as in :meth:`score`.
+
+        Returns
+        -------
+        DataFrame
+            One row per person (index of ``data``): ``lz`` and ``p_lz`` (lower-tail normal
+            p-value), then for ``high`` and ``low``: ``rho_<type>``, ``se_rho_<type>``
+            (from the curvature at :math:`\hat\rho`; NaN where it is not negative),
+            ``x2_<type>`` and ``p_<type>``.
+
+        References
+        ----------
+        Cui, Y., & Li, J. (2015). Evaluating person fit for cognitive diagnostic assessment.
+        *Applied Psychological Measurement*, 39(3), 223-238.
+
+        Drasgow, F., Levine, M. V., & Williams, E. A. (1985). Appropriateness measurement
+        with polychotomous item response models and standardized indices. *British Journal
+        of Mathematical and Statistical Psychology*, 38(1), 67-86.
+
+        Liu, Y., Douglas, J. A., & Henson, R. A. (2009). Testing person fit in cognitive
+        diagnosis. *Applied Psychological Measurement*, 33(8), 579-598.
+        """
+        check_x64()
+        self._single_group("person_fit()")
+        if method not in ("MAP", "MLE"):
+            raise SpecificationError(f"Unknown method={method!r}; use 'MAP' or 'MLE'.")
+        responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
+        posterior = self._posterior(responses, observed, uniform_prior=method == "MLE")
+        lz, p_lz = lz_statistic(
+            self.item_class_probs[:, posterior.argmax(axis=1)].T, responses, observed
+        )
+        columns: dict[str, np.ndarray] = {"lz": lz, "p_lz": p_lz}
+        for name, target in (("high", 1.0), ("low", 0.0)):
+            test = appropriateness(
+                self.item_class_probs, self.class_probs, responses, observed, target=target
+            )
+            columns |= {
+                f"rho_{name}": test["rho"],
+                f"se_rho_{name}": test["se"],
+                f"x2_{name}": test["x2"],
+                f"p_{name}": test["p"],
+            }
+        return pd.DataFrame(columns, index=index)
 
     def _header(self, title: str) -> list[str]:
         models = ", ".join(sorted({type(model).__name__ for _, model in self.spec.items}))
