@@ -300,6 +300,19 @@ est.mean_q  # 反復の平均（丸める前）
 aligned, order = align_q_matrix(est.q_matrix, q_matrix)  # 属性を参照の Q 行列の順に並べる
 ```
 
+DINA モデルを仮定しない罰則付き尤度による推定（Chen, Liu, Xu & Ying, 2015）。各項目に全属性の飽和ロジット
+モデルを当て、SCAD・lasso・truncated lasso の罰則で 0 にならなかった係数から Q 行列を読み取る。罰則の重みは
+BIC で選ぶ。初期値に乱数を使うのでシードが必須:
+
+```python
+from flexpydcm import PenalizedEM
+
+est = estimate_q_matrix(df, n_attributes=3, method=PenalizedEM(seed=0, penalty="scad"))
+est.q_matrix  # DataFrame: 項目 × 属性
+est.coefficients  # 罰則なしで推定し直した係数: intercept, A1, ..., A1:A2, ...
+est.path  # 罰則の重みごとの非ゼロ係数の数・対数尤度・BIC
+```
+
 構造モデル（属性パターンの分布）と属性階層:
 
 ```python
@@ -436,6 +449,10 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - DINA モデルの Q 行列の推定: `estimate_q_matrix()`。ミニバッチ上の変分ベイズと q ベクトルの探索
   （`StochasticVB`; Oka & Okada, 2023）。乱数を使うがシードで再現できる。参照実装との数値照合はしていない
   （「検証」を参照）
+- 罰則付き尤度による Q 行列の推定: `estimate_q_matrix(method=PenalizedEM())`。全属性の飽和ロジットモデルに
+  SCAD・lasso（Chen et al., 2015）または truncated lasso（Xu & Shang, 2018）の罰則をかけ、罰則なしで
+  推定し直した BIC で重みを選ぶ。属性は 8 個まで。初期値に乱数を使うがシードで再現できる。参照実装との
+  数値照合はしていない（「検証」を参照）
 - DIF: `FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。
   アンカーは検定しないほかの全項目
 - 個人適合度: `person_fit()` による異常に高い・低い反応の尤度比検定（appropriateness; Liu, Douglas &
@@ -521,6 +538,13 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   一致すること、同じシードで同じ結果になること、真の Q 行列から始めるとそれが保たれること、Oka & Okada (2023)
   の小規模条件（DINA、3 属性、20 項目、1000 人、guessing = slip = 0.2）のシミュレーションで Q 行列が
   回復すること（属性を並べ替えたうえで要素の 93% 以上。論文と同水準）を確認している
+- Q 行列の推定（`PenalizedEM`）: 実装している R パッケージがなく、数値照合はしていない。
+  `tests/test_q_penalized.py` でカーネルを別の計算と比べている: 罰則なしで真の q ベクトルの外の係数を 0 に
+  固定すると、対数尤度が G-DINA モデルの `fit()` と一致する（1e-6）。1 項目の M ステップが汎用の最適化
+  （scipy の L-BFGS-B）の解と一致する。収束点で罰則付き尤度の停留条件が成り立つ（lasso・SCAD・truncated
+  lasso）。Chen et al. (2015) のシミュレーション条件（DINA、18 項目、3 属性、guessing = slip = 0.2）の
+  2000 人のデータで、SCAD と truncated lasso は真の Q 行列を返し、lasso は要素の 95% 以上を回復する。
+  罰則の重みの選び方（推定し直したうえでの BIC）は flexpydcm 独自で、論文に式はない
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
 
