@@ -13,6 +13,8 @@ from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
 from flexpydcm.priors import BetaPrior, DirichletPrior
 from flexpydcm.q_estimation import (
+    PenalizedEM,
+    PenalizedEMEstimate,
     QMatrixEstimate,
     StochasticVB,
     StochasticVBEstimate,
@@ -54,6 +56,8 @@ __all__ = [
     "LogLinear",
     "LongitudinalFitResult",
     "Model",
+    "PenalizedEM",
+    "PenalizedEMEstimate",
     "QMatrixEstimate",
     "QMatrixValidation",
     "Saturated",

@@ -317,6 +317,20 @@ est.mean_q  # average over the iterations, before rounding
 aligned, order = align_q_matrix(est.q_matrix, q_matrix)  # attributes in the order of a reference
 ```
 
+Without assuming the DINA model, by penalised likelihood (Chen, Liu, Xu & Ying, 2015): every
+item gets the saturated logit model over all attributes, and the Q-matrix is read from the
+coefficients that a SCAD, lasso or truncated lasso penalty leaves non-zero. The penalty weight
+is chosen by BIC. The starting values are random, so a seed is required:
+
+```python
+from flexpydcm import PenalizedEM
+
+est = estimate_q_matrix(df, n_attributes=3, method=PenalizedEM(seed=0, penalty="scad"))
+est.q_matrix  # DataFrame: items x attributes
+est.coefficients  # intercept, A1, ..., A1:A2, ... of the refit without a penalty
+est.path  # per penalty weight: non-zero coefficients, log-likelihood, BIC
+```
+
 Structural models (the distribution of attribute patterns) and attribute hierarchies:
 
 ```python
@@ -478,6 +492,11 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   mini-batches with a search over the q-vectors (`StochasticVB`; Oka & Okada, 2023). Random,
   reproducible for a seed. Not compared with a reference implementation (see
   [Validation](#validation))
+- Q-matrix estimation by penalised likelihood with `estimate_q_matrix(method=PenalizedEM())`:
+  the saturated logit model over all attributes with a SCAD, lasso (Chen et al., 2015) or
+  truncated lasso (Xu & Shang, 2018) penalty, the penalty weight chosen by BIC after a refit
+  without a penalty. Up to 8 attributes. Random starting values, reproducible for a seed. Not
+  compared with a reference implementation (see [Validation](#validation))
 - DIF: Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with
   `FitResult.dif()`. All other items serve as anchors
 - Person fit: `person_fit()` with likelihood ratio tests of spuriously high and low
@@ -600,6 +619,16 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   Q-matrix is recovered in simulated data under a small-scale condition of Oka & Okada (2023)
   (DINA, 3 attributes, 20 items, 1000 persons, guessing = slip = 0.2; at least 93% of the
   entries after aligning the attributes, as in the paper)
+- Q-matrix estimation (`PenalizedEM`): no R package implements it, so there is no numerical
+  comparison. `tests/test_q_penalized.py` checks the kernel against other computations: with
+  no penalty and the coefficients outside the true q-vectors fixed at zero, the log-likelihood
+  equals that of `fit()` with the G-DINA model (to 1e-6); the M-step of an item equals the
+  solution of a general-purpose optimiser (scipy L-BFGS-B); at convergence the stationarity
+  conditions of the penalised likelihood hold (lasso, SCAD and truncated lasso). In the design
+  of Chen et al. (2015) (DINA, 18 items, 3 attributes, guessing = slip = 0.2) with 2000
+  persons, SCAD and the truncated lasso return the true Q-matrix and the lasso at least 95%
+  of its entries. The rule for the penalty weight (BIC after a refit) is flexpydcm's; the
+  paper gives no formula
 - `benchmarks/compare_variationaldcm.py`: variational Bayes against R variationalDCM. The
   reference values saved with `--write-reference` are used by `tests/test_variationaldcm.py`
   (the tests do not need R)
