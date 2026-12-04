@@ -20,6 +20,7 @@ from typing import Any
 import numpy as np
 
 from flexpydcm.errors import SpecificationError
+from flexpydcm.items import OptionGroups
 from flexpydcm.latent import HigherOrder, Independent, LogLinear
 from flexpydcm.model import Model
 
@@ -110,6 +111,10 @@ class Design:
         :meth:`Model.sequential`).
     sequential : bool
         Whether the model is sequential (tables then have a ``step`` column).
+    option_sets : tuple of tuple of tuple of int
+        For a step of a multiple-choice item (structure ``"grouped"``, see
+        :meth:`Model.mc_dina`), the option positions coded for each of its groups; empty for
+        other rows.
     item_group : ndarray of int, shape (J,)
         Group index of every design row, ``-1`` for shared items.
     group_names : tuple of str
@@ -156,6 +161,7 @@ class Design:
     item_source: np.ndarray
     item_step: np.ndarray
     sequential: bool
+    option_sets: tuple[tuple[tuple[int, ...], ...], ...]
     item_group: np.ndarray
     group_names: tuple[str, ...]
     entry_column: np.ndarray
@@ -196,6 +202,12 @@ class Design:
         if self.latent_kind == "saturated":
             return int(self.class_mask.sum()) - 1
         return len(self.latent_param_names)
+
+    def n_options(self, row: int) -> int:
+        """Return the number of options of the multiple-choice item of a row (0 otherwise)."""
+        if not self.option_sets[row]:
+            return 0
+        return int(self.item_step[self.item_source == self.item_source[row]].max()) + 1
 
     def reduced_patterns(self, item: int) -> tuple[list[str], np.ndarray]:
         """Return the reduced pattern labels of an item and one latent class for each."""
@@ -275,6 +287,14 @@ def compile_design(spec: Model) -> Design:
         alpha = patterns[:, required]
         names = [spec.attribute_names[k] for k in required]
         reduced_index = (alpha @ (2 ** np.arange(n_required - 1, -1, -1))).astype(int)
+        if isinstance(item_model, OptionGroups):
+            group = np.asarray(item_model.assignment)[reduced_index]
+            columns.append(np.eye(len(item_model.labels))[group])
+            groups.append(group)
+            reduced.append(reduced_index)
+            param_names.append(item_model.labels)
+            structures.append("grouped")
+            continue
         # With a single required attribute every structure is the same two-group model.
         structure = item_model.structure if n_required > 1 else "saturated"
         design = structure_columns(alpha, structure)
@@ -331,6 +351,9 @@ def compile_design(spec: Model) -> Design:
         item_source=np.array([column[spec.item_names[j]] for j in source], dtype=int),
         item_step=steps,
         sequential=spec.is_sequential,
+        option_sets=tuple(
+            model.option_sets if isinstance(model, OptionGroups) else () for model in item_models
+        ),
         item_group=np.array(item_group, dtype=int),
         group_names=spec.group_names,
         **constraints,
@@ -558,6 +581,11 @@ def starting_delta(design: Design, *, low: Any = 0.2, high: Any = 0.8) -> np.nda
     for j in range(J):
         lower = _apply_link(low[j], design.links[j])
         upper = _apply_link(high[j], design.links[j])
+        if design.structures[j] == "grouped":
+            delta[j, : len(design.option_sets[j])] = _option_start(
+                design.option_sets[j], int(design.item_step[j]), design.n_options(j)
+            )
+            continue
         delta[j, 0] = lower
         if design.structures[j] in ("conjunctive", "disjunctive"):
             delta[j, 1] = upper - lower
@@ -565,3 +593,22 @@ def starting_delta(design: Design, *, low: Any = 0.2, high: Any = 0.8) -> np.nda
             n_required = int(design.n_required[j])
             delta[j, 1 : n_required + 1] = (upper - lower) / n_required
     return delta
+
+
+def _option_start(
+    option_sets: tuple[tuple[int, ...], ...], step: int, n_options: int
+) -> np.ndarray:
+    r"""Return the starting success probabilities of a multiple-choice step, one per group.
+
+    A group chooses its coded options with total probability 0.6 and every other option with
+    an equal share of the rest (uniformly when no or every option is coded); the step
+    probability is :math:`P(X \ge h) / P(X \ge h - 1)` over the option positions.
+    """
+    start = np.zeros(len(option_sets))
+    for g, options in enumerate(option_sets):
+        probs: np.ndarray = np.full(n_options, 1 / n_options, dtype=float)
+        if 0 < len(options) < n_options:
+            probs[:] = 0.4 / (n_options - len(options))
+            probs[list(options)] = 0.6 / len(options)
+        start[g] = float(probs[step:].sum()) / float(probs[step - 1 :].sum())
+    return start

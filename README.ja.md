@@ -332,6 +332,22 @@ res.parameters  # item, step, param, estimate, se
 res.category_probs  # P(X_j = h | クラス)。インデックスは (item, category)
 ```
 
+多肢選択の反応は MC-DINA モデルで扱う（de la Torre, 2009）。Q 行列は 1 行が 1 選択肢で、インデックスは
+(item, option)。属性に対応づけない誤答選択肢は 0 の行にし、正答（key）の q ベクトルは他の選択肢の q ベクトルを含む:
+
+```python
+q_mc = pd.DataFrame(
+    [[0, 0], [1, 0], [1, 1], [0, 0], [0, 1]],
+    index=pd.MultiIndex.from_tuples(
+        [("q1", 1), ("q1", 2), ("q1", 3), ("q2", 1), ("q2", 2)], names=["item", "option"]
+    ),
+    columns=["A1", "A2"],
+)
+res = fit(Model.mc_dina(q_matrix=q_mc), df_mc)  # 反応は選択肢のコード
+res.parameters  # item, group（そのグループに対応する選択肢）, option, estimate, se
+res.category_probs  # P(X_j = 選択肢 | クラス)
+```
+
 多母集団（群ごとに属性の分布を推定。項目パラメタは既定で群の間で共通）:
 
 ```python
@@ -353,6 +369,9 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - 多値反応の sequential モデル（`Model.sequential`）。各段階は、前の段階を通過した人だけが答える 2 値の項目モデル
   （G-DINA, DINA, ACDM など）。EM のみ。固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断（`item_fit`,
   `m2`, `person_fit`, `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
+- 多肢選択の MC-DINA モデル（`Model.mc_dina`）。属性パターンを、q ベクトルが一致する選択肢でグループに分け、
+  グループごとに選択肢の確率を持つ。選択肢の確率を逐次的な形に書き直して推定する。EM のみで、選択肢の確率の標準誤差は
+  デルタ法。VB、`simulate`、固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断とはまだ併用できない
 - 単調な項目（`GDINA`・`DINA`・`DINO` の `monotone=True`）。EM のみ。M ステップは属性パターンの順序のもとでの正答率の
   単調回帰（isotonic regression）で、順序制約のもとでの厳密な最大化になる。G-DINA は必要な属性が 4 つまでの項目。
   標準誤差は順序制約を考慮しない（制約のない項目と同じ計算）。制約付きの尤度には複数の極大がありうる
@@ -417,6 +436,12 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - `benchmarks/compare_sequential.py`: GDINA 同梱の `sim21seqDINA` で、sequential の DINA・G-DINA・A-CDM（と 5% を
   欠測にした G-DINA）を R の GDINA `GDINA(sequential = TRUE)` と比較。対数尤度は 6e-11、カテゴリ確率は 3e-8、
   クラスの割合は 7e-9、習得確率は 1.4e-7、OPG 標準誤差は相対 5e-10 で一致する（`tests/test_sequential.py`）
+- `benchmarks/compare_mcdina.py`: MC-DINA を R の CDM `mcdina`（属性の分布は飽和）と比較。CDM 同梱の
+  `data.cdm01`、その 5% を欠測にしたもの、q ベクトルが同じ選択肢を含むシミュレーションで、対数尤度は 8e-8、
+  選択肢の確率は 4e-10、クラスの割合は 2e-10、習得確率は 6e-9 で一致する。属性に対応づけない選択肢がない項目を
+  含むと、CDM の EM は flexpydcm より 2300 低い極大で止まる。グループの分け方は同じで、CDM の推定値での flexpydcm の
+  尤度は CDM の値と 5e-11 で一致する（`tests/test_mcdina.py`）。デルタ法の標準誤差は、選択肢が 2 つの項目が DINA の
+  推定と標準誤差を再現することで確かめる
 - `benchmarks/compare_monotone.py`: 単調な項目を R の GDINA `mono.constraint = TRUE` と比較（ECPE の G-DINA、属性が
   4 つまでの G-DINA 項目を含み一部は制約なしのシミュレーション、逆転した項目を 2 つ含む DINA）。対数尤度は 5e-11 と
   5e-8、項目とクラスの確率は 3e-7 で一致する（`tests/test_monotone.py`）。逆転項目のケースでは GDINA の最適化が

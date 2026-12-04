@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from flexpydcm.errors import SpecificationError
-from flexpydcm.items import ItemModel
+from flexpydcm.items import ItemModel, OptionGroups
 from flexpydcm.latent import HigherOrder, LatentSpec, LogLinear, Saturated
 
 __all__ = ["Model"]
@@ -50,6 +50,9 @@ class Model:
         Step of every Q-matrix row of a sequential model for polytomous responses (see
         :meth:`sequential`); the rows of an item with responses ``0, ..., H`` are its steps
         ``1, ..., H`` and share its name in ``items``. Empty for binary items.
+    options : tuple of tuple of int
+        Response codes of the options of every item of an MC-DINA model (see
+        :meth:`mc_dina`), in :attr:`response_items` order; empty otherwise.
     """
 
     items: tuple[tuple[str, ItemModel], ...]
@@ -62,6 +65,7 @@ class Model:
     fixed: tuple[tuple[str, str, float], ...] = ()
     equal_items: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = ()
     steps: tuple[int, ...] = ()
+    options: tuple[tuple[int, ...], ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the specification."""
@@ -77,6 +81,10 @@ class Model:
             self._validate_steps()
         elif len(set(self.item_names)) != len(self.items):
             raise SpecificationError("Item names must be unique.")
+        if self.options and (
+            not self.steps or [len(codes) - 1 for codes in self.options] != list(self.max_scores)
+        ):
+            raise SpecificationError("options must list the options of every item; use mc_dina().")
         if len(set(self.attribute_names)) != len(self.attribute_names):
             raise SpecificationError("Attribute names must be unique.")
         empty = [name for name, row in zip(self.item_names, q, strict=True) if row.sum() == 0]
@@ -142,7 +150,7 @@ class Model:
         if self.fixed or self.equal_items or self.free_items:
             raise SpecificationError(
                 "Fixed, equal and group-specific item parameters are not available for "
-                "sequential models yet."
+                f"{self.polytomous_kind} yet."
             )
 
     def _validate_groups(self) -> None:
@@ -307,6 +315,100 @@ class Model:
             models = [chosen[name] for name in rows]
         return cls(tuple(zip(rows, models, strict=True)), q, attributes, steps=steps)
 
+    @classmethod
+    def mc_dina(
+        cls, *, q_matrix: pd.DataFrame, attribute_names: Iterable[Any] | None = None
+    ) -> Model:
+        r"""Model multiple-choice responses by the MC-DINA model (de la Torre, 2009).
+
+        Every option :math:`h` of item :math:`j` has a q-vector :math:`q_{jh}` (zero for an
+        option not coded to any attribute). The *key* is the option whose q-vector contains
+        those of all other options; its attributes :math:`\alpha^*_j` are the item's required
+        attributes. A reduced pattern :math:`\alpha^*` is coded to the options whose q-vector
+        equals it; failing that, to the options with a non-zero q-vector
+        :math:`q_{jh} \preceq \alpha^*`; failing that, to the options with a zero q-vector
+        (the coding of R CDM's ``mcdina``). Patterns coded to the same options form a group
+        :math:`g`, and every group has its own probabilities of the options:
+
+        .. math::
+
+            P(X_j = h \mid \alpha) = p_{j g(\alpha^*) h}, \qquad \sum_h p_{jgh} = 1.
+
+        The model is estimated through the sequential form of these multinomial probabilities,
+        whose steps are binary items with one free success probability per group.
+
+        Parameters
+        ----------
+        q_matrix : DataFrame, shape (n_options, n_attributes)
+            Binary Q-matrix with one row for every option of every item and a two-level index
+            (item, option). The options are integer response codes; every response code of an
+            item must have a row. The columns give the attribute names.
+        attribute_names : iterable of str, optional
+            Attribute names; default: the Q-matrix columns.
+
+        Returns
+        -------
+        Model
+
+        Examples
+        --------
+        >>> q = pd.DataFrame(
+        ...     [[0, 0], [1, 0], [1, 1], [0, 0], [0, 1]],
+        ...     index=pd.MultiIndex.from_tuples(
+        ...         [("q1", 1), ("q1", 2), ("q1", 3), ("q2", 1), ("q2", 2)]
+        ...     ),
+        ...     columns=["A1", "A2"],
+        ... )
+        >>> spec = Model.mc_dina(q_matrix=q)  # doctest: +SKIP
+        """
+        if not isinstance(q_matrix, pd.DataFrame) or q_matrix.index.nlevels != 2:
+            raise SpecificationError(
+                "q_matrix of an MC-DINA model must be a DataFrame indexed by (item, option)."
+            )
+        names = [str(item) for item in q_matrix.index.get_level_values(0)]
+        try:
+            codes = [int(option) for option in q_matrix.index.get_level_values(1)]
+        except (TypeError, ValueError) as error:
+            raise SpecificationError(
+                "The options in the q_matrix index must be integers."
+            ) from error
+        q, _, attributes = _resolve_q_matrix(
+            q_matrix.reset_index(drop=True), names, attribute_names
+        )
+        rows, models, q_rows, steps, options = [], [], [], [], []
+        for item in dict.fromkeys(names):
+            chosen = sorted(
+                (code, i)
+                for i, (name, code) in enumerate(zip(names, codes, strict=True))
+                if name == item
+            )
+            item_codes = tuple(code for code, _ in chosen)
+            if len(set(item_codes)) != len(item_codes) or len(item_codes) < 2:
+                raise SpecificationError(
+                    f"Item {item!r} needs at least two options, each listed once."
+                )
+            vectors = q[[i for _, i in chosen]]
+            key = vectors.max(axis=0)
+            if not key.any() or not (vectors == key).all(axis=1).any():
+                raise SpecificationError(
+                    f"One option of item {item!r} (the key) must have a non-zero q-vector that "
+                    "contains the q-vectors of all its other options."
+                )
+            model = _option_groups(vectors[:, key == 1], item_codes)
+            n_steps = len(item_codes) - 1
+            rows += [item] * n_steps
+            models += [model] * n_steps
+            q_rows += [key] * n_steps
+            steps += list(range(1, n_steps + 1))
+            options.append(item_codes)
+        return cls(
+            tuple(zip(rows, models, strict=True)),
+            np.array(q_rows, dtype=int),
+            attributes,
+            steps=tuple(steps),
+            options=tuple(options),
+        )
+
     def with_latent(self, dist: LatentSpec) -> Model:
         """Return a model with another distribution of the attribute patterns.
 
@@ -468,7 +570,17 @@ class Model:
 
     def _binary_only(self, feature: str) -> None:
         if self.steps:
-            raise SpecificationError(f"{feature} is not available for sequential models yet.")
+            raise SpecificationError(f"{feature} is not available for {self.polytomous_kind} yet.")
+
+    @property
+    def polytomous_kind(self) -> str:
+        """``"MC-DINA models"`` or ``"sequential models"`` (for error messages)."""
+        return "MC-DINA models" if self.options else "sequential models"
+
+    @property
+    def is_mc(self) -> bool:
+        """Whether the model is an MC-DINA model (see :meth:`mc_dina`)."""
+        return bool(self.options)
 
     @property
     def constrained_items(self) -> set[str]:
@@ -547,3 +659,35 @@ def _resolve_q_matrix(
     else:
         attributes = tuple(f"A{k + 1}" for k in range(q.shape[1]))
     return q.astype(int), item_names, attributes
+
+
+def _option_groups(vectors: np.ndarray, codes: tuple[int, ...]) -> OptionGroups:
+    """Return the groups of the reduced patterns of a multiple-choice item.
+
+    Parameters
+    ----------
+    vectors : ndarray, shape (n_options, K*)
+        q-vectors of the options over the key's attributes.
+    codes : tuple of int
+        Response codes of the options.
+    """
+    n_required = vectors.shape[1]
+    patterns = np.array(
+        [[(g >> (n_required - 1 - k)) & 1 for k in range(n_required)] for g in range(2**n_required)]
+    )
+    coded = vectors.any(axis=1)
+    sets = []
+    for alpha in patterns:
+        options = np.flatnonzero((vectors == alpha).all(axis=1))
+        if not len(options):
+            options = np.flatnonzero(coded & (vectors <= alpha).all(axis=1))
+        if not len(options):
+            options = np.flatnonzero(~coded)
+        sets.append(tuple(int(h) for h in options))
+    unique = sorted(set(sets))
+    return OptionGroups(
+        assignment=tuple(unique.index(options) for options in sets),
+        labels=tuple(",".join(str(codes[h]) for h in options) or "none" for options in unique),
+        option_sets=tuple(unique),
+        n_options=len(codes),
+    )

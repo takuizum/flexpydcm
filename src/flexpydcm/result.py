@@ -79,7 +79,9 @@ class _BaseResult:
 
     def _binary(self, feature: str) -> None:
         if self.spec.is_sequential:
-            raise SpecificationError(f"{feature} is not available for sequential models yet.")
+            raise SpecificationError(
+                f"{feature} is not available for {self.spec.polytomous_kind} yet."
+            )
 
     def _unconstrained(self, feature: str) -> None:
         if self.spec.constrained_items:
@@ -133,8 +135,8 @@ class _BaseResult:
         Returns
         -------
         DataFrame
-            Index (``item``, ``category``) with categories ``0, ..., H``; one column per class
-            (attribute pattern).
+            Index (``item``, ``category``) with categories ``0, ..., H`` (the options of an
+            MC-DINA item); one column per class (attribute pattern).
 
         Raises
         ------
@@ -153,7 +155,8 @@ class _BaseResult:
             reach = np.vstack([np.ones(step_probs.shape[1]), np.cumprod(step_probs, axis=0)])
             stop = np.vstack([1 - step_probs, np.ones(step_probs.shape[1])])
             frames.append(reach * stop)
-            keys += [(item, h) for h in range(len(rows) + 1)]
+            codes = self.spec.options[j] if self.spec.is_mc else range(len(rows) + 1)
+            keys += [(item, h) for h in codes]
         return pd.DataFrame(
             np.vstack(frames),
             index=pd.MultiIndex.from_tuples(keys, names=["item", "category"]),
@@ -494,7 +497,11 @@ class FitResult(_BaseResult):
     """Result of marginal maximum likelihood estimation (:class:`flexpydcm.EM`)."""
 
     parameters: pd.DataFrame
-    """Item parameters: columns ``item``, ``param``, ``estimate`` and ``se``."""
+    """Item parameters: columns ``item``, ``param``, ``estimate`` and ``se``.
+
+    For an MC-DINA model (:meth:`Model.mc_dina`): ``item``, ``group`` (the options coded for
+    the group), ``option``, ``estimate`` (the option probability) and ``se`` (delta method).
+    """
     latent: pd.DataFrame
     """Parameters of the latent distribution: columns ``param``, ``estimate`` and ``se``.
 
@@ -1219,6 +1226,60 @@ def parameter_frame(design: Design, columns: dict[str, np.ndarray]) -> pd.DataFr
             **{name: values[item_index, param_index] for name, values in columns.items()},
         }
     )
+
+
+def option_parameter_frame(
+    spec: Model, design: Design, delta: np.ndarray, vcov: np.ndarray | None
+) -> pd.DataFrame:
+    r"""Tabulate the option probabilities of an MC-DINA model with delta-method standard errors.
+
+    The probabilities follow from the step probabilities :math:`S_{jhg}` of group :math:`g`
+    as :math:`p_{jgh} = (1 - S_{j,h+1,g}) \prod_{x \le h} S_{jxg}`, so that
+    :math:`\partial p_{jgh} / \partial S_{jxg}` is :math:`p_{jgh} / S_{jxg}` for
+    :math:`x \le h`, :math:`-p_{jgh} / (1 - S_{j,h+1,g})` for :math:`x = h + 1` and 0
+    otherwise.
+
+    Returns
+    -------
+    DataFrame
+        Columns ``item``, ``group`` (the options coded for the group), ``option``,
+        ``estimate`` and ``se`` (NaN without ``vcov``).
+    """
+    frames = []
+    for j, item in enumerate(spec.response_items):
+        rows = np.flatnonzero(design.item_source == j)
+        rows = rows[np.argsort(design.item_step[rows])]
+        labels = design.param_names[rows[0]]
+        steps = delta[rows][:, : len(labels)]  # (H - 1, n_groups)
+        n_options = len(rows) + 1
+        reach = np.vstack([np.ones(len(labels)), np.cumprod(steps, axis=0)])
+        stop = np.vstack([1 - steps, np.ones(len(labels))])
+        probs = reach * stop  # (H, n_groups)
+        se = np.full(probs.shape, np.nan)
+        if vcov is not None:
+            for g in range(len(labels)):
+                jacobian = np.zeros((n_options, n_options - 1))
+                for h in range(n_options):
+                    jacobian[h, :h] = probs[h, g] / steps[:h, g]
+                    if h < n_options - 1:
+                        jacobian[h, h] = -probs[h, g] / (1 - steps[h, g])
+                position = design.entry_column[rows, g]
+                variance = np.einsum(
+                    "hx,xy,hy->h", jacobian, vcov[np.ix_(position, position)], jacobian
+                )
+                se[:, g] = np.sqrt(np.where(variance > 0, variance, np.nan))
+        frames.append(
+            pd.DataFrame(
+                {
+                    "item": item,
+                    "group": np.repeat(labels, n_options),
+                    "option": np.tile(spec.options[j], len(labels)),
+                    "estimate": probs.T.ravel(),
+                    "se": se.T.ravel(),
+                }
+            )
+        )
+    return pd.concat(frames, ignore_index=True)
 
 
 def lr_test(restricted: FitResult, full: FitResult) -> pd.DataFrame:
