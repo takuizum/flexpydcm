@@ -571,6 +571,13 @@ class FitResult(_BaseResult):
     against the largest estimated class, named like ``log(101/000)``; for other distributions
     they are the rows of :attr:`latent`.
     """
+    starts: pd.DataFrame | None = field(default=None, kw_only=True)
+    """Every starting point of a multi-start fit (``EM(n_starts > 1)``), or ``None``.
+
+    Columns ``start`` (0 is the default start), ``screen_loglik`` (after ``screen_iter``
+    iterations), ``loglik`` (at convergence; NaN for starts not refined), ``converged``,
+    ``n_iter`` and ``selected`` (the start whose maximum is reported).
+    """
     _parameterization: FreeParameterization = field(kw_only=True)
     _delta: np.ndarray = field(kw_only=True)
     _latent_params: np.ndarray = field(kw_only=True)

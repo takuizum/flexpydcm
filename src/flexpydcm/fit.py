@@ -13,7 +13,7 @@ import pandas as pd
 
 from flexpydcm import _core
 from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
-from flexpydcm._design import Design, compile_design, starting_delta
+from flexpydcm._design import Design, _apply_link, compile_design, starting_delta
 from flexpydcm._longitudinal import fit_longitudinal
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
@@ -124,6 +124,8 @@ def fit(
             raise SpecificationError("VB does not support longitudinal models yet; use EM.")
         if group is not None:
             raise SpecificationError("group is given, but the model has no groups.")
+        if method.n_starts > 1:
+            raise SpecificationError("n_starts > 1 is not available for longitudinal models yet.")
         longitudinal = fit_longitudinal(spec, data, method=method, se=se, item_names=item_names)
         if not longitudinal.converged:
             warnings.warn(
@@ -215,22 +217,33 @@ def _fit_em(
             latent_start = np.log(design.class_mask / design.class_mask.sum())
     else:
         latent_start = design.latent_start
+    latent0 = np.tile(latent_start, (design.n_groups, 1))
     delta0 = starting_delta(design)
     if design.has_constraints:
         delta0 = _constrained_start(design, delta0, method.probability_bound)
-    out = _em(
-        problem,
-        jnp.asarray(delta0),
-        jnp.asarray(np.tile(latent_start, (design.n_groups, 1))),
-        tol=method.tol,
-        max_iter=method.max_iter,
-        bound=method.probability_bound,
-        n_newton=method.m_step_newton_steps,
-        latent_kind=design.latent_kind,
-        complete=_is_complete(problem),
-        constrained=design.has_constraints,
-        monotone=bool(design.monotone.any()),
-    )
+
+    def run(delta: Any, latent_params: Any, max_iter: int) -> _core.EMOutput:
+        out: _core.EMOutput = _em(
+            problem,
+            jnp.asarray(delta),
+            jnp.asarray(latent_params),
+            tol=method.tol,
+            max_iter=max_iter,
+            bound=method.probability_bound,
+            n_newton=method.m_step_newton_steps,
+            latent_kind=design.latent_kind,
+            complete=_is_complete(problem),
+            constrained=design.has_constraints,
+            monotone=bool(design.monotone.any()),
+        )
+        return out
+
+    starts = None
+    if method.n_starts == 1:
+        out = run(delta0, latent0, method.max_iter)
+    else:
+        out, starts = _multi_start(design, method, run, delta0, latent0)
+    delta = np.asarray(out.delta)
     delta = np.asarray(out.delta)
     latent_params = np.asarray(out.latent_params)  # (n_groups, n_latent)
     log_class_probs = np.asarray(out.log_class_probs)  # (n_groups, L)
@@ -248,7 +261,7 @@ def _fit_em(
         class_probs=np.exp(log_class_probs),
         posterior=np.asarray(out.posterior),
         n_persons=int(problem.X.shape[0]),
-        n_iter=int(out.n_iter),
+        n_iter=int(out.n_iter) if starts is None else int(starts["n_iter"].sum()),
         converged=bool(out.converged),
         parameters=(
             option_parameter_frame(spec, design, delta, vcov)
@@ -260,6 +273,7 @@ def _fit_em(
         vcov=vcov,
         se_method=se,
         free_parameters=parameterization.frame(theta),
+        starts=starts,
         _design=design,
         _parameterization=parameterization,
         _delta=delta,
@@ -267,6 +281,115 @@ def _fit_em(
         _method=method,
         _expected_logs=(np.log(item_class_probs), np.log1p(-item_class_probs), log_class_probs),
     )
+
+
+def _multi_start(
+    design: Design,
+    method: EM,
+    run: Any,
+    delta0: np.ndarray,
+    latent0: np.ndarray,
+) -> tuple[_core.EMOutput, pd.DataFrame]:
+    """Run EM from ``method.n_starts`` starting points and keep the highest maximum.
+
+    Start 0 is the default start; the others come from :func:`_random_start`. Every start
+    runs ``method.screen_iter`` iterations, and the ``method.n_refine`` with the highest
+    log-likelihood continue from there to convergence.
+    """
+    rng = np.random.default_rng(method.seed)
+    screened = [run(delta0, latent0, method.screen_iter)]
+    for _ in range(method.n_starts - 1):
+        delta, latent = _random_start(design, rng, delta0, latent0, method.probability_bound)
+        screened.append(run(delta, latent, method.screen_iter))
+    screen_loglik = np.array([float(out.loglik) for out in screened])
+    ranked = np.argsort(-np.nan_to_num(screen_loglik, nan=-np.inf), kind="stable")
+    refined: dict[int, _core.EMOutput] = {}
+    for k in ranked[: method.n_refine]:
+        first = screened[k]
+        refined[int(k)] = (
+            first
+            if bool(first.converged)
+            else run(first.delta, first.latent_params, method.max_iter)
+        )
+    final = {k: float(out.loglik) for k, out in refined.items()}
+    best = max(final, key=lambda k: np.nan_to_num(final[k], nan=-np.inf))
+    starts = pd.DataFrame(
+        {
+            "start": np.arange(method.n_starts),
+            "screen_loglik": screen_loglik,
+            "loglik": [final.get(k, np.nan) for k in range(method.n_starts)],
+            "converged": [
+                bool(refined[k].converged) if k in refined else False
+                for k in range(method.n_starts)
+            ],
+            "n_iter": [
+                int(screened[k].n_iter)
+                + (int(refined[k].n_iter) if k in refined and refined[k] is not screened[k] else 0)
+                for k in range(method.n_starts)
+            ],
+            "selected": np.arange(method.n_starts) == best,
+        }
+    )
+    return refined[best], starts
+
+
+def _random_start(
+    design: Design,
+    rng: np.random.Generator,
+    delta0: np.ndarray,
+    latent0: np.ndarray,
+    bound: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    r"""Return a random starting point for EM.
+
+    Every item succeeds with probability :math:`l_j \sim U(0.05, 0.4)` without and
+    :math:`h_j \sim U(0.6, 0.95)` with all required attributes. The other patterns of a
+    saturated item draw their probabilities uniformly between the two; the effects of an
+    additive item split :math:`s_j (h_j - l_j)` on the link scale by Dirichlet(1) weights,
+    with :math:`s_j \sim U(1, 2.5)` for the logit link and 1 otherwise. Monotone
+    and multiple-choice items keep the default shape. The class proportions of a saturated
+    distribution are Dirichlet(1) over the permitted classes; other latent parameters are
+    perturbed by :math:`N(0, 0.5^2)`.
+    """
+    J = design.mask.shape[0]
+    low = np.asarray(rng.uniform(0.05, 0.4, J))
+    high = np.asarray(rng.uniform(0.6, 0.95, J))
+    delta = starting_delta(design, low=low, high=high)
+    for j in range(J):
+        structure, link = design.structures[j], design.links[j]
+        n_required = int(design.n_required[j])
+        if structure == "grouped" or design.monotone[j] or n_required < 2:
+            continue
+        lower, upper = _apply_link(low[j], link), _apply_link(high[j], link)
+        effects = design.M[j, :, 1 : n_required + 1]
+        if structure == "additive":
+            weights = rng.dirichlet(np.ones(n_required))
+            reach = float((effects.max(axis=0) * weights).sum())
+            # Steeper logits than the default reach the probabilities near 0 and 1 below
+            # the highest levels, as at maxima where few persons have the highest level.
+            stretch = rng.uniform(1.0, 2.5) if link == "logit" else 1.0
+            delta[j, 1 : n_required + 1] = stretch * (upper - lower) * weights / reach
+        elif structure == "saturated":
+            n_params = int(design.mask[j].sum())
+            rows, inverse = np.unique(design.M[j, :, :n_params], axis=0, return_inverse=True)
+            draws = rng.uniform(lower, upper, len(rows))
+            draws[rows[:, 1:].sum(axis=1) == 0] = lower
+            draws[rows.sum(axis=1) == n_params] = upper
+            eta = draws[inverse.ravel()]
+            delta[j] = design.M_pinv[j] @ eta
+    if design.has_constraints:
+        try:
+            delta = _constrained_start(design, delta, bound)
+        except SpecificationError:
+            delta = delta0
+    latent = latent0.copy()
+    if design.latent_kind == "saturated":
+        permitted = design.class_mask.astype(bool)
+        for g in range(latent.shape[0]):
+            latent[g, permitted] = np.log(rng.dirichlet(np.ones(int(permitted.sum()))))
+    else:
+        latent = latent + rng.normal(0, 0.5, latent.shape)
+    return delta, latent
 
 
 def _constrained_start(design: Design, delta0: np.ndarray, bound: float) -> np.ndarray:

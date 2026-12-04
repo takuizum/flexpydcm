@@ -35,12 +35,28 @@ class EM:
     probability_bound : float
         Item success probabilities are kept in ``[probability_bound, 1 - probability_bound]``
         (GDINA's ``lower.p`` / ``upper.p``).
+    n_starts : int
+        Number of starting points. The first is the default start; the others draw the item
+        success probabilities and the class proportions at random (see :func:`fit`). Every
+        start runs ``screen_iter`` EM iterations, the ``n_refine`` with the highest
+        log-likelihood continue to convergence, and the highest maximum is kept. Useful when
+        the likelihood has several local maxima (e.g. the GDM on polytomous attributes).
+    seed : int
+        Seed of the random starts, so that a fit is reproducible.
+    screen_iter : int
+        EM iterations of every start before the best ones are selected.
+    n_refine : int
+        Number of starts that continue to convergence.
     """
 
     tol: float = 1e-5
     max_iter: int = 2000
     m_step_newton_steps: int = 5
     probability_bound: float = 1e-4
+    n_starts: int = 1
+    seed: int = 0
+    screen_iter: int = 100
+    n_refine: int = 3
 
     def __post_init__(self) -> None:
         """Validate settings."""
@@ -53,6 +69,9 @@ class EM:
             raise SpecificationError(
                 f"probability_bound must be in (0, 0.5), got {self.probability_bound}."
             )
+        for name in ("n_starts", "screen_iter", "n_refine"):
+            if getattr(self, name) < 1:
+                raise SpecificationError(f"{name} must be >= 1, got {getattr(self, name)}.")
 
 
 @dataclass(frozen=True)
