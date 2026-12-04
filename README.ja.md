@@ -290,6 +290,31 @@ res.parameters  # DataFrame: item, param, mean, sd
 res.item_probabilities  # DataFrame: item, pattern, probability, sd
 ```
 
+応答だけから DINA モデルの Q 行列を推定する（Oka & Okada, 2023）。ミニバッチと Q 行列の初期値に乱数を使うので
+シードが必須で、同じシードなら同じ結果になる。属性の並び順は任意:
+
+```python
+from flexpydcm import StochasticVB, align_q_matrix, estimate_q_matrix
+
+est = estimate_q_matrix(df, n_attributes=3, method=StochasticVB(seed=0))
+est.q_matrix  # DataFrame: 項目 × 属性
+est.mean_q  # 反復の平均（丸める前）
+aligned, order = align_q_matrix(est.q_matrix, q_matrix)  # 属性を参照の Q 行列の順に並べる
+```
+
+DINA モデルを仮定しない罰則付き尤度による推定（Chen, Liu, Xu & Ying, 2015）。各項目に全属性の飽和ロジット
+モデルを当て、SCAD・lasso・truncated lasso の罰則で 0 にならなかった係数から Q 行列を読み取る。罰則の重みは
+BIC で選ぶ。初期値に乱数を使うのでシードが必須:
+
+```python
+from flexpydcm import PenalizedEM
+
+est = estimate_q_matrix(df, n_attributes=3, method=PenalizedEM(seed=0, penalty="scad"))
+est.q_matrix  # DataFrame: 項目 × 属性
+est.coefficients  # 罰則なしで推定し直した係数: intercept, A1, ..., A1:A2, ...
+est.path  # 罰則の重みごとの非ゼロ係数の数・対数尤度・BIC
+```
+
 構造モデル（属性パターンの分布）と属性階層:
 
 ```python
@@ -362,6 +387,21 @@ res.attributes  # time, attribute, prevalence
 res.score(df_long)  # 受検者ごとの習得確率。列は (time, attribute)
 ```
 
+多値属性（水準 `0, ..., M_k - 1`）では、Q 行列の要素は項目が求める水準。G-DINA 系のモデルは「水準が求める水準以上」の
+指示変数を使い（pG-DINA; Chen & de la Torre, 2013）、`GDM`（von Davier, 2008）は水準そのものを logit 尺度で使う:
+
+```python
+import numpy as np
+from flexpydcm import GDM
+
+q_levels = np.array([[1, 0], [2, 0], [0, 1], [2, 1], [1, 2]])
+res = fit(Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3), df)
+res.attributes  # attribute, level, proportion
+res.score(df)  # 受検者ごとの各水準の確率。列は (attribute, level)
+res.score(df, method="MAP")  # 水準
+fit(Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3), df)
+```
+
 多母集団（群ごとに属性の分布を推定。項目パラメタは既定で群の間で共通）:
 
 ```python
@@ -377,7 +417,11 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 
 ## 現在の機能
 
-- 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`
+- 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`, `GDM`
+- 多値属性（`attribute_levels`）。G-DINA 系のモデルは pG-DINA（求める水準に達したかの指示変数）、`GDM` は水準を等間隔とした
+  2PL 型の一般診断モデル。EM と飽和した属性の分布のみ。VB、ほかの属性の分布、属性の階層、多母集団、固定・等値のパラメタ、
+  単調な項目、多値反応・縦断データ、診断（`item_fit`, `m2`, `person_fit`, `classification_accuracy`,
+  `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
 - 項目パラメタの固定（`Model.fix`）と項目間の等値（`Model.equal_across_items`）。EM のみで、制約でつながる項目は
   合同に推定する。VB、群別にした項目、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない
 - 多値反応の sequential モデル（`Model.sequential`）。各段階は、前の段階を通過した人だけが答える 2 値の項目モデル
@@ -407,6 +451,13 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   反復はしない）。単一母集団のみ
 - Q 行列の識別性: `check_identifiability()`（Gu & Xu, 2021）。DINA・DINO モデルの必要十分条件と、一般の
   モデルの必要条件・generic な識別性の十分条件。定理で決まらない場合は `None` を返す
+- DINA モデルの Q 行列の推定: `estimate_q_matrix()`。ミニバッチ上の変分ベイズと q ベクトルの探索
+  （`StochasticVB`; Oka & Okada, 2023）。乱数を使うがシードで再現できる。参照実装との数値照合はしていない
+  （「検証」を参照）
+- 罰則付き尤度による Q 行列の推定: `estimate_q_matrix(method=PenalizedEM())`。全属性の飽和ロジットモデルに
+  SCAD・lasso（Chen et al., 2015）または truncated lasso（Xu & Shang, 2018）の罰則をかけ、罰則なしで
+  推定し直した BIC で重みを選ぶ。属性は 8 個まで。初期値に乱数を使うがシードで再現できる。参照実装との
+  数値照合はしていない（「検証」を参照）
 - DIF: `FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。
   アンカーは検定しないほかの全項目
 - 個人適合度: `person_fit()` による異常に高い・低い反応の尤度比検定（appropriateness; Liu, Douglas &
@@ -478,6 +529,13 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   `delta.designmatrix` による推定は最大値の手前で止まり、報告する対数尤度が推定値と合わない。そこでは flexpydcm の
   極大のほうが高く、勾配が 0 になることを確かめる。3 時点は、パターンの全経路の尤度と推定値での勾配で確かめる。
   測定不変性なしの 2 時点は、2K 属性の G-DINA を標準誤差まで再現する（`tests/test_longitudinal.py`）
+- `benchmarks/compare_polytomous.py`: 多値属性をシミュレーションデータで照合。pG-DINA（G-DINA と DINA。3 水準の 2 属性と、
+  水準数 3・2・4 の 3 属性で欠測 5%）を R の GDINA `GDINA` と比較し、対数尤度は 5e-11、項目の確率は 7e-9、クラスの割合は
+  2e-9、水準ごとの事後確率は 2e-8 まで一致。GDM（3 水準の 2 属性と 3 属性。GDM から生成）は R の CDM
+  `gdm(irtmodel = "2PL", skillspace = "full")` と比較。尤度には局所最大が複数あり、CDM の EM（初期値を指定できない）は
+  flexpydcm の最大値より 5.6 と 0.4 低い点で止まる。flexpydcm の推定値では勾配が 1e-6 未満で、CDM の推定値での
+  flexpydcm の対数尤度は CDM のものと 3e-11 まで一致し、傾きを flexpydcm の推定値に固定した CDM は対数尤度・切片・クラスの
+  割合を 3e-7 まで再現する（`tests/test_polytomous.py`）。2 値属性の GDM は LLM を再現する
 - `benchmarks/compare_monotone.py`: 単調な項目を R の GDINA `mono.constraint = TRUE` と比較（ECPE の G-DINA、属性が
   4 つまでの G-DINA 項目を含み一部は制約なしのシミュレーション、逆転した項目を 2 つ含む DINA）。対数尤度は 5e-11 と
   5e-8、項目とクラスの確率は 3e-7 で一致する（`tests/test_monotone.py`）。逆転項目のケースでは GDINA の最適化が
@@ -488,6 +546,18 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   5e-12 で一致し、両者が同じ最大値に達した受検者では rho が 2e-6、統計量が 1e-4 で一致する（CDM は有限差分）。
   1.5〜6.5% の受検者では、受検者の尤度に複数の極大があり CDM はより低い停留点で止まる。flexpydcm は先に格子を
   探索し、CDM を下回らない（`tests/test_person_fit.py`）
+- Q 行列の推定（`StochasticVB`）: 数値照合はしていない。著者のコードは Julia で、手法が乱数を使うため。
+  代わりに `tests/test_q_estimation.py` で、全員をバッチにしたときの ELBO が `fit(..., method=VB())` と
+  一致すること、同じシードで同じ結果になること、真の Q 行列から始めるとそれが保たれること、Oka & Okada (2023)
+  の小規模条件（DINA、3 属性、20 項目、1000 人、guessing = slip = 0.2）のシミュレーションで Q 行列が
+  回復すること（属性を並べ替えたうえで要素の 93% 以上。論文と同水準）を確認している
+- Q 行列の推定（`PenalizedEM`）: 実装している R パッケージがなく、数値照合はしていない。
+  `tests/test_q_penalized.py` でカーネルを別の計算と比べている: 罰則なしで真の q ベクトルの外の係数を 0 に
+  固定すると、対数尤度が G-DINA モデルの `fit()` と一致する（1e-6）。1 項目の M ステップが汎用の最適化
+  （scipy の L-BFGS-B）の解と一致する。収束点で罰則付き尤度の停留条件が成り立つ（lasso・SCAD・truncated
+  lasso）。Chen et al. (2015) のシミュレーション条件（DINA、18 項目、3 属性、guessing = slip = 0.2）の
+  2000 人のデータで、SCAD と truncated lasso は真の Q 行列を返し、lasso は要素の 95% 以上を回復する。
+  罰則の重みの選び方（推定し直したうえでの BIC）は flexpydcm 独自で、論文に式はない
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
 

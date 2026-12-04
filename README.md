@@ -306,6 +306,33 @@ res.parameters  # DataFrame: item, param, mean, sd
 res.item_probabilities  # DataFrame: item, pattern, probability, sd
 ```
 
+Estimating the Q-matrix of the DINA model from the responses alone (Oka & Okada, 2023). The
+mini-batches and the initial Q-matrices are random, so a seed is required; the same seed gives
+the same result. The order of the attributes is arbitrary:
+
+```python
+from flexpydcm import StochasticVB, align_q_matrix, estimate_q_matrix
+
+est = estimate_q_matrix(df, n_attributes=3, method=StochasticVB(seed=0))
+est.q_matrix  # DataFrame: items x attributes
+est.mean_q  # average over the iterations, before rounding
+aligned, order = align_q_matrix(est.q_matrix, q_matrix)  # attributes in the order of a reference
+```
+
+Without assuming the DINA model, by penalised likelihood (Chen, Liu, Xu & Ying, 2015): every
+item gets the saturated logit model over all attributes, and the Q-matrix is read from the
+coefficients that a SCAD, lasso or truncated lasso penalty leaves non-zero. The penalty weight
+is chosen by BIC. The starting values are random, so a seed is required:
+
+```python
+from flexpydcm import PenalizedEM
+
+est = estimate_q_matrix(df, n_attributes=3, method=PenalizedEM(seed=0, penalty="scad"))
+est.q_matrix  # DataFrame: items x attributes
+est.coefficients  # intercept, A1, ..., A1:A2, ... of the refit without a penalty
+est.path  # per penalty weight: non-zero coefficients, log-likelihood, BIC
+```
+
 Structural models (the distribution of attribute patterns) and attribute hierarchies:
 
 ```python
@@ -382,6 +409,22 @@ res.attributes  # time, attribute, prevalence
 res.score(df_long)  # mastery per person; columns (time, attribute)
 ```
 
+Polytomous attributes (levels `0, ..., M_k - 1`): a Q-matrix entry is the level the item
+requires. The G-DINA family uses the indicators "level >= required level" (pG-DINA; Chen & de
+la Torre, 2013); `GDM` (von Davier, 2008) uses the levels themselves on the logit scale:
+
+```python
+import numpy as np
+from flexpydcm import GDM
+
+q_levels = np.array([[1, 0], [2, 0], [0, 1], [2, 1], [1, 2]])
+res = fit(Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3), df)
+res.attributes  # attribute, level, proportion
+res.score(df)  # P(level) per person; columns (attribute, level)
+res.score(df, method="MAP")  # levels
+fit(Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3), df)
+```
+
 Multiple groups (an attribute distribution per group; item parameters are shared across groups
 by default):
 
@@ -398,7 +441,14 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
 
 ## Features
 
-- Item models: `GDINA` (identity / logit / log link), `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`
+- Item models: `GDINA` (identity / logit / log link), `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`,
+  `GDM`
+- Polytomous attributes (`attribute_levels`): pG-DINA for the G-DINA family (the indicators of
+  the required levels), and `GDM`, the 2PL-type general diagnostic model with equally spaced
+  levels. EM with the saturated attribute distribution only; not yet with VB, other latent
+  distributions, attribute hierarchies, multiple groups, fixed or equal parameters, monotone
+  items, polytomous or longitudinal responses, or the diagnostics (`item_fit`, `m2`,
+  `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`, `validate_q_matrix`)
 - Fixed item parameters (`Model.fix`) and parameters equal across items
   (`Model.equal_across_items`), EM only; the items connected by such constraints are estimated
   jointly. Not yet with VB, with items freed across groups, or for `item_model_tests`, `dif`
@@ -445,6 +495,15 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   and sufficient conditions for the DINA and DINO models, and for general models the necessary
   conditions and the sufficient conditions for generic identifiability. Returns `None` where
   the theorems decide nothing
+- Q-matrix estimation for the DINA model with `estimate_q_matrix()`: variational Bayes on
+  mini-batches with a search over the q-vectors (`StochasticVB`; Oka & Okada, 2023). Random,
+  reproducible for a seed. Not compared with a reference implementation (see
+  [Validation](#validation))
+- Q-matrix estimation by penalised likelihood with `estimate_q_matrix(method=PenalizedEM())`:
+  the saturated logit model over all attributes with a SCAD, lasso (Chen et al., 2015) or
+  truncated lasso (Xu & Shang, 2018) penalty, the penalty weight chosen by BIC after a refit
+  without a penalty. Up to 8 attributes. Random starting values, reproducible for a seed. Not
+  compared with a reference implementation (see [Validation](#validation))
 - DIF: Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with
   `FitResult.dif()`. All other items serve as anchors
 - Person fit: `person_fit()` with likelihood ratio tests of spuriously high and low
@@ -545,6 +604,17 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   Three time points are checked by the likelihood of all paths of patterns and by the
   gradient at the estimate; two time points without invariance reproduce the G-DINA model
   over 2K attributes, standard errors included (`tests/test_longitudinal.py`)
+- `benchmarks/compare_polytomous.py`: polytomous attributes on simulated data. pG-DINA (the
+  G-DINA and DINA models; 2 attributes with 3 levels, and 3 attributes with 3, 2 and 4 levels
+  and 5% missing responses) against R GDINA `GDINA`: the log-likelihood agrees to 5e-11, the
+  item probabilities to 7e-9, the class proportions to 2e-9 and the posterior level
+  probabilities to 2e-8. The GDM (2 and 3 attributes with 3 levels, data from the GDM)
+  against R CDM `gdm(irtmodel = "2PL", skillspace = "full")`: the likelihood has several
+  local maxima, and CDM's EM (without starting values) stops 5.6 and 0.4 below flexpydcm's
+  maximum, where the gradient is below 1e-6; flexpydcm's likelihood at CDM's estimates is
+  CDM's to 3e-11, and CDM with the slopes fixed at flexpydcm's estimates reaches its
+  log-likelihood, intercepts and class proportions to 3e-7 (`tests/test_polytomous.py`). GDM
+  on binary attributes reproduces the LLM
 - `benchmarks/compare_monotone.py`: monotone items against R GDINA `mono.constraint = TRUE`
   (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free;
   DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and
@@ -560,6 +630,23 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   finite differences). For 1.5% to 6.5% of persons CDM stops at a lower stationary point
   of the person likelihood, which can have several local maxima; flexpydcm searches a grid
   first and is never below CDM (`tests/test_person_fit.py`)
+- Q-matrix estimation (`StochasticVB`): no numerical comparison. The authors' code is in Julia
+  and the method is random, so `tests/test_q_estimation.py` checks instead that the evidence
+  lower bound of a full batch equals that of `fit(..., method=VB())`, that the same seed gives
+  the same result, that the true Q-matrix is kept when the search starts from it, and that the
+  Q-matrix is recovered in simulated data under a small-scale condition of Oka & Okada (2023)
+  (DINA, 3 attributes, 20 items, 1000 persons, guessing = slip = 0.2; at least 93% of the
+  entries after aligning the attributes, as in the paper)
+- Q-matrix estimation (`PenalizedEM`): no R package implements it, so there is no numerical
+  comparison. `tests/test_q_penalized.py` checks the kernel against other computations: with
+  no penalty and the coefficients outside the true q-vectors fixed at zero, the log-likelihood
+  equals that of `fit()` with the G-DINA model (to 1e-6); the M-step of an item equals the
+  solution of a general-purpose optimiser (scipy L-BFGS-B); at convergence the stationarity
+  conditions of the penalised likelihood hold (lasso, SCAD and truncated lasso). In the design
+  of Chen et al. (2015) (DINA, 18 items, 3 attributes, guessing = slip = 0.2) with 2000
+  persons, SCAD and the truncated lasso return the true Q-matrix and the lasso at least 95%
+  of its entries. The rule for the penalty weight (BIC after a refit) is flexpydcm's; the
+  paper gives no formula
 - `benchmarks/compare_variationaldcm.py`: variational Bayes against R variationalDCM. The
   reference values saved with `--write-reference` are used by `tests/test_variationaldcm.py`
   (the tests do not need R)

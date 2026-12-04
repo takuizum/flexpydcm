@@ -83,6 +83,11 @@ class _BaseResult:
             raise SpecificationError(
                 f"{feature} is not available for {self.spec.polytomous_kind} yet."
             )
+        self._binary_attributes(feature)
+
+    def _binary_attributes(self, feature: str) -> None:
+        if self.spec.has_polytomous_attributes:
+            raise SpecificationError(f"{feature} is not available for polytomous attributes yet.")
 
     def _unconstrained(self, feature: str) -> None:
         if self.spec.constrained_items:
@@ -164,6 +169,16 @@ class _BaseResult:
             columns=pattern_labels(design.patterns),
         )
 
+    def _levels(self) -> tuple[list[tuple[str, int]], np.ndarray]:
+        """(attribute, level) keys and their indicators over the classes, shape (n_keys, L)."""
+        patterns = self._design.patterns
+        keys, rows = [], []
+        for k, name in enumerate(self.spec.attribute_names):
+            for m in range(self.spec.levels[k]):
+                keys.append((name, m))
+                rows.append(patterns[:, k] == m)
+        return keys, np.array(rows, dtype=float)
+
     def _by_group(self, labels: Sequence[str], columns: dict[str, np.ndarray]) -> pd.DataFrame:
         """Long table of (n_groups, n) arrays with a leading ``group`` column, or of (n,)."""
         if not self.groups:
@@ -193,9 +208,19 @@ class _BaseResult:
     def attributes(self) -> pd.DataFrame:
         """Attribute prevalences: columns ``attribute`` and ``prevalence``.
 
-        A multiple-group model has a leading ``group`` column.
+        With polytomous attributes, the proportion of every level: columns ``attribute``,
+        ``level`` and ``proportion``. A multiple-group model has a leading ``group`` column.
         """
         names = self.spec.attribute_names
+        if self.spec.has_polytomous_attributes:
+            keys, indicator = self._levels()
+            return pd.DataFrame(
+                {
+                    "attribute": [name for name, _ in keys],
+                    "level": [m for _, m in keys],
+                    "proportion": indicator @ self.class_probs,
+                }
+            )
         n_groups = len(self.groups) or 1
         return self._by_group(
             names,
@@ -226,12 +251,14 @@ class _BaseResult:
         method : {"EAP", "MAP", "MLE"}
             ``"EAP"``: posterior mastery probability of each attribute. ``"MAP"`` / ``"MLE"``:
             the 0/1 attribute pattern of the class with the highest posterior probability /
-            likelihood.
+            likelihood. With polytomous attributes, ``"EAP"`` gives the posterior probability
+            of every level and ``"MAP"`` / ``"MLE"`` the levels.
 
         Returns
         -------
         DataFrame
-            One row per person and one column per attribute.
+            One row per person and one column per attribute (per attribute and level, a
+            MultiIndex, for ``"EAP"`` with polytomous attributes).
         """
         check_x64()
         if method not in get_args(ScoreMethod):
@@ -242,6 +269,13 @@ class _BaseResult:
             responses, observed, uniform_prior=method == "MLE", group_index=group_index
         )
         patterns = self._design.patterns
+        if method == "EAP" and self.spec.has_polytomous_attributes:
+            keys, indicator = self._levels()
+            return pd.DataFrame(
+                posterior @ indicator.T,
+                index=index,
+                columns=pd.MultiIndex.from_tuples(keys, names=["attribute", "level"]),
+            )
         values = (
             posterior @ patterns if method == "EAP" else patterns[posterior.argmax(1)].astype(int)
         )
@@ -326,6 +360,7 @@ class _BaseResult:
         """
         check_x64()
         self._single_group("classification_accuracy()")
+        self._binary_attributes("classification_accuracy()")
         if method not in ("MAP", "MLE"):
             raise SpecificationError(f"Unknown method={method!r}; use 'MAP' or 'MLE'.")
         responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
@@ -477,6 +512,15 @@ class _BaseResult:
         ]
 
     def _prevalence_line(self) -> str:
+        if self.spec.has_polytomous_attributes:
+            table = self.attributes
+            return "\n".join(
+                f"  level proportions of {name}: "
+                + ", ".join(
+                    f"{m}={p:.3f}" for m, p in zip(rows["level"], rows["proportion"], strict=True)
+                )
+                for name, rows in table.groupby("attribute", sort=False)
+            )
         prevalence = self.attributes
         groups = prevalence["group"] if self.groups else [""] * len(prevalence)
         lines = []

@@ -138,6 +138,8 @@ def fit(
         raise SpecificationError("VB does not support fixed or equal item parameters; use EM.")
     if isinstance(method, VB) and spec.is_sequential:
         raise SpecificationError(f"VB does not support {spec.polytomous_kind} yet; use EM.")
+    if isinstance(method, VB) and spec.has_polytomous_attributes:
+        raise SpecificationError("VB does not support polytomous attributes yet; use EM.")
     if isinstance(method, VB) and any(model.monotone for _, model in spec.items):
         raise SpecificationError("VB does not support monotone=True yet; use EM.")
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
