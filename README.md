@@ -333,6 +333,21 @@ est.coefficients  # intercept, A1, ..., A1:A2, ... of the refit without a penalt
 est.path  # per penalty weight: non-zero coefficients, log-likelihood, BIC
 ```
 
+A fast, deterministic first guess from an exploratory factor analysis (the discrete factor
+loading method of Wang, Song & Ding, 2018), and suggestions for the number of attributes:
+
+```python
+from flexpydcm import FactorLoading, compare_n_attributes, parallel_analysis
+
+est = estimate_q_matrix(df, n_attributes=3, method=FactorLoading())
+est.q_matrix  # loadings at or above the mean loading of the item
+est.loadings  # quartimin-rotated loadings (tetrachoric correlations, least squares)
+
+parallel_analysis(df, seed=0).n_attributes  # eigenvalues against permuted data
+comparison = compare_n_attributes(df, candidates=range(1, 6))  # AIC of the fitted models
+comparison.table
+```
+
 Structural models (the distribution of attribute patterns) and attribute hierarchies:
 
 ```python
@@ -504,6 +519,15 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   truncated lasso (Xu & Shang, 2018) penalty, the penalty weight chosen by BIC after a refit
   without a penalty. Up to 8 attributes. Random starting values, reproducible for a seed. Not
   compared with a reference implementation (see [Validation](#validation))
+- Q-matrix estimation from factor loadings with `estimate_q_matrix(method=FactorLoading())`
+  (Wang, Song & Ding, 2018): tetrachoric correlations, unweighted least squares factor
+  analysis, oblique quartimin rotation, loadings dichotomised at the item mean, the factor mean
+  or a fixed value. Checked against R cdmTools, psych and sirt
+- Number of attributes: `parallel_analysis()` (Horn, 1965; eigenvalues of the Pearson or
+  tetrachoric correlations against column-permuted data, reproducible for a seed) and
+  `compare_n_attributes()` (AIC or BIC of the models fitted with the estimated and
+  PVAF-validated Q-matrices). The selection rules are not compared with a reference
+  implementation (see [Validation](#validation))
 - DIF: Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with
   `FitResult.dif()`. All other items serve as anchors
 - Person fit: `person_fit()` with likelihood ratio tests of spuriously high and low
@@ -647,6 +671,20 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   persons, SCAD and the truncated lasso return the true Q-matrix and the lasso at least 95%
   of its entries. The rule for the penalty weight (BIC after a refit) is flexpydcm's; the
   paper gives no formula
+- `benchmarks/compare_q_factor.py`: the factor loading method against R cdmTools 1.0.6
+  `estQ()`, psych `fa(fm = "uls", rotate = "oblimin")` and sirt `tetrachoric2()` on simulated
+  data (DINA, 3 attributes, 20 items, 2000 persons): tetrachoric correlations to 3e-5 (sirt
+  stops its iterations early), rotated loadings, communalities and factor correlations to
+  4e-5 with 2, 3 and 4 factors, and the same Q-matrix with the item-mean and the factor-mean
+  cut-off. The reference values are used by `tests/test_q_factor.py`. cdmTools' bootstrap of
+  the Q-matrix and its `criterion = "loaddiff"` are not implemented
+- Number of attributes: the eigenvalues of `parallel_analysis()` equal R's `eigen(cor(X))`;
+  the permuted reference eigenvalues and the suggestion are not compared with cdmTools'
+  `paK()` (different random numbers). `compare_n_attributes()` is not compared with cdmTools'
+  `modelcompK()`, which validates the Q-matrices with the Hull method; its criteria are those
+  of `fit()` with the same Q-matrix. On the simulated DINA data above it prefers 3 attributes
+  over 1 and 2, but 4 over 3: a conjunction of attributes can be described as one more
+  attribute, so treat its suggestion with care
 - `benchmarks/compare_variationaldcm.py`: variational Bayes against R variationalDCM. The
   reference values saved with `--write-reference` are used by `tests/test_variationaldcm.py`
   (the tests do not need R)

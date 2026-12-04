@@ -7,6 +7,12 @@ from importlib.metadata import PackageNotFoundError, version
 from flexpydcm import datasets, errors
 from flexpydcm._identifiability import QMatrixIdentifiability, check_identifiability
 from flexpydcm._longitudinal import LongitudinalFitResult
+from flexpydcm.dimensionality import (
+    AttributeNumberComparison,
+    ParallelAnalysis,
+    compare_n_attributes,
+    parallel_analysis,
+)
 from flexpydcm.fit import fit
 from flexpydcm.items import ACDM, DINA, DINO, GDINA, GDM, LLM, RRUM, ItemModel
 from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Saturated
@@ -14,6 +20,8 @@ from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
 from flexpydcm.priors import BetaPrior, DirichletPrior
 from flexpydcm.q_estimation import (
+    FactorLoading,
+    FactorLoadingEstimate,
     PenalizedEM,
     PenalizedEMEstimate,
     QMatrixEstimate,
@@ -46,9 +54,12 @@ __all__ = [
     "LLM",
     "RRUM",
     "VB",
+    "AttributeNumberComparison",
     "BetaPrior",
     "ClassificationAccuracy",
     "DirichletPrior",
+    "FactorLoading",
+    "FactorLoadingEstimate",
     "FitResult",
     "HigherOrder",
     "Independent",
@@ -57,6 +68,7 @@ __all__ = [
     "LogLinear",
     "LongitudinalFitResult",
     "Model",
+    "ParallelAnalysis",
     "PenalizedEM",
     "PenalizedEMEstimate",
     "QMatrixEstimate",
@@ -70,10 +82,12 @@ __all__ = [
     "__version__",
     "align_q_matrix",
     "check_identifiability",
+    "compare_n_attributes",
     "datasets",
     "errors",
     "estimate_q_matrix",
     "fit",
     "lr_test",
+    "parallel_analysis",
     "simulate",
 ]
