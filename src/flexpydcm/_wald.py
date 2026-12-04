@@ -1,0 +1,128 @@
+r"""Wald tests of reduced item models against the saturated G-DINA model (Shell layer).
+
+An item :math:`j` fitted with the saturated G-DINA model has one success probability
+:math:`p_{jg}` per reduced pattern :math:`g = 1, \dots, 2^{K^*_j}` of its required attributes.
+A reduced model with link :math:`h` and design matrix :math:`D` (over the reduced patterns)
+holds exactly when :math:`h(p_j)` lies in the column space of :math:`D`, that is when
+
+.. math::
+
+    R\,h(p_j) = 0
+
+for a matrix :math:`R` whose rows span the orthogonal complement of the columns of :math:`D`
+(de la Torre, 2011; de la Torre & Lee, 2013; Ma, Iaconangelo & de la Torre, 2016). The Wald
+statistic does not depend on which such :math:`R` is used.
+"""
+
+from __future__ import annotations
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+from scipy import stats
+
+from flexpydcm import _core
+from flexpydcm._design import LINK_IDS, Design, attribute_patterns, structure_columns
+from flexpydcm.items import ItemModel
+
+__all__ = ["item_wald_tests", "restriction_matrix", "wald_statistic"]
+
+
+def restriction_matrix(structure: str, n_required: int) -> np.ndarray:
+    r"""Return a restriction matrix of an item structure over the reduced patterns.
+
+    Parameters
+    ----------
+    structure : {"conjunctive", "disjunctive", "additive", "saturated"}
+    n_required : int
+        Number of required attributes :math:`K^*`.
+
+    Returns
+    -------
+    ndarray, shape (2**K* - rank D, 2**K*)
+        Orthonormal rows :math:`R` with :math:`R D = 0`, where :math:`D` is the design matrix of
+        the structure over the reduced patterns in binary counting order: ``rank(D)`` is 2 for
+        DINA and DINO (:math:`2^{K^*} - 2` restrictions) and :math:`K^* + 1` for the additive
+        models (:math:`2^{K^*} - K^* - 1` restrictions).
+    """
+    design = structure_columns(attribute_patterns(n_required), structure)
+    u, singular, _ = np.linalg.svd(design, full_matrices=True)
+    rank = int((singular > singular.max() * 1e-10).sum())
+    restriction: np.ndarray = u[:, rank:].T
+    return restriction
+
+
+def wald_statistic(estimate: np.ndarray, vcov: np.ndarray, R: np.ndarray) -> tuple[float, int]:
+    r"""Wald statistic of the linear hypothesis :math:`R\theta = 0`.
+
+    .. math::
+
+        W = (R\hat\theta)^\top \bigl(R\hat V R^\top\bigr)^{+} (R\hat\theta),
+        \qquad df = \operatorname{rank}(R\hat V R^\top)
+
+    with the Moore-Penrose inverse (Wald, 1943).
+
+    Returns
+    -------
+    x2 : float
+    df : int
+    """
+    contrast = R @ estimate
+    middle = R @ vcov @ R.T
+    middle = 0.5 * (middle + middle.T)
+    statistic = float(contrast @ np.linalg.pinv(middle, hermitian=True) @ contrast)
+    return statistic, int(np.linalg.matrix_rank(middle, hermitian=True))
+
+
+def item_wald_tests(
+    design: Design,
+    item: int,
+    delta: np.ndarray,
+    vcov: np.ndarray,
+    models: list[ItemModel],
+) -> list[tuple[float, int, float]]:
+    r"""Wald tests of reduced models for one saturated item.
+
+    The success probabilities of the reduced patterns are
+    :math:`p_j = g^{-1}(M_j\delta_j)` with the item's own link :math:`g`; for a reduced model
+    with link :math:`h` the transformed probabilities :math:`h(p_j)` have the delta-method
+    covariance :math:`J \hat V_{\delta_j} J^\top`, :math:`J = \partial h(p_j) / \partial
+    \delta_j`, computed by automatic differentiation.
+
+    Parameters
+    ----------
+    design : Design
+        Compiled design; the item must have the saturated structure.
+    item : int
+        Item index.
+    delta : ndarray, shape (n_params_j,)
+        Free parameters of the item.
+    vcov : ndarray, shape (n_params_j, n_params_j)
+        Their covariance.
+    models : list of ItemModel
+        Reduced models to test.
+
+    Returns
+    -------
+    list of (x2, df, p)
+    """
+    n_params = len(delta)
+    n_required = int(design.n_required[item])
+    _, classes = design.reduced_patterns(item)
+    M = jnp.asarray(design.M[item][classes][:, :n_params])
+    own_link = jnp.asarray(design.link_id[item])
+    results = []
+    for model in models:
+        link = jnp.asarray(LINK_IDS[model.link])
+
+        def transformed(values: jax.Array, link: jax.Array = link) -> jax.Array:
+            probabilities = _core._inverse_link(M @ values, own_link)
+            return _core._link(probabilities, link)
+
+        point = jnp.asarray(delta)
+        estimate = np.asarray(transformed(point))
+        jacobian = np.asarray(jax.jacfwd(transformed)(point))
+        R = restriction_matrix(model.structure, n_required)
+        x2, df = wald_statistic(estimate, jacobian @ vcov @ jacobian.T, R)
+        results.append((x2, df, float(stats.chi2.sf(x2, df)) if df > 0 else np.nan))
+    return results

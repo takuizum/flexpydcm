@@ -3,24 +3,45 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, get_args
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 from flexpydcm import _core
-from flexpydcm._data import prepare_responses
+from flexpydcm._classification import ClassificationAccuracy, classification_statistics
+from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
 from flexpydcm._design import Design, pattern_labels
+from flexpydcm._itemfit import ItemFitTables, item_fit_tables
+from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
+from flexpydcm._params import FreeParameterization
+from flexpydcm._personfit import appropriateness, lz_statistic
 from flexpydcm._precision import check_x64
+from flexpydcm._qmatrix import QMatrixValidation
 from flexpydcm.errors import SpecificationError
+from flexpydcm.items import ACDM, DINA, DINO, LLM, RRUM, ItemModel
+from flexpydcm.method import EM
 from flexpydcm.model import Model
 
-__all__ = ["FitResult", "ScoreMethod", "VBFitResult"]
+__all__ = [
+    "ClassificationAccuracy",
+    "FitResult",
+    "QMatrixValidation",
+    "ScoreMethod",
+    "VBFitResult",
+    "lr_test",
+]
 
 ScoreMethod = Literal["EAP", "MAP", "MLE"]
+ItemModelTest = Literal["wald", "lr"]
+QValidationMethod = Literal["pvaf", "stepwise_wald"]
+
+REDUCED_MODELS: tuple[ItemModel, ...] = (DINA(), DINO(), ACDM(), LLM(), RRUM())
+"""Reduced models tested by :meth:`FitResult.item_model_tests` by default."""
 
 _class_posterior = jax.jit(_core.class_posterior)
 
@@ -34,7 +55,8 @@ class _BaseResult:
     item_class_probs: np.ndarray
     """Success probability of every item in every latent class, shape (n_items, n_classes)."""
     class_probs: np.ndarray
-    """Latent class proportions, shape (n_classes,)."""
+    """Latent class proportions, shape (n_classes,), or (n_groups, n_classes) for a
+    multiple-group model."""
     posterior: np.ndarray
     """Posterior class membership of the fitted persons, shape (n_persons, n_classes)."""
     n_persons: int
@@ -46,15 +68,43 @@ class _BaseResult:
     _design: Design = field(kw_only=True)
     _expected_logs: tuple[np.ndarray, np.ndarray, np.ndarray] = field(kw_only=True)
 
+    @property
+    def groups(self) -> tuple[str, ...]:
+        """Group names of a multiple-group model (empty for a single population)."""
+        return self.spec.group_names
+
+    def _single_group(self, feature: str) -> None:
+        if self.groups:
+            raise SpecificationError(f"{feature} is not available for multiple-group models yet.")
+
+    def _binary(self, feature: str) -> None:
+        if self.spec.is_sequential:
+            raise SpecificationError(
+                f"{feature} is not available for {self.spec.polytomous_kind} yet."
+            )
+        self._binary_attributes(feature)
+
+    def _binary_attributes(self, feature: str) -> None:
+        if self.spec.has_polytomous_attributes:
+            raise SpecificationError(f"{feature} is not available for polytomous attributes yet.")
+
+    def _unconstrained(self, feature: str) -> None:
+        if self.spec.constrained_items:
+            raise SpecificationError(
+                f"{feature} is not available for models with fixed or equal item parameters yet."
+            )
+
     def _per_reduced_pattern(self, columns: dict[str, np.ndarray]) -> pd.DataFrame:
         """Tabulate (n_items, n_classes) arrays by the reduced patterns of each item."""
         rows = []
-        for j, item in enumerate(self.spec.item_names):
+        for j, (item, group) in enumerate(self._design.item_rows):
             labels, classes = self._design.reduced_patterns(j)
             rows.append(
                 pd.DataFrame(
                     {
                         "item": item,
+                        **({"step": self._design.item_step[j]} if self._design.sequential else {}),
+                        **({"group": group} if self.groups else {}),
                         "pattern": labels,
                         **{name: values[j, classes] for name, values in columns.items()},
                     }
@@ -64,34 +114,126 @@ class _BaseResult:
 
     @property
     def item_probabilities(self) -> pd.DataFrame:
-        """Success probability for each reduced attribute pattern of each item.
+        r"""Success probability for each reduced attribute pattern of each item.
 
         Columns ``item``, ``pattern`` (over the item's required attributes in Q-matrix column
-        order, e.g. ``"10"``) and ``probability``.
+        order, e.g. ``"10"``) and ``probability``. A multiple-group model has a ``group``
+        column after ``item``: the group of an item freed across groups, ``None`` for a shared
+        item. A sequential model has a ``step`` column after ``item``, and the probability is
+        that of the step (the processing function
+        :math:`P(X_j \ge h \mid X_j \ge h - 1, \alpha)`).
         """
         return self._per_reduced_pattern({"probability": self.item_class_probs})
 
     @property
-    def classes(self) -> pd.DataFrame:
-        """Latent class proportions: columns ``pattern`` and ``proportion``."""
+    def category_probs(self) -> pd.DataFrame:
+        r"""Probability of every response of every item in every latent class.
+
+        .. math::
+
+            P(X_j = h \mid \alpha_c) = \bigl[1 - S_{j,h+1}(\alpha_c)\bigr]
+            \prod_{x=1}^{h} S_{jx}(\alpha_c)
+
+        with the step probabilities :math:`S_{jh}` (Ma & de la Torre, 2016); for a binary item
+        the rows are :math:`1 - P_j(\alpha_c)` and :math:`P_j(\alpha_c)`.
+
+        Returns
+        -------
+        DataFrame
+            Index (``item``, ``category``) with categories ``0, ..., H`` (the options of an
+            MC-DINA item); one column per class (attribute pattern).
+
+        Raises
+        ------
+        SpecificationError
+            For a multiple-group model with items freed across groups.
+        """
+        if self.spec.free_items:
+            raise SpecificationError(
+                "category_probs is not available for items freed across groups yet."
+            )
+        design = self._design
+        frames, keys = [], []
+        for j, item in enumerate(self.spec.response_items):
+            rows = np.flatnonzero(design.item_source == j)
+            step_probs = self.item_class_probs[rows[np.argsort(design.item_step[rows])]]
+            reach = np.vstack([np.ones(step_probs.shape[1]), np.cumprod(step_probs, axis=0)])
+            stop = np.vstack([1 - step_probs, np.ones(step_probs.shape[1])])
+            frames.append(reach * stop)
+            codes = self.spec.options[j] if self.spec.is_mc else range(len(rows) + 1)
+            keys += [(item, h) for h in codes]
         return pd.DataFrame(
-            {"pattern": pattern_labels(self._design.patterns), "proportion": self.class_probs}
+            np.vstack(frames),
+            index=pd.MultiIndex.from_tuples(keys, names=["item", "category"]),
+            columns=pattern_labels(design.patterns),
+        )
+
+    def _levels(self) -> tuple[list[tuple[str, int]], np.ndarray]:
+        """(attribute, level) keys and their indicators over the classes, shape (n_keys, L)."""
+        patterns = self._design.patterns
+        keys, rows = [], []
+        for k, name in enumerate(self.spec.attribute_names):
+            for m in range(self.spec.levels[k]):
+                keys.append((name, m))
+                rows.append(patterns[:, k] == m)
+        return keys, np.array(rows, dtype=float)
+
+    def _by_group(self, labels: Sequence[str], columns: dict[str, np.ndarray]) -> pd.DataFrame:
+        """Long table of (n_groups, n) arrays with a leading ``group`` column, or of (n,)."""
+        if not self.groups:
+            return pd.DataFrame(columns)
+        n = len(labels)
+        return pd.DataFrame(
+            {
+                "group": np.repeat(self.groups, n),
+                **{name: np.ravel(values) for name, values in columns.items()},
+            }
+        )
+
+    @property
+    def classes(self) -> pd.DataFrame:
+        """Latent class proportions: columns ``pattern`` and ``proportion``.
+
+        A multiple-group model has a leading ``group`` column.
+        """
+        labels = pattern_labels(self._design.patterns)
+        n_groups = len(self.groups) or 1
+        return self._by_group(
+            labels,
+            {"pattern": np.tile(labels, n_groups), "proportion": self.class_probs},
         )
 
     @property
     def attributes(self) -> pd.DataFrame:
-        """Attribute prevalences: columns ``attribute`` and ``prevalence``."""
-        return pd.DataFrame(
+        """Attribute prevalences: columns ``attribute`` and ``prevalence``.
+
+        With polytomous attributes, the proportion of every level: columns ``attribute``,
+        ``level`` and ``proportion``. A multiple-group model has a leading ``group`` column.
+        """
+        names = self.spec.attribute_names
+        if self.spec.has_polytomous_attributes:
+            keys, indicator = self._levels()
+            return pd.DataFrame(
+                {
+                    "attribute": [name for name, _ in keys],
+                    "level": [m for _, m in keys],
+                    "proportion": indicator @ self.class_probs,
+                }
+            )
+        n_groups = len(self.groups) or 1
+        return self._by_group(
+            names,
             {
-                "attribute": self.spec.attribute_names,
+                "attribute": np.tile(names, n_groups),
                 "prevalence": self.class_probs @ self._design.patterns,
-            }
+            },
         )
 
     def score(
         self,
         data: Any,
         *,
+        group: Any = None,
         item_names: Sequence[str] | None = None,
         method: ScoreMethod = "EAP",
     ) -> pd.DataFrame:
@@ -101,27 +243,68 @@ class _BaseResult:
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
             Responses coded 0/1; NaN is missing. Columns must be exactly the model's items.
+        group : array-like of shape (n_persons,), optional
+            Group of every person, for a multiple-group model (required there).
         item_names : sequence of str, optional
             Column names when ``data`` is an array.
         method : {"EAP", "MAP", "MLE"}
             ``"EAP"``: posterior mastery probability of each attribute. ``"MAP"`` / ``"MLE"``:
             the 0/1 attribute pattern of the class with the highest posterior probability /
-            likelihood.
+            likelihood. With polytomous attributes, ``"EAP"`` gives the posterior probability
+            of every level and ``"MAP"`` / ``"MLE"`` the levels.
 
         Returns
         -------
         DataFrame
-            One row per person and one column per attribute.
+            One row per person and one column per attribute (per attribute and level, a
+            MultiIndex, for ``"EAP"`` with polytomous attributes).
         """
         check_x64()
         if method not in get_args(ScoreMethod):
             raise SpecificationError(f"Unknown method={method!r}; use 'EAP', 'MAP' or 'MLE'.")
         responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
+        group_index = prepare_groups(self.spec, group, responses.shape[0])
+        posterior = self._posterior(
+            responses, observed, uniform_prior=method == "MLE", group_index=group_index
+        )
+        patterns = self._design.patterns
+        if method == "EAP" and self.spec.has_polytomous_attributes:
+            keys, indicator = self._levels()
+            return pd.DataFrame(
+                posterior @ indicator.T,
+                index=index,
+                columns=pd.MultiIndex.from_tuples(keys, names=["attribute", "level"]),
+            )
+        values = (
+            posterior @ patterns if method == "EAP" else patterns[posterior.argmax(1)].astype(int)
+        )
+        return pd.DataFrame(values, index=index, columns=list(self.spec.attribute_names))
+
+    def _posterior(
+        self,
+        responses: np.ndarray,
+        observed: np.ndarray,
+        *,
+        uniform_prior: bool,
+        group_index: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Posterior class probabilities of persons, shape (n_persons, n_classes).
+
+        ``responses`` and ``observed`` are in model item order and ``group_index`` gives the
+        group of every person (default: the first). With ``uniform_prior`` the class
+        proportions are replaced by a uniform distribution over the permitted classes, so that
+        the posterior is the normalised likelihood.
+        """
+        if group_index is None:
+            group_index = np.zeros(responses.shape[0], dtype=int)
+        responses, observed = expand_responses(self._design, responses, observed, group_index)
         log_p, log_1mp, log_class_probs = self._expected_logs
-        if method == "MLE":
+        if uniform_prior:
             with np.errstate(divide="ignore"):
                 log_class_probs = np.log(self._design.class_mask.astype(float))
-        posterior = np.asarray(
+        elif log_class_probs.ndim == 2:
+            log_class_probs = log_class_probs[group_index]
+        return np.asarray(
             _class_posterior(
                 jnp.asarray(log_p),
                 jnp.asarray(log_1mp),
@@ -130,29 +313,227 @@ class _BaseResult:
                 jnp.asarray(observed),
             )[0]
         )
-        patterns = self._design.patterns
-        values = (
-            posterior @ patterns if method == "EAP" else patterns[posterior.argmax(1)].astype(int)
+
+    def classification_accuracy(
+        self,
+        data: Any,
+        *,
+        item_names: Sequence[str] | None = None,
+        method: Literal["MAP", "MLE"] = "MAP",
+    ) -> ClassificationAccuracy:
+        r"""Estimate the accuracy and consistency of classifying persons.
+
+        Each person is classified into the class with the highest posterior probability
+        (``"MAP"``) or likelihood (``"MLE"``), as by :meth:`score`. With posterior class
+        probabilities :math:`r_{ic}` (under the estimated class proportions :math:`\pi_c`):
+
+        .. math::
+
+            \hat P(\hat c = c' \mid c) = \frac{\sum_i r_{ic}\,1[\hat c_i = c']}{\sum_i r_{ic}},
+            \qquad
+            \tau = \frac1N \sum_i r_{i \hat c_i}, \qquad
+            \gamma = \sum_c \pi_c \sum_{c'} \hat P(\hat c = c' \mid c)^2
+
+        :math:`\tau` estimates the probability that a person is classified correctly and
+        :math:`\gamma` the probability that two independent administrations classify a person
+        alike (Cui, Gierl & Chang, 2012; Wang, Song, Chen, Meng & Ding, 2015). For attribute
+        :math:`k` the same with the classified :math:`\hat\alpha_{ik}` and the posterior
+        mastery probabilities. These are the ``Pa_est`` and ``Pc_est`` of R CDM's
+        ``cdm.est.class.accuracy()``; the accuracies are also ``tau`` and ``tau_k`` of R
+        GDINA's ``CA()``. For :class:`VBFitResult` the posterior uses the variational
+        expectations.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            Responses coded 0/1; NaN is missing.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        method : {"MAP", "MLE"}
+            How persons are classified.
+
+        Returns
+        -------
+        ClassificationAccuracy
+            Tables ``patterns``, ``attributes``, ``classes`` and ``confusion``.
+        """
+        check_x64()
+        self._single_group("classification_accuracy()")
+        self._binary_attributes("classification_accuracy()")
+        if method not in ("MAP", "MLE"):
+            raise SpecificationError(f"Unknown method={method!r}; use 'MAP' or 'MLE'.")
+        responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
+        posterior = self._posterior(responses, observed, uniform_prior=False)
+        ranking = (
+            self._posterior(responses, observed, uniform_prior=True)
+            if method == "MLE"
+            else posterior
         )
-        return pd.DataFrame(values, index=index, columns=list(self.spec.attribute_names))
+        patterns = self._design.patterns
+        (
+            accuracy,
+            consistency,
+            attribute_accuracy,
+            attribute_consistency,
+            class_accuracy,
+            confusion,
+        ) = classification_statistics(posterior, ranking.argmax(axis=1), self.class_probs, patterns)
+        labels = pattern_labels(patterns)
+        return ClassificationAccuracy(
+            patterns=pd.DataFrame({"accuracy": [accuracy], "consistency": [consistency]}),
+            attributes=pd.DataFrame(
+                {
+                    "attribute": list(self.spec.attribute_names),
+                    "accuracy": attribute_accuracy,
+                    "consistency": attribute_consistency,
+                }
+            ),
+            classes=pd.DataFrame(
+                {"pattern": labels, "proportion": self.class_probs, "accuracy": class_accuracy}
+            ),
+            confusion=pd.DataFrame(
+                confusion,
+                index=pd.Index(labels, name="true"),
+                columns=pd.Index(labels, name="classified"),
+            ),
+        )
+
+    def person_fit(
+        self,
+        data: Any,
+        *,
+        item_names: Sequence[str] | None = None,
+        method: Literal["MAP", "MLE"] = "MAP",
+    ) -> pd.DataFrame:
+        r"""Person fit: the :math:`l_z` statistic and appropriateness likelihood ratio tests.
+
+        **Appropriateness** (Liu, Douglas & Henson, 2009). A person's success probabilities
+        are mixed with a target, :math:`P^*_{jc} = (1 - \rho)P_{jc} + \rho t`: :math:`t = 1`
+        for spuriously high responding (e.g. cheating, items known in advance) and
+        :math:`t = 0` for spuriously low responding (e.g. carelessness). The marginal
+        likelihood
+
+        .. math::
+
+            L_i(\rho) = \sum_c \pi_c \prod_j P^{*x_{ij}}_{jc} (1 - P^*_{jc})^{1 - x_{ij}}
+
+        is maximized over :math:`\rho \in [0, 1]`, and :math:`\rho = 0` is tested by
+        :math:`T = 2[\log L_i(\hat\rho) - \log L_i(0)]` with
+        :math:`p = \tfrac12 P(\chi^2_1 > T)`, since the null value is on the boundary. This
+        is R CDM's ``personfit.appropriateness()``; CDM maximizes by finite-difference Newton
+        steps on :math:`[2h, 1 - 2h]` and evaluates the null at :math:`\rho = h / 2`.
+
+        **lz** (Drasgow, Levine & Williams, 1985; Cui & Li, 2015). With :math:`P_{ij}` the
+        success probability of item :math:`j` in the class the person is classified into
+        (``method``):
+
+        .. math::
+
+            l_z = \frac{l_0 - E[l_0]}{\sqrt{\mathrm{Var}[l_0]}}, \qquad
+            l_0 = \sum_j x_{ij}\log P_{ij} + (1 - x_{ij})\log(1 - P_{ij}),
+
+        with :math:`E[l_0] = \sum_j P_{ij}\log P_{ij} + (1 - P_{ij})\log(1 - P_{ij})` and
+        :math:`\mathrm{Var}[l_0] = \sum_j P_{ij}(1 - P_{ij})[\log\{P_{ij}/(1 - P_{ij})\}]^2`.
+        Large negative values flag misfit. Neither R GDINA nor CDM computes :math:`l_z`, so
+        it is not checked against a reference implementation.
+
+        All sums run over the items the person answered. Probabilities are clipped to
+        :math:`[10^{-10}, 1 - 10^{-10}]`. For :class:`VBFitResult` the posterior means are
+        used.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            Responses coded 0/1; NaN is missing.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        method : {"MAP", "MLE"}
+            Classification used by :math:`l_z`, as in :meth:`score`.
+
+        Returns
+        -------
+        DataFrame
+            One row per person (index of ``data``): ``lz`` and ``p_lz`` (lower-tail normal
+            p-value), then for ``high`` and ``low``: ``rho_<type>``, ``se_rho_<type>``
+            (from the curvature at :math:`\hat\rho`; NaN where it is not negative),
+            ``x2_<type>`` and ``p_<type>``.
+
+        References
+        ----------
+        Cui, Y., & Li, J. (2015). Evaluating person fit for cognitive diagnostic assessment.
+        *Applied Psychological Measurement*, 39(3), 223-238.
+
+        Drasgow, F., Levine, M. V., & Williams, E. A. (1985). Appropriateness measurement
+        with polychotomous item response models and standardized indices. *British Journal
+        of Mathematical and Statistical Psychology*, 38(1), 67-86.
+
+        Liu, Y., Douglas, J. A., & Henson, R. A. (2009). Testing person fit in cognitive
+        diagnosis. *Applied Psychological Measurement*, 33(8), 579-598.
+        """
+        check_x64()
+        self._binary("person_fit()")
+        self._single_group("person_fit()")
+        if method not in ("MAP", "MLE"):
+            raise SpecificationError(f"Unknown method={method!r}; use 'MAP' or 'MLE'.")
+        responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
+        posterior = self._posterior(responses, observed, uniform_prior=method == "MLE")
+        lz, p_lz = lz_statistic(
+            self.item_class_probs[:, posterior.argmax(axis=1)].T, responses, observed
+        )
+        columns: dict[str, np.ndarray] = {"lz": lz, "p_lz": p_lz}
+        for name, target in (("high", 1.0), ("low", 0.0)):
+            test = appropriateness(
+                self.item_class_probs, self.class_probs, responses, observed, target=target
+            )
+            columns |= {
+                f"rho_{name}": test["rho"],
+                f"se_rho_{name}": test["se"],
+                f"x2_{name}": test["x2"],
+                f"p_{name}": test["p"],
+            }
+        return pd.DataFrame(columns, index=index)
 
     def _header(self, title: str) -> list[str]:
         models = ", ".join(sorted({type(model).__name__ for _, model in self.spec.items}))
+        groups = (
+            [f"  groups: {', '.join(self.groups)}  freed items: {len(self.spec.free_items)}"]
+            if self.groups
+            else []
+        )
         return [
             f"{title} ({models})",
             f"  persons: {self.n_persons}  items: {self.spec.n_items}  "
             f"attributes: {self.spec.n_attributes}",
+            *groups,
             f"  latent distribution: {type(self.spec.latent).__name__}  "
             f"permitted patterns: {int(self._design.class_mask.sum())} of {self.spec.n_classes}",
             f"  iterations: {self.n_iter}  converged: {self.converged}",
         ]
 
     def _prevalence_line(self) -> str:
+        if self.spec.has_polytomous_attributes:
+            table = self.attributes
+            return "\n".join(
+                f"  level proportions of {name}: "
+                + ", ".join(
+                    f"{m}={p:.3f}" for m, p in zip(rows["level"], rows["proportion"], strict=True)
+                )
+                for name, rows in table.groupby("attribute", sort=False)
+            )
         prevalence = self.attributes
-        return "  attribute prevalence: " + ", ".join(
-            f"{name}={value:.3f}"
-            for name, value in zip(prevalence["attribute"], prevalence["prevalence"], strict=True)
-        )
+        groups = prevalence["group"] if self.groups else [""] * len(prevalence)
+        lines = []
+        for group in dict.fromkeys(groups):
+            rows = prevalence[np.asarray(groups) == group]
+            label = f" ({group})" if group else ""
+            lines.append(
+                f"  attribute prevalence{label}: "
+                + ", ".join(
+                    f"{name}={value:.3f}"
+                    for name, value in zip(rows["attribute"], rows["prevalence"], strict=True)
+                )
+            )
+        return "\n".join(lines)
 
 
 @dataclass(frozen=True, eq=False, repr=False)
@@ -160,7 +541,11 @@ class FitResult(_BaseResult):
     """Result of marginal maximum likelihood estimation (:class:`flexpydcm.EM`)."""
 
     parameters: pd.DataFrame
-    """Item parameters: columns ``item``, ``param``, ``estimate`` and ``se``."""
+    """Item parameters: columns ``item``, ``param``, ``estimate`` and ``se``.
+
+    For an MC-DINA model (:meth:`Model.mc_dina`): ``item``, ``group`` (the options coded for
+    the group), ``option``, ``estimate`` (the option probability) and ``se`` (delta method).
+    """
     latent: pd.DataFrame
     """Parameters of the latent distribution: columns ``param``, ``estimate`` and ``se``.
 
@@ -169,11 +554,35 @@ class FitResult(_BaseResult):
     """
     loglik: float
     """Marginal log-likelihood."""
+    vcov: np.ndarray | None
+    """Covariance matrix of the free parameters, or ``None`` when fitted with ``se=None``.
+
+    Rows and columns follow :attr:`free_parameters`.
+    """
+    se_method: str | None
+    """How :attr:`vcov` was computed (``"hessian"``), or ``None``."""
+    free_parameters: pd.DataFrame
+    """The free parameters indexing :attr:`vcov`: columns ``block``, ``item``, ``param``,
+    ``estimate``.
+
+    ``block`` is ``"item"`` for the item parameters (``item`` is the item name; same rows and
+    order as :attr:`parameters`) and ``"latent"`` for the latent distribution (``item`` is
+    ``None``). For ``Saturated`` the latent rows are the log-odds of the permitted classes
+    against the largest estimated class, named like ``log(101/000)``; for other distributions
+    they are the rows of :attr:`latent`.
+    """
+    _parameterization: FreeParameterization = field(kw_only=True)
+    _delta: np.ndarray = field(kw_only=True)
+    _latent_params: np.ndarray = field(kw_only=True)
+    _method: EM = field(kw_only=True)
 
     @property
     def n_params(self) -> int:
-        """Number of free parameters (item parameters and latent distribution)."""
-        return len(self.parameters) + self._design.n_latent_params
+        """Number of free parameters (item parameters and latent distribution).
+
+        A fixed item parameter is not counted and equal item parameters count once.
+        """
+        return self._parameterization.n_params
 
     @property
     def deviance(self) -> float:
@@ -189,6 +598,565 @@ class FitResult(_BaseResult):
     def bic(self) -> float:
         """Bayesian information criterion."""
         return float(self.deviance + np.log(self.n_persons) * self.n_params)
+
+    def m2(
+        self, data: Any, *, item_names: Sequence[str] | None = None, ci: float = 0.90
+    ) -> pd.DataFrame:
+        r"""Limited-information fit: :math:`M_2`, RMSEA2 and SRMSR.
+
+        .. math::
+
+            M_2 = N\,e_2^\top \Delta_c(\Delta_c^\top \Xi_2 \Delta_c)^{-1}\Delta_c^\top e_2,
+            \qquad df = \frac{J(J + 1)}{2} - \operatorname{rank}\Delta_2,
+            \qquad \mathrm{RMSEA}_2 = \sqrt{\max\Bigl(0, \frac{M_2 - df}{N\,df}\Bigr)}
+
+        where :math:`e_2` are the residuals of the proportions correct and of the joint
+        proportions correct of item pairs, :math:`\Delta_c` spans the orthogonal complement of
+        their Jacobian :math:`\Delta_2` with respect to the free parameters and :math:`\Xi_2` is
+        their asymptotic covariance (Maydeu-Olivares & Joe, 2005, 2006; Hansen, Cai, Monroe &
+        Li, 2016; Liu, Tian & Xin, 2016). The rank of :math:`\Delta_2` is the number of free
+        parameters unless the margins do not identify the model locally (for example ACDM items,
+        or G-DINA items that require all of three attributes, under the saturated latent
+        distribution); R GDINA then keeps :math:`df = J(J+1)/2 - q` and reports other values.
+        The RMSEA2 interval inverts the noncentral :math:`\chi^2` distribution (MacCallum,
+        Browne & Sugawara, 1996). SRMSR is the root mean square of the differences between the
+        sample and the model-implied inter-item correlations. All model-implied margins use the
+        estimated class proportions of the latent model (R GDINA uses the posterior mean class
+        proportions, which differ for structured latent distributions). With missing responses
+        each sample margin and correlation uses the persons who answered its items.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to (0/1, NaN missing).
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        ci : float
+            Level of the RMSEA2 confidence interval, in (0, 1).
+
+        Returns
+        -------
+        DataFrame
+            One row with columns ``m2``, ``df``, ``p``, ``rmsea``, the interval limits (named
+            by percentile, ``rmsea_5`` and ``rmsea_95`` for ``ci=0.90``) and ``srmsr``.
+
+        Raises
+        ------
+        SpecificationError
+            If ``ci`` is not in (0, 1), there are fewer than two items or the data do not
+            match the model.
+
+        Warns
+        -----
+        FlexpydcmWarning
+            If the degrees of freedom are not positive; ``m2``, ``p`` and the RMSEA2 columns are
+            then NaN.
+        """
+        from flexpydcm import _m2
+        from flexpydcm.fit import build_problem
+
+        check_x64()
+        self._binary("m2()")
+        self._single_group("m2()")
+        if not 0.0 < ci < 1.0:
+            raise SpecificationError(f"ci must be in (0, 1), got {ci}.")
+        if self.spec.n_items < 2:
+            raise SpecificationError("M2 needs at least two items.")
+        responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
+        problem = build_problem(self._design, responses, observed)
+        theta = self.free_parameters["estimate"].to_numpy()
+        values = _m2.m2_statistic(self._parameterization, theta, problem, level=ci)
+        lower, upper = _m2.ci_column_names(ci)
+        return pd.DataFrame(
+            {
+                "m2": [values.m2],
+                "df": [values.df],
+                "p": [values.p],
+                "rmsea": [values.rmsea],
+                lower: [values.rmsea_lower],
+                upper: [values.rmsea_upper],
+                "srmsr": [values.srmsr],
+            }
+        )
+
+    def _item_fit_tables(
+        self, data: Any, item_names: Sequence[str] | None, p_adjust: PAdjust
+    ) -> ItemFitTables:
+        check_x64()
+        self._binary("Item fit")
+        self._single_group("Item fit")
+        check_p_adjust(p_adjust)
+        if self.spec.n_items < 2:
+            raise SpecificationError("Item fit needs at least two items.")
+        responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
+        return item_fit_tables(
+            self.item_class_probs, self.class_probs, responses, observed, p_adjust=p_adjust
+        )
+
+    def item_fit(
+        self,
+        data: Any,
+        *,
+        item_names: Sequence[str] | None = None,
+        p_adjust: PAdjust = "holm",
+    ) -> pd.DataFrame:
+        r"""Item-level fit: proportion correct and the worst-fitting pair of each item.
+
+        The residual of the proportion correct, and of the Fisher-transformed correlation and
+        the log odds ratio with every other item, each divided by its standard error under the
+        model (Chen, de la Torre & Zhang, 2013):
+
+        .. math::
+
+            z_j = \frac{p_j - \hat p_j}{\sqrt{\hat p_j (1 - \hat p_j) / N_j}}, \qquad
+            z^{(r)}_{jk} = \frac{Z(r_{jk}) - Z(\hat r_{jk})}{\sqrt{1 / (N_{jk} - 3)}}, \qquad
+            z^{(l)}_{jk} = \frac{l_{jk} - \hat l_{jk}}
+            {\sqrt{\sum_{a, b} 1 / (N_{jk} \hat p^{ab}_{jk})}}
+
+        with :math:`Z(r) = \tfrac12\log\tfrac{1 + r}{1 - r}` and model-implied values (hats)
+        from the estimated item and class probabilities, computed exactly. R GDINA's
+        ``itemfit()`` approximates them by simulating responses. :math:`N_j` and
+        :math:`N_{jk}` count the persons who answered the item(s); R GDINA uses all persons.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to (0/1, NaN missing).
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        p_adjust : {"holm", "BH", "none"}
+            Adjustment of the pair p-values for multiple tests, over the :math:`J - 1` pairs of
+            each item.
+
+        Returns
+        -------
+        DataFrame
+            One row per item: ``item``, ``proportion``, ``expected_proportion``,
+            ``z_proportion``, ``p_proportion``, then for ``correlation`` and
+            ``log_odds_ratio``: ``max_z_<statistic>`` (the largest :math:`|z|` over the item's
+            pairs), ``p_max_z_<statistic>`` and ``adj_p_max_z_<statistic>`` (its p-value,
+            unadjusted and adjusted). A pair with an empty cell has no log odds ratio (NaN).
+        """
+        tables = self._item_fit_tables(data, item_names, p_adjust)
+        return pd.DataFrame({"item": list(self.spec.item_names), **tables.items})
+
+    def item_pair_fit(
+        self,
+        data: Any,
+        *,
+        item_names: Sequence[str] | None = None,
+        p_adjust: PAdjust = "holm",
+    ) -> pd.DataFrame:
+        """Fit of every item pair: correlation and log odds ratio residuals.
+
+        The statistics of :meth:`item_fit` for each pair, with signed :math:`z`
+        (observed minus expected).
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to (0/1, NaN missing).
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        p_adjust : {"holm", "BH", "none"}
+            Adjustment of the p-values for multiple tests, over all pairs.
+
+        Returns
+        -------
+        DataFrame
+            One row per pair: ``item_1``, ``item_2``, ``n`` (persons who answered both),
+            ``correlation``, ``expected_correlation``, ``z_correlation``, ``p_correlation``,
+            ``adj_p_correlation``, ``log_odds_ratio``, ``expected_log_odds_ratio``,
+            ``z_log_odds_ratio``, ``p_log_odds_ratio``, ``adj_p_log_odds_ratio``.
+        """
+        tables = self._item_fit_tables(data, item_names, p_adjust)
+        names = np.asarray(self.spec.item_names, dtype=object)
+        return pd.DataFrame(
+            {
+                "item_1": names[tables.first_item],
+                "item_2": names[tables.second_item],
+                **tables.pairs,
+            }
+        )
+
+    def item_model_tests(
+        self,
+        data: Any | None = None,
+        *,
+        test: ItemModelTest = "wald",
+        items: Sequence[str] | None = None,
+        models: Sequence[ItemModel] = REDUCED_MODELS,
+        p_adjust: PAdjust = "holm",
+        item_names: Sequence[str] | None = None,
+    ) -> pd.DataFrame:
+        r"""Test whether reduced models can replace the saturated G-DINA model item by item.
+
+        For every item fitted with :class:`~flexpydcm.GDINA` that requires at least two
+        attributes, and every reduced model (DINA, DINO, ACDM, LLM, RRUM by default):
+
+        - ``test="wald"``: with the success probabilities :math:`p_j` of the item's
+          :math:`2^{K_j^*}` reduced patterns, the reduced model with link :math:`h` and design
+          matrix :math:`D` holds when :math:`R\,h(p_j) = 0` for rows :math:`R` spanning the
+          orthogonal complement of the columns of :math:`D`, and
+
+          .. math::
+
+              W_j = h(\hat p_j)^\top R^\top \bigl(R J \hat V_{\delta_j} J^\top R^\top\bigr)^{+}
+              R\,h(\hat p_j) \sim \chi^2_{2^{K_j^*} - \operatorname{rank} D}
+
+          with the delta-method Jacobian :math:`J = \partial h(p_j) / \partial \delta_j`
+          (de la Torre & Lee, 2013; Ma, Iaconangelo & de la Torre, 2016). The covariance
+          :math:`\hat V_{\delta_j}` is the item's block of :attr:`vcov`; R GDINA's
+          ``modelcomp()`` uses the outer product of gradients by default, as ``se="opg"``.
+        - ``test="lr"``: the model is fitted again with only item :math:`j` replaced by the
+          reduced model, and :math:`LR_j = 2(\ell - \ell_{j}) \sim \chi^2_{df}` with
+          :math:`df` the difference in the number of item parameters (Sorrel, Abad, Olea, de
+          la Torre & Barrada, 2017). The latent distribution, the hierarchy and the
+          estimation settings stay those of this fit.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items), optional
+            The responses the model was fitted to; needed for ``test="lr"`` only.
+        test : {"wald", "lr"}
+            Wald tests (from :attr:`vcov`) or likelihood ratio tests (by refitting).
+        items : sequence of str, optional
+            Items to test (default: every G-DINA item with at least two attributes).
+        models : sequence of ItemModel
+            Reduced models; any item model other than :class:`~flexpydcm.GDINA`.
+        p_adjust : {"holm", "BH", "none"}
+            Adjustment of the p-values for multiple tests, over all rows (as R GDINA).
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+
+        Returns
+        -------
+        DataFrame
+            One row per item and model: ``item``, ``model``, ``x2``, ``df``, ``p``, ``adj_p``.
+
+        Raises
+        ------
+        SpecificationError
+            If no item can be tested, a requested item is not a G-DINA item with at least two
+            attributes, a model is not a reduced model, ``test="wald"`` without :attr:`vcov`
+            or ``test="lr"`` without ``data``.
+        """
+        check_x64()
+        self._unconstrained("item_model_tests()")
+        self._binary("item_model_tests()")
+        self._single_group("item_model_tests()")
+        check_p_adjust(p_adjust)
+        if test not in get_args(ItemModelTest):
+            raise SpecificationError(f"Unknown test={test!r}; use 'wald' or 'lr'.")
+        models = list(models)
+        for model in models:
+            if not isinstance(model, ItemModel) or model.structure == "saturated":
+                raise SpecificationError(
+                    f"models must be reduced item models such as DINA(), got {model!r}."
+                )
+        design = self._design
+        names = self.spec.item_names
+        testable = [
+            j
+            for j in range(len(names))
+            if design.structures[j] == "saturated" and design.n_required[j] > 1
+        ]
+        if items is None:
+            selected = testable
+        else:
+            unknown = [name for name in items if name not in names]
+            if unknown:
+                raise SpecificationError(f"Unknown items: {', '.join(map(str, unknown))}.")
+            selected = [names.index(name) for name in items]
+            wrong = [names[j] for j in selected if j not in testable]
+            if wrong:
+                raise SpecificationError(
+                    "Only GDINA items with at least two attributes can be tested; not "
+                    f"{', '.join(wrong)}."
+                )
+        if not selected:
+            raise SpecificationError("No GDINA item with at least two attributes to test.")
+
+        if test == "wald":
+            rows = self._wald_rows(selected, models)
+        else:
+            if data is None:
+                raise SpecificationError("test='lr' fits the model again and needs data.")
+            rows = self._lr_rows(selected, models, data, item_names)
+        table = pd.DataFrame(rows, columns=["item", "model", "x2", "df", "p"])
+        table["adj_p"] = adjust_p(table["p"].to_numpy(dtype=float), p_adjust)
+        return table
+
+    def _wald_rows(self, selected: list[int], models: list[ItemModel]) -> list[tuple[Any, ...]]:
+        from flexpydcm._wald import item_wald_tests
+
+        if self.vcov is None:
+            raise SpecificationError(
+                "Wald tests need the covariance of the estimates; fit with se='opg' (as R "
+                "GDINA) or another se."
+            )
+        item_index, param_index = self._parameterization.free
+        rows = []
+        for j in selected:
+            position = np.flatnonzero(item_index == j)
+            delta = self._delta[j, param_index[position]]
+            vcov = self.vcov[np.ix_(position, position)]
+            results = item_wald_tests(self._design, j, delta, vcov, models)
+            for model, (x2, df, p) in zip(models, results, strict=True):
+                rows.append((self.spec.item_names[j], type(model).__name__, x2, df, p))
+        return rows
+
+    def _lr_rows(
+        self,
+        selected: list[int],
+        models: list[ItemModel],
+        data: Any,
+        item_names: Sequence[str] | None,
+    ) -> list[tuple[Any, ...]]:
+        from flexpydcm.fit import fit
+
+        rows = []
+        for j in selected:
+            name = self.spec.item_names[j]
+            for model in models:
+                items = tuple(
+                    (other, model if other == name else item_model)
+                    for other, item_model in self.spec.items
+                )
+                reduced = fit(
+                    replace(self.spec, items=items),
+                    data,
+                    item_names=item_names,
+                    method=self._method,
+                    se=None,
+                )
+                x2 = 2 * (self.loglik - reduced.loglik)
+                df = len(self.parameters) - len(reduced.parameters)
+                rows.append((name, type(model).__name__, x2, df, float(stats.chi2.sf(x2, df))))
+        return rows
+
+    def dif(
+        self,
+        data: Any,
+        *,
+        group: Any,
+        items: Sequence[str] | None = None,
+        test: ItemModelTest = "wald",
+        p_adjust: PAdjust = "holm",
+        item_names: Sequence[str] | None = None,
+    ) -> pd.DataFrame:
+        r"""Test every item for differential item functioning (DIF) across groups.
+
+        ``self`` is a multiple-group fit (:meth:`Model.with_groups`) whose items are shared
+        across groups. For every tested item the model is fitted again with only that item
+        freed across groups (:meth:`Model.free_across_groups`), the other items serving as
+        anchors, and
+
+        - ``test="wald"``: its group-specific parameters
+          :math:`\beta_j = (\delta^{(1)}_j, \dots, \delta^{(G)}_j)` are compared,
+
+          .. math::
+
+              W_j = (R\hat\beta_j)^\top \bigl(R\hat\Sigma_{\beta_j}R^\top\bigr)^{+}
+              (R\hat\beta_j) \sim \chi^2_{p_j(G - 1)}
+
+          with :math:`R` contrasting every group with the first (Hou, de la Torre &
+          Nandakumar, 2014). :math:`\hat\Sigma_{\beta_j}` is the refit's covariance with this
+          fit's ``se`` (``"opg"`` if it has none), including the covariances between groups;
+          R GDINA's ``dif()`` uses ``SE.type = 2`` by default (``"opg"`` is ``SE.type = 3``)
+          and leaves out the covariances between groups.
+        - ``test="lr"``: :math:`X^2 = 2(\ell_j - \ell)` against this fit, with :math:`df` the
+          number of added parameters (Ma, Terzi & de la Torre, 2021).
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to.
+        group : array-like of shape (n_persons,)
+            The persons' groups, as given to :func:`~flexpydcm.fit`.
+        items : sequence of str, optional
+            Items to test (default: every item shared across groups).
+        test : {"wald", "lr"}
+            Wald or likelihood ratio tests.
+        p_adjust : {"holm", "BH", "none"}
+            Adjustment of the p-values for multiple tests, over the tested items.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+
+        Returns
+        -------
+        DataFrame
+            One row per item: ``item``, ``converged`` (of the refit), ``x2``, ``df``, ``p``,
+            ``adj_p``.
+
+        Raises
+        ------
+        SpecificationError
+            If the fit has no groups, a requested item is unknown or already freed across
+            groups, or ``test`` is unknown.
+        """
+        from flexpydcm._dif import group_wald_test
+        from flexpydcm.fit import fit
+
+        check_x64()
+        self._binary("dif()")
+        self._unconstrained("dif()")
+        if not self.groups:
+            raise SpecificationError("dif() needs a multiple-group fit; use Model.with_groups().")
+        check_p_adjust(p_adjust)
+        if test not in get_args(ItemModelTest):
+            raise SpecificationError(f"Unknown test={test!r}; use 'wald' or 'lr'.")
+        shared = [name for name in self.spec.item_names if name not in self.spec.free_items]
+        if items is None:
+            selected = shared
+        else:
+            selected = [str(name) for name in items]
+            unknown = [name for name in selected if name not in self.spec.item_names]
+            if unknown:
+                raise SpecificationError(f"Unknown items: {', '.join(unknown)}.")
+            freed = [name for name in selected if name not in shared]
+            if freed:
+                raise SpecificationError(
+                    f"Items already freed across groups cannot be tested: {', '.join(freed)}."
+                )
+        if not selected:
+            raise SpecificationError("No item shared across groups to test.")
+        se = (self.se_method or "opg") if test == "wald" else None
+        rows = []
+        for name in selected:
+            refit = fit(
+                self.spec.free_across_groups(items=[name]),
+                data,
+                group=group,
+                item_names=item_names,
+                method=self._method,
+                se=se,  # type: ignore[arg-type]
+            )
+            if test == "wald":
+                x2, df, p = group_wald_test(refit, name)
+            else:
+                x2 = 2 * (refit.loglik - self.loglik)
+                df = refit.n_params - self.n_params
+                p = float(stats.chi2.sf(x2, df))
+            rows.append((name, refit.converged, x2, df, p))
+        table = pd.DataFrame(rows, columns=["item", "converged", "x2", "df", "p"])
+        table["adj_p"] = adjust_p(table["p"].to_numpy(dtype=float), p_adjust)
+        return table
+
+    def validate_q_matrix(
+        self,
+        data: Any,
+        *,
+        method: QValidationMethod = "pvaf",
+        pvaf_cutoff: float = 0.95,
+        alpha: float = 0.05,
+        item_names: Sequence[str] | None = None,
+    ) -> QMatrixValidation:
+        r"""Suggest a Q-matrix from the proportion of variance accounted for (PVAF).
+
+        With the posterior class probabilities :math:`r_{ic}` of this fit, the success
+        probabilities :math:`\hat p_{jc} = \sum_i x_{ij} r_{ic} / \sum_i r_{ic}` (over the
+        persons who answered the item) and the class proportions :math:`\pi_c`, every
+        candidate q-vector :math:`q` of item :math:`j` groups the classes by the attributes it
+        requires, and
+
+        .. math::
+
+            \varsigma^2_{jq} = \sum_g w_g\bigl(\hat P_{jg} - \bar P_j\bigr)^2, \qquad
+            \mathrm{PVAF}_{jq} = \varsigma^2_{jq} \big/ \varsigma^2_{j\mathbf 1}
+
+        with group weights :math:`w_g = \sum_{c \in g}\pi_c`, group probabilities
+        :math:`\hat P_{jg} = \sum_{c \in g}\pi_c \hat p_{jc} / w_g` and their mean
+        :math:`\bar P_j` (de la Torre & Chiu, 2016). The suggested q-vector has the fewest
+        attributes among those with :math:`\mathrm{PVAF} > \epsilon`, the largest PVAF among
+        those with the same number, as R GDINA's ``Qval(method = "PVAF")``.
+
+        ``method="stepwise_wald"`` (Ma & de la Torre, 2020; R GDINA's ``Qval(method =
+        "wald")``) starts every item from the attribute with the largest PVAF and, while the
+        PVAF of the current q-vector is below :math:`\epsilon`, adds the attribute whose effect
+        is significant at level ``alpha`` by a Wald test and whose q-vector has the largest
+        PVAF, removing attributes whose effect is no longer significant. The Wald tests use the
+        covariance of the item's pooled success probabilities from the outer product of the
+        per-person scores of all items' success probabilities, at the posterior of this fit
+        (the latent distribution left out, as GDINA's default ``SE.type = 2``); see
+        :func:`flexpydcm._qmatrix.stepwise_wald`.
+
+        Both methods assume a saturated G-DINA fit; refit with the suggested Q-matrix to
+        iterate.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to.
+        method : {"pvaf", "stepwise_wald"}
+            How the q-vectors are chosen.
+        pvaf_cutoff : float
+            :math:`\epsilon`, in (0, 1).
+        alpha : float
+            Significance level of the Wald tests of ``"stepwise_wald"``, in (0, 1).
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+
+        Returns
+        -------
+        QMatrixValidation
+            ``q_matrix`` (suggested), ``changed`` (entries that differ) and ``pvaf`` (every
+            item and candidate q-vector).
+
+        Raises
+        ------
+        SpecificationError
+            If ``method`` is unknown, ``pvaf_cutoff`` or ``alpha`` is not in (0, 1), the fit
+            has groups, or for ``"stepwise_wald"`` an item is not a G-DINA item or the
+            attributes have a hierarchy.
+        """
+        from flexpydcm._qmatrix import AdditionTests, pvaf, stepwise_wald, validation_tables
+
+        check_x64()
+        self._unconstrained("validate_q_matrix()")
+        self._binary("validate_q_matrix()")
+        self._single_group("validate_q_matrix()")
+        if method not in get_args(QValidationMethod):
+            raise SpecificationError(f"Unknown method={method!r}; use 'pvaf' or 'stepwise_wald'.")
+        if not 0.0 < pvaf_cutoff < 1.0:
+            raise SpecificationError(f"pvaf_cutoff must be in (0, 1), got {pvaf_cutoff}.")
+        if not 0.0 < alpha < 1.0:
+            raise SpecificationError(f"alpha must be in (0, 1), got {alpha}.")
+        design = self._design
+        if method == "stepwise_wald":
+            if any(structure != "saturated" for structure in design.structures):
+                raise SpecificationError(
+                    "method='stepwise_wald' needs every item fitted with GDINA()."
+                )
+            if not design.class_mask.all():
+                raise SpecificationError(
+                    "method='stepwise_wald' is not available with an attribute hierarchy."
+                )
+        responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
+        posterior = self._posterior(responses, observed, uniform_prior=False)
+        variances, pvaf_values = pvaf(
+            posterior, responses, observed, self.class_probs, design.patterns
+        )
+        suggested = None
+        if method == "stepwise_wald":
+            tests = AdditionTests.from_fit(
+                posterior,
+                responses,
+                observed,
+                design.patterns,
+                design.reduced,
+                self.item_class_probs,
+            )
+            suggested = stepwise_wald(tests, pvaf_values, cutoff=pvaf_cutoff, alpha=alpha)
+        return validation_tables(
+            self.spec.item_names,
+            self.spec.attribute_names,
+            self.spec.q_matrix,
+            variances,
+            pvaf_values,
+            pvaf_cutoff,
+            suggested=suggested,
+        )
 
     def summary(self) -> str:
         """Return a short text summary of the fit."""
@@ -265,7 +1233,7 @@ class VBFitResult(_BaseResult):
         group_mean, group_variance = self._group_moments()
         mean = np.einsum("jpg,jg->jp", weights, group_mean)
         sd = np.sqrt(np.einsum("jpg,jg->jp", weights**2, group_variance))
-        return parameter_frame(self.spec, design, {"mean": mean, "sd": sd})
+        return parameter_frame(design, {"mean": mean, "sd": sd})
 
     def summary(self) -> str:
         """Return a short text summary of the fit."""
@@ -282,15 +1250,139 @@ class VBFitResult(_BaseResult):
         return self.summary()
 
 
-def parameter_frame(spec: Model, design: Design, columns: dict[str, np.ndarray]) -> pd.DataFrame:
-    """Tabulate padded (n_items, n_params) arrays as a long ``item``, ``param``, ... table."""
+def parameter_frame(design: Design, columns: dict[str, np.ndarray]) -> pd.DataFrame:
+    """Tabulate padded (n_items, n_params) arrays as a long ``item``, ``param``, ... table.
+
+    A multiple-group model has a ``group`` column after ``item`` (``None`` for shared items),
+    a sequential model a ``step`` column.
+    """
     item_index, param_index = np.nonzero(design.mask)
+    groups = {"group": [design.item_rows[j][1] for j in item_index]} if design.group_names else {}
+    steps = {"step": design.item_step[item_index]} if design.sequential else {}
     return pd.DataFrame(
         {
-            "item": [spec.item_names[j] for j in item_index],
+            "item": [design.item_rows[j][0] for j in item_index],
+            **steps,
+            **groups,
             "param": [
                 design.param_names[j][p] for j, p in zip(item_index, param_index, strict=True)
             ],
             **{name: values[item_index, param_index] for name, values in columns.items()},
         }
+    )
+
+
+def option_parameter_frame(
+    spec: Model, design: Design, delta: np.ndarray, vcov: np.ndarray | None
+) -> pd.DataFrame:
+    r"""Tabulate the option probabilities of an MC-DINA model with delta-method standard errors.
+
+    The probabilities follow from the step probabilities :math:`S_{jhg}` of group :math:`g`
+    as :math:`p_{jgh} = (1 - S_{j,h+1,g}) \prod_{x \le h} S_{jxg}`, so that
+    :math:`\partial p_{jgh} / \partial S_{jxg}` is :math:`p_{jgh} / S_{jxg}` for
+    :math:`x \le h`, :math:`-p_{jgh} / (1 - S_{j,h+1,g})` for :math:`x = h + 1` and 0
+    otherwise.
+
+    Returns
+    -------
+    DataFrame
+        Columns ``item``, ``group`` (the options coded for the group), ``option``,
+        ``estimate`` and ``se`` (NaN without ``vcov``).
+    """
+    frames = []
+    for j, item in enumerate(spec.response_items):
+        rows = np.flatnonzero(design.item_source == j)
+        rows = rows[np.argsort(design.item_step[rows])]
+        labels = design.param_names[rows[0]]
+        steps = delta[rows][:, : len(labels)]  # (H - 1, n_groups)
+        n_options = len(rows) + 1
+        reach = np.vstack([np.ones(len(labels)), np.cumprod(steps, axis=0)])
+        stop = np.vstack([1 - steps, np.ones(len(labels))])
+        probs = reach * stop  # (H, n_groups)
+        se = np.full(probs.shape, np.nan)
+        if vcov is not None:
+            for g in range(len(labels)):
+                jacobian = np.zeros((n_options, n_options - 1))
+                for h in range(n_options):
+                    jacobian[h, :h] = probs[h, g] / steps[:h, g]
+                    if h < n_options - 1:
+                        jacobian[h, h] = -probs[h, g] / (1 - steps[h, g])
+                position = design.entry_column[rows, g]
+                variance = np.einsum(
+                    "hx,xy,hy->h", jacobian, vcov[np.ix_(position, position)], jacobian
+                )
+                se[:, g] = np.sqrt(np.where(variance > 0, variance, np.nan))
+        frames.append(
+            pd.DataFrame(
+                {
+                    "item": item,
+                    "group": np.repeat(labels, n_options),
+                    "option": np.tile(spec.options[j], len(labels)),
+                    "estimate": probs.T.ravel(),
+                    "se": se.T.ravel(),
+                }
+            )
+        )
+    return pd.concat(frames, ignore_index=True)
+
+
+def lr_test(restricted: FitResult, full: FitResult) -> pd.DataFrame:
+    r"""Likelihood ratio test of two nested models fitted to the same data.
+
+    .. math::
+
+        X^2 = 2(\ell_{\text{full}} - \ell_{\text{restricted}}) \sim \chi^2_{q_{\text{full}} -
+        q_{\text{restricted}}}
+
+    with :math:`q` the numbers of free parameters (Wilks, 1938). Whether the models are nested
+    is not checked: ``restricted`` must be a special case of ``full``. When the restriction puts
+    parameters on the boundary of the parameter space (for example class proportions of zero)
+    the :math:`\chi^2` distribution does not hold.
+
+    Parameters
+    ----------
+    restricted : FitResult
+        The model with fewer parameters.
+    full : FitResult
+        The model with more parameters.
+
+    Returns
+    -------
+    DataFrame
+        Index ``restricted`` and ``full``; columns ``loglik``, ``n_params``, ``aic``, ``bic``,
+        and ``x2``, ``df``, ``p`` in the ``full`` row (NaN in the ``restricted`` row).
+
+    Raises
+    ------
+    SpecificationError
+        If the results are not :class:`FitResult`, differ in persons or items, or
+        ``restricted`` does not have fewer parameters than ``full``.
+    """
+    if not isinstance(restricted, FitResult) or not isinstance(full, FitResult):
+        raise SpecificationError("lr_test compares two FitResult objects (EM fits).")
+    if restricted.n_persons != full.n_persons:
+        raise SpecificationError(
+            f"The fits have {restricted.n_persons} and {full.n_persons} persons; "
+            "they must be fitted to the same data."
+        )
+    if restricted.spec.item_names != full.spec.item_names:
+        raise SpecificationError("The fits must have the same items in the same order.")
+    df = full.n_params - restricted.n_params
+    if df <= 0:
+        raise SpecificationError(
+            f"restricted has {restricted.n_params} parameters and full {full.n_params}; "
+            "restricted must have fewer."
+        )
+    x2 = 2 * (full.loglik - restricted.loglik)
+    return pd.DataFrame(
+        {
+            "loglik": [restricted.loglik, full.loglik],
+            "n_params": [restricted.n_params, full.n_params],
+            "aic": [restricted.aic, full.aic],
+            "bic": [restricted.bic, full.bic],
+            "x2": [np.nan, x2],
+            "df": [np.nan, df],
+            "p": [np.nan, float(stats.chi2.sf(x2, df))],
+        },
+        index=["restricted", "full"],
     )

@@ -21,13 +21,13 @@ class SimulatedData:
     """Simulated responses with the generating values."""
 
     responses: pd.DataFrame
-    """Responses coded 0/1, shape (n_persons, n_items)."""
+    """Responses coded 0/1 (0, ..., H for sequential items), shape (n_persons, n_items)."""
     attributes: pd.DataFrame
     """True attribute patterns coded 0/1, shape (n_persons, n_attributes)."""
     parameters: pd.DataFrame
     """Generating item parameters: columns ``item``, ``param`` and ``value``."""
     item_class_probs: np.ndarray
-    """Generating success probabilities, shape (n_items, n_classes)."""
+    """Generating success (step) probabilities, shape (n_rows, n_classes)."""
     class_probs: np.ndarray
     """Generating class proportions, shape (n_classes,)."""
 
@@ -45,7 +45,9 @@ def simulate(
 
     Persons mastering none of an item's required attributes succeed with probability
     ``guessing`` and those mastering all of them with ``1 - slip``; partial mastery is
-    interpolated additively on the link scale of the item model.
+    interpolated additively on the link scale of the item model. For a sequential model
+    these are the probabilities of every step (see :meth:`Model.sequential`), and an item's
+    response is the number of steps passed before the first failure.
 
     Parameters
     ----------
@@ -53,10 +55,11 @@ def simulate(
         Model specification.
     n_persons : int
         Number of persons.
-    guessing, slip : float or array-like of shape (n_items,)
-        Guessing and slip probabilities, with ``guessing < 1 - slip``.
+    guessing, slip : float or array-like of shape (n_rows,)
+        Guessing and slip probabilities per Q-matrix row (item, or step of a sequential
+        item), with ``guessing < 1 - slip``.
     class_probs : array-like of shape (n_classes,), optional
-        Class proportions in binary counting order of the attribute patterns (default:
+        Class proportions in counting order of the attribute patterns (default:
         uniform over the patterns permitted by the attribute hierarchy). The latent
         distribution of ``spec`` is not used.
     seed : int or numpy.random.Generator, optional
@@ -66,6 +69,15 @@ def simulate(
     -------
     SimulatedData
     """
+    if spec.groups is not None:
+        raise SpecificationError(
+            "simulate() does not support multiple-group models; simulate each group and "
+            "concatenate."
+        )
+    if spec.is_longitudinal:
+        raise SpecificationError("simulate() does not support longitudinal models yet.")
+    if spec.is_mc:
+        raise SpecificationError("simulate() does not support MC-DINA models yet.")
     guessing = np.asarray(guessing, dtype=float)
     slip = np.asarray(slip, dtype=float)
     if (guessing <= 0).any() or (slip <= 0).any() or (guessing >= 1 - slip).any():
@@ -91,13 +103,18 @@ def simulate(
 
     rng = np.random.default_rng(seed)
     classes = rng.choice(n_classes, size=n_persons, p=proportions)
-    responses = (rng.random((n_persons, spec.n_items)) < probs[:, classes].T).astype(float)
+    success = rng.random((n_persons, len(design.item_step))) < probs[:, classes].T
+    responses = np.zeros((n_persons, spec.n_items))
+    for j in range(spec.n_items):  # a sequential item stops at the first failed step
+        rows = np.flatnonzero(design.item_source == j)
+        ordered = success[:, rows[np.argsort(design.item_step[rows])]]
+        responses[:, j] = np.cumprod(ordered, axis=1).sum(axis=1)
     return SimulatedData(
-        responses=pd.DataFrame(responses, columns=list(spec.item_names)),
+        responses=pd.DataFrame(responses, columns=list(spec.response_items)),
         attributes=pd.DataFrame(
             design.patterns[classes].astype(int), columns=list(spec.attribute_names)
         ),
-        parameters=parameter_frame(spec, design, {"value": delta}),
+        parameters=parameter_frame(design, {"value": delta}),
         item_class_probs=probs,
         class_probs=proportions,
     )

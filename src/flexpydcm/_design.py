@@ -6,7 +6,8 @@ Every item model is written as
 
     P(X_j = 1 \mid \alpha_c) = g_j^{-1}\bigl(M_j[c, :]\,\delta_j\bigr)
 
-where :math:`M_j` is an (L, P) design matrix over all :math:`L = 2^K` attribute patterns. Items
+where :math:`M_j` is an (L, P) design matrix over all :math:`L = \prod_k M_k` attribute patterns
+(:math:`L = 2^K` for binary attributes). Items
 are padded to a common number of parameters P and groups G so that estimation is vectorised
 over items.
 """
@@ -19,6 +20,8 @@ from typing import Any
 
 import numpy as np
 
+from flexpydcm.errors import SpecificationError
+from flexpydcm.items import OptionGroups
 from flexpydcm.latent import HigherOrder, Independent, LogLinear
 from flexpydcm.model import Model
 
@@ -35,20 +38,23 @@ LINK_IDS = {"identity": 0, "logit": 1, "log": 2}
 """Integer codes of the link functions used inside jit kernels."""
 
 
-def attribute_patterns(n_attributes: int) -> np.ndarray:
-    """Return all attribute patterns in binary counting order.
+def attribute_patterns(levels: int | tuple[int, ...]) -> np.ndarray:
+    """Return all attribute patterns in counting order.
 
     Parameters
     ----------
-    n_attributes : int
-        Number of attributes K.
+    levels : int or tuple of int
+        Number of binary attributes K, or the number of levels :math:`M_k` of every attribute.
 
     Returns
     -------
-    ndarray of float, shape (2**K, K)
-        Rows ``000, 001, 010, ...``; the first attribute changes slowest.
+    ndarray of float, shape (prod M_k, K)
+        Rows ``000, 001, 010, ...`` (``00, 01, 02, 10, ...`` with three levels); the first
+        attribute changes slowest.
     """
-    return np.array(list(itertools.product([0.0, 1.0], repeat=n_attributes)))
+    sizes = (2,) * levels if isinstance(levels, int) else levels
+    rows = list(itertools.product(*(range(m) for m in sizes)))
+    return np.array(rows, dtype=float).reshape(len(rows), len(sizes))
 
 
 def pattern_labels(patterns: np.ndarray) -> list[str]:
@@ -58,7 +64,7 @@ def pattern_labels(patterns: np.ndarray) -> list[str]:
 
 @dataclass(frozen=True, eq=False)
 class Design:
-    """Padded design arrays of a model.
+    r"""Padded design arrays of a model.
 
     Attributes
     ----------
@@ -78,6 +84,9 @@ class Design:
         Link codes (see :data:`LINK_IDS`).
     reduced : ndarray of int, shape (J, L)
         Index of the reduced pattern (over the required attributes only) of each class.
+    reduced_labels : tuple of tuple of str
+        Labels of the reduced patterns of every item: the indicators :math:`1\{\alpha_k \ge
+        q_{jk}\}` of the required attributes (their levels for :class:`GDM` items).
     n_required : ndarray of int, shape (J,)
         Number of required attributes per item.
     param_names : tuple of tuple of str
@@ -97,6 +106,43 @@ class Design:
         Starting values of the latent parameters.
     nodes, log_weights : ndarray, shape (n_points,)
         Quadrature grid of the higher-order ability (a single node for other kinds).
+    item_rows : tuple of (str, str or None)
+        Item name and group of every design row. An item freed across groups has one row per
+        group (a *virtual item* answered only by that group); a shared item has one row with
+        group ``None``.
+    item_source : ndarray of int, shape (J,)
+        Column of the response data behind every design row.
+    item_step : ndarray of int, shape (J,)
+        Step :math:`h` of every design row: the row is the binary response
+        :math:`1\{X \ge h\}`, observed when :math:`X \ge h - 1` (1 for binary items; see
+        :meth:`Model.sequential`).
+    sequential : bool
+        Whether the model is sequential (tables then have a ``step`` column).
+    option_sets : tuple of tuple of tuple of int
+        For a step of a multiple-choice item (structure ``"grouped"``, see
+        :meth:`Model.mc_dina`), the option positions coded for each of its groups; empty for
+        other rows.
+    item_group : ndarray of int, shape (J,)
+        Group index of every design row, ``-1`` for shared items.
+    group_names : tuple of str
+        Groups of a multiple-group model (empty for a single population).
+    entry_column : ndarray of int, shape (J, P)
+        Free parameter :math:`\phi_f` behind every item parameter, ``-1`` for a fixed or
+        padded one. Equal parameters share a column.
+    item_offset : ndarray, shape (J, P)
+        Values of the fixed item parameters (0 elsewhere), so that
+        :math:`\delta = A\phi + b` with :attr:`item_map` :math:`A` and this :math:`b`.
+    free_entries : ndarray of int, shape (F, 2)
+        (design row, parameter) of the first item parameter of every free parameter.
+    constrained : ndarray of bool, shape (J,)
+        Items with a fixed parameter or a parameter equal to another item's.
+    monotone : ndarray of bool, shape (J,)
+        Items whose success probabilities are constrained to be monotone.
+    lower_sets, upper_sets : ndarray, shape (J, S, G)
+        Indicators of the lower and upper sets of the partial order of every monotone item's
+        groups (one row per set; rows of zeros pad). A group :math:`g` is below :math:`h`
+        when the required attributes mastered in :math:`g` are a subset of those in
+        :math:`h`. ``S`` is 0 when no item is monotone.
     """
 
     patterns: np.ndarray
@@ -107,6 +153,7 @@ class Design:
     closed_form: np.ndarray
     link_id: np.ndarray
     reduced: np.ndarray
+    reduced_labels: tuple[tuple[str, ...], ...]
     n_required: np.ndarray
     param_names: tuple[tuple[str, ...], ...]
     links: tuple[str, ...]
@@ -118,60 +165,173 @@ class Design:
     latent_start: np.ndarray
     nodes: np.ndarray
     log_weights: np.ndarray
+    item_rows: tuple[tuple[str, str | None], ...]
+    item_source: np.ndarray
+    item_step: np.ndarray
+    sequential: bool
+    option_sets: tuple[tuple[tuple[int, ...], ...], ...]
+    item_group: np.ndarray
+    group_names: tuple[str, ...]
+    entry_column: np.ndarray
+    item_offset: np.ndarray
+    free_entries: np.ndarray
+    constrained: np.ndarray
+    monotone: np.ndarray
+    lower_sets: np.ndarray
+    upper_sets: np.ndarray
+
+    @property
+    def n_free_item_params(self) -> int:
+        """Number of free item parameters :math:`F`."""
+        return len(self.free_entries)
+
+    @property
+    def has_constraints(self) -> bool:
+        """Whether any item parameter is fixed or equal to another."""
+        return bool(self.constrained.any())
+
+    @property
+    def item_map(self) -> np.ndarray:
+        r"""Matrix :math:`A`, shape (J * P, F), with :math:`\delta = A\phi + b` (flattened)."""
+        columns = self.entry_column.ravel()
+        item_map = np.zeros((columns.size, self.n_free_item_params))
+        rows = np.flatnonzero(columns >= 0)
+        item_map[rows, columns[rows]] = 1.0
+        return item_map
+
+    @property
+    def n_groups(self) -> int:
+        """Number of groups (1 for a single population)."""
+        return max(1, len(self.group_names))
 
     @property
     def n_latent_params(self) -> int:
-        """Number of free parameters of the latent distribution."""
+        """Number of free parameters of the latent distribution of one group."""
         if self.latent_kind == "saturated":
             return int(self.class_mask.sum()) - 1
         return len(self.latent_param_names)
 
+    def n_options(self, row: int) -> int:
+        """Return the number of options of the multiple-choice item of a row (0 otherwise)."""
+        if not self.option_sets[row]:
+            return 0
+        return int(self.item_step[self.item_source == self.item_source[row]].max()) + 1
+
     def reduced_patterns(self, item: int) -> tuple[list[str], np.ndarray]:
         """Return the reduced pattern labels of an item and one latent class for each."""
-        n_required = int(self.n_required[item])
-        labels = [format(g, f"0{n_required}b") for g in range(2**n_required)]
+        labels = list(self.reduced_labels[item])
         classes = np.array([int(np.argmax(self.reduced[item] == g)) for g in range(len(labels))])
         return labels, classes
 
 
+def _subsets(n_required: int) -> list[tuple[int, ...]]:
+    """All subsets of the required attributes, by size then lexicographically."""
+    return [
+        subset
+        for size in range(n_required + 1)
+        for subset in itertools.combinations(range(n_required), size)
+    ]
+
+
+def structure_columns(alpha: np.ndarray, structure: str) -> np.ndarray:
+    r"""Return the design matrix of an item structure.
+
+    Parameters
+    ----------
+    alpha : ndarray, shape (n_rows, K*)
+        Patterns of the required attributes.
+    structure : {"saturated", "conjunctive", "disjunctive", "additive"}
+
+    Returns
+    -------
+    ndarray, shape (n_rows, n_params)
+        Columns :math:`\prod_{k \in S}\alpha_k` for all subsets S (saturated), :math:`1,
+        \prod_k\alpha_k` (conjunctive), :math:`1, 1 - \prod_k(1 - \alpha_k)` (disjunctive) or
+        :math:`1, \alpha_1, \dots, \alpha_{K^*}` (additive).
+    """
+    n_rows, n_required = alpha.shape
+    if structure == "saturated":
+        return np.stack(
+            [alpha[:, list(subset)].prod(axis=1) for subset in _subsets(n_required)], axis=1
+        )
+    if structure == "conjunctive":
+        return np.stack([np.ones(n_rows), alpha.prod(axis=1)], axis=1)
+    if structure == "disjunctive":
+        return np.stack([np.ones(n_rows), 1 - (1 - alpha).prod(axis=1)], axis=1)
+    return np.column_stack([np.ones(n_rows), alpha])
+
+
 def compile_design(spec: Model) -> Design:
     """Build the design arrays of a model specification."""
-    Q = spec.q_matrix
-    J, K = Q.shape
-    patterns = attribute_patterns(K)
+    free = set(spec.free_items)
+    rows: list[tuple[str, str | None]] = []
+    source: list[int] = []
+    item_group: list[int] = []
+    for j, name in enumerate(spec.item_names):
+        if name in free:
+            rows += [(name, group) for group in spec.group_names]
+            source += [j] * len(spec.group_names)
+            item_group += list(range(len(spec.group_names)))
+        else:
+            rows.append((name, None))
+            source.append(j)
+            item_group.append(-1)
+    item_models = [spec.items[j][1] for j in source]
+    Q = spec.q_matrix[source]
+    column = {name: j for j, name in enumerate(spec.response_items)}
+    steps = np.asarray(spec.steps or [1] * len(spec.items), dtype=int)[source]
+    J = Q.shape[0]
+    patterns = attribute_patterns(spec.levels)
     L = patterns.shape[0]
     columns: list[np.ndarray] = []
     groups: list[np.ndarray] = []
     reduced: list[np.ndarray] = []
+    reduced_labels: list[tuple[str, ...]] = []
     param_names: list[tuple[str, ...]] = []
     structures: list[str] = []
-    for j, (_, item_model) in enumerate(spec.items):
+    for j, item_model in enumerate(item_models):
         required = np.flatnonzero(Q[j])
         n_required = len(required)
-        alpha = patterns[:, required]
-        names = [spec.attribute_names[k] for k in required]
-        reduced_index = (alpha @ (2 ** np.arange(n_required - 1, -1, -1))).astype(int)
-        # With a single required attribute every structure is the same two-group model.
-        structure = item_model.structure if n_required > 1 else "saturated"
+        if item_model.uses_levels:
+            alpha = patterns[:, required]
+            radix = [spec.levels[k] for k in required]
+        else:  # mastery of the required level (pG-DINA; Chen & de la Torre, 2013)
+            alpha = (patterns[:, required] >= Q[j, required]).astype(float)
+            radix = [2] * n_required
+        names = [
+            f"{spec.attribute_names[k]}>={int(Q[j, k])}"
+            if spec.levels[k] > 2 and not item_model.uses_levels
+            else spec.attribute_names[k]
+            for k in required
+        ]
+        place = np.cumprod([1, *radix[:0:-1]])[::-1]
+        reduced_index = (alpha @ place).astype(int) if n_required else np.zeros(L, dtype=int)
+        reduced_labels.append(tuple(pattern_labels(attribute_patterns(tuple(radix)))))
+        if isinstance(item_model, OptionGroups):
+            group = np.asarray(item_model.assignment)[reduced_index]
+            columns.append(np.eye(len(item_model.labels))[group])
+            groups.append(group)
+            reduced.append(reduced_index)
+            param_names.append(item_model.labels)
+            structures.append("grouped")
+            continue
+        # With a single required binary attribute (or mastery indicator) every structure is
+        # the same two-group model; GDM on a polytomous attribute stays additive (the closed
+        # form of the saturated structure needs one parameter per group).
+        two_groups = n_required == 1 and max(radix) == 2
+        structure = "saturated" if n_required == 0 or two_groups else item_model.structure
+        design = structure_columns(alpha, structure)
         if structure == "saturated":
-            subsets = [
-                subset
-                for size in range(n_required + 1)
-                for subset in itertools.combinations(range(n_required), size)
-            ]
-            design = np.stack([alpha[:, list(subset)].prod(axis=1) for subset in subsets], axis=1)
+            subsets = _subsets(n_required)
             labels = ["intercept"] + [":".join(names[i] for i in s) for s in subsets[1:]]
             group = reduced_index
         elif structure == "conjunctive":
-            design = np.stack([np.ones(L), alpha.prod(axis=1)], axis=1)
             labels = ["intercept", ":".join(names)]
             group = design[:, 1].astype(int)
         elif structure == "disjunctive":
-            design = np.stack([np.ones(L), 1 - (1 - alpha).prod(axis=1)], axis=1)
             labels = ["intercept", "|".join(names)]
             group = design[:, 1].astype(int)
         else:  # additive
-            design = np.column_stack([np.ones(L), alpha])
             labels = ["intercept", *names]
             group = reduced_index
         columns.append(design)
@@ -193,7 +353,9 @@ def compile_design(spec: Model) -> Design:
         mask[j, :n_params] = True
         H[j, np.arange(L), group] = 1.0
 
-    links = tuple(item_model.link for _, item_model in spec.items)
+    links = tuple(item_model.link for item_model in item_models)
+    constraints = _compile_constraints(spec, rows, tuple(param_names), mask)
+    monotone = _compile_monotone(item_models, rows, structures, Q, G, constraints["constrained"])
     return Design(
         patterns=patterns,
         M=M,
@@ -203,12 +365,157 @@ def compile_design(spec: Model) -> Design:
         closed_form=np.array([structure != "additive" for structure in structures]),
         link_id=np.array([LINK_IDS[link] for link in links]),
         reduced=np.stack(reduced),
-        n_required=Q.sum(axis=1),
+        reduced_labels=tuple(reduced_labels),
+        n_required=(Q > 0).sum(axis=1),
         param_names=tuple(param_names),
         links=links,
         structures=tuple(structures),
         **_compile_latent(spec, patterns),
+        item_rows=tuple(rows),
+        item_source=np.array([column[spec.item_names[j]] for j in source], dtype=int),
+        item_step=steps,
+        sequential=spec.is_sequential,
+        option_sets=tuple(
+            model.option_sets if isinstance(model, OptionGroups) else () for model in item_models
+        ),
+        item_group=np.array(item_group, dtype=int),
+        group_names=spec.group_names,
+        **constraints,
+        **monotone,
     )
+
+
+MAX_MONOTONE_ATTRIBUTES = 4
+"""Largest number of required attributes of a monotone G-DINA item (its 16 groups have 168
+lower sets; 5 attributes would have 7581)."""
+
+
+def _lower_sets(n_required: int) -> np.ndarray:
+    """All lower sets of the reduced patterns of ``n_required`` attributes under inclusion.
+
+    Patterns are indexed as in :attr:`Design.reduced` (the first required attribute is the most
+    significant bit), so pattern :math:`g` is below :math:`h` when ``g & ~h == 0``.
+
+    Returns
+    -------
+    ndarray of bool, shape (n_sets, 2 ** n_required)
+    """
+    n_groups = 2**n_required
+    groups = np.arange(n_groups)
+    below = (groups[:, None] & ~groups[None, :]) == 0  # below[g, h]: g <= h
+    members = (np.arange(2**n_groups)[:, None] >> groups[None, :]) & 1 == 1
+    # Upper sets: no member has a successor outside the set. Their complements are the
+    # lower sets.
+    upper = ~(members[:, None, :] & below.T[None, :, :] & ~members[:, :, None]).any(axis=(1, 2))
+    lower: np.ndarray = ~members[upper]
+    return lower
+
+
+def _compile_monotone(
+    item_models: list[Any],
+    rows: list[tuple[str, str | None]],
+    structures: list[str],
+    Q: np.ndarray,
+    n_groups: int,
+    constrained: np.ndarray,
+) -> dict[str, Any]:
+    """Order sets of the monotone items (see :class:`Design`)."""
+    J = len(item_models)
+    monotone = np.array([bool(model.monotone) for model in item_models])
+    sets: list[np.ndarray | None] = [None] * J
+    for j in map(int, np.flatnonzero(monotone)):
+        name = rows[j][0]
+        if constrained[j]:
+            raise SpecificationError(
+                f"Item {name!r} cannot be monotone and have fixed or equal parameters yet."
+            )
+        if structures[j] == "saturated":
+            n_required = int(Q[j].sum())
+            if n_required > MAX_MONOTONE_ATTRIBUTES:
+                raise SpecificationError(
+                    f"monotone=True is available for G-DINA items with at most "
+                    f"{MAX_MONOTONE_ATTRIBUTES} required attributes; {name!r} has {n_required}."
+                )
+            sets[j] = _lower_sets(n_required)
+        else:  # conjunctive / disjunctive: group 0 (not all / none) below group 1
+            sets[j] = _lower_sets(1)
+    n_sets = max((len(lower) for lower in sets if lower is not None), default=0)
+    lower_sets = np.zeros((J, n_sets, n_groups))
+    upper_sets = np.zeros((J, n_sets, n_groups))
+    for j, lower in enumerate(sets):
+        if lower is None:
+            continue
+        width = lower.shape[1]
+        lower_sets[j, : len(lower), :width] = lower
+        upper_sets[j, : len(lower), :width] = ~lower  # complements of lower sets
+    return {"monotone": monotone, "lower_sets": lower_sets, "upper_sets": upper_sets}
+
+
+def _compile_constraints(
+    spec: Model,
+    rows: list[tuple[str, str | None]],
+    param_names: tuple[tuple[str, ...], ...],
+    mask: np.ndarray,
+) -> dict[str, Any]:
+    r"""Map the free item parameters :math:`\phi` to the padded item parameters.
+
+    Without constraints every real item parameter is its own free parameter, in the row order
+    of ``FitResult.parameters``. A fixed parameter gets no column and its value in the offset;
+    equal parameters share the column of the first of them.
+    """
+    J, P = mask.shape
+    row_of = {name: j for j, (name, _) in enumerate(rows)}  # constrained items have one row
+
+    def entry(item: str, param: str) -> tuple[int, int]:
+        j = row_of[item]
+        if param not in param_names[j]:
+            raise SpecificationError(
+                f"Item {item!r} has no parameter {param!r}; available: {', '.join(param_names[j])}."
+            )
+        return j, param_names[j].index(param)
+
+    offset = np.zeros((J, P))
+    fixed = np.zeros((J, P), dtype=bool)
+    for item, param, value in spec.fixed:
+        j, p = entry(item, param)
+        offset[j, p] = value
+        fixed[j, p] = True
+    # Equal parameters: union of the tied entries, represented by the first in row order.
+    parent = {(j, p): (j, p) for j, p in zip(*np.nonzero(mask), strict=True)}
+
+    def root(key: tuple[int, int]) -> tuple[int, int]:
+        while parent[key] != key:
+            key = parent[key]
+        return key
+
+    for items, params in spec.equal_items:
+        for param in params:
+            keys = sorted(entry(item, param) for item in items)
+            for key in keys:
+                if fixed[key]:
+                    raise SpecificationError(
+                        f"Parameter {param!r} of item {rows[key[0]][0]!r} is both fixed and "
+                        "equal to other items."
+                    )
+                parent[root(key)] = root(keys[0])
+    entry_column = np.full((J, P), -1)
+    first: dict[tuple[int, int], int] = {}
+    free_entries: list[tuple[int, int]] = []
+    for j, p in sorted(parent):
+        if fixed[j, p]:
+            continue
+        representative = root((j, p))
+        if representative not in first:
+            first[representative] = len(free_entries)
+            free_entries.append((j, p))
+        entry_column[j, p] = first[representative]
+    constrained = np.array([name in spec.constrained_items for name, _ in rows])
+    return {
+        "entry_column": entry_column,
+        "item_offset": offset,
+        "free_entries": np.array(free_entries, dtype=int).reshape(-1, 2),
+        "constrained": constrained,
+    }
 
 
 HIGHER_ORDER_BOUNDS = (-6.0, 6.0)
@@ -298,10 +605,37 @@ def starting_delta(design: Design, *, low: Any = 0.2, high: Any = 0.8) -> np.nda
     for j in range(J):
         lower = _apply_link(low[j], design.links[j])
         upper = _apply_link(high[j], design.links[j])
+        if design.structures[j] == "grouped":
+            delta[j, : len(design.option_sets[j])] = _option_start(
+                design.option_sets[j], int(design.item_step[j]), design.n_options(j)
+            )
+            continue
         delta[j, 0] = lower
         if design.structures[j] in ("conjunctive", "disjunctive"):
             delta[j, 1] = upper - lower
         else:
             n_required = int(design.n_required[j])
-            delta[j, 1 : n_required + 1] = (upper - lower) / n_required
+            # The largest sum of the effects' columns: n_required, or the sum of the highest
+            # levels for GDM.
+            reach = float(design.M[j, :, 1 : n_required + 1].sum(axis=1).max())
+            delta[j, 1 : n_required + 1] = (upper - lower) / max(reach, 1.0)
     return delta
+
+
+def _option_start(
+    option_sets: tuple[tuple[int, ...], ...], step: int, n_options: int
+) -> np.ndarray:
+    r"""Return the starting success probabilities of a multiple-choice step, one per group.
+
+    A group chooses its coded options with total probability 0.6 and every other option with
+    an equal share of the rest (uniformly when no or every option is coded); the step
+    probability is :math:`P(X \ge h) / P(X \ge h - 1)` over the option positions.
+    """
+    start = np.zeros(len(option_sets))
+    for g, options in enumerate(option_sets):
+        probs: np.ndarray = np.full(n_options, 1 / n_options, dtype=float)
+        if 0 < len(options) < n_options:
+            probs[:] = 0.4 / (n_options - len(options))
+            probs[list(options)] = 0.6 / len(options)
+        start[g] = float(probs[step:].sum()) / float(probs[step - 1 :].sum())
+    return start

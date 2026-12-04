@@ -14,7 +14,7 @@ with a link :math:`g` and a subset of the effects, called the *structure* here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar, Literal, get_args
 
 from flexpydcm.errors import SpecificationError
@@ -22,7 +22,7 @@ from flexpydcm.errors import SpecificationError
 __all__ = ["ACDM", "DINA", "DINO", "GDINA", "LLM", "RRUM", "ItemModel", "Link", "Structure"]
 
 Link = Literal["identity", "logit", "log"]
-Structure = Literal["saturated", "conjunctive", "disjunctive", "additive"]
+Structure = Literal["saturated", "conjunctive", "disjunctive", "additive", "grouped"]
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,23 @@ class ItemModel:
 
     structure: ClassVar[Structure]
     link: ClassVar[Link]
+    uses_levels: ClassVar[bool] = False
+    monotone: bool = field(default=False, kw_only=True)
+    r"""Constrain the success probability not to decrease when more of the required attributes
+    are mastered: :math:`\alpha^*_j \preceq \alpha'^*_j \Rightarrow P_j(\alpha^*_j) \le
+    P_j(\alpha'^*_j)` (R GDINA's ``mono.constraint``). Available for :class:`GDINA` (items
+    with at most four required attributes), :class:`DINA` and :class:`DINO`, estimated by
+    :class:`~flexpydcm.EM`."""
+
+    def __post_init__(self) -> None:
+        """Validate the monotonicity flag."""
+        if not isinstance(self.monotone, bool):
+            raise SpecificationError(f"monotone must be True or False, got {self.monotone!r}.")
+        if self.monotone and self.structure == "additive":
+            raise SpecificationError(
+                f"monotone=True is not available for {type(self).__name__} yet; use GDINA, DINA "
+                "or DINO."
+            )
 
 
 @dataclass(frozen=True)
@@ -52,7 +69,8 @@ class GDINA(ItemModel):
     link: Link = "identity"  # type: ignore[misc]
 
     def __post_init__(self) -> None:
-        """Validate the link."""
+        """Validate the link and the monotonicity flag."""
+        super().__post_init__()
         if self.link not in get_args(Link):
             raise SpecificationError(
                 f"Unknown link {self.link!r}; use one of {', '.join(get_args(Link))}."
@@ -92,8 +110,55 @@ class LLM(ItemModel):
 
 
 @dataclass(frozen=True)
+class GDM(ItemModel):
+    r"""General diagnostic model: main effects of the attribute levels on the logit scale.
+
+    .. math::
+
+        \operatorname{logit} P(X_j = 1 \mid \alpha) = \delta_{j0}
+            + \sum_{k : q_{jk} > 0} \delta_{jk}\,\alpha_k
+
+    with the levels :math:`\alpha_k \in \{0, \dots, M_k - 1\}` of the required attributes
+    (von Davier, 2008). The 2PL-type GDM with equally spaced levels; on binary attributes it is
+    the :class:`LLM`. Unlike the G-DINA family, the level a Q-matrix entry asks for does not
+    matter: an entry above 0 includes the attribute.
+    """
+
+    structure: ClassVar[Structure] = "additive"
+    link: ClassVar[Link] = "logit"
+    uses_levels: ClassVar[bool] = True
+
+
+@dataclass(frozen=True)
 class RRUM(ItemModel):
     """Reduced RUM: main effects on the log scale (Hartz, 2002)."""
 
     structure: ClassVar[Structure] = "additive"
     link: ClassVar[Link] = "log"
+
+
+@dataclass(frozen=True)
+class OptionGroups(ItemModel):
+    """Steps of a multiple-choice item (internal; built by :meth:`Model.mc_dina`).
+
+    The success probability is a free parameter for every group of reduced attribute
+    patterns; the groups come from the q-vectors of the options (de la Torre, 2009).
+
+    Parameters
+    ----------
+    assignment : tuple of int
+        Group of every reduced pattern, in binary counting order over the required attributes.
+    labels : tuple of str
+        Group names (the options coded for the group, e.g. ``"2,3"``).
+    option_sets : tuple of tuple of int
+        Positions (``0, ..., H - 1``) of the options coded for every group.
+    n_options : int
+        Number of options of the item.
+    """
+
+    structure: ClassVar[Structure] = "grouped"
+    link: ClassVar[Link] = "identity"
+    assignment: tuple[int, ...] = ()
+    labels: tuple[str, ...] = ()
+    option_sets: tuple[tuple[int, ...], ...] = ()
+    n_options: int = 0

@@ -23,7 +23,7 @@ The workflow is the same as in [flexpyirt](https://github.com/takuizum/flexpyirt
 ## PRs and review
 
 - Every change goes through a PR. `main` and `develop` are protected by rulesets; CI
-  (`test (3.11/3.12/3.13)`) and `pr-rules` must pass before merging.
+  (`test (3.12/3.13)`) and `pr-rules` must pass before merging.
 - The repository owner reviews and merges PRs (no auto-merge).
 - Numerical changes must pass the agreement tests against a reference implementation (R GDINA,
   CDM, variationalDCM).
@@ -47,6 +47,10 @@ releasing means tagging. Untagged development commits get a development version 
       token).
 3. **The first release** (no `v*` tag yet) is **v0.0.1** whatever the title says.
 4. A manual run (`workflow_dispatch`) is a dry run: it computes the next version and builds.
+5. **PyPI setup (once)**: before the first release the owner registers a pending publisher in
+   PyPI's [publishing settings](https://pypi.org/manage/account/publishing/) (PyPI project
+   `flexpydcm`, owner `takuizum`, repository `flexpydcm`, workflow `release.yml`, environment
+   `pypi`). The first upload creates the project; from then on only this publisher can publish.
 
 The merge commit on `main` is not merged back into `develop` (`develop` is protected and the bot
 cannot push to it). Development version numbers on `develop` may therefore not refer to the latest

@@ -1,78 +1,610 @@
 # flexpydcm
 
-Python + JAX による診断分類モデル（DCM / CDM）のライブラリ。
+English | [日本語](https://github.com/takuizum/flexpydcm/blob/main/README.ja.md)
+
+[![PyPI](https://img.shields.io/pypi/v/flexpydcm)](https://pypi.org/project/flexpydcm/)
+[![Python](https://img.shields.io/pypi/pyversions/flexpydcm)](https://pypi.org/project/flexpydcm/)
+[![CI](https://github.com/takuizum/flexpydcm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/takuizum/flexpydcm/actions/workflows/ci.yml)
+[![License](https://img.shields.io/pypi/l/flexpydcm)](https://github.com/takuizum/flexpydcm/blob/main/LICENSE)
+
+Diagnostic classification models (DCMs, also called cognitive diagnosis models, CDMs) in Python,
+built on JAX. Item models of the G-DINA family are estimated by marginal maximum likelihood (EM)
+or variational Bayes, with attribute mastery scoring, model fit, model comparison, Q-matrix
+validation and DIF tests.
+
+- **Checked numerically against R**: every feature is compared with the R packages GDINA, CDM
+  and variationalDCM (see
+  [comparison with R](https://github.com/takuizum/flexpydcm#comparison-with-r)).
+- **Standard errors from automatic differentiation**: information matrices and scores are exact
+  JAX derivatives. Estimation is compiled with JAX and also runs on GPUs.
+- **DataFrames in and out**: responses and Q-matrices are pandas DataFrames, and so are the
+  estimates.
+
+> Under development (0.x). The public API may change before 1.0.0.
+
+## Installation
+
+Python 3.11 or later.
+
+```bash
+pip install flexpydcm  # or: uv add flexpydcm
+```
+
+To use a GPU, install the CUDA build of `jax` first (see the
+[JAX installation guide](https://docs.jax.dev/en/latest/installation.html)).
+
+## Basic usage
+
+The data are a DataFrame with one row per person and one column per item (0/1, missing as NaN)
+and a Q-matrix with items as rows and attributes as columns (0/1). The example uses the bundled
+ECPE data (see below), so it runs as is.
 
 ```python
 import jax
 
-jax.config.update("jax_enable_x64", True)  # 倍精度が必須（ライブラリ側では変更しない）
+jax.config.update("jax_enable_x64", True)  # double precision is required
 
+from flexpydcm import GDINA, Model, fit
+from flexpydcm.datasets import load_ecpe
+
+ecpe = load_ecpe()
+df, q_matrix = ecpe.responses, ecpe.q_matrix  # 2922 persons x 28 items; 28 items x 3 attributes
+
+spec = Model.uniform(GDINA(), q_matrix=q_matrix)  # the G-DINA model for every item
+res = fit(spec, df)  # marginal maximum likelihood (EM)
+res
+```
+
+```text
+Diagnostic classification model, EM (GDINA)
+  persons: 2922  items: 28  attributes: 3
+  latent distribution: Saturated  permitted patterns: 8 of 8
+  iterations: 1181  converged: True
+  log-likelihood: -42738.5607  parameters: 81
+  AIC: 85639.12  BIC: 86123.50
+  attribute prevalence: morphosyntactic=0.380, cohesive=0.560, lexical=0.670
+```
+
+`jax_enable_x64` is a global setting, so the library leaves it to you. Enable it once before
+`fit()`; otherwise `fit()` raises `PrecisionError`.
+
+**Item parameters** (with standard errors) and the success probability of each attribute
+pattern:
+
+```python
+res.parameters.head(4).round(3)  # item, param, estimate, se
+res.item_probabilities.query("item == 'E1'").round(3)  # item, pattern, probability
+```
+
+```text
+  item                     param  estimate     se
+0   E1                 intercept     0.698  0.017
+1   E1           morphosyntactic    -0.346  0.332
+2   E1                  cohesive     0.104  0.037
+3   E1  morphosyntactic:cohesive     0.484  0.337
+
+  item pattern  probability
+0   E1      00        0.698
+1   E1      01        0.803
+2   E1      10        0.352
+3   E1      11        0.941
+```
+
+**Attribute mastery** is estimated with `res.score()`. `"EAP"` (the default) gives the mastery
+probability of each attribute; `"MAP"` and `"MLE"` give a 0/1 attribute pattern:
+
+```python
+res.score(df).head(3).round(3)  # posterior mastery probability of each attribute
+res.score(df, method="MAP").value_counts()  # number of persons per estimated pattern
+```
+
+```text
+   morphosyntactic  cohesive  lexical
+0            0.997     0.985    1.000
+1            0.995     0.967    1.000
+2            0.984     0.995    1.000
+
+morphosyntactic  cohesive  lexical
+1                1         1          1118
+0                0         0           968
+                 1         1           575
+                 0         1           221
+1                1         0            24
+                 0         1            16
+```
+
+The other item models work the same way: replace `GDINA()` with `DINA()`, `DINO()`, `ACDM()`,
+`LLM()` or `RRUM()`. To use different models for different items, use
+`Model.from_items({"E1": DINA(), "E2": GDINA(), ...}, q_matrix=...)`.
+
+## Examples
+
+Bundled data sets (identical to the copies in R CDM and GDINA; the files come from the
+MIT-licensed R package [edmdata](https://github.com/tmsalab/edmdata)):
+
+| Function | Data | Size |
+|---|---|---|
+| `load_ecpe()` | Grammar section of the Examination for the Certificate of Proficiency in English (Templin & Hoffman, 2013). Attributes: morphosyntactic, cohesive and lexical rules | 2922 persons x 28 items, 3 attributes |
+| `load_fraction_subtraction()` | Tatsuoka's fraction subtraction data, with the Q-matrix of de la Torre & Douglas (2004) | 536 persons x 20 items, 8 attributes |
+
+### ECPE: model comparison and fit
+
+Compare the G-DINA fit `res` above with the more restrictive DINA model:
+
+```python
+from flexpydcm import DINA, lr_test
+
+dina = fit(Model.uniform(DINA(), q_matrix=q_matrix), df)
+lr_test(dina, res).round(3)  # likelihood ratio test of nested models
+```
+
+```text
+               loglik  n_params        aic        bic       x2    df    p
+restricted -42841.496        63  85808.993  86185.734      NaN   NaN  NaN
+full       -42738.561        81  85639.121  86123.503  205.871  18.0  0.0
+```
+
+AIC, BIC and the likelihood ratio test all prefer G-DINA. Its limited-information fit and
+classification accuracy:
+
+```python
+res.m2(df).round(3)  # M2, RMSEA2 with its 90% interval, SRMSR
+res.classification_accuracy(df)  # classification accuracy and consistency
+```
+
+```text
+        m2   df    p  rmsea  rmsea_5  rmsea_95  srmsr
+0  508.943  325  0.0  0.014    0.012     0.016  0.032
+
+Classification accuracy and consistency
+      attribute  accuracy  consistency
+      (pattern)  0.755436     0.666876
+morphosyntactic  0.898479     0.832105
+       cohesive  0.856661     0.810734
+        lexical  0.916607     0.854394
+```
+
+M2 is significant, but RMSEA2 = 0.014 and SRMSR = 0.032 indicate good approximate fit. The
+attribute-level classification accuracy is 0.86 to 0.92.
+
+Wald tests of whether G-DINA can be replaced by a reduced model (DINA, DINO, ACDM, LLM or RRUM)
+item by item (with the outer-product-of-scores standard errors, the default of R GDINA):
+
+```python
+full = fit(spec, df, se="opg")
+tests = full.item_model_tests()  # item, model, x2, df, p, adj_p
+tests.head(5).round(3)
+```
+
+```text
+  item model      x2  df      p  adj_p
+0   E1  DINA   9.463   2  0.009  0.238
+1   E1  DINO  19.051   2  0.000  0.002
+2   E1  ACDM   2.047   1  0.152  1.000
+3   E1   LLM   3.335   1  0.068  1.000
+4   E1  RRUM   0.790   1  0.374  1.000
+```
+
+Items that measure a single attribute are not listed, because G-DINA and the reduced models
+coincide for them. Q-matrix validation (PVAF; de la Torre & Chiu, 2016) suggests two additions
+to the expert Q-matrix:
+
+```python
+check = res.validate_q_matrix(df)
+check.changed  # entries that differ in the suggested Q-matrix
+```
+
+```text
+  item        attribute  original  suggested
+0   E9  morphosyntactic         0          1
+1  E13          lexical         0          1
+```
+
+### Fraction subtraction: DINA and a higher-order model
+
+The DINA model with 8 attributes (256 classes). A DINA item has two success probabilities, for
+persons who lack some required attribute and for persons who master all of them, which give
+the guessing and slip parameters:
+
+```python
 import pandas as pd
-from flexpydcm import DINA, EM, GDINA, VB, BetaPrior, Model, fit
+from flexpydcm import HigherOrder
+from flexpydcm.datasets import load_fraction_subtraction
 
-q_matrix = pd.read_csv("q_matrix.csv", index_col=0)  # 行 = 項目, 列 = 属性, 0/1
-df = pd.read_csv("responses.csv")  # 列 = 項目, 0/1, 欠測は NaN
+frac = load_fraction_subtraction()
+spec = Model.uniform(DINA(), q_matrix=frac.q_matrix)
+res = fit(spec, frac.responses)
 
-spec = Model.uniform(GDINA(), q_matrix=q_matrix)
-res = fit(spec, df)  # 周辺最尤法 (EM)
-
-res  # 要約
-res.parameters  # DataFrame: item, param, estimate, se
-res.item_probabilities  # DataFrame: item, pattern, probability
-res.classes  # DataFrame: pattern, proportion
-res.attributes  # DataFrame: attribute, prevalence
-res.loglik, res.aic, res.bic
-res.score(df, method="EAP")  # 属性ごとの習得確率。"MAP" / "MLE" は 0/1 の属性パターン
+probs = res.item_probabilities.groupby("item", sort=False)["probability"]
+pd.DataFrame({"guessing": probs.first(), "slip": 1 - probs.last()}).head(4).round(3)
 ```
 
-項目ごとにモデルを変える場合:
-
-```python
-spec = Model.from_items({"q1": DINA(), "q2": GDINA(), ...}, q_matrix=q_matrix)
-res = fit(spec, df, method=EM(tol=1e-6, max_iter=5000), se="hessian")
+```text
+      guessing   slip
+item
+F1       0.030  0.089
+F2       0.016  0.041
+F3       0.000  0.134
+F4       0.224  0.110
 ```
 
-変分ベイズ（決定論的な座標上昇法）:
+Instead of the saturated model, which estimates the proportions of all 256 classes (255
+parameters), use the higher-order model (de la Torre & Douglas, 2004), in which the attributes
+depend on one continuous ability:
 
 ```python
+ho = fit(spec.with_latent(HigherOrder(slopes="equal")), frac.responses)
+ho.latent  # intercept of each attribute and the common slope
+pd.DataFrame(
+    {
+        "loglik": [res.loglik, ho.loglik],
+        "n_params": [res.n_params, ho.n_params],
+        "BIC": [res.bic, ho.bic],
+    },
+    index=["Saturated", "HigherOrder"],
+).round(1)
+```
+
+```text
+             loglik  n_params      BIC
+Saturated   -4402.3       295  10658.4
+HigherOrder -4431.6        49   9171.0
+```
+
+BIC prefers the higher-order model, which has 246 fewer parameters.
+
+## Comparison with R
+
+Both bundled data sets were fitted with flexpydcm and with R GDINA 2.13.2 and CDM 8.3.14
+(saturated attribute distribution, convergence criterion 1e-10), and the largest differences
+were recorded (`benchmarks/compare_datasets.py`; the R results are saved in
+`tests/reference/datasets.json`, which `tests/test_datasets.py` checks against without R).
+
+| Data / model | Log-likelihood | Parameters | Log-likelihood difference (GDINA) | Item success probabilities | Class proportions | Person mastery probabilities |
+|---|---:|---:|---:|---:|---:|---:|
+| ECPE / DINA | -42841.4909 | 63 | 1.5e-11 | 8.9e-12 | 8.3e-11 | 5.6e-10 |
+| ECPE / DINO | -42920.3727 | 63 | 5.3e-10 | 7.4e-12 | 1.2e-10 | 8.3e-10 |
+| ECPE / ACDM | -42745.4880 | 72 | 1.5e-11 | 5.7e-09 | 3.9e-09 | 4.2e-08 |
+| ECPE / LLM | -42744.7574 | 72 | 2.9e-11 | 1.0e-08 | 5.0e-09 | 4.7e-08 |
+| ECPE / RRUM | -42745.6425 | 72 | 7.3e-12 | 6.8e-09 | 5.7e-09 | 7.5e-08 |
+| ECPE / G-DINA | -42738.5605 | 81 | 7.3e-12 | 3.0e-11 | 1.9e-12 | 7.8e-11 |
+| Fraction subtraction / DINA | -4402.2997 | 295 | 2.7e-12 | 4.5e-11 | 1.6e-12 | 2.5e-10 |
+
+The last three columns are the largest absolute differences from GDINA (over items x attribute
+patterns, classes, and persons x attributes). The numbers of parameters match GDINA and CDM.
+CDM's log-likelihood agrees within 3e-7 for DINA and DINO on ECPE and differs by up to 0.022 for
+the other models (CDM is lower for ACDM, LLM and RRUM, and higher for G-DINA and the fraction
+DINA; the cause has not been investigated).
+
+The other features checked against R (standard errors, fit, tests, multiple groups, DIF,
+Q-matrix validation, variational Bayes) are listed under [Validation](#validation).
+
+## More usage
+
+Here `spec`, `df` and `res` stand for your model, data and fit.
+
+```python
+res.vcov  # covariance matrix of the free parameters, in the order of res.free_parameters
+res.item_fit(df)  # per item: proportion-correct residual, largest |z| with other items
+res.item_pair_fit(df)  # residual correlations and log odds ratios of item pairs
+fit(spec, df, se="opg")  # standard errors: "hessian" (default) / "opg" / "sandwich"
+full.item_model_tests(df, test="lr")  # likelihood ratio tests, refitting each item
+res.validate_q_matrix(df, method="stepwise_wald")  # Q-matrix validation by stepwise Wald
+res.person_fit(df)  # per person: lz, and LR tests of spuriously high / low responding
+```
+
+Variational Bayes (deterministic coordinate ascent):
+
+```python
+from flexpydcm import VB, BetaPrior
+
 res = fit(spec, df, method=VB(item_prior=BetaPrior(1, 1)))
-res.elbo  # 対数周辺尤度の下限（モデル比較に使える）
+res.elbo  # lower bound of the log marginal likelihood (for model comparison)
 res.parameters  # DataFrame: item, param, mean, sd
 res.item_probabilities  # DataFrame: item, pattern, probability, sd
 ```
 
-構造モデル（属性パターンの分布）と属性階層:
+Estimating the Q-matrix of the DINA model from the responses alone (Oka & Okada, 2023). The
+mini-batches and the initial Q-matrices are random, so a seed is required; the same seed gives
+the same result. The order of the attributes is arbitrary:
+
+```python
+from flexpydcm import StochasticVB, align_q_matrix, estimate_q_matrix
+
+est = estimate_q_matrix(df, n_attributes=3, method=StochasticVB(seed=0))
+est.q_matrix  # DataFrame: items x attributes
+est.mean_q  # average over the iterations, before rounding
+aligned, order = align_q_matrix(est.q_matrix, q_matrix)  # attributes in the order of a reference
+```
+
+Structural models (the distribution of attribute patterns) and attribute hierarchies:
 
 ```python
 from flexpydcm import HigherOrder, Independent, LogLinear
 
-spec = Model.uniform(GDINA(), q_matrix=q_matrix)
-res = fit(spec.with_latent(HigherOrder(slopes="equal")), df)  # 高次モデル
-res.latent  # DataFrame: param, estimate, se（切片・傾き）
-fit(spec.with_latent(Independent()), df)  # 属性が独立
-fit(spec.with_latent(LogLinear(max_order=2)), df)  # 対数線形（2次の交互作用まで）
+res = fit(spec.with_latent(HigherOrder(slopes="equal")), df)  # higher-order model
+res.latent  # DataFrame: param, estimate, se (intercepts and slopes)
+fit(spec.with_latent(Independent()), df)  # independent attributes
+fit(spec.with_latent(LogLinear(max_order=2)), df)  # log-linear, up to two-way interactions
 
-# 属性階層: A1 を習得していないと A2 は習得できない、…
+# attribute hierarchy: A2 cannot be mastered without A1, ...
 fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
 ```
 
-## 現在の機能
+Fixed and equal item parameters (names as in `res.parameters`, on the scale of the item's
+link):
 
-- 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`
-- 推定法
-  - `EM`: 周辺最尤法。標準誤差は自動微分で求めた観測情報行列から計算
-  - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO` に対応
-- 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed）。
-  `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可
-  - `VB` は `Saturated`（属性階層つきも可）のみ
-- 欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成
+```python
+fit(spec.fix(item="q3", intercept=0.1), df)  # fix the intercept of q3 at 0.1
+fit(spec.fix(item="q3", **{"A1:A2": 0.0}), df)  # drop an interaction
+fit(spec.equal_across_items(items=None, params=["intercept"]), df)  # one guessing for all
+```
 
-## 検証
+Monotone items: the success probability never decreases when an attribute is added (for DINA,
+guessing below one minus slip):
 
-- `benchmarks/compare_r.py`: R の CDM（および GDINA）と EM の対数尤度を比較
-- `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
-  `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
+```python
+fit(Model.uniform(GDINA(monotone=True), q_matrix=q_matrix), df)
+```
 
-## 開発
+Polytomous responses `0, 1, ..., H` with the sequential model (Ma & de la Torre, 2016): one
+Q-matrix row per step, indexed by (item, step):
 
-開発フロー（ブランチ運用・CI・リリース）は [CONTRIBUTING.ja.md](https://github.com/takuizum/flexpydcm/blob/main/CONTRIBUTING.ja.md) を参照。
+```python
+import pandas as pd
+
+q_seq = pd.DataFrame(
+    [[1, 0], [0, 1], [1, 1]],
+    index=pd.MultiIndex.from_tuples([("q1", 1), ("q1", 2), ("q2", 1)], names=["item", "step"]),
+    columns=["A1", "A2"],
+)
+res = fit(Model.sequential(GDINA(), q_matrix=q_seq), df_poly)  # q1 in {0, 1, 2}, q2 in {0, 1}
+res.parameters  # item, step, param, estimate, se
+res.category_probs  # P(X_j = h | class), index (item, category)
+```
+
+Multiple-choice responses with the MC-DINA model (de la Torre, 2009): one Q-matrix row per
+option, indexed by (item, option); uncoded distractors have a row of zeros, and the key's
+q-vector contains those of the other options:
+
+```python
+q_mc = pd.DataFrame(
+    [[0, 0], [1, 0], [1, 1], [0, 0], [0, 1]],
+    index=pd.MultiIndex.from_tuples(
+        [("q1", 1), ("q1", 2), ("q1", 3), ("q2", 1), ("q2", 2)], names=["item", "option"]
+    ),
+    columns=["A1", "A2"],
+)
+res = fit(Model.mc_dina(q_matrix=q_mc), df_mc)  # responses are the option codes
+res.parameters  # item, group (options coded for the group), option, estimate, se
+res.category_probs  # P(X_j = option | class)
+```
+
+Longitudinal data with the hidden Markov DCM: the attribute patterns follow a first-order
+Markov chain over the time points (with two time points, the transition DCM). The data have
+one column per item and time point, `f"{item}_{time}"`:
+
+```python
+long = spec.longitudinal(times=["pre", "post"])  # invariant=False: item parameters per time
+res = fit(long, df_long)  # columns q1_pre, ..., q1_post, ...
+res.transitions  # from_time, to_time, from, to, probability
+res.attribute_transitions  # P(attribute at t + 1 | attribute at t)
+res.attributes  # time, attribute, prevalence
+res.score(df_long)  # mastery per person; columns (time, attribute)
+```
+
+Polytomous attributes (levels `0, ..., M_k - 1`): a Q-matrix entry is the level the item
+requires. The G-DINA family uses the indicators "level >= required level" (pG-DINA; Chen & de
+la Torre, 2013); `GDM` (von Davier, 2008) uses the levels themselves on the logit scale:
+
+```python
+import numpy as np
+from flexpydcm import GDM
+
+q_levels = np.array([[1, 0], [2, 0], [0, 1], [2, 1], [1, 2]])
+res = fit(Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3), df)
+res.attributes  # attribute, level, proportion
+res.score(df)  # P(level) per person; columns (attribute, level)
+res.score(df, method="MAP")  # levels
+fit(Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3), df)
+```
+
+Multiple groups (an attribute distribution per group; item parameters are shared across groups
+by default):
+
+```python
+from flexpydcm import Saturated
+
+grouped = spec.with_groups(grade4=Saturated(), grade5=Saturated())
+res = fit(grouped, df, group=df_group)  # df_group: group label of each person
+res.classes  # DataFrame: group, pattern, proportion
+fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=df_group)  # q3, q7 per group
+res.score(df, group=df_group)
+res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, adj_p
+```
+
+## Features
+
+- Item models: `GDINA` (identity / logit / log link), `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`,
+  `GDM`
+- Polytomous attributes (`attribute_levels`): pG-DINA for the G-DINA family (the indicators of
+  the required levels), and `GDM`, the 2PL-type general diagnostic model with equally spaced
+  levels. EM with the saturated attribute distribution only; not yet with VB, other latent
+  distributions, attribute hierarchies, multiple groups, fixed or equal parameters, monotone
+  items, polytomous or longitudinal responses, or the diagnostics (`item_fit`, `m2`,
+  `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`, `validate_q_matrix`)
+- Fixed item parameters (`Model.fix`) and parameters equal across items
+  (`Model.equal_across_items`), EM only; the items connected by such constraints are estimated
+  jointly. Not yet with VB, with items freed across groups, or for `item_model_tests`, `dif`
+  and `validate_q_matrix`
+- Polytomous responses with the sequential model (`Model.sequential`): every step is a
+  binary item model (G-DINA, DINA, ACDM, ...) answered by those who passed the previous step.
+  EM only; not yet with fixed or equal parameters, items freed across groups, or the
+  binary-response diagnostics (`item_fit`, `m2`, `person_fit`, `item_model_tests`, `dif`,
+  `validate_q_matrix`)
+- Multiple-choice responses with the MC-DINA model (`Model.mc_dina`): every group of
+  attribute patterns (by the options whose q-vectors they match) has its own option
+  probabilities. Estimated through the sequential form of the option probabilities, EM only;
+  standard errors of the option probabilities by the delta method. Not yet with VB,
+  `simulate`, fixed or equal parameters, items freed across groups, or the binary-response
+  diagnostics
+- Longitudinal data with the hidden Markov DCM (`Model.longitudinal`): initial class
+  proportions and a transition matrix per pair of consecutive time points, estimated by EM
+  with the forward-backward algorithm; item parameters invariant across time or per time
+  point; persons may miss time points. Standard errors of the item parameters. Not yet with
+  VB, `simulate`, multiple groups, attribute hierarchies, fixed or equal parameters, or the
+  cross-sectional diagnostics
+- Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the
+  isotonic regression of the success proportions on the order of the attribute patterns, the
+  exact maximum under the order. G-DINA items with at most 4 required attributes. The
+  standard errors ignore the order restrictions (as for unconstrained items). The constrained
+  likelihood can have several local maxima
+- Estimation
+  - `EM`: marginal maximum likelihood. The covariance matrix (`res.vcov`) is the observed
+    information from automatic differentiation (`se="hessian"`), the outer product of scores
+    (`"opg"`) or the sandwich estimator (`"sandwich"`)
+  - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
+    and `DINO`
+- Structural models: `Saturated` (default), `Independent`, `LogLinear`, `HigherOrder` (slopes
+  free / equal / fixed). Attribute hierarchies (restricting the permitted patterns) via
+  `Model.with_hierarchy` combine with any of them
+  - `VB` supports `Saturated` only (with or without a hierarchy)
+- Multiple groups: a latent distribution per group with `Model.with_groups`, and group-specific
+  item parameters with `free_across_groups` (George & Robitzsch, 2014). EM only. Fit,
+  classification accuracy and `item_model_tests` are for a single group only
+- Q-matrix validation: PVAF (de la Torre & Chiu, 2016) and stepwise Wald (Ma & de la Torre,
+  2020) with `validate_q_matrix()`. Single group only
+- Q-matrix estimation for the DINA model with `estimate_q_matrix()`: variational Bayes on
+  mini-batches with a search over the q-vectors (`StochasticVB`; Oka & Okada, 2023). Random,
+  reproducible for a seed. Not compared with a reference implementation (see
+  [Validation](#validation))
+- DIF: Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with
+  `FitResult.dif()`. All other items serve as anchors
+- Person fit: `person_fit()` with likelihood ratio tests of spuriously high and low
+  responding (appropriateness; Liu, Douglas & Henson, 2009) and the `lz` statistic (Drasgow,
+  Levine & Williams, 1985; Cui & Li, 2015). `lz` has no reference in R GDINA or CDM and is
+  checked only against its formula
+- Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, data generation with `simulate`
+- Model fit: M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen et
+  al., 2016); item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)
+- Classification accuracy and consistency: `classification_accuracy()` (Cui, Gierl & Chang,
+  2012; Wang et al., 2015), for both EM and VB
+- Model comparison: Wald and likelihood ratio tests of reduced models per item with
+  `item_model_tests()` (de la Torre & Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et
+  al., 2017), and likelihood ratio tests of nested models with `lr_test()`
+
+## Validation
+
+- `benchmarks/compare_r.py`: EM log-likelihoods against R CDM (and GDINA)
+- `benchmarks/compare_m2.py`: M2, RMSEA2 and SRMSR against R GDINA `modelfit()`. For DINA, DINO,
+  LLM and RRUM (including missing data) the values evaluated at GDINA's estimates agree
+  (`tests/test_m2.py`). When the marginal probabilities do not locally identify the model (ACDM
+  with the saturated distribution, G-DINA items requiring all three attributes, ...), flexpydcm
+  counts the degrees of freedom from the rank of the Jacobian while GDINA counts parameters, so
+  M2 differs. With structural models GDINA uses the mean of the posterior probabilities for the
+  marginal probabilities, so the values differ as well
+- `benchmarks/compare_item_fit.py`: item fit against R GDINA `itemfit()`. GDINA approximates the
+  expected values by simulating responses and flexpydcm computes them exactly, so the expected
+  values and z agree within simulation error, while the observed values and the multiple
+  comparison adjustment agree (`tests/test_item_fit.py`). With missing data flexpydcm uses the
+  number of respondents for the standard errors and GDINA the total number of persons
+- `benchmarks/compare_classification.py`: agrees with R CDM `cdm.est.class.accuracy()`
+  (`Pa_est`, `Pc_est`; MAP and MLE; patterns and attributes) and GDINA `CA()` (`tau`, `tau_k`,
+  `tau_l`), evaluated at each package's estimates and including missing data
+  (`tests/test_classification.py`)
+- `benchmarks/compare_se.py`: the covariance of the item parameters with `se="opg"` agrees with
+  R GDINA `vcov(fit, SE.type = 3)` (`tests/test_se.py`). Parameters on the probability boundary
+  are differentiated as interior points, as in GDINA
+- `benchmarks/compare_item_model_tests.py`: the Wald tests per item agree with R GDINA
+  `modelcomp(method = "Wald", Wald.args = list(SE.type = 3))` evaluated at GDINA's estimates,
+  and the likelihood ratio tests agree with the deviance differences of the reduced models
+  refitted in GDINA (`tests/test_item_model_tests.py`)
+- `benchmarks/compare_multigroup.py`: for two-group DINA and G-DINA, with all items shared, two
+  items group-specific and all items group-specific, the log-likelihood, number of parameters,
+  item probabilities and class proportions per group agree with R CDM
+  `gdina(group =, invariance =)` (and, for all items shared, GDINA `GDINA(group =)`)
+  (`tests/test_multigroup.py`)
+- `benchmarks/compare_dif.py`: the DIF Wald test agrees with R GDINA `dif(SE.type = 3)` (when the
+  covariance between groups is left out as in GDINA; flexpydcm includes it by default, which
+  gives larger values), and the likelihood ratio test agrees with the log-likelihood difference
+  from refitting in CDM with the item group-specific (`tests/test_dif.py`)
+- `benchmarks/compare_q_validation.py`: the PVAF table and the suggested Q-matrix agree with R
+  GDINA `Qval(method = "PVAF")`, and the p-values of the stepwise Wald tests (first step) and the
+  suggested Q-matrix agree with `Qval(method = "wald")` (`tests/test_q_validation.py`). Three
+  misspecified items return to their true q-vectors with both methods
+- `benchmarks/compare_datasets.py`: on the bundled ECPE and fraction subtraction data, the
+  log-likelihood, number of parameters, item probabilities, class proportions and person
+  mastery probabilities agree with R GDINA `GDINA()` (`tests/test_datasets.py`; see
+  [Comparison with R](#comparison-with-r))
+- `benchmarks/compare_constraints.py`: fixed parameters agree with R CDM `gdina(delta.fixed =)`
+  (a whole item fixed) and GDINA `GDINA(model = "UDF")` (interactions fixed at 0) in the
+  log-likelihood (3e-10), the number of parameters and the item and class probabilities
+  (`tests/test_constraints.py`). For parameters equal across items CDM's `delta.designmatrix`
+  counts the same parameters but stops far below the maximum likelihood, so those fits are
+  checked by the gradient of the marginal log-likelihood at the estimate and by a duplicated
+  item, whose equal parameters reproduce the unconstrained fit
+- `benchmarks/compare_sequential.py`: the sequential DINA, G-DINA and A-CDM (and G-DINA with
+  5% missing responses) on GDINA's `sim21seqDINA` data against R GDINA `GDINA(sequential =
+  TRUE)`: the log-likelihood agrees to 6e-11, the category probabilities to 3e-8, the class
+  proportions to 7e-9, the mastery probabilities to 1.4e-7 and the OPG standard errors to a
+  relative 5e-10 (`tests/test_sequential.py`)
+- `benchmarks/compare_mcdina.py`: MC-DINA against R CDM `mcdina` (saturated attribute
+  distribution) on CDM's `data.cdm01`, the same data with 5% missing responses, and simulated
+  data with options sharing a q-vector: the log-likelihood agrees to 8e-8, the option
+  probabilities to 4e-10, the class proportions to 2e-10 and the mastery probabilities to
+  6e-9. With items that have no uncoded option, CDM's EM stops at a maximum 2300 below
+  flexpydcm's; both form the same groups, and flexpydcm's likelihood at CDM's estimates is
+  CDM's to 5e-11 (`tests/test_mcdina.py`). The delta-method standard errors are checked by
+  two-option items, which reproduce the DINA fit and its standard errors
+- `benchmarks/compare_longitudinal.py`: two time points against R CDM `gdina` called as R
+  TDCM `tdcm()` does (the transition DCM), with tighter convergence. Without measurement
+  invariance (simulated data) the log-likelihood agrees to 3e-6, the item probabilities to
+  1.2e-5, the joint class proportions to 9e-7 and the mastery probabilities to 4e-5 (CDM
+  stops a little early). On TDCM's `data.tdcm01` CDM stops at a local maximum 0.88 below
+  flexpydcm's (the same likelihood; CDM's estimates are an EM fixed point). With invariance
+  CDM's `delta.designmatrix` fit stops below the maximum and reports a log-likelihood that
+  does not match its estimates; there flexpydcm's maximum is higher and its gradient vanishes.
+  Three time points are checked by the likelihood of all paths of patterns and by the
+  gradient at the estimate; two time points without invariance reproduce the G-DINA model
+  over 2K attributes, standard errors included (`tests/test_longitudinal.py`)
+- `benchmarks/compare_polytomous.py`: polytomous attributes on simulated data. pG-DINA (the
+  G-DINA and DINA models; 2 attributes with 3 levels, and 3 attributes with 3, 2 and 4 levels
+  and 5% missing responses) against R GDINA `GDINA`: the log-likelihood agrees to 5e-11, the
+  item probabilities to 7e-9, the class proportions to 2e-9 and the posterior level
+  probabilities to 2e-8. The GDM (2 and 3 attributes with 3 levels, data from the GDM)
+  against R CDM `gdm(irtmodel = "2PL", skillspace = "full")`: the likelihood has several
+  local maxima, and CDM's EM (without starting values) stops 5.6 and 0.4 below flexpydcm's
+  maximum, where the gradient is below 1e-6; flexpydcm's likelihood at CDM's estimates is
+  CDM's to 3e-11, and CDM with the slopes fixed at flexpydcm's estimates reaches its
+  log-likelihood, intercepts and class proportions to 3e-7 (`tests/test_polytomous.py`). GDM
+  on binary attributes reproduces the LLM
+- `benchmarks/compare_monotone.py`: monotone items against R GDINA `mono.constraint = TRUE`
+  (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free;
+  DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and
+  class probabilities to 3e-7 (`tests/test_monotone.py`). With the reversed items GDINA's
+  optimizer leaves masters 5e-7 below non-masters and stops at its iteration limit, 5e-4 above
+  flexpydcm's log-likelihood, which keeps the order exactly. The constrained likelihood can
+  have several local maxima; on noisy data the two programs, starting from different values,
+  can stop at different ones
+- `benchmarks/compare_person_fit.py`: the appropriateness tests against R CDM
+  `personfit.appropriateness()` given flexpydcm's estimates (ECPE with G-DINA, also with
+  missing responses, and fraction subtraction with DINA). The person log-likelihood agrees to
+  5e-12, and where both reach the same maximum rho to 2e-6 and the statistic to 1e-4 (CDM uses
+  finite differences). For 1.5% to 6.5% of persons CDM stops at a lower stationary point
+  of the person likelihood, which can have several local maxima; flexpydcm searches a grid
+  first and is never below CDM (`tests/test_person_fit.py`)
+- Q-matrix estimation (`StochasticVB`): no numerical comparison. The authors' code is in Julia
+  and the method is random, so `tests/test_q_estimation.py` checks instead that the evidence
+  lower bound of a full batch equals that of `fit(..., method=VB())`, that the same seed gives
+  the same result, that the true Q-matrix is kept when the search starts from it, and that the
+  Q-matrix is recovered in simulated data under a small-scale condition of Oka & Okada (2023)
+  (DINA, 3 attributes, 20 items, 1000 persons, guessing = slip = 0.2; at least 93% of the
+  entries after aligning the attributes, as in the paper)
+- `benchmarks/compare_variationaldcm.py`: variational Bayes against R variationalDCM. The
+  reference values saved with `--write-reference` are used by `tests/test_variationaldcm.py`
+  (the tests do not need R)
+
+## Development
+
+See [CONTRIBUTING.md](https://github.com/takuizum/flexpydcm/blob/main/CONTRIBUTING.md) for the
+development workflow (branches, CI, releases).

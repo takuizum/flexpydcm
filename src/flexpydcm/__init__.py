@@ -4,14 +4,28 @@ from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version
 
-from flexpydcm import errors
+from flexpydcm import datasets, errors
+from flexpydcm._longitudinal import LongitudinalFitResult
 from flexpydcm.fit import fit
-from flexpydcm.items import ACDM, DINA, DINO, GDINA, LLM, RRUM, ItemModel
+from flexpydcm.items import ACDM, DINA, DINO, GDINA, GDM, LLM, RRUM, ItemModel
 from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Saturated
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
 from flexpydcm.priors import BetaPrior, DirichletPrior
-from flexpydcm.result import FitResult, VBFitResult
+from flexpydcm.q_estimation import (
+    QMatrixEstimate,
+    StochasticVB,
+    StochasticVBEstimate,
+    align_q_matrix,
+    estimate_q_matrix,
+)
+from flexpydcm.result import (
+    ClassificationAccuracy,
+    FitResult,
+    QMatrixValidation,
+    VBFitResult,
+    lr_test,
+)
 from flexpydcm.simulate import SimulatedData, simulate
 
 try:
@@ -25,10 +39,12 @@ __all__ = [
     "DINO",
     "EM",
     "GDINA",
+    "GDM",
     "LLM",
     "RRUM",
     "VB",
     "BetaPrior",
+    "ClassificationAccuracy",
     "DirichletPrior",
     "FitResult",
     "HigherOrder",
@@ -36,12 +52,21 @@ __all__ = [
     "ItemModel",
     "LatentSpec",
     "LogLinear",
+    "LongitudinalFitResult",
     "Model",
+    "QMatrixEstimate",
+    "QMatrixValidation",
     "Saturated",
     "SimulatedData",
+    "StochasticVB",
+    "StochasticVBEstimate",
     "VBFitResult",
     "__version__",
+    "align_q_matrix",
+    "datasets",
     "errors",
+    "estimate_q_matrix",
     "fit",
+    "lr_test",
     "simulate",
 ]

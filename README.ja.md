@@ -1,0 +1,529 @@
+# flexpydcm
+
+[English](https://github.com/takuizum/flexpydcm/blob/main/README.md) | 日本語
+
+[![PyPI](https://img.shields.io/pypi/v/flexpydcm)](https://pypi.org/project/flexpydcm/)
+[![Python](https://img.shields.io/pypi/pyversions/flexpydcm)](https://pypi.org/project/flexpydcm/)
+[![CI](https://github.com/takuizum/flexpydcm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/takuizum/flexpydcm/actions/workflows/ci.yml)
+[![License](https://img.shields.io/pypi/l/flexpydcm)](https://github.com/takuizum/flexpydcm/blob/main/LICENSE)
+
+Python + JAX による診断分類モデル（DCM / 認知診断モデル, CDM）のライブラリ。G-DINA 族の項目モデルを
+周辺最尤法（EM）または変分ベイズで推定し、属性の習得状態の推定、適合度、モデル比較、Q 行列の検証、DIF まで
+扱う。
+
+- **R と数値照合済み**: 各機能は R の GDINA・CDM・variationalDCM と数値で照合している
+  （[R との数値比較](https://github.com/takuizum/flexpydcm/blob/main/README.ja.md#r-との数値比較)）。
+- **自動微分による標準誤差**: 情報行列・スコアは JAX の自動微分で厳密に求める。推定は JAX でコンパイルされ、
+  GPU でも動く。
+- **DataFrame で入出力**: 応答と Q 行列は pandas の DataFrame で渡し、推定値も DataFrame で返る。
+
+> 開発中（0.x）。1.0.0 までは公開 API が変わりうる。
+
+## インストール
+
+Python 3.11 以上。
+
+```bash
+pip install flexpydcm  # または: uv add flexpydcm
+```
+
+GPU で使う場合は、先に CUDA 版の `jax` を入れる（[JAX のインストールガイド](https://docs.jax.dev/en/latest/installation.html)）。
+
+## 基本的な使い方
+
+データは 1 行 1 受検者・1 列 1 項目の DataFrame（0/1、欠測は NaN）と、行 = 項目・列 = 属性の Q 行列
+（0/1）。以下は同梱の ECPE データ（後述）を使うので、そのまま動く。
+
+```python
+import jax
+
+jax.config.update("jax_enable_x64", True)  # 倍精度が必須（ライブラリ側では設定を変えない）
+
+from flexpydcm import GDINA, Model, fit
+from flexpydcm.datasets import load_ecpe
+
+ecpe = load_ecpe()
+df, q_matrix = ecpe.responses, ecpe.q_matrix  # 2922 人 × 28 項目、28 項目 × 3 属性
+
+spec = Model.uniform(GDINA(), q_matrix=q_matrix)  # 全項目に G-DINA モデル
+res = fit(spec, df)  # 周辺最尤法 (EM)
+res
+```
+
+```text
+Diagnostic classification model, EM (GDINA)
+  persons: 2922  items: 28  attributes: 3
+  latent distribution: Saturated  permitted patterns: 8 of 8
+  iterations: 1181  converged: True
+  log-likelihood: -42738.5607  parameters: 81
+  AIC: 85639.12  BIC: 86123.50
+  attribute prevalence: morphosyntactic=0.380, cohesive=0.560, lexical=0.670
+```
+
+`jax_enable_x64` はユーザーのグローバル設定なので、ライブラリは変更しない。`fit()` の前に一度有効にする
+（無効のままだと `fit()` が `PrecisionError` を出す）。
+
+**項目パラメタ**（標準誤差つき）と、属性パターンごとの正答確率:
+
+```python
+res.parameters.head(4).round(3)  # item, param, estimate, se
+res.item_probabilities.query("item == 'E1'").round(3)  # item, pattern, probability
+```
+
+```text
+  item                     param  estimate     se
+0   E1                 intercept     0.698  0.017
+1   E1           morphosyntactic    -0.346  0.332
+2   E1                  cohesive     0.104  0.037
+3   E1  morphosyntactic:cohesive     0.484  0.337
+
+  item pattern  probability
+0   E1      00        0.698
+1   E1      01        0.803
+2   E1      10        0.352
+3   E1      11        0.941
+```
+
+**属性の習得状態**は `res.score()` で推定する。`"EAP"`（既定）は属性ごとの習得確率、`"MAP"` / `"MLE"` は
+0/1 の属性パターン:
+
+```python
+res.score(df).head(3).round(3)  # 属性ごとの事後習得確率
+res.score(df, method="MAP").value_counts()  # 推定された属性パターンの人数
+```
+
+```text
+   morphosyntactic  cohesive  lexical
+0            0.997     0.985    1.000
+1            0.995     0.967    1.000
+2            0.984     0.995    1.000
+
+morphosyntactic  cohesive  lexical
+1                1         1          1118
+0                0         0           968
+                 1         1           575
+                 0         1           221
+1                1         0            24
+                 0         1            16
+```
+
+ほかの項目モデルも同じように使える: `GDINA()` を `DINA()`, `DINO()`, `ACDM()`, `LLM()`, `RRUM()` に
+置き換える。項目ごとに変える場合は `Model.from_items({"E1": DINA(), "E2": GDINA(), ...}, q_matrix=...)`。
+
+## 分析例
+
+同梱のデータセット（どちらも R の CDM・GDINA に収録されているものと同一。ファイルは MIT ライセンスの R パッケージ
+[edmdata](https://github.com/tmsalab/edmdata) から取った）:
+
+| 関数 | データ | 規模 |
+|---|---|---|
+| `load_ecpe()` | ECPE（英語能力検定）の文法セクション（Templin & Hoffman, 2013）。属性は形態統語規則・結束規則・語彙規則 | 2922 人 × 28 項目、3 属性 |
+| `load_fraction_subtraction()` | Tatsuoka の分数の引き算データ。Q 行列は de la Torre & Douglas (2004) | 536 人 × 20 項目、8 属性 |
+
+### ECPE: モデル比較と適合度
+
+上の G-DINA の推定 `res` を、より制約の強い DINA モデルと比べる:
+
+```python
+from flexpydcm import DINA, lr_test
+
+dina = fit(Model.uniform(DINA(), q_matrix=q_matrix), df)
+lr_test(dina, res).round(3)  # 入れ子のモデルの尤度比検定
+```
+
+```text
+               loglik  n_params        aic        bic       x2    df    p
+restricted -42841.496        63  85808.993  86185.734      NaN   NaN  NaN
+full       -42738.561        81  85639.121  86123.503  205.871  18.0  0.0
+```
+
+AIC・BIC・尤度比検定のいずれも G-DINA を選ぶ。G-DINA の限定情報適合度と分類の精度:
+
+```python
+res.m2(df).round(3)  # M2, RMSEA2 と 90% 区間, SRMSR
+res.classification_accuracy(df)  # 分類の精度と一貫性
+```
+
+```text
+        m2   df    p  rmsea  rmsea_5  rmsea_95  srmsr
+0  508.943  325  0.0  0.014    0.012     0.016  0.032
+
+Classification accuracy and consistency
+      attribute  accuracy  consistency
+      (pattern)  0.755436     0.666876
+morphosyntactic  0.898479     0.832105
+       cohesive  0.856661     0.810734
+        lexical  0.916607     0.854394
+```
+
+M2 は有意だが RMSEA2 = 0.014、SRMSR = 0.032 で、近似的な適合はよい。属性ごとの分類精度は 0.86〜0.92。
+
+項目ごとに、G-DINA を縮約モデル（DINA / DINO / ACDM / LLM / RRUM）に置き換えてよいかを Wald 検定で調べる
+（標準誤差は R GDINA の既定と同じスコアの外積）:
+
+```python
+full = fit(spec, df, se="opg")
+tests = full.item_model_tests()  # item, model, x2, df, p, adj_p
+tests.head(5).round(3)
+```
+
+```text
+  item model      x2  df      p  adj_p
+0   E1  DINA   9.463   2  0.009  0.238
+1   E1  DINO  19.051   2  0.000  0.002
+2   E1  ACDM   2.047   1  0.152  1.000
+3   E1   LLM   3.335   1  0.068  1.000
+4   E1  RRUM   0.790   1  0.374  1.000
+```
+
+1 属性だけを測る項目は G-DINA と縮約モデルが同じなので表に現れない。Q 行列の検証（PVAF; de la Torre &
+Chiu, 2016）は、専門家の Q 行列に 2 か所の追加を提案する:
+
+```python
+check = res.validate_q_matrix(df)
+check.changed  # 提案する Q 行列で変わった要素
+```
+
+```text
+  item        attribute  original  suggested
+0   E9  morphosyntactic         0          1
+1  E13          lexical         0          1
+```
+
+### 分数の引き算: DINA と高次モデル
+
+8 属性（256 クラス）の DINA モデル。DINA の項目確率は「必要な属性をすべて習得していない」と「すべて習得している」の
+2 つなので、そこから当て推量（guessing）とうっかりミス（slip）が得られる:
+
+```python
+import pandas as pd
+from flexpydcm import HigherOrder
+from flexpydcm.datasets import load_fraction_subtraction
+
+frac = load_fraction_subtraction()
+spec = Model.uniform(DINA(), q_matrix=frac.q_matrix)
+res = fit(spec, frac.responses)
+
+probs = res.item_probabilities.groupby("item", sort=False)["probability"]
+pd.DataFrame({"guessing": probs.first(), "slip": 1 - probs.last()}).head(4).round(3)
+```
+
+```text
+      guessing   slip
+item
+F1       0.030  0.089
+F2       0.016  0.041
+F3       0.000  0.134
+F4       0.224  0.110
+```
+
+256 クラスの割合を自由に推定する飽和モデル（255 パラメタ）の代わりに、属性が 1 つの連続的な能力に依存する
+高次モデル（de la Torre & Douglas, 2004）を使う:
+
+```python
+ho = fit(spec.with_latent(HigherOrder(slopes="equal")), frac.responses)
+ho.latent  # 属性ごとの切片と共通の傾き
+pd.DataFrame(
+    {
+        "loglik": [res.loglik, ho.loglik],
+        "n_params": [res.n_params, ho.n_params],
+        "BIC": [res.bic, ho.bic],
+    },
+    index=["Saturated", "HigherOrder"],
+).round(1)
+```
+
+```text
+             loglik  n_params      BIC
+Saturated   -4402.3       295  10658.4
+HigherOrder -4431.6        49   9171.0
+```
+
+BIC は 246 個少ないパラメタの高次モデルを選ぶ。
+
+## R との数値比較
+
+同梱の 2 つのデータを flexpydcm と R の GDINA 2.13.2・CDM 8.3.14 で推定し（飽和した属性分布、収束判定
+1e-10）、差の最大値を比べた（`benchmarks/compare_datasets.py`。R の結果は `tests/reference/datasets.json` に
+保存し、`tests/test_datasets.py` が R なしで照合する）。
+
+| データ / モデル | 対数尤度 | パラメタ数 | 対数尤度の差 (GDINA) | 項目の正答確率 | クラスの割合 | 受検者の習得確率 |
+|---|---:|---:|---:|---:|---:|---:|
+| ECPE / DINA | -42841.4909 | 63 | 1.5e-11 | 8.9e-12 | 8.3e-11 | 5.6e-10 |
+| ECPE / DINO | -42920.3727 | 63 | 5.3e-10 | 7.4e-12 | 1.2e-10 | 8.3e-10 |
+| ECPE / ACDM | -42745.4880 | 72 | 1.5e-11 | 5.7e-09 | 3.9e-09 | 4.2e-08 |
+| ECPE / LLM | -42744.7574 | 72 | 2.9e-11 | 1.0e-08 | 5.0e-09 | 4.7e-08 |
+| ECPE / RRUM | -42745.6425 | 72 | 7.3e-12 | 6.8e-09 | 5.7e-09 | 7.5e-08 |
+| ECPE / G-DINA | -42738.5605 | 81 | 7.3e-12 | 3.0e-11 | 1.9e-12 | 7.8e-11 |
+| 分数の引き算 / DINA | -4402.2997 | 295 | 2.7e-12 | 4.5e-11 | 1.6e-12 | 2.5e-10 |
+
+右 3 列は GDINA との差の絶対値の最大値（項目 × 属性パターン、クラス、受検者 × 属性）。パラメタ数は GDINA・CDM と
+一致する。CDM の対数尤度は ECPE の DINA・DINO で 3e-7 以内で一致し、ほかのモデルでは最大 0.022 ずれる（ACDM・
+LLM・RRUM では CDM の値が低く、G-DINA と分数の DINA では高い。原因は未調査）。
+
+照合しているほかの機能（標準誤差、適合度、検定、多母集団、DIF、Q 行列の検証、変分ベイズ）は下の「検証」を参照。
+
+## そのほかの使い方
+
+以下の `spec`, `df`, `res` は手元のモデル・データ・推定結果。
+
+```python
+res.vcov  # 自由パラメタの共分散行列。行と列は res.free_parameters の順
+res.item_fit(df)  # 項目ごと: 正答率の残差と、他項目との相関・対数オッズ比の最大 |z|
+res.item_pair_fit(df)  # 項目対ごとの相関・対数オッズ比の残差
+fit(spec, df, se="opg")  # 標準誤差: "hessian"（既定）/ "opg" / "sandwich"
+full.item_model_tests(df, test="lr")  # 項目ごとに推定し直す尤度比検定
+res.validate_q_matrix(df, method="stepwise_wald")  # stepwise Wald による Q 行列の検証
+res.person_fit(df)  # 受検者ごと: lz と、異常に高い / 低い反応の尤度比検定
+```
+
+変分ベイズ（決定論的な座標上昇法）:
+
+```python
+from flexpydcm import VB, BetaPrior
+
+res = fit(spec, df, method=VB(item_prior=BetaPrior(1, 1)))
+res.elbo  # 対数周辺尤度の下限（モデル比較に使える）
+res.parameters  # DataFrame: item, param, mean, sd
+res.item_probabilities  # DataFrame: item, pattern, probability, sd
+```
+
+応答だけから DINA モデルの Q 行列を推定する（Oka & Okada, 2023）。ミニバッチと Q 行列の初期値に乱数を使うので
+シードが必須で、同じシードなら同じ結果になる。属性の並び順は任意:
+
+```python
+from flexpydcm import StochasticVB, align_q_matrix, estimate_q_matrix
+
+est = estimate_q_matrix(df, n_attributes=3, method=StochasticVB(seed=0))
+est.q_matrix  # DataFrame: 項目 × 属性
+est.mean_q  # 反復の平均（丸める前）
+aligned, order = align_q_matrix(est.q_matrix, q_matrix)  # 属性を参照の Q 行列の順に並べる
+```
+
+構造モデル（属性パターンの分布）と属性階層:
+
+```python
+from flexpydcm import HigherOrder, Independent, LogLinear
+
+res = fit(spec.with_latent(HigherOrder(slopes="equal")), df)  # 高次モデル
+res.latent  # DataFrame: param, estimate, se（切片・傾き）
+fit(spec.with_latent(Independent()), df)  # 属性が独立
+fit(spec.with_latent(LogLinear(max_order=2)), df)  # 対数線形（2次の交互作用まで）
+
+# 属性階層: A1 を習得していないと A2 は習得できない、…
+fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
+```
+
+項目パラメタの固定と、項目間の等値（名前は `res.parameters` と同じで、値は項目のリンク関数の尺度）:
+
+```python
+fit(spec.fix(item="q3", intercept=0.1), df)  # q3 の切片を 0.1 に固定
+fit(spec.fix(item="q3", **{"A1:A2": 0.0}), df)  # 交互作用を除く
+fit(spec.equal_across_items(items=None, params=["intercept"]), df)  # 当て推量を全項目で共通に
+```
+
+単調な項目（属性が増えても正答確率が下がらない。DINA では当て推量 < 1 − slip）:
+
+```python
+fit(Model.uniform(GDINA(monotone=True), q_matrix=q_matrix), df)
+```
+
+多値反応 `0, 1, ..., H` は sequential モデルで扱う（Ma & de la Torre, 2016）。Q 行列は 1 行が 1 段階で、
+インデックスは (item, step):
+
+```python
+import pandas as pd
+
+q_seq = pd.DataFrame(
+    [[1, 0], [0, 1], [1, 1]],
+    index=pd.MultiIndex.from_tuples([("q1", 1), ("q1", 2), ("q2", 1)], names=["item", "step"]),
+    columns=["A1", "A2"],
+)
+res = fit(Model.sequential(GDINA(), q_matrix=q_seq), df_poly)  # q1 は {0, 1, 2}, q2 は {0, 1}
+res.parameters  # item, step, param, estimate, se
+res.category_probs  # P(X_j = h | クラス)。インデックスは (item, category)
+```
+
+多肢選択の反応は MC-DINA モデルで扱う（de la Torre, 2009）。Q 行列は 1 行が 1 選択肢で、インデックスは
+(item, option)。属性に対応づけない誤答選択肢は 0 の行にし、正答（key）の q ベクトルは他の選択肢の q ベクトルを含む:
+
+```python
+q_mc = pd.DataFrame(
+    [[0, 0], [1, 0], [1, 1], [0, 0], [0, 1]],
+    index=pd.MultiIndex.from_tuples(
+        [("q1", 1), ("q1", 2), ("q1", 3), ("q2", 1), ("q2", 2)], names=["item", "option"]
+    ),
+    columns=["A1", "A2"],
+)
+res = fit(Model.mc_dina(q_matrix=q_mc), df_mc)  # 反応は選択肢のコード
+res.parameters  # item, group（そのグループに対応する選択肢）, option, estimate, se
+res.category_probs  # P(X_j = 選択肢 | クラス)
+```
+
+縦断データは隠れマルコフ DCM で扱う。時点の間で属性パターンが 1 次マルコフ連鎖に従う（2 時点なら遷移 DCM と同じ）。
+データは項目と時点ごとに 1 列で、列名は `f"{item}_{time}"`:
+
+```python
+long = spec.longitudinal(times=["pre", "post"])  # invariant=False で時点ごとの項目パラメタ
+res = fit(long, df_long)  # 列は q1_pre, ..., q1_post, ...
+res.transitions  # from_time, to_time, from, to, probability
+res.attribute_transitions  # P(t + 1 時点の属性 | t 時点の属性)
+res.attributes  # time, attribute, prevalence
+res.score(df_long)  # 受検者ごとの習得確率。列は (time, attribute)
+```
+
+多値属性（水準 `0, ..., M_k - 1`）では、Q 行列の要素は項目が求める水準。G-DINA 系のモデルは「水準が求める水準以上」の
+指示変数を使い（pG-DINA; Chen & de la Torre, 2013）、`GDM`（von Davier, 2008）は水準そのものを logit 尺度で使う:
+
+```python
+import numpy as np
+from flexpydcm import GDM
+
+q_levels = np.array([[1, 0], [2, 0], [0, 1], [2, 1], [1, 2]])
+res = fit(Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3), df)
+res.attributes  # attribute, level, proportion
+res.score(df)  # 受検者ごとの各水準の確率。列は (attribute, level)
+res.score(df, method="MAP")  # 水準
+fit(Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3), df)
+```
+
+多母集団（群ごとに属性の分布を推定。項目パラメタは既定で群の間で共通）:
+
+```python
+from flexpydcm import Saturated
+
+grouped = spec.with_groups(grade4=Saturated(), grade5=Saturated())
+res = fit(grouped, df, group=df_group)  # df_group: 受検者ごとの群ラベル
+res.classes  # DataFrame: group, pattern, proportion
+fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=df_group)  # q3, q7 は群ごとに推定
+res.score(df, group=df_group)
+res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, df, p, adj_p
+```
+
+## 現在の機能
+
+- 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`, `GDM`
+- 多値属性（`attribute_levels`）。G-DINA 系のモデルは pG-DINA（求める水準に達したかの指示変数）、`GDM` は水準を等間隔とした
+  2PL 型の一般診断モデル。EM と飽和した属性の分布のみ。VB、ほかの属性の分布、属性の階層、多母集団、固定・等値のパラメタ、
+  単調な項目、多値反応・縦断データ、診断（`item_fit`, `m2`, `person_fit`, `classification_accuracy`,
+  `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
+- 項目パラメタの固定（`Model.fix`）と項目間の等値（`Model.equal_across_items`）。EM のみで、制約でつながる項目は
+  合同に推定する。VB、群別にした項目、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない
+- 多値反応の sequential モデル（`Model.sequential`）。各段階は、前の段階を通過した人だけが答える 2 値の項目モデル
+  （G-DINA, DINA, ACDM など）。EM のみ。固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断（`item_fit`,
+  `m2`, `person_fit`, `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
+- 多肢選択の MC-DINA モデル（`Model.mc_dina`）。属性パターンを、q ベクトルが一致する選択肢でグループに分け、
+  グループごとに選択肢の確率を持つ。選択肢の確率を逐次的な形に書き直して推定する。EM のみで、選択肢の確率の標準誤差は
+  デルタ法。VB、`simulate`、固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断とはまだ併用できない
+- 縦断データの隠れマルコフ DCM（`Model.longitudinal`）。最初の時点のクラスの割合と、隣り合う時点の組ごとの遷移行列を、
+  前向き・後ろ向きアルゴリズムの EM で推定する。項目パラメタは時点の間で共通か時点ごと。途中の時点の欠測も扱える。
+  項目パラメタの標準誤差つき。VB、`simulate`、多母集団、属性の階層、固定・等値のパラメタ、横断データ用の診断とは
+  まだ併用できない
+- 単調な項目（`GDINA`・`DINA`・`DINO` の `monotone=True`）。EM のみ。M ステップは属性パターンの順序のもとでの正答率の
+  単調回帰（isotonic regression）で、順序制約のもとでの厳密な最大化になる。G-DINA は必要な属性が 4 つまでの項目。
+  標準誤差は順序制約を考慮しない（制約のない項目と同じ計算）。制約付きの尤度には複数の極大がありうる
+- 推定法
+  - `EM`: 周辺最尤法。共分散（`res.vcov`）は自動微分で求めた観測情報行列（`se="hessian"`）、スコアの外積
+    （`"opg"`）またはサンドイッチ型（`"sandwich"`）
+  - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO` に対応
+- 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed）。
+  `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可
+  - `VB` は `Saturated`（属性階層つきも可）のみ
+- 多母集団: `Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ
+  （George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ
+- Q 行列の検証: `validate_q_matrix()` による PVAF（de la Torre & Chiu, 2016）と stepwise Wald
+  （Ma & de la Torre, 2020）。単一母集団のみ
+- DINA モデルの Q 行列の推定: `estimate_q_matrix()`。ミニバッチ上の変分ベイズと q ベクトルの探索
+  （`StochasticVB`; Oka & Okada, 2023）。乱数を使うがシードで再現できる。参照実装との数値照合はしていない
+  （「検証」を参照）
+- DIF: `FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。
+  アンカーは検定しないほかの全項目
+- 個人適合度: `person_fit()` による異常に高い・低い反応の尤度比検定（appropriateness; Liu, Douglas &
+  Henson, 2009）と `lz`（Drasgow, Levine & Williams, 1985; Cui & Li, 2015）。`lz` は R の GDINA・CDM に
+  参照がないため、式との照合だけ
+- 欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成
+- 適合度: `FitResult.m2()` による M2・RMSEA2・SRMSR（Maydeu-Olivares & Joe, 2005; Hansen et al., 2016）、
+  `item_fit()` / `item_pair_fit()` による項目適合度（Chen, de la Torre & Zhang, 2013）
+- 分類の精度と一貫性: `classification_accuracy()`（Cui, Gierl & Chang, 2012; Wang et al., 2015）。EM・VB の両方
+- モデル比較: `item_model_tests()` による項目ごとの縮約モデルの Wald 検定・尤度比検定（de la Torre & Lee, 2013;
+  Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017）、`lr_test()` による入れ子のモデルの尤度比検定
+
+## 検証
+
+- `benchmarks/compare_r.py`: R の CDM（および GDINA）と EM の対数尤度を比較
+- `benchmarks/compare_m2.py`: R の GDINA `modelfit()` と M2・RMSEA2・SRMSR を比較。
+  DINA・DINO・LLM・RRUM（欠測ありを含む）では GDINA の推定値で評価した値が一致する（`tests/test_m2.py`）。
+  周辺確率がモデルを局所的に同定しない場合（飽和分布での ACDM、3 属性すべてを要する G-DINA 項目など）は、
+  flexpydcm は df をヤコビアンのランクから数え、GDINA はパラメタ数から数えるので M2 の値が異なる。
+  構造モデルつきでは GDINA が事後確率の平均を周辺確率の計算に使うため、これも値が異なる
+- `benchmarks/compare_item_fit.py`: R の GDINA `itemfit()` と項目適合度を比較。GDINA は期待値を応答の
+  シミュレーションで近似し、flexpydcm は厳密に計算するので、期待値と z はシミュレーション誤差の範囲で一致し、
+  観測値と多重比較の補正は一致する（`tests/test_item_fit.py`）。欠測があるとき、flexpydcm は標準誤差に
+  回答者数を使い、GDINA は全体の人数を使う
+- `benchmarks/compare_classification.py`: R の CDM `cdm.est.class.accuracy()`（`Pa_est`・`Pc_est`、MAP と MLE、
+  パターンと属性）および GDINA `CA()`（`tau`・`tau_k`・`tau_l`）と、各パッケージの推定値で評価した値が
+  欠測ありも含めて一致する（`tests/test_classification.py`）
+- `benchmarks/compare_se.py`: `se="opg"` の項目パラメタの共分散が R の GDINA `vcov(fit, SE.type = 3)` と
+  一致する（`tests/test_se.py`）。確率の境界に張り付いたパラメタは、GDINA と同じく内点として微分する
+- `benchmarks/compare_item_model_tests.py`: 項目ごとの Wald 検定が R の GDINA
+  `modelcomp(method = "Wald", Wald.args = list(SE.type = 3))` と GDINA の推定値で評価して一致し、
+  尤度比検定が GDINA で縮約モデルを推定し直した逸脱度の差と一致する（`tests/test_item_model_tests.py`）
+- `benchmarks/compare_multigroup.py`: 2 群の DINA・G-DINA で、全項目共通・2 項目群別・全項目群別の推定が
+  R の CDM `gdina(group =, invariance =)`（全項目共通は GDINA `GDINA(group =)` とも）と対数尤度・パラメタ数・
+  項目確率・群ごとのクラス割合で一致する（`tests/test_multigroup.py`）
+- `benchmarks/compare_dif.py`: DIF の Wald 検定が R の GDINA `dif(SE.type = 3)` と一致し（GDINA と同じく群の間の
+  共分散を除いた場合。flexpydcm の既定はそれを含めるので値が大きくなる）、尤度比検定が CDM で項目を群別にして
+  推定し直した対数尤度の差と一致する（`tests/test_dif.py`）
+- `benchmarks/compare_q_validation.py`: PVAF の表と提案する Q 行列が R の GDINA `Qval(method = "PVAF")` と、
+  stepwise Wald の検定の p 値（第 1 ステップ）と提案する Q 行列が `Qval(method = "wald")` と一致する
+  （`tests/test_q_validation.py`）。誤指定した 3 項目がどちらの方法でも真の q ベクトルに戻る
+- `benchmarks/compare_datasets.py`: 同梱の ECPE・分数の引き算データで、対数尤度・パラメタ数・項目確率・クラスの割合・
+  受検者の習得確率が R の GDINA `GDINA()` と一致する（`tests/test_datasets.py`。上の「R との数値比較」）
+- `benchmarks/compare_constraints.py`: 固定したパラメタは R の CDM `gdina(delta.fixed =)`（項目全体の固定）および
+  GDINA `GDINA(model = "UDF")`（交互作用を 0 に固定）と、対数尤度（3e-10）・パラメタ数・項目とクラスの確率で一致する
+  （`tests/test_constraints.py`）。項目間の等値は、CDM の `delta.designmatrix` はパラメタ数こそ同じだが尤度の最大値の
+  はるか手前で止まるため、推定値での周辺対数尤度の勾配と、複製した項目（等値にしても制約のない推定と一致する）で確かめる
+- `benchmarks/compare_sequential.py`: GDINA 同梱の `sim21seqDINA` で、sequential の DINA・G-DINA・A-CDM（と 5% を
+  欠測にした G-DINA）を R の GDINA `GDINA(sequential = TRUE)` と比較。対数尤度は 6e-11、カテゴリ確率は 3e-8、
+  クラスの割合は 7e-9、習得確率は 1.4e-7、OPG 標準誤差は相対 5e-10 で一致する（`tests/test_sequential.py`）
+- `benchmarks/compare_mcdina.py`: MC-DINA を R の CDM `mcdina`（属性の分布は飽和）と比較。CDM 同梱の
+  `data.cdm01`、その 5% を欠測にしたもの、q ベクトルが同じ選択肢を含むシミュレーションで、対数尤度は 8e-8、
+  選択肢の確率は 4e-10、クラスの割合は 2e-10、習得確率は 6e-9 で一致する。属性に対応づけない選択肢がない項目を
+  含むと、CDM の EM は flexpydcm より 2300 低い極大で止まる。グループの分け方は同じで、CDM の推定値での flexpydcm の
+  尤度は CDM の値と 5e-11 で一致する（`tests/test_mcdina.py`）。デルタ法の標準誤差は、選択肢が 2 つの項目が DINA の
+  推定と標準誤差を再現することで確かめる
+- `benchmarks/compare_longitudinal.py`: 2 時点を、R の TDCM の `tdcm()` と同じ呼び方をした R の CDM `gdina`（遷移 DCM）と、
+  収束基準を厳しくして比較。測定不変性なし（シミュレーション）では、対数尤度は 3e-6、項目の確率は 1.2e-5、同時クラスの
+  割合は 9e-7、習得確率は 4e-5 で一致する（CDM が少し早く止まる）。TDCM 同梱の `data.tdcm01` では、CDM は
+  flexpydcm より 0.88 低い極大で止まる（尤度は同じで、CDM の推定値は EM の不動点）。測定不変性ありでは、CDM の
+  `delta.designmatrix` による推定は最大値の手前で止まり、報告する対数尤度が推定値と合わない。そこでは flexpydcm の
+  極大のほうが高く、勾配が 0 になることを確かめる。3 時点は、パターンの全経路の尤度と推定値での勾配で確かめる。
+  測定不変性なしの 2 時点は、2K 属性の G-DINA を標準誤差まで再現する（`tests/test_longitudinal.py`）
+- `benchmarks/compare_polytomous.py`: 多値属性をシミュレーションデータで照合。pG-DINA（G-DINA と DINA。3 水準の 2 属性と、
+  水準数 3・2・4 の 3 属性で欠測 5%）を R の GDINA `GDINA` と比較し、対数尤度は 5e-11、項目の確率は 7e-9、クラスの割合は
+  2e-9、水準ごとの事後確率は 2e-8 まで一致。GDM（3 水準の 2 属性と 3 属性。GDM から生成）は R の CDM
+  `gdm(irtmodel = "2PL", skillspace = "full")` と比較。尤度には局所最大が複数あり、CDM の EM（初期値を指定できない）は
+  flexpydcm の最大値より 5.6 と 0.4 低い点で止まる。flexpydcm の推定値では勾配が 1e-6 未満で、CDM の推定値での
+  flexpydcm の対数尤度は CDM のものと 3e-11 まで一致し、傾きを flexpydcm の推定値に固定した CDM は対数尤度・切片・クラスの
+  割合を 3e-7 まで再現する（`tests/test_polytomous.py`）。2 値属性の GDM は LLM を再現する
+- `benchmarks/compare_monotone.py`: 単調な項目を R の GDINA `mono.constraint = TRUE` と比較（ECPE の G-DINA、属性が
+  4 つまでの G-DINA 項目を含み一部は制約なしのシミュレーション、逆転した項目を 2 つ含む DINA）。対数尤度は 5e-11 と
+  5e-8、項目とクラスの確率は 3e-7 で一致する（`tests/test_monotone.py`）。逆転項目のケースでは GDINA の最適化が
+  習得者を非習得者より 5e-7 低いまま残して反復上限で止まり、対数尤度が順序を厳密に守る flexpydcm より 5e-4 高い。
+  制約付きの尤度には複数の極大がありうるため、ノイズの大きいデータでは開始値の違う両者が別の極大に止まることがある
+- `benchmarks/compare_person_fit.py`: appropriateness の検定を、flexpydcm の推定値を渡した R の CDM
+  `personfit.appropriateness()` と比較（ECPE の G-DINA、その欠測あり、分数の引き算の DINA）。受検者の対数尤度は
+  5e-12 で一致し、両者が同じ最大値に達した受検者では rho が 2e-6、統計量が 1e-4 で一致する（CDM は有限差分）。
+  1.5〜6.5% の受検者では、受検者の尤度に複数の極大があり CDM はより低い停留点で止まる。flexpydcm は先に格子を
+  探索し、CDM を下回らない（`tests/test_person_fit.py`）
+- Q 行列の推定（`StochasticVB`）: 数値照合はしていない。著者のコードは Julia で、手法が乱数を使うため。
+  代わりに `tests/test_q_estimation.py` で、全員をバッチにしたときの ELBO が `fit(..., method=VB())` と
+  一致すること、同じシードで同じ結果になること、真の Q 行列から始めるとそれが保たれること、Oka & Okada (2023)
+  の小規模条件（DINA、3 属性、20 項目、1000 人、guessing = slip = 0.2）のシミュレーションで Q 行列が
+  回復すること（属性を並べ替えたうえで要素の 93% 以上。論文と同水準）を確認している
+- `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
+  `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
+
+## 開発
+
+開発フロー（ブランチ運用・CI・リリース）は [CONTRIBUTING.ja.md](https://github.com/takuizum/flexpydcm/blob/main/CONTRIBUTING.ja.md) を参照。
