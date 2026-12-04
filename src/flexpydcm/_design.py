@@ -606,9 +606,9 @@ def _option_start(
     """
     start = np.zeros(len(option_sets))
     for g, options in enumerate(option_sets):
-        probs = np.full(n_options, 1 / n_options)
+        probs: np.ndarray = np.full(n_options, 1 / n_options, dtype=float)
         if 0 < len(options) < n_options:
             probs[:] = 0.4 / (n_options - len(options))
             probs[list(options)] = 0.6 / len(options)
-        start[g] = probs[step:].sum() / probs[step - 1 :].sum()
+        start[g] = float(probs[step:].sum()) / float(probs[step - 1 :].sum())
     return start
