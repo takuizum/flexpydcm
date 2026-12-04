@@ -23,7 +23,7 @@ The workflow is the same as in [flexpyirt](https://github.com/takuizum/flexpyirt
 ## PRs and review
 
 - Every change goes through a PR. `main` and `develop` are protected by rulesets; CI
-  (`test (3.11/3.12/3.13)`) and `pr-rules` must pass before merging.
+  (`test (3.12/3.13)`) and `pr-rules` must pass before merging.
 - The repository owner reviews and merges PRs (no auto-merge).
 - Numerical changes must pass the agreement tests against a reference implementation (R GDINA,
   CDM, variationalDCM).
