@@ -5,6 +5,7 @@ from __future__ import annotations
 from importlib.metadata import PackageNotFoundError, version
 
 from flexpydcm import datasets, errors
+from flexpydcm._identifiability import QMatrixIdentifiability, check_identifiability
 from flexpydcm._longitudinal import LongitudinalFitResult
 from flexpydcm.fit import fit
 from flexpydcm.items import ACDM, DINA, DINO, GDINA, GDM, LLM, RRUM, ItemModel
@@ -59,6 +60,7 @@ __all__ = [
     "PenalizedEM",
     "PenalizedEMEstimate",
     "QMatrixEstimate",
+    "QMatrixIdentifiability",
     "QMatrixValidation",
     "Saturated",
     "SimulatedData",
@@ -67,6 +69,7 @@ __all__ = [
     "VBFitResult",
     "__version__",
     "align_q_matrix",
+    "check_identifiability",
     "datasets",
     "errors",
     "estimate_q_matrix",

@@ -290,6 +290,8 @@ res.item_pair_fit(df)  # residual correlations and log odds ratios of item pairs
 fit(spec, df, se="opg")  # standard errors: "hessian" (default) / "opg" / "sandwich"
 full.item_model_tests(df, test="lr")  # likelihood ratio tests, refitting each item
 res.validate_q_matrix(df, method="stepwise_wald")  # Q-matrix validation by stepwise Wald
+res.validate_q_matrix(df, method="hull")  # by the Hull method; .hull has the table
+check_identifiability(q_matrix, model="dina")  # conditions for an identifiable Q-matrix
 res.person_fit(df)  # per person: lz, and LR tests of spuriously high / low responding
 ```
 
@@ -486,8 +488,13 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
 - Multiple groups: a latent distribution per group with `Model.with_groups`, and group-specific
   item parameters with `free_across_groups` (George & Robitzsch, 2014). EM only. Fit,
   classification accuracy and `item_model_tests` are for a single group only
-- Q-matrix validation: PVAF (de la Torre & Chiu, 2016) and stepwise Wald (Ma & de la Torre,
-  2020) with `validate_q_matrix()`. Single group only
+- Q-matrix validation: PVAF (de la Torre & Chiu, 2016), stepwise Wald (Ma & de la Torre,
+  2020) and the Hull method with the PVAF or McFadden's R2 (Nájera et al., 2021; one pass, not
+  iterated) with `validate_q_matrix()`. Single group only
+- Identifiability of a Q-matrix with `check_identifiability()` (Gu & Xu, 2021): the necessary
+  and sufficient conditions for the DINA and DINO models, and for general models the necessary
+  conditions and the sufficient conditions for generic identifiability. Returns `None` where
+  the theorems decide nothing
 - Q-matrix estimation for the DINA model with `estimate_q_matrix()`: variational Bayes on
   mini-batches with a search over the q-vectors (`StochasticVB`; Oka & Okada, 2023). Random,
   reproducible for a seed. Not compared with a reference implementation (see
@@ -551,6 +558,17 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   GDINA `Qval(method = "PVAF")`, and the p-values of the stepwise Wald tests (first step) and the
   suggested Q-matrix agree with `Qval(method = "wald")` (`tests/test_q_validation.py`). Three
   misspecified items return to their true q-vectors with both methods
+- `benchmarks/compare_q_hull.py`: the Hull method against R cdmTools 1.0.6
+  `valQ(iterative = "none")` on the data of `compare_q_validation.py`. At GDINA's estimates
+  McFadden's R2 agrees to a relative 7e-7 and the ratios of slopes to 6e-9; with the PVAF the
+  ratios agree to 3e-5 (cdmTools takes the PVAF from GDINA rounded to 8 digits). The hull
+  vertices and the suggested Q-matrices are the same, also from flexpydcm's own fit
+  (`tests/test_q_hull.py`). The strict identifiability conditions for the DINA model agree with
+  `is.Qid(model = "DINA")` on 251 random Q-matrices, and the generic ones on the 237 that
+  flexpydcm decides; the other cases of Gu & Xu (2021) are checked by the examples of the
+  paper. `is.Qid()` for other models is not used as a reference (it does not test the
+  diagonals of the two blocks of the sufficient condition). cdmTools was not installed but
+  sourced from its CRAN package (see the benchmark)
 - `benchmarks/compare_datasets.py`: on the bundled ECPE and fraction subtraction data, the
   log-likelihood, number of parameters, item probabilities, class proportions and person
   mastery probabilities agree with R GDINA `GDINA()` (`tests/test_datasets.py`; see
