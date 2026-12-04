@@ -327,6 +327,13 @@ fit(spec.fix(item="q3", **{"A1:A2": 0.0}), df)  # drop an interaction
 fit(spec.equal_across_items(items=None, params=["intercept"]), df)  # one guessing for all
 ```
 
+Monotone items: the success probability never decreases when an attribute is added (for DINA,
+guessing below one minus slip):
+
+```python
+fit(Model.uniform(GDINA(monotone=True), q_matrix=q_matrix), df)
+```
+
 Multiple groups (an attribute distribution per group; item parameters are shared across groups
 by default):
 
@@ -348,6 +355,11 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   (`Model.equal_across_items`), EM only; the items connected by such constraints are estimated
   jointly. Not yet with VB, with items freed across groups, or for `item_model_tests`, `dif`
   and `validate_q_matrix`
+- Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the
+  isotonic regression of the success proportions on the order of the attribute patterns, the
+  exact maximum under the order. G-DINA items with at most 4 required attributes. The
+  standard errors ignore the order restrictions (as for unconstrained items). The constrained
+  likelihood can have several local maxima
 - Estimation
   - `EM`: marginal maximum likelihood. The covariance matrix (`res.vcov`) is the observed
     information from automatic differentiation (`se="hessian"`), the outer product of scores
@@ -428,6 +440,14 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   counts the same parameters but stops far below the maximum likelihood, so those fits are
   checked by the gradient of the marginal log-likelihood at the estimate and by a duplicated
   item, whose equal parameters reproduce the unconstrained fit
+- `benchmarks/compare_monotone.py`: monotone items against R GDINA `mono.constraint = TRUE`
+  (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free;
+  DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and
+  class probabilities to 3e-7 (`tests/test_monotone.py`). With the reversed items GDINA's
+  optimizer leaves masters 5e-7 below non-masters and stops at its iteration limit, 5e-4 above
+  flexpydcm's log-likelihood, which keeps the order exactly. The constrained likelihood can
+  have several local maxima; on noisy data the two programs, starting from different values,
+  can stop at different ones
 - `benchmarks/compare_person_fit.py`: the appropriateness tests against R CDM
   `personfit.appropriateness()` given flexpydcm's estimates (ECPE with G-DINA, also with
   missing responses, and fraction subtraction with DINA). The person log-likelihood agrees to

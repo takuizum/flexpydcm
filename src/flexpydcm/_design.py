@@ -118,6 +118,13 @@ class Design:
         (design row, parameter) of the first item parameter of every free parameter.
     constrained : ndarray of bool, shape (J,)
         Items with a fixed parameter or a parameter equal to another item's.
+    monotone : ndarray of bool, shape (J,)
+        Items whose success probabilities are constrained to be monotone.
+    lower_sets, upper_sets : ndarray, shape (J, S, G)
+        Indicators of the lower and upper sets of the partial order of every monotone item's
+        groups (one row per set; rows of zeros pad). A group :math:`g` is below :math:`h`
+        when the required attributes mastered in :math:`g` are a subset of those in
+        :math:`h`. ``S`` is 0 when no item is monotone.
     """
 
     patterns: np.ndarray
@@ -147,6 +154,9 @@ class Design:
     item_offset: np.ndarray
     free_entries: np.ndarray
     constrained: np.ndarray
+    monotone: np.ndarray
+    lower_sets: np.ndarray
+    upper_sets: np.ndarray
 
     @property
     def n_free_item_params(self) -> int:
@@ -292,6 +302,7 @@ def compile_design(spec: Model) -> Design:
 
     links = tuple(item_model.link for item_model in item_models)
     constraints = _compile_constraints(spec, rows, tuple(param_names), mask)
+    monotone = _compile_monotone(item_models, rows, structures, Q, G, constraints["constrained"])
     return Design(
         patterns=patterns,
         M=M,
@@ -311,7 +322,74 @@ def compile_design(spec: Model) -> Design:
         item_group=np.array(item_group, dtype=int),
         group_names=spec.group_names,
         **constraints,
+        **monotone,
     )
+
+
+MAX_MONOTONE_ATTRIBUTES = 4
+"""Largest number of required attributes of a monotone G-DINA item (its 16 groups have 168
+lower sets; 5 attributes would have 7581)."""
+
+
+def _lower_sets(n_required: int) -> np.ndarray:
+    """All lower sets of the reduced patterns of ``n_required`` attributes under inclusion.
+
+    Patterns are indexed as in :attr:`Design.reduced` (the first required attribute is the most
+    significant bit), so pattern :math:`g` is below :math:`h` when ``g & ~h == 0``.
+
+    Returns
+    -------
+    ndarray of bool, shape (n_sets, 2 ** n_required)
+    """
+    n_groups = 2**n_required
+    groups = np.arange(n_groups)
+    below = (groups[:, None] & ~groups[None, :]) == 0  # below[g, h]: g <= h
+    members = (np.arange(2**n_groups)[:, None] >> groups[None, :]) & 1 == 1
+    # Upper sets: no member has a successor outside the set. Their complements are the
+    # lower sets.
+    upper = ~(members[:, None, :] & below.T[None, :, :] & ~members[:, :, None]).any(axis=(1, 2))
+    lower: np.ndarray = ~members[upper]
+    return lower
+
+
+def _compile_monotone(
+    item_models: list[Any],
+    rows: list[tuple[str, str | None]],
+    structures: list[str],
+    Q: np.ndarray,
+    n_groups: int,
+    constrained: np.ndarray,
+) -> dict[str, Any]:
+    """Order sets of the monotone items (see :class:`Design`)."""
+    J = len(item_models)
+    monotone = np.array([bool(model.monotone) for model in item_models])
+    sets: list[np.ndarray | None] = [None] * J
+    for j in map(int, np.flatnonzero(monotone)):
+        name = rows[j][0]
+        if constrained[j]:
+            raise SpecificationError(
+                f"Item {name!r} cannot be monotone and have fixed or equal parameters yet."
+            )
+        if structures[j] == "saturated":
+            n_required = int(Q[j].sum())
+            if n_required > MAX_MONOTONE_ATTRIBUTES:
+                raise SpecificationError(
+                    f"monotone=True is available for G-DINA items with at most "
+                    f"{MAX_MONOTONE_ATTRIBUTES} required attributes; {name!r} has {n_required}."
+                )
+            sets[j] = _lower_sets(n_required)
+        else:  # conjunctive / disjunctive: group 0 (not all / none) below group 1
+            sets[j] = _lower_sets(1)
+    n_sets = max((len(lower) for lower in sets if lower is not None), default=0)
+    lower_sets = np.zeros((J, n_sets, n_groups))
+    upper_sets = np.zeros((J, n_sets, n_groups))
+    for j, lower in enumerate(sets):
+        if lower is None:
+            continue
+        width = lower.shape[1]
+        lower_sets[j, : len(lower), :width] = lower
+        upper_sets[j, : len(lower), :width] = ~lower  # complements of lower sets
+    return {"monotone": monotone, "lower_sets": lower_sets, "upper_sets": upper_sets}
 
 
 def _compile_constraints(

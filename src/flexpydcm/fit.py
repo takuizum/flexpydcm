@@ -29,7 +29,10 @@ SEMethod = Literal["hessian", "opg", "sandwich"]
 VB_START_WEIGHT = 10.0
 """Pseudo-observations behind the starting values of the Beta posteriors."""
 
-_em = jax.jit(_core.em, static_argnames=("n_newton", "latent_kind", "complete", "constrained"))
+_em = jax.jit(
+    _core.em,
+    static_argnames=("n_newton", "latent_kind", "complete", "constrained", "monotone"),
+)
 _cavi = jax.jit(_core.cavi, static_argnames=("complete",))
 
 
@@ -117,6 +120,8 @@ def fit(
         raise SpecificationError("VB does not support multiple-group models; use EM.")
     if isinstance(method, VB) and spec.constrained_items:
         raise SpecificationError("VB does not support fixed or equal item parameters; use EM.")
+    if isinstance(method, VB) and any(model.monotone for _, model in spec.items):
+        raise SpecificationError("VB does not support monotone=True yet; use EM.")
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
     group_index = prepare_groups(spec, group, responses.shape[0])
     design = compile_design(spec)
@@ -171,6 +176,9 @@ def build_problem(
         item_map=jnp.asarray(design.item_map),
         item_offset=jnp.asarray(design.item_offset),
         constrained=jnp.asarray(design.constrained),
+        monotone=jnp.asarray(design.monotone),
+        lower_sets=jnp.asarray(design.lower_sets),
+        upper_sets=jnp.asarray(design.upper_sets),
     )
 
 
@@ -201,6 +209,7 @@ def _fit_em(
         latent_kind=design.latent_kind,
         complete=_is_complete(problem),
         constrained=design.has_constraints,
+        monotone=bool(design.monotone.any()),
     )
     delta = np.asarray(out.delta)
     latent_params = np.asarray(out.latent_params)  # (n_groups, n_latent)

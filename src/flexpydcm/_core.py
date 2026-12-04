@@ -67,6 +67,9 @@ class Problem(NamedTuple):
     item_map: Array
     item_offset: Array
     constrained: Array
+    monotone: Array
+    lower_sets: Array
+    upper_sets: Array
 
 
 class EMOutput(NamedTuple):
@@ -356,6 +359,39 @@ def _newton_step_item(
     return jnp.where(improved, delta + step_sizes[best] * direction, delta)
 
 
+def isotonic_regression(values: Array, weights: Array, lower: Array, upper: Array) -> Array:
+    r"""Weighted isotonic regression on a partial order, by the max-min formula.
+
+    .. math::
+
+        y^*_x = \max_{U \ni x} \min_{L \ni x} \mathrm{Av}(U \cap L), \qquad
+        \mathrm{Av}(S) = \frac{\sum_{g \in S} w_g y_g}{\sum_{g \in S} w_g}
+
+        over the upper sets :math:`U` and lower sets :math:`L` of the order (Robertson,
+        Wright & Dykstra, 1988, Theorem 1.4.4). For Bernoulli proportions :math:`y_g = R_g /
+        N_g` with weights :math:`N_g` it is the maximum likelihood estimate under the order
+        (Theorem 1.5.1).
+
+    Parameters
+    ----------
+    values, weights : Array, shape (G,)
+    lower, upper : Array, shape (S, G)
+        Indicators of the lower and upper sets (rows of zeros are ignored).
+
+    Returns
+    -------
+    Array, shape (G,)
+        ``-inf`` for groups in no set (padding).
+    """
+    both = upper[:, None, :] * lower[None, :, :]  # (S_u, S_l, G)
+    total = both @ weights
+    average = jnp.where(
+        total > 0, (both @ (weights * values)) / jnp.where(total > 0, total, 1.0), 0.0
+    )
+    inner = jnp.min(jnp.where(lower[None, :, :] > 0, average[:, :, None], jnp.inf), axis=1)
+    return jnp.max(jnp.where(upper > 0, inner, -jnp.inf), axis=0)
+
+
 def _m_step_items(
     delta: Array,
     R: Array,
@@ -364,13 +400,21 @@ def _m_step_items(
     bound: float | Array,
     n_newton: int,
     constrained: bool = False,
+    monotone: bool = False,
 ) -> Array:
     # Closed form: classes sharing a success probability are pooled (proportion correct).
     R_group = jnp.einsum("jl,jlg->jg", R, problem.H)
     N_group = jnp.einsum("jl,jlg->jg", N, problem.H)
-    p_group = jnp.clip(
-        (R_group + EMPTY_GROUP_COUNT) / (N_group + 2 * EMPTY_GROUP_COUNT), bound, 1 - bound
-    )
+    weights = N_group + 2 * EMPTY_GROUP_COUNT
+    proportions = (R_group + EMPTY_GROUP_COUNT) / weights
+    if monotone:
+        # Monotone items: the proportions are projected on the order of the groups.
+        ordered = jax.vmap(isotonic_regression)(
+            proportions, weights, problem.lower_sets, problem.upper_sets
+        )
+        use = problem.monotone[:, None] & jnp.isfinite(ordered)
+        proportions = jnp.where(use, ordered, proportions)
+    p_group = jnp.clip(proportions, bound, 1 - bound)
     P = jnp.einsum("jg,jlg->jl", p_group, problem.H)
     delta_closed = jnp.einsum("jpl,jl->jp", problem.M_pinv, _link(P, problem.link_id[:, None]))
 
@@ -509,6 +553,7 @@ def em(
     latent_kind: str,
     complete: bool = False,
     constrained: bool = False,
+    monotone: bool = False,
 ) -> EMOutput:
     r"""Marginal maximum likelihood by EM.
 
@@ -519,7 +564,9 @@ def em(
     missing responses (see :func:`class_posterior`). ``n_newton``, ``latent_kind`` and
     ``complete`` must be static under ``jax.jit``, as must ``constrained``, which selects the
     joint M-step of items with fixed or equal parameters (:func:`_m_step_constrained`);
-    ``delta0`` must then satisfy the constraints.
+    ``delta0`` must then satisfy the constraints. ``monotone`` (static) projects the group
+    proportions of monotone items on their order in the closed-form M-step
+    (:func:`isotonic_regression`), the exact M-step under the order.
 
     ``latent_params0`` has one row per group (a single row for one population). Each group's
     latent M-step uses the mean posterior of its persons,
@@ -547,7 +594,7 @@ def em(
         delta, latent_params, n_iter, _ = state
         P, log_class_probs, posterior, _ = e_step(delta, latent_params)
         R, N = expected_counts(posterior, X, W, complete=complete)
-        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained)
+        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained, monotone)
         group_means = (membership.T @ posterior) / group_sizes[:, None]
         latent_params_new = jax.vmap(
             lambda params, means: _m_step_latent(latent_kind, params, means, problem, n_newton)

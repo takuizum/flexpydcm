@@ -310,6 +310,12 @@ fit(spec.fix(item="q3", **{"A1:A2": 0.0}), df)  # 交互作用を除く
 fit(spec.equal_across_items(items=None, params=["intercept"]), df)  # 当て推量を全項目で共通に
 ```
 
+単調な項目（属性が増えても正答確率が下がらない。DINA では当て推量 < 1 − slip）:
+
+```python
+fit(Model.uniform(GDINA(monotone=True), q_matrix=q_matrix), df)
+```
+
 多母集団（群ごとに属性の分布を推定。項目パラメタは既定で群の間で共通）:
 
 ```python
@@ -328,6 +334,9 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`
 - 項目パラメタの固定（`Model.fix`）と項目間の等値（`Model.equal_across_items`）。EM のみで、制約でつながる項目は
   合同に推定する。VB、群別にした項目、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない
+- 単調な項目（`GDINA`・`DINA`・`DINO` の `monotone=True`）。EM のみ。M ステップは属性パターンの順序のもとでの正答率の
+  単調回帰（isotonic regression）で、順序制約のもとでの厳密な最大化になる。G-DINA は必要な属性が 4 つまでの項目。
+  標準誤差は順序制約を考慮しない（制約のない項目と同じ計算）。制約付きの尤度には複数の極大がありうる
 - 推定法
   - `EM`: 周辺最尤法。共分散（`res.vcov`）は自動微分で求めた観測情報行列（`se="hessian"`）、スコアの外積
     （`"opg"`）またはサンドイッチ型（`"sandwich"`）
@@ -386,6 +395,11 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   GDINA `GDINA(model = "UDF")`（交互作用を 0 に固定）と、対数尤度（3e-10）・パラメタ数・項目とクラスの確率で一致する
   （`tests/test_constraints.py`）。項目間の等値は、CDM の `delta.designmatrix` はパラメタ数こそ同じだが尤度の最大値の
   はるか手前で止まるため、推定値での周辺対数尤度の勾配と、複製した項目（等値にしても制約のない推定と一致する）で確かめる
+- `benchmarks/compare_monotone.py`: 単調な項目を R の GDINA `mono.constraint = TRUE` と比較（ECPE の G-DINA、属性が
+  4 つまでの G-DINA 項目を含み一部は制約なしのシミュレーション、逆転した項目を 2 つ含む DINA）。対数尤度は 5e-11 と
+  5e-8、項目とクラスの確率は 3e-7 で一致する（`tests/test_monotone.py`）。逆転項目のケースでは GDINA の最適化が
+  習得者を非習得者より 5e-7 低いまま残して反復上限で止まり、対数尤度が順序を厳密に守る flexpydcm より 5e-4 高い。
+  制約付きの尤度には複数の極大がありうるため、ノイズの大きいデータでは開始値の違う両者が別の極大に止まることがある
 - `benchmarks/compare_person_fit.py`: appropriateness の検定を、flexpydcm の推定値を渡した R の CDM
   `personfit.appropriateness()` と比較（ECPE の G-DINA、その欠測あり、分数の引き算の DINA）。受検者の対数尤度は
   5e-12 で一致し、両者が同じ最大値に達した受検者では rho が 2e-6、統計量が 1e-4 で一致する（CDM は有限差分）。
