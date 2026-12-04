@@ -206,7 +206,7 @@ def test_compare_n_attributes():
     assert table["n_params"][2] == refit.n_params
 
     plain = compare_n_attributes(
-        RESPONSES, candidates=[3, 2], criterion="bic", validate=False, item_model=DINA()
+        RESPONSES, candidates=[3, 2], criterion="bic", validation=None, item_model=DINA()
     )
     direct = estimate_q_matrix(RESPONSES, n_attributes=3, method=FactorLoading()).q_matrix
     assert plain.q_matrices[3].equals(direct)
@@ -215,6 +215,11 @@ def test_compare_n_attributes():
     assert plain.table["bic"][1] == pytest.approx(refit.bic)
     assert plain.table["loglik"][1] == pytest.approx(refit.loglik)
     assert plain.n_attributes == plain.table["n_attributes"][plain.table["bic"].idxmin()]
+
+    hull = compare_n_attributes(RESPONSES, candidates=[3], validation="hull")
+    start = fit(Model.uniform(GDINA(), q_matrix=direct), RESPONSES, se=None)
+    suggested = start.validate_q_matrix(RESPONSES, method="hull").q_matrix
+    assert hull.q_matrices[3].equals(suggested)
 
 
 def test_arguments():
@@ -233,5 +238,7 @@ def test_arguments():
         parallel_analysis(RESPONSES, seed=0, correlation="spearman")  # type: ignore[arg-type]
     with pytest.raises(SpecificationError, match="criterion"):
         compare_n_attributes(RESPONSES, criterion="caic")  # type: ignore[arg-type]
+    with pytest.raises(SpecificationError, match="validation"):
+        compare_n_attributes(RESPONSES, validation="wald")  # type: ignore[arg-type]
     with pytest.raises(SpecificationError, match="candidates"):
         compare_n_attributes(RESPONSES, candidates=[0, 1])

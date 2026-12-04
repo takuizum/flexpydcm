@@ -525,8 +525,8 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   or a fixed value. Checked against R cdmTools, psych and sirt
 - Number of attributes: `parallel_analysis()` (Horn, 1965; eigenvalues of the Pearson or
   tetrachoric correlations against column-permuted data, reproducible for a seed) and
-  `compare_n_attributes()` (AIC or BIC of the models fitted with the estimated and
-  PVAF-validated Q-matrices). The selection rules are not compared with a reference
+  `compare_n_attributes()` (AIC or BIC of the models fitted with the estimated Q-matrices,
+  validated once by the PVAF, stepwise Wald or Hull method). The selection rules are not compared with a reference
   implementation (see [Validation](#validation))
 - DIF: Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with
   `FitResult.dif()`. All other items serve as anchors
@@ -682,9 +682,11 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   the permuted reference eigenvalues and the suggestion are not compared with cdmTools'
   `paK()` (different random numbers). `compare_n_attributes()` is not compared with cdmTools'
   `modelcompK()`, which validates the Q-matrices with the Hull method; its criteria are those
-  of `fit()` with the same Q-matrix. On the simulated DINA data above it prefers 3 attributes
-  over 1 and 2, but 4 over 3: a conjunction of attributes can be described as one more
-  attribute, so treat its suggestion with care
+  of `fit()` with the same Q-matrix. On the simulated DINA data above (3 attributes)
+  it suggests 4 attributes with the default G-DINA fit, whichever validation method is used:
+  an item that requires two attributes together is described almost as well by one more
+  attribute with fewer parameters. With `item_model=DINA()` and the PVAF or stepwise Wald
+  validation it suggests 3. Treat its suggestion with care
 - `benchmarks/compare_variationaldcm.py`: variational Bayes against R variationalDCM. The
   reference values saved with `--write-reference` are used by `tests/test_variationaldcm.py`
   (the tests do not need R)

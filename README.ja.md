@@ -477,8 +477,8 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   四分相関、重みなし最小二乗法の因子分析、斜交 quartimin 回転のあと、負荷量を項目平均・因子平均・固定値で
   二値化する。R の cdmTools・psych・sirt と照合済み
 - 属性数: `parallel_analysis()`（Horn, 1965。Pearson または四分相関の固有値を、列ごとに並べ替えたデータの
-  固有値と比べる。シードで再現できる）と `compare_n_attributes()`（推定して PVAF で検証した Q 行列で
-  当てはめたモデルの AIC・BIC）。選択規則は参照実装と照合していない（「検証」を参照）
+  固有値と比べる。シードで再現できる）と `compare_n_attributes()`（推定した Q 行列を PVAF・stepwise Wald・
+  Hull 法のいずれかで 1 回検証し、当てはめたモデルの AIC・BIC を比べる）。選択規則は参照実装と照合していない（「検証」を参照）
 - DIF: `FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。
   アンカーは検定しないほかの全項目
 - 個人適合度: `person_fit()` による異常に高い・低い反応の尤度比検定（appropriateness; Liu, Douglas &
@@ -588,8 +588,9 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - 属性数: `parallel_analysis()` のデータの固有値は R の `eigen(cor(X))` と一致する。並べ替えデータの固有値と
   属性数の提案は cdmTools の `paK()` と照合していない（乱数が異なる）。`compare_n_attributes()` は cdmTools の
   `modelcompK()`（Hull 法で Q 行列を検証する）と照合していない。情報量規準は同じ Q 行列の `fit()` の値である。
-  上のシミュレーションデータ（DINA）では 1・2 より 3 属性を選ぶが、3 より 4 属性を選ぶ: 属性の連言は属性を
-  1 つ増やしても表せるためで、提案は慎重に扱うこと
+  上のシミュレーションデータ（DINA、3 属性）では、既定の G-DINA で当てはめると検証方法によらず 4 属性を
+  提案する: 2 つの属性を両方とも要する項目は、属性を 1 つ増やしても少ないパラメータでほぼ同じに表せるため
+  である。`item_model=DINA()` と PVAF または stepwise Wald の検証では 3 属性を提案する。提案は慎重に扱うこと
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
 

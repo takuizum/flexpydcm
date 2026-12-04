@@ -18,6 +18,7 @@ from flexpydcm.items import DINA, GDINA, ItemModel
 from flexpydcm.method import EM
 from flexpydcm.model import Model
 from flexpydcm.q_estimation import FactorLoading, estimate_q_matrix
+from flexpydcm.result import QValidationMethod
 
 __all__ = [
     "AttributeNumberComparison",
@@ -187,24 +188,25 @@ def compare_n_attributes(
     candidates: Iterable[int] = range(1, 8),
     criterion: InformationCriterion = "aic",
     q_method: FactorLoading | None = None,
-    validate: bool = True,
+    validation: QValidationMethod | None = "pvaf",
     item_model: ItemModel | None = None,
     method: EM | None = None,
     item_names: Sequence[str] | None = None,
 ) -> AttributeNumberComparison:
-    """Suggest the number of attributes by comparing the fit of models.
+    r"""Suggest the number of attributes by comparing the fit of models.
 
     For every number of attributes the Q-matrix is estimated from the factor loadings
-    (:class:`flexpydcm.FactorLoading`) and, with ``validate``, replaced by the suggestion of
-    the PVAF method from a G-DINA fit (:meth:`flexpydcm.FitResult.validate_q_matrix`); the
-    model with that Q-matrix is fitted, and the number with the smallest information criterion
-    is suggested (Nájera, Abad & Sorrel, 2021, who validate with the Hull method and recommend
+    (:class:`flexpydcm.FactorLoading`) and, unless ``validation`` is None, replaced by the
+    suggestion of that method from a G-DINA fit (:meth:`flexpydcm.FitResult.validate_q_matrix`,
+    applied once); the model with that Q-matrix is fitted, and the number with the smallest
+    information criterion is suggested (Nájera, Abad & Sorrel, 2021, who validate with the Hull method and recommend
     the AIC).
 
-    The suggestion is not more than a comparison of these particular Q-matrices. A conjunction
-    of attributes can be described as one more attribute with almost the same fit and fewer
-    parameters, so data of conjunctive models may favour too many attributes; compare with
-    :func:`parallel_analysis` and inspect ``q_matrices``.
+    The suggestion is not more than a comparison of these particular Q-matrices. An item that
+    requires several attributes together (:math:`\\alpha_1\\alpha_2 = 1`, as in the DINA model)
+    is described almost as well by one more attribute, with fewer G-DINA parameters, so with
+    the default ``GDINA()`` such data may favour too many attributes whichever ``validation``
+    is used; compare with :func:`parallel_analysis` and inspect ``q_matrices``.
 
     Parameters
     ----------
@@ -215,8 +217,9 @@ def compare_n_attributes(
     criterion : {"aic", "bic"}
     q_method : FactorLoading, optional
         Settings of the Q-matrix estimation; default ``FactorLoading()``.
-    validate : bool
-        Validate every estimated Q-matrix once by the PVAF method (not with one attribute).
+    validation : {"pvaf", "stepwise_wald", "hull"}, optional
+        Method that validates every estimated Q-matrix once (not with one attribute); None
+        compares the estimated Q-matrices as they are.
     item_model : ItemModel, optional
         Item model of every item; default ``GDINA()``.
     method : EM, optional
@@ -238,6 +241,10 @@ def compare_n_attributes(
     check_x64()
     if criterion not in get_args(InformationCriterion):
         raise SpecificationError(f"Unknown criterion={criterion!r}; use 'aic' or 'bic'.")
+    if validation is not None and validation not in get_args(QValidationMethod):
+        raise SpecificationError(
+            f"Unknown validation={validation!r}; use 'pvaf', 'stepwise_wald', 'hull' or None."
+        )
     numbers = sorted({int(number) for number in candidates})
     if not numbers or numbers[0] < 1:
         raise SpecificationError("candidates must be positive numbers of attributes.")
@@ -252,7 +259,7 @@ def compare_n_attributes(
             data, n_attributes=number, method=q_method, item_names=item_names
         )
         q_matrix = estimate.q_matrix
-        if validate and number > 1:
+        if validation is not None and number > 1:
             saturated = fit(
                 Model.uniform(GDINA(), q_matrix=q_matrix),
                 data,
@@ -260,7 +267,9 @@ def compare_n_attributes(
                 se=None,
                 item_names=item_names,
             )
-            q_matrix = saturated.validate_q_matrix(data, item_names=item_names).q_matrix
+            q_matrix = saturated.validate_q_matrix(
+                data, method=validation, item_names=item_names
+            ).q_matrix
         q_matrices[number] = q_matrix
         result = fit(
             Model.uniform(item_model, q_matrix=q_matrix),
