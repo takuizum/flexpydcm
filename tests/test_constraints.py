@@ -154,3 +154,27 @@ def test_unconstrained_design_is_unchanged(duplicated):
     assert result.n_params == len(result.parameters) + 3
     assert isinstance(result.free_parameters, pd.DataFrame)
     assert (result.free_parameters["block"] == "item").sum() == len(result.parameters)
+
+
+def test_all_items_fixed(duplicated):
+    """Fixed item calibration: only the class proportions are estimated (#31)."""
+    spec, data = duplicated
+    data = data.drop(columns="item7")
+    spec = Model.uniform(DINA(), q_matrix=spec.q_matrix[:6])
+    method = EM(tol=1e-10, max_iter=5000)
+    free = fit(spec, data, method=method)
+    fixed_spec = spec
+    for item, rows in free.parameters.groupby("item", sort=False):
+        fixed_spec = fixed_spec.fix(
+            item=item, **dict(zip(rows["param"], rows["estimate"], strict=True))
+        )
+    for se in ("hessian", None):
+        fixed = fit(fixed_spec, data, method=method, se=se)
+        assert fixed.n_params == 3  # the saturated distribution of 2 attributes only
+        assert fixed.parameters["se"].isna().all()
+        assert np.allclose(fixed.parameters["estimate"], free.parameters["estimate"])
+        assert fixed.loglik == pytest.approx(free.loglik, abs=1e-8)
+        assert np.allclose(fixed.class_probs, free.class_probs, atol=1e-6)
+        assert (fixed.free_parameters["block"] == "latent").all()
+    # The latent standard errors are those of the free fit with the items known.
+    assert np.isfinite(np.diag(fit(fixed_spec, data, method=method).vcov)).all()
