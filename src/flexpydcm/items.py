@@ -22,7 +22,7 @@ from flexpydcm.errors import SpecificationError
 __all__ = ["ACDM", "DINA", "DINO", "GDINA", "LLM", "RRUM", "ItemModel", "Link", "Structure"]
 
 Link = Literal["identity", "logit", "log"]
-Structure = Literal["saturated", "conjunctive", "disjunctive", "additive"]
+Structure = Literal["saturated", "conjunctive", "disjunctive", "additive", "grouped"]
 
 
 @dataclass(frozen=True)
@@ -114,3 +114,30 @@ class RRUM(ItemModel):
 
     structure: ClassVar[Structure] = "additive"
     link: ClassVar[Link] = "log"
+
+
+@dataclass(frozen=True)
+class OptionGroups(ItemModel):
+    """Steps of a multiple-choice item (internal; built by :meth:`Model.mc_dina`).
+
+    The success probability is a free parameter for every group of reduced attribute
+    patterns; the groups come from the q-vectors of the options (de la Torre, 2009).
+
+    Parameters
+    ----------
+    assignment : tuple of int
+        Group of every reduced pattern, in binary counting order over the required attributes.
+    labels : tuple of str
+        Group names (the options coded for the group, e.g. ``"2,3"``).
+    option_sets : tuple of tuple of int
+        Positions (``0, ..., H - 1``) of the options coded for every group.
+    n_options : int
+        Number of options of the item.
+    """
+
+    structure: ClassVar[Structure] = "grouped"
+    link: ClassVar[Link] = "identity"
+    assignment: tuple[int, ...] = ()
+    labels: tuple[str, ...] = ()
+    option_sets: tuple[tuple[int, ...], ...] = ()
+    n_options: int = 0

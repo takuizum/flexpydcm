@@ -20,7 +20,7 @@ from flexpydcm.errors import ConvergenceWarning, SpecificationError
 from flexpydcm.latent import Saturated
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
-from flexpydcm.result import FitResult, VBFitResult, parameter_frame
+from flexpydcm.result import FitResult, VBFitResult, option_parameter_frame, parameter_frame
 
 __all__ = ["fit"]
 
@@ -121,7 +121,7 @@ def fit(
     if isinstance(method, VB) and spec.constrained_items:
         raise SpecificationError("VB does not support fixed or equal item parameters; use EM.")
     if isinstance(method, VB) and spec.is_sequential:
-        raise SpecificationError("VB does not support sequential models yet; use EM.")
+        raise SpecificationError(f"VB does not support {spec.polytomous_kind} yet; use EM.")
     if isinstance(method, VB) and any(model.monotone for _, model in spec.items):
         raise SpecificationError("VB does not support monotone=True yet; use EM.")
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
@@ -232,7 +232,11 @@ def _fit_em(
         n_persons=int(problem.X.shape[0]),
         n_iter=int(out.n_iter),
         converged=bool(out.converged),
-        parameters=parameter_frame(design, {"estimate": delta, "se": delta_se}),
+        parameters=(
+            option_parameter_frame(spec, design, delta, vcov)
+            if spec.is_mc
+            else parameter_frame(design, {"estimate": delta, "se": delta_se})
+        ),
         latent=latent,
         loglik=float(out.loglik),
         vcov=vcov,

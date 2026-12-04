@@ -350,6 +350,23 @@ res.parameters  # item, step, param, estimate, se
 res.category_probs  # P(X_j = h | class), index (item, category)
 ```
 
+Multiple-choice responses with the MC-DINA model (de la Torre, 2009): one Q-matrix row per
+option, indexed by (item, option); uncoded distractors have a row of zeros, and the key's
+q-vector contains those of the other options:
+
+```python
+q_mc = pd.DataFrame(
+    [[0, 0], [1, 0], [1, 1], [0, 0], [0, 1]],
+    index=pd.MultiIndex.from_tuples(
+        [("q1", 1), ("q1", 2), ("q1", 3), ("q2", 1), ("q2", 2)], names=["item", "option"]
+    ),
+    columns=["A1", "A2"],
+)
+res = fit(Model.mc_dina(q_matrix=q_mc), df_mc)  # responses are the option codes
+res.parameters  # item, group (options coded for the group), option, estimate, se
+res.category_probs  # P(X_j = option | class)
+```
+
 Multiple groups (an attribute distribution per group; item parameters are shared across groups
 by default):
 
@@ -376,6 +393,12 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   EM only; not yet with fixed or equal parameters, items freed across groups, or the
   binary-response diagnostics (`item_fit`, `m2`, `person_fit`, `item_model_tests`, `dif`,
   `validate_q_matrix`)
+- Multiple-choice responses with the MC-DINA model (`Model.mc_dina`): every group of
+  attribute patterns (by the options whose q-vectors they match) has its own option
+  probabilities. Estimated through the sequential form of the option probabilities, EM only;
+  standard errors of the option probabilities by the delta method. Not yet with VB,
+  `simulate`, fixed or equal parameters, items freed across groups, or the binary-response
+  diagnostics
 - Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the
   isotonic regression of the success proportions on the order of the attribute patterns, the
   exact maximum under the order. G-DINA items with at most 4 required attributes. The
@@ -466,6 +489,14 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   TRUE)`: the log-likelihood agrees to 6e-11, the category probabilities to 3e-8, the class
   proportions to 7e-9, the mastery probabilities to 1.4e-7 and the OPG standard errors to a
   relative 5e-10 (`tests/test_sequential.py`)
+- `benchmarks/compare_mcdina.py`: MC-DINA against R CDM `mcdina` (saturated attribute
+  distribution) on CDM's `data.cdm01`, the same data with 5% missing responses, and simulated
+  data with options sharing a q-vector: the log-likelihood agrees to 8e-8, the option
+  probabilities to 4e-10, the class proportions to 2e-10 and the mastery probabilities to
+  6e-9. With items that have no uncoded option, CDM's EM stops at a maximum 2300 below
+  flexpydcm's; both form the same groups, and flexpydcm's likelihood at CDM's estimates is
+  CDM's to 5e-11 (`tests/test_mcdina.py`). The delta-method standard errors are checked by
+  two-option items, which reproduce the DINA fit and its standard errors
 - `benchmarks/compare_monotone.py`: monotone items against R GDINA `mono.constraint = TRUE`
   (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free;
   DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and

@@ -65,6 +65,8 @@ def prepare_responses(
         raise SpecificationError("Responses must be numeric (0, 1 or NaN).") from error
     observed = ~np.isnan(values)
     responses = np.where(observed, values, 0.0)
+    if spec.is_mc:
+        return _option_positions(spec, responses, observed), observed.astype(float), frame.index
     highest = np.asarray(spec.max_scores, dtype=float)
     valid = (responses == np.round(responses)) & (responses >= 0) & (responses <= highest)
     if not valid.all():
@@ -76,6 +78,23 @@ def prepare_responses(
             f"not so for {', '.join(bad)}."
         )
     return responses, observed.astype(float), frame.index
+
+
+def _option_positions(spec: Model, responses: np.ndarray, observed: np.ndarray) -> np.ndarray:
+    """Recode the options of an MC-DINA model to their positions ``0, ..., H - 1``."""
+    positions = np.zeros_like(responses)
+    bad = []
+    for j, codes in enumerate(spec.options):
+        position = np.minimum(np.searchsorted(codes, responses[:, j]), len(codes) - 1)
+        if not (~observed[:, j] | (np.asarray(codes)[position] == responses[:, j])).all():
+            bad.append(spec.response_items[j])
+        positions[:, j] = position
+    if bad:
+        raise SpecificationError(
+            f"Responses of a multiple-choice item must be one of its options (the q_matrix "
+            f"index) or NaN; not so for {', '.join(bad)}."
+        )
+    return positions
 
 
 def prepare_groups(spec: Model, group: Any, n_persons: int) -> np.ndarray:
