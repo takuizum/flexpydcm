@@ -74,6 +74,8 @@ def simulate(
             "simulate() does not support multiple-group models; simulate each group and "
             "concatenate."
         )
+    if spec.is_longitudinal:
+        raise SpecificationError("simulate() does not support longitudinal models yet.")
     if spec.is_mc:
         raise SpecificationError("simulate() does not support MC-DINA models yet.")
     guessing = np.asarray(guessing, dtype=float)
