@@ -388,7 +388,8 @@ def _standard_errors(
         variance = np.diag(vcov)
         se_values = np.sqrt(np.where(variance > 0, variance, np.nan))
     columns = design.entry_column
-    delta_se = np.where(columns >= 0, se_values[:n_items][np.maximum(columns, 0)], np.nan)
+    delta_se = np.full(columns.shape, np.nan)  # fixed (and padded) item parameters stay NaN
+    delta_se[columns >= 0] = se_values[:n_items][columns[columns >= 0]]
     latent_se = (
         np.full((design.n_groups, 0), np.nan)
         if parameterization.saturated
