@@ -304,6 +304,19 @@ res.parameters  # DataFrame: item, param, mean, sd
 res.item_probabilities  # DataFrame: item, pattern, probability, sd
 ```
 
+Estimating the Q-matrix of the DINA model from the responses alone (Oka & Okada, 2023). The
+mini-batches and the initial Q-matrices are random, so a seed is required; the same seed gives
+the same result. The order of the attributes is arbitrary:
+
+```python
+from flexpydcm import StochasticVB, align_q_matrix, estimate_q_matrix
+
+est = estimate_q_matrix(df, n_attributes=3, method=StochasticVB(seed=0))
+est.q_matrix  # DataFrame: items x attributes
+est.mean_q  # average over the iterations, before rounding
+aligned, order = align_q_matrix(est.q_matrix, q_matrix)  # attributes in the order of a reference
+```
+
 Structural models (the distribution of attribute patterns) and attribute hierarchies:
 
 ```python
@@ -461,6 +474,10 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   classification accuracy and `item_model_tests` are for a single group only
 - Q-matrix validation: PVAF (de la Torre & Chiu, 2016) and stepwise Wald (Ma & de la Torre,
   2020) with `validate_q_matrix()`. Single group only
+- Q-matrix estimation for the DINA model with `estimate_q_matrix()`: variational Bayes on
+  mini-batches with a search over the q-vectors (`StochasticVB`; Oka & Okada, 2023). Random,
+  reproducible for a seed. Not compared with a reference implementation (see
+  [Validation](#validation))
 - DIF: Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with
   `FitResult.dif()`. All other items serve as anchors
 - Person fit: `person_fit()` with likelihood ratio tests of spuriously high and low
@@ -576,6 +593,13 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   finite differences). For 1.5% to 6.5% of persons CDM stops at a lower stationary point
   of the person likelihood, which can have several local maxima; flexpydcm searches a grid
   first and is never below CDM (`tests/test_person_fit.py`)
+- Q-matrix estimation (`StochasticVB`): no numerical comparison. The authors' code is in Julia
+  and the method is random, so `tests/test_q_estimation.py` checks instead that the evidence
+  lower bound of a full batch equals that of `fit(..., method=VB())`, that the same seed gives
+  the same result, that the true Q-matrix is kept when the search starts from it, and that the
+  Q-matrix is recovered in simulated data under a small-scale condition of Oka & Okada (2023)
+  (DINA, 3 attributes, 20 items, 1000 persons, guessing = slip = 0.2; at least 93% of the
+  entries after aligning the attributes, as in the paper)
 - `benchmarks/compare_variationaldcm.py`: variational Bayes against R variationalDCM. The
   reference values saved with `--write-reference` are used by `tests/test_variationaldcm.py`
   (the tests do not need R)

@@ -288,6 +288,18 @@ res.parameters  # DataFrame: item, param, mean, sd
 res.item_probabilities  # DataFrame: item, pattern, probability, sd
 ```
 
+応答だけから DINA モデルの Q 行列を推定する（Oka & Okada, 2023）。ミニバッチと Q 行列の初期値に乱数を使うので
+シードが必須で、同じシードなら同じ結果になる。属性の並び順は任意:
+
+```python
+from flexpydcm import StochasticVB, align_q_matrix, estimate_q_matrix
+
+est = estimate_q_matrix(df, n_attributes=3, method=StochasticVB(seed=0))
+est.q_matrix  # DataFrame: 項目 × 属性
+est.mean_q  # 反復の平均（丸める前）
+aligned, order = align_q_matrix(est.q_matrix, q_matrix)  # 属性を参照の Q 行列の順に並べる
+```
+
 構造モデル（属性パターンの分布）と属性階層:
 
 ```python
@@ -421,6 +433,9 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   （George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ
 - Q 行列の検証: `validate_q_matrix()` による PVAF（de la Torre & Chiu, 2016）と stepwise Wald
   （Ma & de la Torre, 2020）。単一母集団のみ
+- DINA モデルの Q 行列の推定: `estimate_q_matrix()`。ミニバッチ上の変分ベイズと q ベクトルの探索
+  （`StochasticVB`; Oka & Okada, 2023）。乱数を使うがシードで再現できる。参照実装との数値照合はしていない
+  （「検証」を参照）
 - DIF: `FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。
   アンカーは検定しないほかの全項目
 - 個人適合度: `person_fit()` による異常に高い・低い反応の尤度比検定（appropriateness; Liu, Douglas &
@@ -501,6 +516,11 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   5e-12 で一致し、両者が同じ最大値に達した受検者では rho が 2e-6、統計量が 1e-4 で一致する（CDM は有限差分）。
   1.5〜6.5% の受検者では、受検者の尤度に複数の極大があり CDM はより低い停留点で止まる。flexpydcm は先に格子を
   探索し、CDM を下回らない（`tests/test_person_fit.py`）
+- Q 行列の推定（`StochasticVB`）: 数値照合はしていない。著者のコードは Julia で、手法が乱数を使うため。
+  代わりに `tests/test_q_estimation.py` で、全員をバッチにしたときの ELBO が `fit(..., method=VB())` と
+  一致すること、同じシードで同じ結果になること、真の Q 行列から始めるとそれが保たれること、Oka & Okada (2023)
+  の小規模条件（DINA、3 属性、20 項目、1000 人、guessing = slip = 0.2）のシミュレーションで Q 行列が
+  回復すること（属性を並べ替えたうえで要素の 93% 以上。論文と同水準）を確認している
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
 
