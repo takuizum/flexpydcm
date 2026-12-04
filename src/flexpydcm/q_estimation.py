@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import linear_sum_assignment
 
-from flexpydcm import _qpenalized, _qvb
+from flexpydcm import _factor, _qpenalized, _qvb
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import attribute_patterns, pattern_labels
 from flexpydcm._precision import check_x64
@@ -23,6 +23,8 @@ from flexpydcm.model import Model
 from flexpydcm.priors import BetaPrior, DirichletPrior
 
 __all__ = [
+    "FactorLoading",
+    "FactorLoadingEstimate",
     "PenalizedEM",
     "PenalizedEMEstimate",
     "QMatrixEstimate",
@@ -191,6 +193,50 @@ class StochasticVB:
             raise SpecificationError("class_prior must be a DirichletPrior.")
 
 
+LoadingCriterion = Literal["row_mean", "column_mean"]
+LoadingCorrelation = Literal["tetrachoric", "pearson"]
+
+
+@dataclass(frozen=True)
+class FactorLoading:
+    r"""Settings of the discrete factor loading method (Wang, Song & Ding, 2018).
+
+    The Q-matrix is the dichotomised pattern of the loadings of an exploratory factor analysis
+    with as many factors as attributes: tetrachoric correlations of the items, unweighted
+    least squares extraction and the oblique quartimin rotation (:mod:`flexpydcm._factor`),
+    then :math:`q_{jk} = 1` when the loading :math:`\lambda_{jk}` reaches the cut-off. With
+    one attribute every item requires it. The method is deterministic and fast, and its result
+    is a starting point for the validation of the Q-matrix rather than a final estimate.
+
+    Parameters
+    ----------
+    criterion : {"row_mean", "column_mean"} or float
+        Cut-off of the loadings: the mean loading of the item (``"row_mean"``, the default of
+        R cdmTools' ``estQ(criterion = "row")``), the mean loading of the factor
+        (``"column_mean"``) or a number in (0, 1).
+    correlation : {"tetrachoric", "pearson"}
+        Correlations of the items.
+    """
+
+    criterion: LoadingCriterion | float = "row_mean"
+    correlation: LoadingCorrelation = "tetrachoric"
+
+    def __post_init__(self) -> None:
+        """Validate settings."""
+        if isinstance(self.criterion, str):
+            if self.criterion not in get_args(LoadingCriterion):
+                raise SpecificationError(
+                    f"Unknown criterion={self.criterion!r}; use 'row_mean', 'column_mean' or "
+                    "a number in (0, 1)."
+                )
+        elif not 0.0 < self.criterion < 1.0:
+            raise SpecificationError(f"criterion must be in (0, 1), got {self.criterion}.")
+        if self.correlation not in get_args(LoadingCorrelation):
+            raise SpecificationError(
+                f"Unknown correlation={self.correlation!r}; use 'tetrachoric' or 'pearson'."
+            )
+
+
 @dataclass(frozen=True)
 class QMatrixEstimate:
     """Result of :func:`estimate_q_matrix`.
@@ -270,6 +316,28 @@ class PenalizedEMEstimate(QMatrixEstimate):
         )
 
 
+@dataclass(frozen=True)
+class FactorLoadingEstimate(QMatrixEstimate):
+    """Result of :func:`estimate_q_matrix` with :class:`FactorLoading`.
+
+    Attributes
+    ----------
+    q_matrix : DataFrame
+        Estimated Q-matrix. The attributes are the factors, by decreasing sum of squared
+        loadings.
+    loadings : DataFrame
+        Rotated (pattern) loadings: items as the index, attributes as the columns.
+    communalities : Series
+        One minus the uniqueness of every item.
+    factor_correlation : DataFrame
+        Correlations of the factors.
+    """
+
+    loadings: pd.DataFrame
+    communalities: pd.Series
+    factor_correlation: pd.DataFrame
+
+
 def align_q_matrix(q_matrix: Any, reference: Any) -> tuple[Any, np.ndarray]:
     """Reorder the attributes of a Q-matrix to agree with a reference as far as possible.
 
@@ -315,11 +383,11 @@ def estimate_q_matrix(
     data: Any,
     *,
     n_attributes: int,
-    method: StochasticVB | PenalizedEM,
+    method: StochasticVB | PenalizedEM | FactorLoading,
     initial_q: Any = None,
     item_names: Sequence[str] | None = None,
     attribute_names: Iterable[Any] | None = None,
-) -> StochasticVBEstimate | PenalizedEMEstimate:
+) -> StochasticVBEstimate | PenalizedEMEstimate | FactorLoadingEstimate:
     """Estimate the Q-matrix from the responses.
 
     Parameters
@@ -328,11 +396,13 @@ def estimate_q_matrix(
         Responses coded 0/1; NaN is missing.
     n_attributes : int
         Number of attributes.
-    method : StochasticVB or PenalizedEM
+    method : StochasticVB, PenalizedEM or FactorLoading
         Estimation method and its settings: :class:`StochasticVB` for the DINA model (Oka &
-        Okada, 2023), :class:`PenalizedEM` for the saturated logit model (Chen et al., 2015).
+        Okada, 2023), :class:`PenalizedEM` for the saturated logit model (Chen et al., 2015),
+        :class:`FactorLoading` for the dichotomised factor loadings (Wang et al., 2018).
     initial_q : DataFrame or array-like, shape (n_items, n_attributes), optional
-        Initial Q-matrix. Default: random, different in every run or start.
+        Initial Q-matrix. Default: random, different in every run or start. Not used by
+        :class:`FactorLoading`.
     item_names : sequence of str, optional
         Column names when ``data`` is an array.
     attribute_names : iterable, optional
@@ -340,8 +410,8 @@ def estimate_q_matrix(
 
     Returns
     -------
-    StochasticVBEstimate or PenalizedEMEstimate
-        Both are a :class:`QMatrixEstimate` with ``q_matrix``.
+    StochasticVBEstimate, PenalizedEMEstimate or FactorLoadingEstimate
+        Each is a :class:`QMatrixEstimate` with ``q_matrix``.
 
     Raises
     ------
@@ -351,9 +421,10 @@ def estimate_q_matrix(
         If an argument is invalid.
     """
     check_x64()
-    if not isinstance(method, StochasticVB | PenalizedEM):
+    if not isinstance(method, StochasticVB | PenalizedEM | FactorLoading):
         raise SpecificationError(
-            f"method must be StochasticVB or PenalizedEM, got {type(method).__name__}."
+            "method must be StochasticVB, PenalizedEM or FactorLoading, got "
+            f"{type(method).__name__}."
         )
     if isinstance(n_attributes, bool) or not isinstance(n_attributes, int | np.integer):
         raise SpecificationError(f"n_attributes must be an integer, got {n_attributes!r}.")
@@ -373,6 +444,10 @@ def estimate_q_matrix(
         attribute_names=attribute_names,
     )
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
+    if isinstance(method, FactorLoading):
+        if initial_q is not None:
+            raise SpecificationError("FactorLoading does not use initial_q.")
+        return _estimate_factor_loading(spec, responses, observed, method)
     start = None
     if initial_q is not None:
         start = np.asarray(initial_q)
@@ -558,4 +633,36 @@ def _estimate_penalized(
         penalty_weight=float(rows[selected]["penalty_weight"]),
         loglik=float(rows[selected]["loglik"]),
         bic=float(rows[selected]["bic"]),
+    )
+
+
+def _estimate_factor_loading(
+    spec: Model, responses: np.ndarray, observed: np.ndarray, method: FactorLoading
+) -> FactorLoadingEstimate:
+    n_items, n_attributes = spec.q_matrix.shape
+    if n_attributes >= n_items:
+        raise SpecificationError(
+            f"FactorLoading needs fewer attributes than items, got {n_attributes} attributes "
+            f"and {n_items} items."
+        )
+    if method.correlation == "tetrachoric":
+        correlation = _factor.tetrachoric(responses, observed)
+    else:
+        correlation = _factor.pearson(responses, observed)
+    unrotated, uniquenesses = _factor.minres(correlation, n_attributes)
+    loadings, factor_correlation = _factor.quartimin(unrotated)
+    if n_attributes == 1:
+        q = np.ones((n_items, 1), dtype=int)
+    elif method.criterion == "row_mean":
+        q = (loadings >= loadings.mean(axis=1, keepdims=True)).astype(int)
+    elif method.criterion == "column_mean":
+        q = (loadings >= loadings.mean(axis=0, keepdims=True)).astype(int)
+    else:
+        q = (loadings >= method.criterion).astype(int)
+    index, columns = list(spec.item_names), list(spec.attribute_names)
+    return FactorLoadingEstimate(
+        q_matrix=pd.DataFrame(q, index=index, columns=columns),
+        loadings=pd.DataFrame(loadings, index=index, columns=columns),
+        communalities=pd.Series(1 - uniquenesses, index=index, name="communality"),
+        factor_correlation=pd.DataFrame(factor_correlation, index=columns, columns=columns),
     )

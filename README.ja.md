@@ -315,6 +315,21 @@ est.coefficients  # 罰則なしで推定し直した係数: intercept, A1, ...,
 est.path  # 罰則の重みごとの非ゼロ係数の数・対数尤度・BIC
 ```
 
+探索的因子分析による高速で決定論的な初期推定（Wang, Song & Ding, 2018 の discrete factor loading 法）と、
+属性数の目安:
+
+```python
+from flexpydcm import FactorLoading, compare_n_attributes, parallel_analysis
+
+est = estimate_q_matrix(df, n_attributes=3, method=FactorLoading())
+est.q_matrix  # 項目の平均負荷量以上の負荷量を 1 とする
+est.loadings  # quartimin 回転後の負荷量（四分相関、最小二乗法）
+
+parallel_analysis(df, seed=0).n_attributes  # 固有値を並べ替えデータと比べる
+comparison = compare_n_attributes(df, candidates=range(1, 6))  # 当てはめたモデルの AIC
+comparison.table
+```
+
 構造モデル（属性パターンの分布）と属性階層:
 
 ```python
@@ -458,6 +473,12 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   SCAD・lasso（Chen et al., 2015）または truncated lasso（Xu & Shang, 2018）の罰則をかけ、罰則なしで
   推定し直した BIC で重みを選ぶ。属性は 8 個まで。初期値に乱数を使うがシードで再現できる。参照実装との
   数値照合はしていない（「検証」を参照）
+- 因子負荷量による Q 行列の推定: `estimate_q_matrix(method=FactorLoading())`（Wang, Song & Ding, 2018）。
+  四分相関、重みなし最小二乗法の因子分析、斜交 quartimin 回転のあと、負荷量を項目平均・因子平均・固定値で
+  二値化する。R の cdmTools・psych・sirt と照合済み
+- 属性数: `parallel_analysis()`（Horn, 1965。Pearson または四分相関の固有値を、列ごとに並べ替えたデータの
+  固有値と比べる。シードで再現できる）と `compare_n_attributes()`（推定した Q 行列を PVAF・stepwise Wald・
+  Hull 法のいずれかで 1 回検証し、当てはめたモデルの AIC・BIC を比べる）。選択規則は参照実装と照合していない（「検証」を参照）
 - DIF: `FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。
   アンカーは検定しないほかの全項目
 - 個人適合度: `person_fit()` による異常に高い・低い反応の尤度比検定（appropriateness; Liu, Douglas &
@@ -558,6 +579,18 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   lasso）。Chen et al. (2015) のシミュレーション条件（DINA、18 項目、3 属性、guessing = slip = 0.2）の
   2000 人のデータで、SCAD と truncated lasso は真の Q 行列を返し、lasso は要素の 95% 以上を回復する。
   罰則の重みの選び方（推定し直したうえでの BIC）は flexpydcm 独自で、論文に式はない
+- `benchmarks/compare_q_factor.py`: 因子負荷量による Q 行列の推定を、シミュレーションデータ（DINA、3 属性、
+  20 項目、2000 人）で R の cdmTools 1.0.6 `estQ()`・psych `fa(fm = "uls", rotate = "oblimin")`・sirt
+  `tetrachoric2()` と比較。四分相関は 3e-5（sirt は反復を早く止める）、回転後の負荷量・共通性・因子間相関は
+  2・3・4 因子で 4e-5 で一致し、項目平均・因子平均のどちらの基準でも Q 行列が一致する。参照値は
+  `tests/test_q_factor.py` が使う。cdmTools の Q 行列のブートストラップと `criterion = "loaddiff"` は
+  実装していない
+- 属性数: `parallel_analysis()` のデータの固有値は R の `eigen(cor(X))` と一致する。並べ替えデータの固有値と
+  属性数の提案は cdmTools の `paK()` と照合していない（乱数が異なる）。`compare_n_attributes()` は cdmTools の
+  `modelcompK()`（Hull 法で Q 行列を検証する）と照合していない。情報量規準は同じ Q 行列の `fit()` の値である。
+  上のシミュレーションデータ（DINA、3 属性）では、既定の G-DINA で当てはめると検証方法によらず 4 属性を
+  提案する: 2 つの属性を両方とも要する項目は、属性を 1 つ増やしても少ないパラメータでほぼ同じに表せるため
+  である。`item_model=DINA()` と PVAF または stepwise Wald の検証では 3 属性を提案する。提案は慎重に扱うこと
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
 
