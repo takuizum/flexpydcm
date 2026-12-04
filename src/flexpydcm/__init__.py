@@ -7,7 +7,7 @@ from importlib.metadata import PackageNotFoundError, version
 from flexpydcm import datasets, errors
 from flexpydcm._longitudinal import LongitudinalFitResult
 from flexpydcm.fit import fit
-from flexpydcm.items import ACDM, DINA, DINO, GDINA, LLM, RRUM, ItemModel
+from flexpydcm.items import ACDM, DINA, DINO, GDINA, GDM, LLM, RRUM, ItemModel
 from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Saturated
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
@@ -32,6 +32,7 @@ __all__ = [
     "DINO",
     "EM",
     "GDINA",
+    "GDM",
     "LLM",
     "RRUM",
     "VB",

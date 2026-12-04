@@ -360,6 +360,21 @@ res.attributes  # time, attribute, prevalence
 res.score(df_long)  # 受検者ごとの習得確率。列は (time, attribute)
 ```
 
+多値属性（水準 `0, ..., M_k - 1`）では、Q 行列の要素は項目が求める水準。G-DINA 系のモデルは「水準が求める水準以上」の
+指示変数を使い（pG-DINA; Chen & de la Torre, 2013）、`GDM`（von Davier, 2008）は水準そのものを logit 尺度で使う:
+
+```python
+import numpy as np
+from flexpydcm import GDM
+
+q_levels = np.array([[1, 0], [2, 0], [0, 1], [2, 1], [1, 2]])
+res = fit(Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3), df)
+res.attributes  # attribute, level, proportion
+res.score(df)  # 受検者ごとの各水準の確率。列は (attribute, level)
+res.score(df, method="MAP")  # 水準
+fit(Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3), df)
+```
+
 多母集団（群ごとに属性の分布を推定。項目パラメタは既定で群の間で共通）:
 
 ```python
@@ -375,7 +390,11 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 
 ## 現在の機能
 
-- 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`
+- 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`, `GDM`
+- 多値属性（`attribute_levels`）。G-DINA 系のモデルは pG-DINA（求める水準に達したかの指示変数）、`GDM` は水準を等間隔とした
+  2PL 型の一般診断モデル。EM と飽和した属性の分布のみ。VB、ほかの属性の分布、属性の階層、多母集団、固定・等値のパラメタ、
+  単調な項目、多値反応・縦断データ、診断（`item_fit`, `m2`, `person_fit`, `classification_accuracy`,
+  `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
 - 項目パラメタの固定（`Model.fix`）と項目間の等値（`Model.equal_across_items`）。EM のみで、制約でつながる項目は
   合同に推定する。VB、群別にした項目、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない
 - 多値反応の sequential モデル（`Model.sequential`）。各段階は、前の段階を通過した人だけが答える 2 値の項目モデル
@@ -465,6 +484,13 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   `delta.designmatrix` による推定は最大値の手前で止まり、報告する対数尤度が推定値と合わない。そこでは flexpydcm の
   極大のほうが高く、勾配が 0 になることを確かめる。3 時点は、パターンの全経路の尤度と推定値での勾配で確かめる。
   測定不変性なしの 2 時点は、2K 属性の G-DINA を標準誤差まで再現する（`tests/test_longitudinal.py`）
+- `benchmarks/compare_polytomous.py`: 多値属性をシミュレーションデータで照合。pG-DINA（G-DINA と DINA。3 水準の 2 属性と、
+  水準数 3・2・4 の 3 属性で欠測 5%）を R の GDINA `GDINA` と比較し、対数尤度は 5e-11、項目の確率は 7e-9、クラスの割合は
+  2e-9、水準ごとの事後確率は 2e-8 まで一致。GDM（3 水準の 2 属性と 3 属性。GDM から生成）は R の CDM
+  `gdm(irtmodel = "2PL", skillspace = "full")` と比較。尤度には局所最大が複数あり、CDM の EM（初期値を指定できない）は
+  flexpydcm の最大値より 5.6 と 0.4 低い点で止まる。flexpydcm の推定値では勾配が 1e-6 未満で、CDM の推定値での
+  flexpydcm の対数尤度は CDM のものと 3e-11 まで一致し、傾きを flexpydcm の推定値に固定した CDM は対数尤度・切片・クラスの
+  割合を 3e-7 まで再現する（`tests/test_polytomous.py`）。2 値属性の GDM は LLM を再現する
 - `benchmarks/compare_monotone.py`: 単調な項目を R の GDINA `mono.constraint = TRUE` と比較（ECPE の G-DINA、属性が
   4 つまでの G-DINA 項目を含み一部は制約なしのシミュレーション、逆転した項目を 2 つ含む DINA）。対数尤度は 5e-11 と
   5e-8、項目とクラスの確率は 3e-7 で一致する（`tests/test_monotone.py`）。逆転項目のケースでは GDINA の最適化が

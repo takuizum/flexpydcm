@@ -58,6 +58,10 @@ class Model:
         for a single time point.
     invariant : bool
         Whether the item parameters of a longitudinal model are the same at every time point.
+    attribute_levels : tuple of int
+        Number of levels :math:`M_k` of every attribute (``0, ..., M_k - 1``); empty for
+        binary attributes. A Q-matrix entry is the level the item requires (see
+        :meth:`uniform`).
     """
 
     items: tuple[tuple[str, ItemModel], ...]
@@ -73,17 +77,21 @@ class Model:
     options: tuple[tuple[int, ...], ...] = ()
     times: tuple[str, ...] = ()
     invariant: bool = True
+    attribute_levels: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the specification."""
         q = self.q_matrix
-        if q.ndim != 2 or not np.isin(q, (0, 1)).all():
-            raise SpecificationError("q_matrix must be a binary (items × attributes) matrix.")
+        if q.ndim != 2 or (q < 0).any() or (q != np.round(q)).any():
+            raise SpecificationError(
+                "q_matrix must be an (items × attributes) matrix of required levels (0, 1, ...)."
+            )
         if q.shape != (len(self.items), len(self.attribute_names)):
             raise SpecificationError(
                 f"q_matrix has shape {q.shape}, but the model has {len(self.items)} items and "
                 f"{len(self.attribute_names)} attributes."
             )
+        self._validate_levels()
         if self.steps:
             self._validate_steps()
         elif len(set(self.item_names)) != len(self.items):
@@ -162,6 +170,51 @@ class Model:
                 f"{self.polytomous_kind} yet."
             )
 
+    def _validate_levels(self) -> None:
+        levels = self.levels
+        if len(levels) != len(self.attribute_names) or any(
+            not isinstance(m, int) or m < 2 for m in levels
+        ):
+            raise SpecificationError(
+                f"attribute_levels must give an integer >= 2 for each of the "
+                f"{len(self.attribute_names)} attributes."
+            )
+        too_high = [
+            name
+            for name, column, m in zip(self.attribute_names, self.q_matrix.T, levels, strict=True)
+            if column.max(initial=0) > m - 1
+        ]
+        if too_high:
+            if not self.attribute_levels:
+                raise SpecificationError(
+                    "q_matrix must be binary for binary attributes; for polytomous attributes "
+                    f"give attribute_levels (entries above 1 for {', '.join(too_high)})."
+                )
+            raise SpecificationError(
+                f"A required level exceeds the highest level of {', '.join(too_high)}."
+            )
+        if self.has_polytomous_attributes:
+            if (
+                self.steps
+                or self.groups is not None
+                or self.fixed
+                or self.equal_items
+                or self.prerequisites
+                or self.times
+                or not isinstance(self.latent, Saturated)
+            ):
+                raise SpecificationError(
+                    "Polytomous attributes are available for single-population models of binary "
+                    "items with the saturated attribute distribution and no hierarchy, fixed or "
+                    "equal parameters yet."
+                )
+            monotone = [name for name, model in self.items if model.monotone]
+            if monotone:
+                raise SpecificationError(
+                    f"monotone=True is not available with polytomous attributes yet "
+                    f"({', '.join(monotone)})."
+                )
+
     def _validate_times(self) -> None:
         if len(self.times) < 2 or len(set(self.times)) != len(self.times):
             raise SpecificationError("times must name at least two distinct time points.")
@@ -213,27 +266,39 @@ class Model:
         q_matrix: Any,
         items: Iterable[Any] | None = None,
         attribute_names: Iterable[Any] | None = None,
+        attribute_levels: int | Iterable[int] | None = None,
     ) -> Model:
-        """Use the same item model for every item.
+        r"""Use the same item model for every item.
 
         Parameters
         ----------
         item_model : ItemModel
             For example ``GDINA()`` or ``DINA()``.
         q_matrix : DataFrame or array-like, shape (n_items, n_attributes)
-            Binary Q-matrix. The index and columns of a DataFrame give the item and attribute
-            names.
+            Binary Q-matrix; with polytomous attributes, the level :math:`q_{jk}` of every
+            attribute the item requires (0: not required). The index and columns of a
+            DataFrame give the item and attribute names.
         items : iterable of str, optional
             Item names; default: the Q-matrix index, or ``item1, item2, ...`` for an array.
         attribute_names : iterable of str, optional
             Attribute names; default: the Q-matrix columns, or ``A1, A2, ...`` for an array.
+        attribute_levels : int or iterable of int, optional
+            Number of levels :math:`M_k` of the attributes, one for all or one per attribute
+            (default 2: binary). With polytomous attributes, the G-DINA family uses the
+            indicators :math:`1\{\alpha_k \ge q_{jk}\}` of the required attributes
+            (pG-DINA; Chen & de la Torre, 2013), and :class:`GDM` the levels themselves.
 
         Returns
         -------
         Model
         """
         q, item_names, attributes = _resolve_q_matrix(q_matrix, items, attribute_names)
-        return cls(tuple((name, item_model) for name in item_names), q, attributes)
+        return cls(
+            tuple((name, item_model) for name in item_names),
+            q,
+            attributes,
+            attribute_levels=_resolve_levels(attribute_levels, len(attributes)),
+        )
 
     @classmethod
     def from_items(
@@ -242,6 +307,7 @@ class Model:
         *,
         q_matrix: Any,
         attribute_names: Iterable[Any] | None = None,
+        attribute_levels: int | Iterable[int] | None = None,
     ) -> Model:
         """Give each item its own model.
 
@@ -251,9 +317,12 @@ class Model:
             Item names and models. For an array ``q_matrix`` the order must be the row order;
             for a DataFrame the rows are matched by name.
         q_matrix : DataFrame or array-like, shape (n_items, n_attributes)
-            Binary Q-matrix.
+            Binary Q-matrix, or required levels with polytomous attributes (see
+            :meth:`uniform`).
         attribute_names : iterable of str, optional
             Attribute names; default: the Q-matrix columns, or ``A1, A2, ...`` for an array.
+        attribute_levels : int or iterable of int, optional
+            Number of levels of the attributes (see :meth:`uniform`).
 
         Returns
         -------
@@ -268,7 +337,12 @@ class Model:
                 )
             q_matrix = q_matrix.set_axis(q_matrix.index.astype(str)).loc[names]
         q, _, attributes = _resolve_q_matrix(q_matrix, names, attribute_names)
-        return cls(tuple(zip(names, items.values(), strict=True)), q, attributes)
+        return cls(
+            tuple(zip(names, items.values(), strict=True)),
+            q,
+            attributes,
+            attribute_levels=_resolve_levels(attribute_levels, len(attributes)),
+        )
 
     @classmethod
     def sequential(
@@ -742,8 +816,18 @@ class Model:
 
     @property
     def n_classes(self) -> int:
-        """Number of latent classes (attribute patterns), ``2 ** n_attributes``."""
-        return int(2**self.n_attributes)
+        r"""Number of latent classes (attribute patterns), :math:`\prod_k M_k`."""
+        return math.prod(self.levels)
+
+    @property
+    def levels(self) -> tuple[int, ...]:
+        """Number of levels of every attribute (2 for binary attributes)."""
+        return self.attribute_levels or (2,) * len(self.attribute_names)
+
+    @property
+    def has_polytomous_attributes(self) -> bool:
+        """Whether an attribute has more than two levels."""
+        return any(m > 2 for m in self.levels)
 
 
 def _resolve_q_matrix(
@@ -755,8 +839,10 @@ def _resolve_q_matrix(
         q = np.asarray(q_matrix, dtype=float)
     except (TypeError, ValueError) as error:
         raise SpecificationError("q_matrix must be numeric.") from error
-    if q.ndim != 2 or not np.isin(q, (0, 1)).all():
-        raise SpecificationError("q_matrix must be a binary (items × attributes) matrix.")
+    if q.ndim != 2 or (q < 0).any() or (q != np.round(q)).any():
+        raise SpecificationError(
+            "q_matrix must be an (items × attributes) matrix of required levels (0, 1, ...)."
+        )
     if items is not None:
         item_names = tuple(str(name) for name in items)
     elif frame is not None:
@@ -802,3 +888,17 @@ def _option_groups(vectors: np.ndarray, codes: tuple[int, ...]) -> OptionGroups:
         option_sets=tuple(unique),
         n_options=len(codes),
     )
+
+
+def _resolve_levels(levels: int | Iterable[int] | None, n_attributes: int) -> tuple[int, ...]:
+    """Return the number of levels per attribute (empty for binary attributes)."""
+    if levels is None:
+        return ()
+    if isinstance(levels, int | np.integer):
+        values = (int(levels),) * n_attributes
+    else:
+        try:
+            values = tuple(int(m) for m in levels)
+        except (TypeError, ValueError) as error:
+            raise SpecificationError("attribute_levels must be integers.") from error
+    return () if all(m == 2 for m in values) else values
