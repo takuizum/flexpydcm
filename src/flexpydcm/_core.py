@@ -38,6 +38,9 @@ EMPTY_GROUP_COUNT = 1e-10
 """Pseudo-count that sets the success probability of a group without examinees to 0.5."""
 MIN_CLASS_PROBABILITY = 1e-300
 """Floor of the class proportions before taking logarithms."""
+N_CONSTRAINED_LINE_SEARCH_STEPS = 48
+"""Step halvings of the joint M-step of constrained items, down to steps of about 1e-14, so
+that a probability close to 0 or 1 does not block the other parameters."""
 MIN_CURVATURE = 1e-8
 """Floor of the absolute Hessian eigenvalues in the latent-distribution Newton step."""
 
@@ -61,6 +64,9 @@ class Problem(NamedTuple):
     nodes: Array
     log_weights: Array
     group: Array
+    item_map: Array
+    item_offset: Array
+    constrained: Array
 
 
 class EMOutput(NamedTuple):
@@ -351,7 +357,13 @@ def _newton_step_item(
 
 
 def _m_step_items(
-    delta: Array, R: Array, N: Array, problem: Problem, bound: float | Array, n_newton: int
+    delta: Array,
+    R: Array,
+    N: Array,
+    problem: Problem,
+    bound: float | Array,
+    n_newton: int,
+    constrained: bool = False,
 ) -> Array:
     # Closed form: classes sharing a success probability are pooled (proportion correct).
     R_group = jnp.einsum("jl,jlg->jg", R, problem.H)
@@ -369,7 +381,80 @@ def _m_step_items(
         delta_newton = jax.vmap(_newton_step_item, in_axes=(0, 0, 0, 0, 0, 0, None))(
             delta_newton, problem.M, R, N, problem.link_id, mask, bound
         )
-    return jnp.where(problem.closed_form[:, None], delta_closed, delta_newton)
+    delta_new = jnp.where(problem.closed_form[:, None], delta_closed, delta_newton)
+    if constrained:
+        delta_joint = _m_step_constrained(delta, R, N, problem, bound, n_newton)
+        delta_new = jnp.where(problem.constrained[:, None], delta_joint, delta_new)
+    return delta_new
+
+
+def free_item_params(delta: Array, item_map: Array) -> Array:
+    r"""Free item parameters :math:`\phi` of padded parameters :math:`\delta = A\phi + b`.
+
+    :math:`A` selects entries, so :math:`\phi_f` is the mean of the entries tied to it (they
+    are equal when :math:`\delta` satisfies the constraints).
+    """
+    return (item_map.T @ delta.ravel()) / item_map.sum(axis=0)
+
+
+def constrained_delta(phi: Array, item_map: Array, item_offset: Array) -> Array:
+    r"""Return the padded item parameters :math:`\delta = A\phi + b`, shape (J, P)."""
+    return (item_map @ phi).reshape(item_offset.shape) + item_offset
+
+
+def _m_step_constrained(
+    delta: Array, R: Array, N: Array, problem: Problem, bound: float | Array, n_newton: int
+) -> Array:
+    r"""Joint Newton steps over the free parameters of the constrained items.
+
+    Maximizes :math:`\sum_{j \in C} Q_j(\delta_j(\phi))` over :math:`\phi`, where
+    :math:`C` are the items with fixed or equal parameters and :math:`Q_j` is the expected
+    complete-data log-likelihood of item :math:`j`. :math:`\delta` is affine in
+    :math:`\phi`, so the objective stays concave. As in the closed-form M-step, the expected
+    counts get the pseudo-counts ``EMPTY_GROUP_COUNT`` (so that the maximum is inside
+    :math:`(0, 1)`), step halving keeps every probability inside :math:`(0, 1)`, and the
+    probability bound is applied afterwards, when the E-step clips the probabilities. Keeping
+    the steps inside the bound instead would stop them where the Newton direction pushes one
+    probability across it while others still need to move. Free parameters of the other items
+    do not enter and are left unchanged. ``bound`` is not used.
+    """
+    weight = problem.constrained.astype(delta.dtype)
+    involved = (problem.item_map.reshape(*delta.shape, -1) * weight[:, None, None]).sum(
+        axis=(0, 1)
+    ) > 0
+
+    R = R + EMPTY_GROUP_COUNT
+    N = N + 2 * EMPTY_GROUP_COUNT
+
+    def per_item(candidate: Array) -> Array:
+        return jax.vmap(_expected_loglik_item, in_axes=(0, 0, 0, 0, 0, None))(
+            candidate, problem.M, R, N, problem.link_id, 0.0
+        )
+
+    def objective(phi: Array) -> Array:
+        candidate = constrained_delta(phi, problem.item_map, problem.item_offset)
+        return jnp.sum(weight * per_item(candidate))
+
+    def feasible_objective(phi: Array) -> Array:
+        candidate = constrained_delta(phi, problem.item_map, problem.item_offset)
+        p = _inverse_link(jnp.einsum("jlp,jp->jl", problem.M, candidate), problem.link_id[:, None])
+        inside = jnp.all(jnp.where(weight[:, None] > 0, (p > 0) & (p < 1), True))
+        value = jnp.where(inside, objective(phi), -jnp.inf)
+        return jnp.nan_to_num(value, nan=-jnp.inf, posinf=-jnp.inf)
+
+    phi = free_item_params(delta, problem.item_map)
+    for _ in range(n_newton):
+        gradient = jax.grad(objective)(phi) * involved
+        hessian = jax.hessian(objective)(phi)
+        hessian = hessian - jnp.diag(1.0 - involved) - 1e-8 * jnp.eye(phi.shape[0])
+        direction = -jnp.linalg.solve(hessian, gradient) * involved
+        step_sizes = 0.5 ** jnp.arange(N_CONSTRAINED_LINE_SEARCH_STEPS)
+        candidates = phi + step_sizes[:, None] * direction
+        values = jax.vmap(feasible_objective)(candidates)
+        best = jnp.argmax(values)
+        improved = values[best] > feasible_objective(phi)
+        phi = jnp.where(improved, candidates[best], phi)
+    return constrained_delta(phi, problem.item_map, problem.item_offset)
 
 
 def _ascent_step(objective: Callable[[Array], Array], params: Array) -> Array:
@@ -423,6 +508,7 @@ def em(
     n_newton: int,
     latent_kind: str,
     complete: bool = False,
+    constrained: bool = False,
 ) -> EMOutput:
     r"""Marginal maximum likelihood by EM.
 
@@ -431,7 +517,9 @@ def em(
     saturated distribution and ``n_newton`` Newton steps otherwise (see
     :func:`latent_log_probs`). ``complete`` selects the faster E-step for data without
     missing responses (see :func:`class_posterior`). ``n_newton``, ``latent_kind`` and
-    ``complete`` must be static under ``jax.jit``.
+    ``complete`` must be static under ``jax.jit``, as must ``constrained``, which selects the
+    joint M-step of items with fixed or equal parameters (:func:`_m_step_constrained`);
+    ``delta0`` must then satisfy the constraints.
 
     ``latent_params0`` has one row per group (a single row for one population). Each group's
     latent M-step uses the mean posterior of its persons,
@@ -459,7 +547,7 @@ def em(
         delta, latent_params, n_iter, _ = state
         P, log_class_probs, posterior, _ = e_step(delta, latent_params)
         R, N = expected_counts(posterior, X, W, complete=complete)
-        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton)
+        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained)
         group_means = (membership.T @ posterior) / group_sizes[:, None]
         latent_params_new = jax.vmap(
             lambda params, means: _m_step_latent(latent_kind, params, means, problem, n_newton)

@@ -29,7 +29,7 @@ SEMethod = Literal["hessian", "opg", "sandwich"]
 VB_START_WEIGHT = 10.0
 """Pseudo-observations behind the starting values of the Beta posteriors."""
 
-_em = jax.jit(_core.em, static_argnames=("n_newton", "latent_kind", "complete"))
+_em = jax.jit(_core.em, static_argnames=("n_newton", "latent_kind", "complete", "constrained"))
 _cavi = jax.jit(_core.cavi, static_argnames=("complete",))
 
 
@@ -115,6 +115,8 @@ def fit(
 
     if isinstance(method, VB) and spec.groups is not None:
         raise SpecificationError("VB does not support multiple-group models; use EM.")
+    if isinstance(method, VB) and spec.constrained_items:
+        raise SpecificationError("VB does not support fixed or equal item parameters; use EM.")
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
     group_index = prepare_groups(spec, group, responses.shape[0])
     design = compile_design(spec)
@@ -166,6 +168,9 @@ def build_problem(
         nodes=jnp.asarray(design.nodes),
         log_weights=jnp.asarray(design.log_weights),
         group=jnp.asarray(group_index),
+        item_map=jnp.asarray(design.item_map),
+        item_offset=jnp.asarray(design.item_offset),
+        constrained=jnp.asarray(design.constrained),
     )
 
 
@@ -182,9 +187,12 @@ def _fit_em(
             latent_start = np.log(design.class_mask / design.class_mask.sum())
     else:
         latent_start = design.latent_start
+    delta0 = starting_delta(design)
+    if design.has_constraints:
+        delta0 = _constrained_start(design, delta0, method.probability_bound)
     out = _em(
         problem,
-        jnp.asarray(starting_delta(design)),
+        jnp.asarray(delta0),
         jnp.asarray(np.tile(latent_start, (design.n_groups, 1))),
         tol=method.tol,
         max_iter=method.max_iter,
@@ -192,6 +200,7 @@ def _fit_em(
         n_newton=method.m_step_newton_steps,
         latent_kind=design.latent_kind,
         complete=_is_complete(problem),
+        constrained=design.has_constraints,
     )
     delta = np.asarray(out.delta)
     latent_params = np.asarray(out.latent_params)  # (n_groups, n_latent)
@@ -225,6 +234,45 @@ def _fit_em(
         _method=method,
         _expected_logs=(np.log(item_class_probs), np.log1p(-item_class_probs), log_class_probs),
     )
+
+
+def _constrained_start(design: Design, delta0: np.ndarray, bound: float) -> np.ndarray:
+    r"""Return starting values that satisfy the fixed and equal constraints.
+
+    The free parameters are fitted by least squares to the unconstrained starting values on
+    the link scale, :math:`\min_\phi \sum_j \lVert M_j(\delta_j(\phi) - \delta^{(0)}_j)
+    \rVert^2`, so that the success probabilities of the other patterns stay near their
+    defaults when a parameter is fixed.
+
+    Raises
+    ------
+    SpecificationError
+        If a success probability is still outside the bounds (e.g. a fixed value that no
+        other parameter values can make valid with the identity link).
+    """
+    J, L, P = design.M.shape
+    blocks = np.zeros((J * L, J * P))
+    for j in range(J):
+        blocks[j * L : (j + 1) * L, j * P : (j + 1) * P] = design.M[j]
+    target = blocks @ (delta0 - design.item_offset).ravel()
+    phi = np.linalg.lstsq(blocks @ design.item_map, target, rcond=None)[0]
+    delta: np.ndarray = (design.item_map @ phi).reshape(J, P) + design.item_offset
+    probabilities = np.asarray(
+        _core._inverse_link(
+            jnp.einsum("jlp,jp->jl", design.M, delta), jnp.asarray(design.link_id)[:, None]
+        )
+    )
+    outside = ~((probabilities >= bound) & (probabilities <= 1 - bound)).all(axis=1)
+    if (outside & design.constrained).any():
+        names = sorted(
+            {design.item_rows[j][0] for j in np.flatnonzero(outside & design.constrained)}
+        )
+        raise SpecificationError(
+            f"No valid starting values satisfy the fixed and equal parameters of "
+            f"{', '.join(names)}: a success probability is outside (0, 1). Check the fixed "
+            "values."
+        )
+    return delta
 
 
 SCORE_BATCH = 32
@@ -339,8 +387,8 @@ def _standard_errors(
     else:
         variance = np.diag(vcov)
         se_values = np.sqrt(np.where(variance > 0, variance, np.nan))
-    delta_se = np.full(design.mask.shape, np.nan)
-    delta_se[parameterization.free] = se_values[:n_items]
+    columns = design.entry_column
+    delta_se = np.where(columns >= 0, se_values[:n_items][np.maximum(columns, 0)], np.nan)
     latent_se = (
         np.full((design.n_groups, 0), np.nan)
         if parameterization.saturated

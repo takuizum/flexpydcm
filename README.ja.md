@@ -302,6 +302,14 @@ fit(spec.with_latent(LogLinear(max_order=2)), df)  # 対数線形（2次の交�
 fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
 ```
 
+項目パラメタの固定と、項目間の等値（名前は `res.parameters` と同じで、値は項目のリンク関数の尺度）:
+
+```python
+fit(spec.fix(item="q3", intercept=0.1), df)  # q3 の切片を 0.1 に固定
+fit(spec.fix(item="q3", **{"A1:A2": 0.0}), df)  # 交互作用を除く
+fit(spec.equal_across_items(items=None, params=["intercept"]), df)  # 当て推量を全項目で共通に
+```
+
 多母集団（群ごとに属性の分布を推定。項目パラメタは既定で群の間で共通）:
 
 ```python
@@ -318,6 +326,8 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 ## 現在の機能
 
 - 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`
+- 項目パラメタの固定（`Model.fix`）と項目間の等値（`Model.equal_across_items`）。EM のみで、制約でつながる項目は
+  合同に推定する。VB、群別にした項目、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない
 - 推定法
   - `EM`: 周辺最尤法。共分散（`res.vcov`）は自動微分で求めた観測情報行列（`se="hessian"`）、スコアの外積
     （`"opg"`）またはサンドイッチ型（`"sandwich"`）
@@ -372,6 +382,10 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   （`tests/test_q_validation.py`）。誤指定した 3 項目がどちらの方法でも真の q ベクトルに戻る
 - `benchmarks/compare_datasets.py`: 同梱の ECPE・分数の引き算データで、対数尤度・パラメタ数・項目確率・クラスの割合・
   受検者の習得確率が R の GDINA `GDINA()` と一致する（`tests/test_datasets.py`。上の「R との数値比較」）
+- `benchmarks/compare_constraints.py`: 固定したパラメタは R の CDM `gdina(delta.fixed =)`（項目全体の固定）および
+  GDINA `GDINA(model = "UDF")`（交互作用を 0 に固定）と、対数尤度（3e-10）・パラメタ数・項目とクラスの確率で一致する
+  （`tests/test_constraints.py`）。項目間の等値は、CDM の `delta.designmatrix` はパラメタ数こそ同じだが尤度の最大値の
+  はるか手前で止まるため、推定値での周辺対数尤度の勾配と、複製した項目（等値にしても制約のない推定と一致する）で確かめる
 - `benchmarks/compare_person_fit.py`: appropriateness の検定を、flexpydcm の推定値を渡した R の CDM
   `personfit.appropriateness()` と比較（ECPE の G-DINA、その欠測あり、分数の引き算の DINA）。受検者の対数尤度は
   5e-12 で一致し、両者が同じ最大値に達した受検者では rho が 2e-6、統計量が 1e-4 で一致する（CDM は有限差分）。
