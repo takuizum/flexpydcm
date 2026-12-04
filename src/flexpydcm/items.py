@@ -14,7 +14,7 @@ with a link :math:`g` and a subset of the effects, called the *structure* here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar, Literal, get_args
 
 from flexpydcm.errors import SpecificationError
@@ -35,6 +35,22 @@ class ItemModel:
 
     structure: ClassVar[Structure]
     link: ClassVar[Link]
+    monotone: bool = field(default=False, kw_only=True)
+    r"""Constrain the success probability not to decrease when more of the required attributes
+    are mastered: :math:`\alpha^*_j \preceq \alpha'^*_j \Rightarrow P_j(\alpha^*_j) \le
+    P_j(\alpha'^*_j)` (R GDINA's ``mono.constraint``). Available for :class:`GDINA` (items
+    with at most four required attributes), :class:`DINA` and :class:`DINO`, estimated by
+    :class:`~flexpydcm.EM`."""
+
+    def __post_init__(self) -> None:
+        """Validate the monotonicity flag."""
+        if not isinstance(self.monotone, bool):
+            raise SpecificationError(f"monotone must be True or False, got {self.monotone!r}.")
+        if self.monotone and self.structure == "additive":
+            raise SpecificationError(
+                f"monotone=True is not available for {type(self).__name__} yet; use GDINA, DINA "
+                "or DINO."
+            )
 
 
 @dataclass(frozen=True)
@@ -52,7 +68,8 @@ class GDINA(ItemModel):
     link: Link = "identity"  # type: ignore[misc]
 
     def __post_init__(self) -> None:
-        """Validate the link."""
+        """Validate the link and the monotonicity flag."""
+        super().__post_init__()
         if self.link not in get_args(Link):
             raise SpecificationError(
                 f"Unknown link {self.link!r}; use one of {', '.join(get_args(Link))}."
