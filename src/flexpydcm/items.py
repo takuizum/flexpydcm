@@ -35,6 +35,7 @@ class ItemModel:
 
     structure: ClassVar[Structure]
     link: ClassVar[Link]
+    uses_levels: ClassVar[bool] = False
     monotone: bool = field(default=False, kw_only=True)
     r"""Constrain the success probability not to decrease when more of the required attributes
     are mastered: :math:`\alpha^*_j \preceq \alpha'^*_j \Rightarrow P_j(\alpha^*_j) \le
@@ -106,6 +107,26 @@ class LLM(ItemModel):
 
     structure: ClassVar[Structure] = "additive"
     link: ClassVar[Link] = "logit"
+
+
+@dataclass(frozen=True)
+class GDM(ItemModel):
+    r"""General diagnostic model: main effects of the attribute levels on the logit scale.
+
+    .. math::
+
+        \operatorname{logit} P(X_j = 1 \mid \alpha) = \delta_{j0}
+            + \sum_{k : q_{jk} > 0} \delta_{jk}\,\alpha_k
+
+    with the levels :math:`\alpha_k \in \{0, \dots, M_k - 1\}` of the required attributes
+    (von Davier, 2008). The 2PL-type GDM with equally spaced levels; on binary attributes it is
+    the :class:`LLM`. Unlike the G-DINA family, the level a Q-matrix entry asks for does not
+    matter: an entry above 0 includes the attribute.
+    """
+
+    structure: ClassVar[Structure] = "additive"
+    link: ClassVar[Link] = "logit"
+    uses_levels: ClassVar[bool] = True
 
 
 @dataclass(frozen=True)

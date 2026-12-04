@@ -6,7 +6,8 @@ Every item model is written as
 
     P(X_j = 1 \mid \alpha_c) = g_j^{-1}\bigl(M_j[c, :]\,\delta_j\bigr)
 
-where :math:`M_j` is an (L, P) design matrix over all :math:`L = 2^K` attribute patterns. Items
+where :math:`M_j` is an (L, P) design matrix over all :math:`L = \prod_k M_k` attribute patterns
+(:math:`L = 2^K` for binary attributes). Items
 are padded to a common number of parameters P and groups G so that estimation is vectorised
 over items.
 """
@@ -37,20 +38,23 @@ LINK_IDS = {"identity": 0, "logit": 1, "log": 2}
 """Integer codes of the link functions used inside jit kernels."""
 
 
-def attribute_patterns(n_attributes: int) -> np.ndarray:
-    """Return all attribute patterns in binary counting order.
+def attribute_patterns(levels: int | tuple[int, ...]) -> np.ndarray:
+    """Return all attribute patterns in counting order.
 
     Parameters
     ----------
-    n_attributes : int
-        Number of attributes K.
+    levels : int or tuple of int
+        Number of binary attributes K, or the number of levels :math:`M_k` of every attribute.
 
     Returns
     -------
-    ndarray of float, shape (2**K, K)
-        Rows ``000, 001, 010, ...``; the first attribute changes slowest.
+    ndarray of float, shape (prod M_k, K)
+        Rows ``000, 001, 010, ...`` (``00, 01, 02, 10, ...`` with three levels); the first
+        attribute changes slowest.
     """
-    return np.array(list(itertools.product([0.0, 1.0], repeat=n_attributes)))
+    sizes = (2,) * levels if isinstance(levels, int) else levels
+    rows = list(itertools.product(*(range(m) for m in sizes)))
+    return np.array(rows, dtype=float).reshape(len(rows), len(sizes))
 
 
 def pattern_labels(patterns: np.ndarray) -> list[str]:
@@ -80,6 +84,9 @@ class Design:
         Link codes (see :data:`LINK_IDS`).
     reduced : ndarray of int, shape (J, L)
         Index of the reduced pattern (over the required attributes only) of each class.
+    reduced_labels : tuple of tuple of str
+        Labels of the reduced patterns of every item: the indicators :math:`1\{\alpha_k \ge
+        q_{jk}\}` of the required attributes (their levels for :class:`GDM` items).
     n_required : ndarray of int, shape (J,)
         Number of required attributes per item.
     param_names : tuple of tuple of str
@@ -146,6 +153,7 @@ class Design:
     closed_form: np.ndarray
     link_id: np.ndarray
     reduced: np.ndarray
+    reduced_labels: tuple[tuple[str, ...], ...]
     n_required: np.ndarray
     param_names: tuple[tuple[str, ...], ...]
     links: tuple[str, ...]
@@ -211,8 +219,7 @@ class Design:
 
     def reduced_patterns(self, item: int) -> tuple[list[str], np.ndarray]:
         """Return the reduced pattern labels of an item and one latent class for each."""
-        n_required = int(self.n_required[item])
-        labels = [format(g, f"0{n_required}b") for g in range(2**n_required)]
+        labels = list(self.reduced_labels[item])
         classes = np.array([int(np.argmax(self.reduced[item] == g)) for g in range(len(labels))])
         return labels, classes
 
@@ -273,20 +280,33 @@ def compile_design(spec: Model) -> Design:
     Q = spec.q_matrix[source]
     column = {name: j for j, name in enumerate(spec.response_items)}
     steps = np.asarray(spec.steps or [1] * len(spec.items), dtype=int)[source]
-    J, K = Q.shape
-    patterns = attribute_patterns(K)
+    J = Q.shape[0]
+    patterns = attribute_patterns(spec.levels)
     L = patterns.shape[0]
     columns: list[np.ndarray] = []
     groups: list[np.ndarray] = []
     reduced: list[np.ndarray] = []
+    reduced_labels: list[tuple[str, ...]] = []
     param_names: list[tuple[str, ...]] = []
     structures: list[str] = []
     for j, item_model in enumerate(item_models):
         required = np.flatnonzero(Q[j])
         n_required = len(required)
-        alpha = patterns[:, required]
-        names = [spec.attribute_names[k] for k in required]
-        reduced_index = (alpha @ (2 ** np.arange(n_required - 1, -1, -1))).astype(int)
+        if item_model.uses_levels:
+            alpha = patterns[:, required]
+            radix = [spec.levels[k] for k in required]
+        else:  # mastery of the required level (pG-DINA; Chen & de la Torre, 2013)
+            alpha = (patterns[:, required] >= Q[j, required]).astype(float)
+            radix = [2] * n_required
+        names = [
+            f"{spec.attribute_names[k]}>={int(Q[j, k])}"
+            if spec.levels[k] > 2 and not item_model.uses_levels
+            else spec.attribute_names[k]
+            for k in required
+        ]
+        place = np.cumprod([1, *radix[:0:-1]])[::-1]
+        reduced_index = (alpha @ place).astype(int) if n_required else np.zeros(L, dtype=int)
+        reduced_labels.append(tuple(pattern_labels(attribute_patterns(tuple(radix)))))
         if isinstance(item_model, OptionGroups):
             group = np.asarray(item_model.assignment)[reduced_index]
             columns.append(np.eye(len(item_model.labels))[group])
@@ -295,8 +315,11 @@ def compile_design(spec: Model) -> Design:
             param_names.append(item_model.labels)
             structures.append("grouped")
             continue
-        # With a single required attribute every structure is the same two-group model.
-        structure = item_model.structure if n_required > 1 else "saturated"
+        # With a single required binary attribute (or mastery indicator) every structure is
+        # the same two-group model; GDM on a polytomous attribute stays additive (the closed
+        # form of the saturated structure needs one parameter per group).
+        two_groups = n_required == 1 and max(radix) == 2
+        structure = "saturated" if n_required == 0 or two_groups else item_model.structure
         design = structure_columns(alpha, structure)
         if structure == "saturated":
             subsets = _subsets(n_required)
@@ -342,7 +365,8 @@ def compile_design(spec: Model) -> Design:
         closed_form=np.array([structure != "additive" for structure in structures]),
         link_id=np.array([LINK_IDS[link] for link in links]),
         reduced=np.stack(reduced),
-        n_required=Q.sum(axis=1),
+        reduced_labels=tuple(reduced_labels),
+        n_required=(Q > 0).sum(axis=1),
         param_names=tuple(param_names),
         links=links,
         structures=tuple(structures),
@@ -591,7 +615,10 @@ def starting_delta(design: Design, *, low: Any = 0.2, high: Any = 0.8) -> np.nda
             delta[j, 1] = upper - lower
         else:
             n_required = int(design.n_required[j])
-            delta[j, 1 : n_required + 1] = (upper - lower) / n_required
+            # The largest sum of the effects' columns: n_required, or the sum of the highest
+            # levels for GDM.
+            reach = float(design.M[j, :, 1 : n_required + 1].sum(axis=1).max())
+            delta[j, 1 : n_required + 1] = (upper - lower) / max(reach, 1.0)
     return delta
 
 

@@ -380,6 +380,22 @@ res.attributes  # time, attribute, prevalence
 res.score(df_long)  # mastery per person; columns (time, attribute)
 ```
 
+Polytomous attributes (levels `0, ..., M_k - 1`): a Q-matrix entry is the level the item
+requires. The G-DINA family uses the indicators "level >= required level" (pG-DINA; Chen & de
+la Torre, 2013); `GDM` (von Davier, 2008) uses the levels themselves on the logit scale:
+
+```python
+import numpy as np
+from flexpydcm import GDM
+
+q_levels = np.array([[1, 0], [2, 0], [0, 1], [2, 1], [1, 2]])
+res = fit(Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3), df)
+res.attributes  # attribute, level, proportion
+res.score(df)  # P(level) per person; columns (attribute, level)
+res.score(df, method="MAP")  # levels
+fit(Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3), df)
+```
+
 Multiple groups (an attribute distribution per group; item parameters are shared across groups
 by default):
 
@@ -396,7 +412,14 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
 
 ## Features
 
-- Item models: `GDINA` (identity / logit / log link), `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`
+- Item models: `GDINA` (identity / logit / log link), `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`,
+  `GDM`
+- Polytomous attributes (`attribute_levels`): pG-DINA for the G-DINA family (the indicators of
+  the required levels), and `GDM`, the 2PL-type general diagnostic model with equally spaced
+  levels. EM with the saturated attribute distribution only; not yet with VB, other latent
+  distributions, attribute hierarchies, multiple groups, fixed or equal parameters, monotone
+  items, polytomous or longitudinal responses, or the diagnostics (`item_fit`, `m2`,
+  `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`, `validate_q_matrix`)
 - Fixed item parameters (`Model.fix`) and parameters equal across items
   (`Model.equal_across_items`), EM only; the items connected by such constraints are estimated
   jointly. Not yet with VB, with items freed across groups, or for `item_model_tests`, `dif`
@@ -527,6 +550,17 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   Three time points are checked by the likelihood of all paths of patterns and by the
   gradient at the estimate; two time points without invariance reproduce the G-DINA model
   over 2K attributes, standard errors included (`tests/test_longitudinal.py`)
+- `benchmarks/compare_polytomous.py`: polytomous attributes on simulated data. pG-DINA (the
+  G-DINA and DINA models; 2 attributes with 3 levels, and 3 attributes with 3, 2 and 4 levels
+  and 5% missing responses) against R GDINA `GDINA`: the log-likelihood agrees to 5e-11, the
+  item probabilities to 7e-9, the class proportions to 2e-9 and the posterior level
+  probabilities to 2e-8. The GDM (2 and 3 attributes with 3 levels, data from the GDM)
+  against R CDM `gdm(irtmodel = "2PL", skillspace = "full")`: the likelihood has several
+  local maxima, and CDM's EM (without starting values) stops 5.6 and 0.4 below flexpydcm's
+  maximum, where the gradient is below 1e-6; flexpydcm's likelihood at CDM's estimates is
+  CDM's to 3e-11, and CDM with the slopes fixed at flexpydcm's estimates reaches its
+  log-likelihood, intercepts and class proportions to 3e-7 (`tests/test_polytomous.py`). GDM
+  on binary attributes reproduces the LLM
 - `benchmarks/compare_monotone.py`: monotone items against R GDINA `mono.constraint = TRUE`
   (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free;
   DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and

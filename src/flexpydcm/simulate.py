@@ -59,7 +59,7 @@ def simulate(
         Guessing and slip probabilities per Q-matrix row (item, or step of a sequential
         item), with ``guessing < 1 - slip``.
     class_probs : array-like of shape (n_classes,), optional
-        Class proportions in binary counting order of the attribute patterns (default:
+        Class proportions in counting order of the attribute patterns (default:
         uniform over the patterns permitted by the attribute hierarchy). The latent
         distribution of ``spec`` is not used.
     seed : int or numpy.random.Generator, optional
