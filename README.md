@@ -290,6 +290,7 @@ res.item_pair_fit(df)  # residual correlations and log odds ratios of item pairs
 fit(spec, df, se="opg")  # standard errors: "hessian" (default) / "opg" / "sandwich"
 full.item_model_tests(df, test="lr")  # likelihood ratio tests, refitting each item
 res.validate_q_matrix(df, method="stepwise_wald")  # Q-matrix validation by stepwise Wald
+res.person_fit(df)  # per person: lz, and LR tests of spuriously high / low responding
 ```
 
 Variational Bayes (deterministic coordinate ascent):
@@ -351,6 +352,10 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   2020) with `validate_q_matrix()`. Single group only
 - DIF: Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with
   `FitResult.dif()`. All other items serve as anchors
+- Person fit: `person_fit()` with likelihood ratio tests of spuriously high and low
+  responding (appropriateness; Liu, Douglas & Henson, 2009) and the `lz` statistic (Drasgow,
+  Levine & Williams, 1985; Cui & Li, 2015). `lz` has no reference in R GDINA or CDM and is
+  checked only against its formula
 - Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, data generation with `simulate`
 - Model fit: M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen et
   al., 2016); item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)
@@ -403,6 +408,13 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   log-likelihood, number of parameters, item probabilities, class proportions and person
   mastery probabilities agree with R GDINA `GDINA()` (`tests/test_datasets.py`; see
   [Comparison with R](#comparison-with-r))
+- `benchmarks/compare_person_fit.py`: the appropriateness tests against R CDM
+  `personfit.appropriateness()` given flexpydcm's estimates (ECPE with G-DINA, also with
+  missing responses, and fraction subtraction with DINA). The person log-likelihood agrees to
+  5e-12, and where both reach the same maximum rho to 2e-6 and the statistic to 1e-4 (CDM uses
+  finite differences). For 1.5% to 6.5% of persons CDM stops at a lower stationary point
+  of the person likelihood, which can have several local maxima; flexpydcm searches a grid
+  first and is never below CDM (`tests/test_person_fit.py`)
 - `benchmarks/compare_variationaldcm.py`: variational Bayes against R variationalDCM. The
   reference values saved with `--write-reference` are used by `tests/test_variationaldcm.py`
   (the tests do not need R)
