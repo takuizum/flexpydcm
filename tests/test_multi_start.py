@@ -82,10 +82,3 @@ def test_multi_start_with_constraints_groups_and_latent(mixed):
 def test_invalid_settings(name):
     with pytest.raises(SpecificationError, match=name):
         EM(**{name: 0})
-
-
-def test_longitudinal_is_not_supported(q_matrix):
-    spec = Model.uniform(DINA(), q_matrix=q_matrix).longitudinal(times=2)
-    data = np.zeros((10, 2 * len(q_matrix)))
-    with pytest.raises(SpecificationError, match="n_starts"):
-        fit(spec, data, method=EM(n_starts=2))

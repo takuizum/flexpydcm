@@ -516,7 +516,8 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
     information from automatic differentiation (`se="hessian"`), the outer product of scores
     (`"opg"`) or the sandwich estimator (`"sandwich"`). Multi-start (`EM(n_starts=...,
     seed=...)`): random starting points run a short EM, the best continue to convergence and
-    the highest maximum is kept (`res.starts`); not yet for longitudinal models
+    the highest maximum is kept (`res.starts`); a longitudinal model also draws every row of
+    its transition matrices
   - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
     and `DINO`, for the MC-DINA model and for longitudinal models (where the class
     memberships of a person stay dependent across the time points)

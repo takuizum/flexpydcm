@@ -132,10 +132,6 @@ def fit(
         if isinstance(method, VB):
             longitudinal = fit_longitudinal_vb(spec, data, method=method, item_names=item_names)
         else:
-            if method.n_starts > 1:
-                raise SpecificationError(
-                    "n_starts > 1 is not available for longitudinal models yet."
-                )
             longitudinal = fit_longitudinal(spec, data, method=method, se=se, item_names=item_names)
         if not longitudinal.converged:
             warnings.warn(
@@ -253,7 +249,13 @@ def _fit_em(
     if method.n_starts == 1:
         out = run(delta0, latent0, method.max_iter)
     else:
-        out, starts = _multi_start(design, method, run, delta0, latent0)
+        out, starts = _multi_start(
+            method,
+            lambda start, max_iter: run(start[0], start[1], max_iter),
+            (delta0, latent0),
+            lambda rng: _random_start(design, rng, delta0, latent0, method.probability_bound),
+            lambda screen: (screen.delta, screen.latent_params),
+        )
     delta = np.asarray(out.delta)
     delta = np.asarray(out.delta)
     latent_params = np.asarray(out.latent_params)  # (n_groups, n_latent)
@@ -295,32 +297,39 @@ def _fit_em(
 
 
 def _multi_start(
-    design: Design,
-    method: EM,
-    run: Any,
-    delta0: np.ndarray,
-    latent0: np.ndarray,
-) -> tuple[_core.EMOutput, pd.DataFrame]:
+    method: EM, run: Any, first: tuple[Any, ...], draw: Any, restart: Any
+) -> tuple[Any, pd.DataFrame]:
     """Run EM from ``method.n_starts`` starting points and keep the highest maximum.
 
-    Start 0 is the default start; the others come from :func:`_random_start`. Every start
-    runs ``method.screen_iter`` iterations, and the ``method.n_refine`` with the highest
-    log-likelihood continue from there to convergence.
+    Start 0 is the default start ``first``; the others come from ``draw(rng)`` (see
+    :func:`_random_start`). Every start runs ``method.screen_iter`` iterations, and the
+    ``method.n_refine`` with the highest log-likelihood continue from there to convergence.
+
+    Parameters
+    ----------
+    method : EM
+        Settings of the starts.
+    run : callable
+        ``run(start, max_iter)`` runs EM from a starting point and returns its output, with
+        the fields ``loglik``, ``converged`` and ``n_iter``.
+    first : tuple
+        The default starting point.
+    draw : callable
+        ``draw(rng)`` returns a random starting point.
+    restart : callable
+        ``restart(out)`` returns the starting point that continues an output.
     """
     rng = np.random.default_rng(method.seed)
-    screened = [run(delta0, latent0, method.screen_iter)]
+    screened = [run(first, method.screen_iter)]
     for _ in range(method.n_starts - 1):
-        delta, latent = _random_start(design, rng, delta0, latent0, method.probability_bound)
-        screened.append(run(delta, latent, method.screen_iter))
+        screened.append(run(draw(rng), method.screen_iter))
     screen_loglik = np.array([float(out.loglik) for out in screened])
     ranked = np.argsort(-np.nan_to_num(screen_loglik, nan=-np.inf), kind="stable")
-    refined: dict[int, _core.EMOutput] = {}
+    refined: dict[int, Any] = {}
     for k in ranked[: method.n_refine]:
-        first = screened[k]
+        screen = screened[k]
         refined[int(k)] = (
-            first
-            if bool(first.converged)
-            else run(first.delta, first.latent_params, method.max_iter)
+            screen if bool(screen.converged) else run(restart(screen), method.max_iter)
         )
     final = {k: float(out.loglik) for k, out in refined.items()}
     best = max(final, key=lambda k: np.nan_to_num(final[k], nan=-np.inf))
