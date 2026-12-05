@@ -273,8 +273,20 @@ were recorded (`benchmarks/compare_datasets.py`; the R results are saved in
 The last three columns are the largest absolute differences from GDINA (over items x attribute
 patterns, classes, and persons x attributes). The numbers of parameters match GDINA and CDM.
 CDM's log-likelihood agrees within 3e-7 for DINA and DINO on ECPE and differs by up to 0.022 for
-the other models (CDM is lower for ACDM, LLM and RRUM, and higher for G-DINA and the fraction
-DINA; the cause has not been investigated).
+the other models, because CDM computes a different quantity in two ways:
+
+- CDM is higher for G-DINA and the fraction DINA (by 7e-4 and 0.012). flexpydcm and GDINA keep the
+  item success probabilities in `[1e-4, 1 - 1e-4]` and CDM does not, and these fits have estimates
+  on that bound. With `EM(probability_bound=1e-12)` flexpydcm agrees with CDM within 5e-11.
+- CDM is lower for ACDM, LLM and RRUM (by 0.019, 0.022 and 0.0014). Its default M-step for the
+  ACDM and the LLM is weighted least squares on the link scale (`method = "WLS"`), not maximum
+  likelihood. The fixed point of EM with that M-step reproduces CDM's value within 4e-6 (ACDM)
+  and 2e-9 (LLM). For the RRUM, CDM maximises a likelihood with pseudo-counts added to the
+  expected counts; reproducing that M-step gave CDM's value within 2e-6 (a one-off check that is
+  not part of the tests). This reading of CDM comes from its source and these reproductions;
+  CDM with `method = "ML"` has not been run.
+
+`tests/test_datasets.py` checks the first two reproductions without R.
 
 The other features checked against R (standard errors, fit, tests, multiple groups, DIF,
 Q-matrix validation, variational Bayes) are listed under [Validation](#validation).
