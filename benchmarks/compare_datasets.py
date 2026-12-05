@@ -6,12 +6,24 @@ all with the saturated attribute distribution, by GDINA ``GDINA()`` and CDM ``gd
 log-likelihood, the number of parameters, the success probability of every item and class, the
 class proportions and the attribute mastery probabilities of every person are compared.
 
+flexpydcm and GDINA agree to 1e-9 or better. CDM's log-likelihood differs by up to 0.022 for two
+reasons, both checked here without R (``cdm_gap`` and ``tests/test_datasets.py``):
+
+- flexpydcm and GDINA keep the item success probabilities in ``[1e-4, 1 - 1e-4]`` and CDM does
+  not, so CDM is higher where an estimate sits on the bound (G-DINA on ECPE, DINA on the fraction
+  subtraction data). With ``EM(probability_bound=1e-12)`` flexpydcm reaches CDM's value.
+- CDM's default M-step of the additive models (``method = "WLS"``) is weighted least squares on
+  the link scale, not maximum likelihood, so CDM is lower for the ACDM and the LLM. The fixed
+  point of EM with that M-step (``wls_loglik``) reproduces CDM's value. For the RRUM CDM
+  maximises a likelihood with pseudo-counts added to the expected counts.
+
 Run with ``uv run python benchmarks/compare_datasets.py``; ``--write-reference`` saves the R
 results for ``tests/test_datasets.py``, which then runs without R.
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import subprocess
 import sys
@@ -98,12 +110,84 @@ def case_name(data: str, model: str) -> str:
     return f"{data}/{model}"
 
 
+# CDM does not bound the item success probabilities; this bound is small enough to match it.
+UNBOUNDED = 1e-12
+# Cases in which an estimate sits on the default bound, and the additive models CDM fits by WLS.
+ON_BOUND = (("ecpe", "GDINA"), ("fraction_subtraction", "DINA"))
+WLS_LINKS = {"ACDM": "identity", "LLM": "logit"}
+
+
 @cache
-def our_fit(data: str, model: str) -> FitResult:
+def our_fit(data: str, model: str, probability_bound: float = 1e-4) -> FitResult:
     """flexpydcm's fit of one case, without standard errors."""
     dataset: Dataset = LOADERS[data]()
     spec = Model.uniform(ITEM_MODELS[model], q_matrix=dataset.q_matrix)
-    return fit(spec, dataset.responses, method=EM(tol=1e-10, max_iter=20000), se=None)
+    method = EM(tol=1e-10, max_iter=20000, probability_bound=probability_bound)
+    return fit(spec, dataset.responses, method=method, se=None)
+
+
+@cache
+def wls_loglik(data: str, model: str, tol: float = 1e-10, max_iter: int = 20000) -> float:
+    r"""Log-likelihood at the fixed point of EM with CDM's weighted least squares M-step.
+
+    CDM ``gdina(method = "WLS")``, its default for the ACDM and the LLM, does not maximise the
+    expected complete-data log-likelihood. With the expected number of persons $I_{jg}$ and of
+    correct responses $R_{jg}$ in the group $g$ of classes that share the attributes item $j$
+    requires, and the design matrix $M_j$ of the additive model (intercept and main effects),
+    it sets (de la Torre, 2011, eq. 13, with the weights $I_{jg}$; Robitzsch et al., CDM)
+
+    $$\hat\delta_j = (M_j^\top W_j M_j)^{-1} M_j^\top W_j\, g(R_j / I_j), \qquad
+      W_j = \operatorname{diag}(I_{j1}, \dots, I_{jG}),$$
+
+    where $g$ is the link (identity for the ACDM, logit for the LLM). This is a NumPy
+    reimplementation for complete binary data, used only to explain CDM's log-likelihood.
+    """
+    dataset: Dataset = LOADERS[data]()
+    X = dataset.responses.to_numpy().astype(float)
+    Q = dataset.q_matrix.to_numpy()
+    link = WLS_LINKS[model]
+    classes = np.array(list(itertools.product([0, 1], repeat=Q.shape[1])))
+    designs = []
+    for q in Q:
+        required = np.flatnonzero(q)
+        groups = np.array(list(itertools.product([0, 1], repeat=len(required))))
+        membership = (classes[:, None, required] == groups[None]).all(axis=2).astype(float)
+        designs.append((membership, np.column_stack([np.ones(len(groups)), groups])))
+    P = np.array([0.2 + 0.6 * membership @ M[:, 1:].mean(axis=1) for membership, M in designs])
+    class_probs = np.full(len(classes), 1 / len(classes))
+    loglik = -np.inf
+    for _ in range(max_iter):
+        clipped = np.clip(P, 1e-10, 1 - 1e-10)
+        joint = np.exp(X @ np.log(clipped) + (1 - X) @ np.log1p(-clipped)) * class_probs
+        marginal = joint.sum(axis=1)
+        loglik = float(np.log(marginal).sum())
+        posterior = joint / marginal[:, None]
+        class_probs = posterior.mean(axis=0)
+        n_class, r_class = posterior.sum(axis=0), X.T @ posterior
+        P_new = np.empty_like(P)
+        for j, (membership, M) in enumerate(designs):
+            n_group, r_group = n_class @ membership, r_class[j] @ membership
+            y = r_group / n_group
+            if link == "logit":
+                y = np.clip(y, 1e-10, 1 - 1e-10)
+                y = np.log(y) - np.log1p(-y)
+            delta = np.linalg.solve(M.T @ (n_group[:, None] * M), M.T @ (n_group * y))
+            eta = M @ delta
+            P_new[j] = membership @ (1 / (1 + np.exp(-eta)) if link == "logit" else eta)
+        change = float(np.abs(P_new - P).max())
+        P = P_new
+        if change < tol:
+            break
+    return loglik
+
+
+def cdm_gap(data: str, model: str, r: dict[str, Any]) -> tuple[str, float] | None:
+    """What explains CDM's log-likelihood in one case, and the difference that remains."""
+    if (data, model) in ON_BOUND:
+        return "no probability bound", our_fit(data, model, UNBOUNDED).loglik - r["cdm_loglik"]
+    if model in WLS_LINKS:
+        return "WLS M-step", wls_loglik(data, model) - r["cdm_loglik"]
+    return None
 
 
 def differences(data: str, model: str, r: dict[str, Any]) -> dict[str, float]:
@@ -165,6 +249,11 @@ def main(*, write_reference: bool = False) -> None:
             f"{diff['loglik_gdina']:9.1e}  {diff['loglik_cdm']:+9.1e}  "
             f"{diff['item_class_probs']:7.1e}  {diff['class_probs']:7.1e}  {diff['mastery']:7.1e}"
         )
+    print("CDM's log-likelihood reproduced without R (see the module docstring):")
+    for data, model in CASES:
+        gap = cdm_gap(data, model, reference[case_name(data, model)])
+        if gap is not None:
+            print(f"{case_name(data, model):26s} {gap[0]:22s} {gap[1]:+9.1e}")
     if write_reference:
         saved = {
             "versions": versions,

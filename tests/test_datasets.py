@@ -13,7 +13,16 @@ import pytest
 from flexpydcm.datasets import load_ecpe, load_fraction_subtraction
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "benchmarks"))
-from compare_datasets import CASES, case_name, differences, our_fit
+from compare_datasets import (
+    CASES,
+    ON_BOUND,
+    UNBOUNDED,
+    WLS_LINKS,
+    case_name,
+    differences,
+    our_fit,
+    wls_loglik,
+)
 
 REFERENCE = json.loads((Path(__file__).parent / "reference" / "datasets.json").read_text())
 
@@ -40,10 +49,34 @@ def test_fit_matches_r(data, model):
     assert result.n_params == r["gdina_npar"]
     diff = differences(data, model, r)
     assert diff["loglik_gdina"] < 1e-5
-    # CDM agrees as closely for DINA and DINO on ECPE; for the other cases it stops up to
-    # 0.022 away (below for ACDM, LLM and RRUM, above for G-DINA and the fraction DINA).
-    tight = data == "ecpe" and model in ("DINA", "DINO")
-    assert abs(diff["loglik_cdm"]) < (1e-5 if tight else 0.05)
+    # CDM agrees as closely for DINA and DINO on ECPE. It is higher where an estimate sits on
+    # the probability bound, which CDM does not have, and lower for the additive models, which
+    # it does not fit by maximum likelihood (the two tests below).
+    if (data, model) in ON_BOUND:
+        assert -0.05 < diff["loglik_cdm"] < 0
+    elif model in ("ACDM", "LLM", "RRUM"):
+        assert 0 < diff["loglik_cdm"] < 0.05
+    else:
+        assert abs(diff["loglik_cdm"]) < 1e-5
     assert diff["item_class_probs"] < 1e-4
     assert diff["class_probs"] < 1e-4
     assert diff["mastery"] < 1e-4
+
+
+@pytest.mark.parametrize(("data", "model"), ON_BOUND)
+def test_cdm_loglik_without_probability_bound(data, model):
+    # CDM's higher log-likelihood is the one flexpydcm reaches once the bound is negligible.
+    r = REFERENCE["cases"][case_name(data, model)]
+    result = our_fit(data, model, UNBOUNDED)
+    assert result.converged
+    assert abs(result.loglik - r["cdm_loglik"]) < 1e-7
+    assert result.loglik > our_fit(data, model).loglik
+
+
+@pytest.mark.parametrize("model", WLS_LINKS)
+def test_cdm_loglik_is_the_wls_fixed_point(model):
+    # CDM's lower log-likelihood is the fixed point of EM with its weighted least squares
+    # M-step; the maximum likelihood estimate (flexpydcm, GDINA) is higher.
+    r = REFERENCE["cases"][case_name("ecpe", model)]
+    assert abs(wls_loglik("ecpe", model) - r["cdm_loglik"]) < 1e-5
+    assert our_fit("ecpe", model).loglik > r["cdm_loglik"] + 1e-3
