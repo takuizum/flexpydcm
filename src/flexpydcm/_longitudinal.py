@@ -162,6 +162,7 @@ def fit_longitudinal(
     spec: Model, data: Any, *, method: EM, se: SEMethod | None, item_names: Any = None
 ) -> LongitudinalFitResult:
     """Fit a longitudinal model by EM (see :meth:`flexpydcm.Model.longitudinal`)."""
+    from flexpydcm.fit import _multi_start, _random_start
     from flexpydcm.result import parameter_frame
 
     check_x64()
@@ -170,16 +171,41 @@ def fit_longitudinal(
     problem = build_problem(spec, design, responses, observed)
     L = design.patterns.shape[0]
     n_times = len(spec.times)
-    out = _hmm_em(
-        problem,
-        jnp.asarray(starting_delta(design)),
-        jnp.full(L, -np.log(L)),
-        jnp.full((n_times - 1, L, L), -np.log(L)),
-        tol=method.tol,
-        max_iter=method.max_iter,
-        bound=method.probability_bound,
-        n_newton=method.m_step_newton_steps,
-    )
+    delta0 = starting_delta(design)
+    initial0 = np.full(L, -np.log(L))
+    transition0 = np.full((n_times - 1, L, L), -np.log(L))
+
+    def run(start: tuple[Any, Any, Any], max_iter: int) -> _core.HMMOutput:
+        out: _core.HMMOutput = _hmm_em(
+            problem,
+            *(jnp.asarray(values) for values in start),
+            tol=method.tol,
+            max_iter=max_iter,
+            bound=method.probability_bound,
+            n_newton=method.m_step_newton_steps,
+        )
+        return out
+
+    def draw(rng: np.random.Generator) -> tuple[Any, Any, Any]:
+        # The item parameters and the initial proportions as for a cross-sectional model
+        # (see flexpydcm.fit._random_start); every transition row is Dirichlet(1).
+        delta, initial = _random_start(
+            design, rng, delta0, initial0[None], method.probability_bound
+        )
+        transition = np.log(rng.dirichlet(np.ones(L), size=(n_times - 1, L)))
+        return delta, initial[0], transition
+
+    starts = None
+    if method.n_starts == 1:
+        out = run((delta0, initial0, transition0), method.max_iter)
+    else:
+        out, starts = _multi_start(
+            method,
+            run,
+            (delta0, initial0, transition0),
+            draw,
+            lambda screen: (screen.delta, screen.log_initial, screen.log_transition),
+        )
     delta = np.asarray(out.delta)
     log_initial = np.asarray(out.log_initial)
     log_transition = np.asarray(out.log_transition)
@@ -204,10 +230,11 @@ def fit_longitudinal(
         loglik=float(out.loglik),
         n_params=len(theta),
         n_persons=responses.shape[0],
-        n_iter=int(out.n_iter),
+        n_iter=int(out.n_iter) if starts is None else int(starts["n_iter"].sum()),
         converged=bool(out.converged),
         vcov=vcov,
         se_method=se,
+        starts=starts,
         _design=design,
     )
 
@@ -380,6 +407,9 @@ class LongitudinalFitResult(_LongitudinalTables):
     and the transition probabilities), or ``None`` when fitted with ``se=None``."""
     se_method: str | None
     """How :attr:`vcov` was computed, or ``None``."""
+    starts: pd.DataFrame | None = field(default=None, kw_only=True)
+    """Every starting point of a multi-start fit (``EM(n_starts > 1)``), or ``None``; see
+    :attr:`flexpydcm.FitResult.starts`."""
     _design: Design = field(kw_only=True)
 
     @property

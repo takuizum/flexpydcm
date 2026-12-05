@@ -220,3 +220,35 @@ def test_errors(three_times):
             call()
     with pytest.raises(SpecificationError, match="single-population"):
         base.with_hierarchy([("A1", "A2")]).longitudinal(times=2)
+
+
+def test_multi_start(three_times):
+    spec, data, single = three_times
+    method = EM(tol=1e-8, n_starts=6, seed=1, screen_iter=30, n_refine=2)
+    result = fit(spec, data, method=method, se=None)
+    starts = result.starts
+    assert single.starts is None
+    assert list(starts.columns) == [
+        "start",
+        "screen_loglik",
+        "loglik",
+        "converged",
+        "n_iter",
+        "selected",
+    ]
+    assert len(starts) == 6 and starts["selected"].sum() == 1
+    assert starts["loglik"].notna().sum() == 2
+    assert result.n_iter == starts["n_iter"].sum()
+    # The reported maximum is the best refined start and no lower than the default start's.
+    assert result.loglik == pytest.approx(starts["loglik"].max(), abs=1e-9)
+    assert result.loglik >= starts["screen_loglik"][0]
+    # Start 0 is the default start: 30 iterations of the single-start fit.
+    short = fit(spec, data, method=EM(tol=1e-8, max_iter=30), se=None)
+    assert starts["screen_loglik"][0] == pytest.approx(short.loglik, abs=1e-9)
+    # The random starts differ from the default one, and the seed reproduces the fit.
+    assert starts["screen_loglik"].nunique() == 6
+    again = fit(spec, data, method=method, se=None)
+    pd.testing.assert_frame_equal(starts, again.starts)
+    np.testing.assert_array_equal(result.transition_probs, again.transition_probs)
+    other = fit(spec, data, method=EM(tol=1e-8, n_starts=6, seed=2, screen_iter=30), se=None)
+    assert (other.starts["screen_loglik"][1:] != starts["screen_loglik"][1:]).all()
