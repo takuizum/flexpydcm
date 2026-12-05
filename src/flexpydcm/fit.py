@@ -14,7 +14,12 @@ import pandas as pd
 from flexpydcm import _core
 from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
 from flexpydcm._design import Design, _apply_link, compile_design, starting_delta
-from flexpydcm._longitudinal import fit_longitudinal
+from flexpydcm._longitudinal import (
+    LongitudinalFitResult,
+    LongitudinalVBFitResult,
+    fit_longitudinal,
+    fit_longitudinal_vb,
+)
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
 from flexpydcm.errors import ConvergenceWarning, SpecificationError
@@ -71,7 +76,7 @@ def fit(
     With :class:`EM` (the default) the item parameters and the latent distribution are
     estimated by marginal maximum likelihood. With :class:`VB` their posterior is approximated
     by mean-field variational Bayes (``GDINA``, ``DINA`` and ``DINO`` items or an MC-DINA
-    model, with the saturated attribute distribution).
+    model, with the saturated attribute distribution, or a longitudinal model).
 
     Parameters
     ----------
@@ -98,8 +103,8 @@ def fit(
     -------
     FitResult or VBFitResult
         :class:`FitResult` for :class:`EM`, :class:`VBFitResult` for :class:`VB`; a
-        :class:`LongitudinalFitResult` for a longitudinal model (:meth:`Model.longitudinal`,
-        EM only).
+        :class:`LongitudinalFitResult` or :class:`LongitudinalVBFitResult` for a longitudinal
+        model (:meth:`Model.longitudinal`).
 
     Raises
     ------
@@ -121,16 +126,21 @@ def fit(
         raise SpecificationError(f"method must be EM or VB, got {type(method).__name__}.")
 
     if spec.is_longitudinal:
-        if isinstance(method, VB):
-            raise SpecificationError("VB does not support longitudinal models yet; use EM.")
         if group is not None:
             raise SpecificationError("group is given, but the model has no groups.")
-        if method.n_starts > 1:
-            raise SpecificationError("n_starts > 1 is not available for longitudinal models yet.")
-        longitudinal = fit_longitudinal(spec, data, method=method, se=se, item_names=item_names)
+        longitudinal: LongitudinalFitResult | LongitudinalVBFitResult
+        if isinstance(method, VB):
+            longitudinal = fit_longitudinal_vb(spec, data, method=method, item_names=item_names)
+        else:
+            if method.n_starts > 1:
+                raise SpecificationError(
+                    "n_starts > 1 is not available for longitudinal models yet."
+                )
+            longitudinal = fit_longitudinal(spec, data, method=method, se=se, item_names=item_names)
         if not longitudinal.converged:
             warnings.warn(
-                f"EM did not converge in {method.max_iter} iterations (tol={method.tol}).",
+                f"{type(method).__name__} did not converge in {method.max_iter} iterations "
+                f"(tol={method.tol}).",
                 ConvergenceWarning,
                 stacklevel=2,
             )

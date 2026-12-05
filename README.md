@@ -436,6 +436,8 @@ res.transitions  # from_time, to_time, from, to, probability
 res.attribute_transitions  # P(attribute at t + 1 | attribute at t)
 res.attributes  # time, attribute, prevalence
 res.score(df_long)  # mastery per person; columns (time, attribute)
+vb = fit(long, df_long, method=VB())  # Dirichlet priors on the transition rows
+vb.transitions  # ..., probability (posterior mean), sd
 ```
 
 Polytomous attributes (levels `0, ..., M_k - 1`): a Q-matrix entry is the level the item
@@ -498,9 +500,11 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   diagnostics
 - Longitudinal data with the hidden Markov DCM (`Model.longitudinal`): initial class
   proportions and a transition matrix per pair of consecutive time points, estimated by EM
-  with the forward-backward algorithm; item parameters invariant across time or per time
-  point; persons may miss time points. Standard errors of the item parameters. Not yet with
-  VB, `simulate`, multiple groups, attribute hierarchies, fixed or equal parameters, or the
+  with the forward-backward algorithm (with standard errors of the item parameters) or by VB
+  with Dirichlet priors on the initial proportions and on every transition row
+  (`VB(transition_prior=...)`; Yamaguchi & Martinez, 2024; `GDINA`, `DINA` and `DINO` items);
+  item parameters invariant across time or per time point; persons may miss time points.
+  Not yet with `simulate`, multiple groups, attribute hierarchies, fixed or equal parameters, or the
   cross-sectional diagnostics
 - Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the
   isotonic regression of the success proportions on the order of the attribute patterns, the
@@ -514,7 +518,8 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
     seed=...)`): random starting points run a short EM, the best continue to convergence and
     the highest maximum is kept (`res.starts`); not yet for longitudinal models
   - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
-    and `DINO` and for the MC-DINA model
+    and `DINO`, for the MC-DINA model and for longitudinal models (where the class
+    memberships of a person stay dependent across the time points)
 - Structural models: `Saturated` (default), `Independent`, `LogLinear`, `HigherOrder` (slopes
   free / equal / fixed). Attribute hierarchies (restricting the permitted patterns) via
   `Model.with_hierarchy` combine with any of them
@@ -729,6 +734,26 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   missing responses and other priors), that items with two options give the DINA model's VB
   fit, that the bound increases monotonically, and that simulated option probabilities are
   recovered
+- `benchmarks/compare_vb_hmdcm.py`: VB for longitudinal models against R variationalDCM
+  `hm_dcm` (simulated data, 400 persons, 8 items per time point, item parameters per time
+  point, variationalDCM's default priors given to flexpydcm's kernel). variationalDCM has one
+  transition matrix for all time points, so the models are the same for two time points
+  only. Two time points (saturated and DINA items): at variationalDCM's solution,
+  flexpydcm's forward-backward pass gives its class memberships (6e-15) and expected
+  transitions (2e-13), the bound equals the one it reports (5e-12), and one flexpydcm update
+  moves the parameters by at most 1e-5 (variationalDCM's convergence); flexpydcm reaches the
+  same bound. Three time points: the class memberships, expected transitions and the bound
+  agree in the same way at its solution; the update of the transition parameters differs by
+  design (flexpydcm's expected transitions summed over the pairs of time points are
+  variationalDCM's). Reference values for `tests/test_variationaldcm_hmdcm.py`.
+  Measurement invariance and missing time points have no R reference; without R,
+  `tests/test_vb_longitudinal.py` checks that every iteration and the bound equal a direct
+  NumPy implementation of the forward and backward recursions on the probability scale
+  (1e-8; three time points with missing responses, with and without measurement
+  invariance), that the bound is below the exact log evidence of a tiny problem (all paths
+  enumerated), that it increases monotonically, that the fit tends to the cross-sectional
+  VB fit when the second time point is unobserved and the transition prior is made strong,
+  and that simulated parameters are recovered
 
 ## Development
 

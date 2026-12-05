@@ -81,7 +81,10 @@ class VB:
     The posterior is approximated by :math:`q(Z)\,q(\theta)\,q(\pi)` with conjugate priors, so
     every update is closed form and the algorithm is deterministic (Yamaguchi & Okada, 2020).
     Supported item models: ``GDINA``, ``DINA`` and ``DINO``, and the MC-DINA model of
-    :meth:`Model.mc_dina` (Yamaguchi, 2020).
+    :meth:`Model.mc_dina` (Yamaguchi, 2020). For a longitudinal model
+    (:meth:`Model.longitudinal`) the class memberships of a person at the time points stay
+    dependent in :math:`q(Z)` and the rows of the transition matrices get Dirichlet posteriors
+    (Yamaguchi & Martinez, 2024).
 
     Parameters
     ----------
@@ -93,10 +96,14 @@ class VB:
     item_prior : BetaPrior
         Prior on every item success probability.
     class_prior : DirichletPrior
-        Prior on the latent class proportions.
+        Prior on the latent class proportions (at the first time point of a longitudinal
+        model).
     option_prior : DirichletPrior
         Prior on the option probabilities of every group of every item of an MC-DINA model
         (symmetric over the options); not used by other models.
+    transition_prior : DirichletPrior
+        Prior on every row of every transition matrix of a longitudinal model; not used by
+        other models.
     """
 
     tol: float = 1e-5
@@ -104,6 +111,7 @@ class VB:
     item_prior: BetaPrior = field(default_factory=BetaPrior)
     class_prior: DirichletPrior = field(default_factory=DirichletPrior)
     option_prior: DirichletPrior = field(default_factory=DirichletPrior)
+    transition_prior: DirichletPrior = field(default_factory=DirichletPrior)
 
     def __post_init__(self) -> None:
         """Validate settings."""
@@ -114,3 +122,5 @@ class VB:
             raise SpecificationError("class_prior must be a DirichletPrior.")
         if not isinstance(self.option_prior, DirichletPrior):
             raise SpecificationError("option_prior must be a DirichletPrior.")
+        if not isinstance(self.transition_prior, DirichletPrior):
+            raise SpecificationError("transition_prior must be a DirichletPrior.")

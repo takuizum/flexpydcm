@@ -15,15 +15,17 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pandas as pd
+from scipy.special import digamma
 
 from flexpydcm import _core
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import Design, compile_design, pattern_labels, starting_delta
 from flexpydcm._precision import check_x64
-from flexpydcm.method import EM
+from flexpydcm.errors import SpecificationError
+from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
 
-__all__ = ["LongitudinalFitResult"]
+__all__ = ["LongitudinalFitResult", "LongitudinalVBFitResult"]
 
 SEMethod = Literal["hessian", "opg", "sandwich"]
 
@@ -210,59 +212,24 @@ def fit_longitudinal(
     )
 
 
-@dataclass(frozen=True, eq=False, repr=False)
-class LongitudinalFitResult:
-    """Result of fitting a longitudinal (hidden Markov) model by EM.
-
-    See :meth:`flexpydcm.Model.longitudinal`.
-    """
+class _LongitudinalTables:
+    """Tables and scoring shared by the results of longitudinal models."""
 
     spec: Model
-    """Model specification that was estimated."""
-    parameters: pd.DataFrame
-    """Item parameters: columns ``item``, ``param``, ``estimate`` and ``se``. Without
-    measurement invariance the items are named like the data columns, ``f"{item}_{time}"``."""
     item_class_probs: np.ndarray
-    """Success probability of every item (design row) in every class, shape (n_rows, L)."""
     initial_probs: np.ndarray
-    """Class proportions at the first time point :math:`\\pi_c`, shape (L,)."""
     transition_probs: np.ndarray
-    r"""Transition probabilities :math:`\tau^{(t)}_{cc'}` from class :math:`c` at time
-    :math:`t` to :math:`c'` at :math:`t + 1`, shape (T - 1, L, L); rows sum to 1."""
-    posterior: np.ndarray
-    """Posterior class membership of every fitted person at every time point, shape
-    (n_persons, T, L)."""
-    loglik: float
-    """Marginal log-likelihood."""
-    n_params: int
-    """Number of free parameters (item parameters, initial and transition probabilities)."""
-    n_persons: int
-    """Number of persons."""
-    n_iter: int
-    """Number of EM iterations."""
-    converged: bool
-    """Whether the convergence criterion was met."""
-    vcov: np.ndarray | None
-    """Covariance of the free parameters (item parameters, then the log-odds of the initial
-    and the transition probabilities), or ``None`` when fitted with ``se=None``."""
-    se_method: str | None
-    """How :attr:`vcov` was computed, or ``None``."""
-    _design: Design = field(kw_only=True)
+    _design: Design
 
-    @property
-    def deviance(self) -> float:
-        r"""Deviance, :math:`-2\ell`."""
-        return -2 * self.loglik
-
-    @property
-    def aic(self) -> float:
-        """Akaike information criterion."""
-        return self.deviance + 2 * self.n_params
-
-    @property
-    def bic(self) -> float:
-        """Bayesian information criterion."""
-        return self.deviance + float(np.log(self.n_persons)) * self.n_params
+    def _log_parameters(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Return the log item, complement, initial and transition probabilities."""
+        with np.errstate(divide="ignore"):
+            return (
+                np.log(self.item_class_probs),
+                np.log1p(-self.item_class_probs),
+                np.log(self.initial_probs),
+                np.log(self.transition_probs),
+            )
 
     def _marginals(self) -> np.ndarray:
         """Class proportions at every time point, shape (T, L)."""
@@ -353,7 +320,8 @@ class LongitudinalFitResult:
         r"""Posterior mastery probability of every attribute at every time point.
 
         :math:`P(\alpha_{ikt} = 1 \mid x_i)` by the forward-backward algorithm, using the
-        responses at all time points.
+        responses at all time points. A variational Bayes result uses the expected log
+        parameters, as its fit does.
 
         Returns
         -------
@@ -363,17 +331,71 @@ class LongitudinalFitResult:
         check_x64()
         responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
         problem = build_problem(self.spec, self._design, responses, observed)
-        P = jnp.asarray(self.item_class_probs)
-        emission = _core.time_log_likelihoods(jnp.log(P), jnp.log1p(-P), problem.X, problem.W)
-        with np.errstate(divide="ignore"):
-            log_initial = np.log(self.initial_probs)
-            log_transition = np.log(self.transition_probs)
+        log_p, log_1mp, log_initial, log_transition = self._log_parameters()
+        emission = _core.time_log_likelihoods(
+            jnp.asarray(log_p), jnp.asarray(log_1mp), problem.X, problem.W
+        )
         posterior = np.asarray(_forward_backward(emission, log_initial, log_transition)[0])
         mastery = posterior @ self._design.patterns  # (N, T, K)
         columns = pd.MultiIndex.from_product(
             [self.spec.times, self.spec.attribute_names], names=["time", "attribute"]
         )
         return pd.DataFrame(mastery.reshape(len(mastery), -1), index=index, columns=columns)
+
+
+@dataclass(frozen=True, eq=False, repr=False)
+class LongitudinalFitResult(_LongitudinalTables):
+    """Result of fitting a longitudinal (hidden Markov) model by EM.
+
+    See :meth:`flexpydcm.Model.longitudinal`.
+    """
+
+    spec: Model
+    """Model specification that was estimated."""
+    parameters: pd.DataFrame
+    """Item parameters: columns ``item``, ``param``, ``estimate`` and ``se``. Without
+    measurement invariance the items are named like the data columns, ``f"{item}_{time}"``."""
+    item_class_probs: np.ndarray
+    """Success probability of every item (design row) in every class, shape (n_rows, L)."""
+    initial_probs: np.ndarray
+    """Class proportions at the first time point :math:`\\pi_c`, shape (L,)."""
+    transition_probs: np.ndarray
+    r"""Transition probabilities :math:`\tau^{(t)}_{cc'}` from class :math:`c` at time
+    :math:`t` to :math:`c'` at :math:`t + 1`, shape (T - 1, L, L); rows sum to 1."""
+    posterior: np.ndarray
+    """Posterior class membership of every fitted person at every time point, shape
+    (n_persons, T, L)."""
+    loglik: float
+    """Marginal log-likelihood."""
+    n_params: int
+    """Number of free parameters (item parameters, initial and transition probabilities)."""
+    n_persons: int
+    """Number of persons."""
+    n_iter: int
+    """Number of EM iterations."""
+    converged: bool
+    """Whether the convergence criterion was met."""
+    vcov: np.ndarray | None
+    """Covariance of the free parameters (item parameters, then the log-odds of the initial
+    and the transition probabilities), or ``None`` when fitted with ``se=None``."""
+    se_method: str | None
+    """How :attr:`vcov` was computed, or ``None``."""
+    _design: Design = field(kw_only=True)
+
+    @property
+    def deviance(self) -> float:
+        r"""Deviance, :math:`-2\ell`."""
+        return -2 * self.loglik
+
+    @property
+    def aic(self) -> float:
+        """Akaike information criterion."""
+        return self.deviance + 2 * self.n_params
+
+    @property
+    def bic(self) -> float:
+        """Bayesian information criterion."""
+        return self.deviance + float(np.log(self.n_persons)) * self.n_params
 
     def summary(self) -> str:
         """Return a short text summary of the fit."""
@@ -387,6 +409,206 @@ class LongitudinalFitResult:
             f"  iterations: {self.n_iter}  converged: {self.converged}",
             f"  log-likelihood: {self.loglik:.4f}  parameters: {self.n_params}  "
             f"AIC: {self.aic:.2f}  BIC: {self.bic:.2f}",
+        ]
+        for time in self.spec.times:
+            rows = prevalence[prevalence["time"] == time]
+            lines.append(
+                f"  attribute prevalence ({time}): "
+                + ", ".join(
+                    f"{name}={value:.3f}"
+                    for name, value in zip(rows["attribute"], rows["prevalence"], strict=True)
+                )
+            )
+        return "\n".join(lines)
+
+    def __repr__(self) -> str:
+        """Return the summary."""
+        return self.summary()
+
+
+VB_START_WEIGHT = 10.0
+"""Pseudo-observations behind the starting values of the Beta posteriors."""
+
+_hmm_cavi = jax.jit(_core.hmm_cavi)
+
+
+def fit_longitudinal_vb(
+    spec: Model, data: Any, *, method: VB, item_names: Any = None
+) -> LongitudinalVBFitResult:
+    """Fit a longitudinal model by variational Bayes (see :func:`flexpydcm._core.hmm_cavi`).
+
+    The Beta posteriors start at the EM starting values held with the weight of
+    ``VB_START_WEIGHT`` observations, the Dirichlet posteriors at their priors plus the
+    persons spread evenly over the classes and over the transitions.
+    """
+    from flexpydcm.fit import vb_item_priors
+
+    check_x64()
+    responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
+    design = compile_design(spec.measurement_model())
+    if not design.closed_form.all():
+        unsupported = sorted(
+            {
+                type(item_model).__name__
+                for (_, item_model), conjugate in zip(
+                    spec.measurement_model().items, design.closed_form, strict=True
+                )
+                if not conjugate
+            }
+        )
+        raise SpecificationError(
+            f"VB supports GDINA, DINA and DINO items only, got {', '.join(unsupported)}."
+        )
+    problem = build_problem(spec, design, responses, observed)
+    n_persons = responses.shape[0]
+    L = design.patterns.shape[0]
+    n_times = len(spec.times)
+    prior_a, prior_b = vb_item_priors(design, method)
+    prior_initial = np.full(L, float(method.class_prior.concentration))
+    prior_transition = np.full((n_times - 1, L, L), float(method.transition_prior.concentration))
+    start_probs = np.asarray(
+        _core.item_probabilities(
+            jnp.asarray(starting_delta(design)), problem.M, problem.link_id, 0.0
+        )
+    )
+    start = np.einsum("jl,jlg->jg", start_probs, design.H) / np.maximum(design.H.sum(axis=1), 1)
+    out = _hmm_cavi(
+        problem,
+        jnp.asarray(1 + VB_START_WEIGHT * start),
+        jnp.asarray(1 + VB_START_WEIGHT * (1 - start)),
+        jnp.asarray(prior_initial + n_persons / L),
+        jnp.asarray(prior_transition + n_persons / L**2),
+        prior_a=jnp.asarray(prior_a),
+        prior_b=jnp.asarray(prior_b),
+        prior_initial=jnp.asarray(prior_initial),
+        prior_transition=jnp.asarray(prior_transition),
+        tol=method.tol,
+        max_iter=method.max_iter,
+    )
+    beta_a, beta_b = np.asarray(out.beta_a), np.asarray(out.beta_b)
+    initial, transition = np.asarray(out.initial), np.asarray(out.transition)
+    return LongitudinalVBFitResult(
+        spec=spec,
+        item_class_probs=np.einsum("jg,jlg->jl", beta_a / (beta_a + beta_b), design.H),
+        initial_probs=initial / initial.sum(),
+        transition_probs=transition / transition.sum(axis=2, keepdims=True),
+        posterior=np.asarray(out.posterior),
+        elbo=float(out.elbo),
+        beta_a=beta_a,
+        beta_b=beta_b,
+        initial_dirichlet=initial,
+        transition_dirichlet=transition,
+        n_persons=n_persons,
+        n_iter=int(out.n_iter),
+        converged=bool(out.converged),
+        _design=design,
+    )
+
+
+@dataclass(frozen=True, eq=False, repr=False)
+class LongitudinalVBFitResult(_LongitudinalTables):
+    """Result of fitting a longitudinal (hidden Markov) model by variational Bayes.
+
+    See :meth:`flexpydcm.Model.longitudinal` and :class:`flexpydcm.VB`. ``item_class_probs``,
+    ``initial_probs`` and ``transition_probs`` are posterior means.
+    """
+
+    spec: Model
+    """Model specification that was estimated."""
+    item_class_probs: np.ndarray
+    """Posterior mean of the success probability of every item (design row) in every class,
+    shape (n_rows, L)."""
+    initial_probs: np.ndarray
+    """Posterior mean of the class proportions at the first time point, shape (L,)."""
+    transition_probs: np.ndarray
+    r"""Posterior mean of the transition probabilities :math:`\tau^{(t)}_{cc'}`, shape
+    (T - 1, L, L); rows sum to 1."""
+    posterior: np.ndarray
+    """Posterior class membership of every fitted person at every time point, shape
+    (n_persons, T, L)."""
+    elbo: float
+    """Evidence lower bound, a lower bound of the log marginal likelihood."""
+    beta_a: np.ndarray
+    """First shape parameter of the Beta posteriors, shape (n_rows, n_groups)."""
+    beta_b: np.ndarray
+    """Second shape parameter of the Beta posteriors, shape (n_rows, n_groups)."""
+    initial_dirichlet: np.ndarray
+    """Parameters of the Dirichlet posterior of the initial class proportions, shape (L,)."""
+    transition_dirichlet: np.ndarray
+    """Parameters of the Dirichlet posteriors of the rows of the transition matrices, shape
+    (T - 1, L, L)."""
+    n_persons: int
+    """Number of persons."""
+    n_iter: int
+    """Number of iterations."""
+    converged: bool
+    """Whether the convergence criterion was met."""
+    _design: Design = field(kw_only=True)
+
+    def _log_parameters(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """Return the expected log parameters under the variational posterior."""
+        log_p, log_1mp, log_initial = _core.expected_logs(
+            jnp.asarray(self.beta_a),
+            jnp.asarray(self.beta_b),
+            jnp.asarray(self.initial_dirichlet),
+            jnp.asarray(self._design.H),
+            jnp.ones(len(self.initial_dirichlet), dtype=bool),
+        )
+        omega = self.transition_dirichlet
+        return (
+            np.asarray(log_p),
+            np.asarray(log_1mp),
+            np.asarray(log_initial),
+            np.asarray(digamma(omega) - digamma(omega.sum(axis=2, keepdims=True))),
+        )
+
+    @property
+    def item_probabilities(self) -> pd.DataFrame:
+        """Posterior of the success probability for each reduced pattern of each item.
+
+        Columns ``item``, ``pattern``, ``probability`` (posterior mean) and ``sd``. Without
+        measurement invariance the items are named like the data columns,
+        ``f"{item}_{time}"``.
+        """
+        a, b = self.beta_a, self.beta_b
+        variance = np.einsum("jg,jlg->jl", a * b / ((a + b) ** 2 * (a + b + 1)), self._design.H)
+        rows = []
+        for j, (item, _) in enumerate(self._design.item_rows):
+            labels, classes = self._design.reduced_patterns(j)
+            rows.append(
+                pd.DataFrame(
+                    {
+                        "item": item,
+                        "pattern": labels,
+                        "probability": self.item_class_probs[j, classes],
+                        "sd": np.sqrt(variance[j, classes]),
+                    }
+                )
+            )
+        return pd.concat(rows, ignore_index=True)
+
+    @property
+    def transitions(self) -> pd.DataFrame:
+        """Posterior of the transition probabilities.
+
+        Columns ``from_time``, ``to_time``, ``from``, ``to``, ``probability`` (posterior
+        mean) and ``sd``; one row per pair of consecutive time points and pair of classes.
+        """
+        mean = self.transition_probs
+        total = self.transition_dirichlet.sum(axis=2, keepdims=True)
+        return super().transitions.assign(sd=np.sqrt(mean * (1 - mean) / (total + 1)).ravel())
+
+    def summary(self) -> str:
+        """Return a short text summary of the fit."""
+        prevalence = self.attributes
+        lines = [
+            "Longitudinal diagnostic classification model, hidden Markov, variational Bayes "
+            f"({', '.join(sorted({type(m).__name__ for _, m in self.spec.items}))})",
+            f"  persons: {self.n_persons}  items per time point: {len(self.spec.items)}  "
+            f"attributes: {self.spec.n_attributes}  time points: {len(self.spec.times)}",
+            f"  measurement invariance: {self.spec.invariant}",
+            f"  iterations: {self.n_iter}  converged: {self.converged}",
+            f"  ELBO: {self.elbo:.4f}",
         ]
         for time in self.spec.times:
             rows = prevalence[prevalence["time"] == time]

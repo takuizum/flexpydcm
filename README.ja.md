@@ -414,6 +414,8 @@ res.transitions  # from_time, to_time, from, to, probability
 res.attribute_transitions  # P(t + 1 時点の属性 | t 時点の属性)
 res.attributes  # time, attribute, prevalence
 res.score(df_long)  # 受検者ごとの習得確率。列は (time, attribute)
+vb = fit(long, df_long, method=VB())  # 遷移行列の各行に Dirichlet 事前分布
+vb.transitions  # ..., probability（事後平均）, sd
 ```
 
 多値属性（水準 `0, ..., M_k - 1`）では、Q 行列の要素は項目が求める水準。G-DINA 系のモデルは「水準が求める水準以上」の
@@ -463,8 +465,9 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   デルタ法）と、グループごとの選択肢の確率に Dirichlet 事前分布を置く VB（`VB(option_prior=...)`;
   Yamaguchi, 2020）。`simulate`、固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断とはまだ併用できない
 - 縦断データの隠れマルコフ DCM（`Model.longitudinal`）。最初の時点のクラスの割合と、隣り合う時点の組ごとの遷移行列を、
-  前向き・後ろ向きアルゴリズムの EM で推定する。項目パラメタは時点の間で共通か時点ごと。途中の時点の欠測も扱える。
-  項目パラメタの標準誤差つき。VB、`simulate`、多母集団、属性の階層、固定・等値のパラメタ、横断データ用の診断とは
+  前向き・後ろ向きアルゴリズムの EM（項目パラメタの標準誤差つき）か、最初の時点の割合と遷移行列の各行に Dirichlet
+  事前分布を置く VB（`VB(transition_prior=...)`; Yamaguchi & Martinez, 2024。項目は `GDINA`, `DINA`, `DINO`）で
+  推定する。項目パラメタは時点の間で共通か時点ごと。途中の時点の欠測も扱える。`simulate`、多母集団、属性の階層、固定・等値のパラメタ、横断データ用の診断とは
   まだ併用できない
 - 単調な項目（`GDINA`・`DINA`・`DINO` の `monotone=True`）。EM のみ。M ステップは属性パターンの順序のもとでの正答率の
   単調回帰（isotonic regression）で、順序制約のもとでの厳密な最大化になる。G-DINA は必要な属性が 4 つまでの項目。
@@ -473,7 +476,8 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   - `EM`: 周辺最尤法。共分散（`res.vcov`）は自動微分で求めた観測情報行列（`se="hessian"`）、スコアの外積
     （`"opg"`）またはサンドイッチ型（`"sandwich"`）。多重初期値（`EM(n_starts=..., seed=...)`）: ランダムな初期値から
     短い EM を回し、よいものだけ収束まで続けて最も高い最大値を採る（`res.starts`）。縦断モデルではまだ使えない
-  - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO` と MC-DINA モデルに対応
+  - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO`、MC-DINA モデル、
+    縦断モデル（受検者の時点間のクラスの依存は近似に残す）に対応
 - 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed）。
   `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可
   - `VB` は `Saturated`（属性階層つきも可）のみ
@@ -625,6 +629,19 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   `tests/test_vb_mcdina.py` で、各反復と ELBO が、選択肢の確率に Dirichlet の事後分布を置いて直接書いた
   NumPy の実装と一致すること（1e-8。欠測あり・別の事前分布でも）、選択肢が 2 つの項目だけなら DINA の VB と
   一致すること、ELBO が単調に増えること、シミュレーションで選択肢の確率が回復することを確かめている
+- `benchmarks/compare_vb_hmdcm.py`: 縦断モデルの VB を R の variationalDCM `hm_dcm` と比較（シミュレーション、
+  400 人、時点ごとに 8 項目、項目パラメタは時点ごと。variationalDCM の既定の事前分布を flexpydcm のカーネルに渡す）。
+  variationalDCM は遷移行列が全時点で共通なので、同じモデルになるのは 2 時点のときだけ。2 時点（飽和モデルと
+  DINA）: variationalDCM の解で、flexpydcm の前向き・後ろ向きがそのクラスの帰属（6e-15）と遷移の期待度数
+  （2e-13）を再現し、下限は variationalDCM の報告値に一致し（5e-12）、flexpydcm の更新 1 回でパラメタは
+  高々 1e-5 しか動かない（variationalDCM の収束の精度）。flexpydcm も同じ下限に達する。3 時点: その解での
+  クラスの帰属・遷移の期待度数・下限が同じ精度で一致する。遷移のパラメタの更新はモデルの違いにより異なる
+  （flexpydcm の遷移の期待度数を時点の組について足すと variationalDCM の値になる）。参照値は
+  `tests/test_variationaldcm_hmdcm.py` が使う。測定不変性と時点の欠測には R の参照がない。R を使わない確認として
+  `tests/test_vb_longitudinal.py` で、各反復と ELBO が、確率スケールの前向き・後ろ向きの漸化式で直接書いた
+  NumPy の実装と一致すること（1e-8。3 時点・欠測あり、測定不変性あり / なし）、小さい問題で全経路を列挙した
+  厳密な対数周辺尤度を ELBO が超えないこと、ELBO が単調に増えること、第 2 時点が未観測で遷移の事前分布を
+  強くすると横断の VB に近づくこと、シミュレーションでパラメタが回復することを確かめている
 
 ## 開発
 
