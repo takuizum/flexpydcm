@@ -80,7 +80,8 @@ class VB:
 
     The posterior is approximated by :math:`q(Z)\,q(\theta)\,q(\pi)` with conjugate priors, so
     every update is closed form and the algorithm is deterministic (Yamaguchi & Okada, 2020).
-    Supported item models: ``GDINA``, ``DINA`` and ``DINO``.
+    Supported item models: ``GDINA``, ``DINA`` and ``DINO``, and the MC-DINA model of
+    :meth:`Model.mc_dina` (Yamaguchi, 2020).
 
     Parameters
     ----------
@@ -93,12 +94,16 @@ class VB:
         Prior on every item success probability.
     class_prior : DirichletPrior
         Prior on the latent class proportions.
+    option_prior : DirichletPrior
+        Prior on the option probabilities of every group of every item of an MC-DINA model
+        (symmetric over the options); not used by other models.
     """
 
     tol: float = 1e-5
     max_iter: int = 2000
     item_prior: BetaPrior = field(default_factory=BetaPrior)
     class_prior: DirichletPrior = field(default_factory=DirichletPrior)
+    option_prior: DirichletPrior = field(default_factory=DirichletPrior)
 
     def __post_init__(self) -> None:
         """Validate settings."""
@@ -107,3 +112,5 @@ class VB:
             raise SpecificationError("item_prior must be a BetaPrior.")
         if not isinstance(self.class_prior, DirichletPrior):
             raise SpecificationError("class_prior must be a DirichletPrior.")
+        if not isinstance(self.option_prior, DirichletPrior):
+            raise SpecificationError("option_prior must be a DirichletPrior.")

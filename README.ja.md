@@ -388,6 +388,8 @@ q_mc = pd.DataFrame(
 res = fit(Model.mc_dina(q_matrix=q_mc), df_mc)  # 反応は選択肢のコード
 res.parameters  # item, group（そのグループに対応する選択肢）, option, estimate, se
 res.category_probs  # P(X_j = 選択肢 | クラス)
+vb = fit(Model.mc_dina(q_matrix=q_mc), df_mc, method=VB())  # 選択肢の確率に Dirichlet 事前分布
+vb.parameters  # item, group, option, mean, sd
 ```
 
 縦断データは隠れマルコフ DCM で扱う。時点の間で属性パターンが 1 次マルコフ連鎖に従う（2 時点なら遷移 DCM と同じ）。
@@ -445,8 +447,9 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   （G-DINA, DINA, ACDM など）。EM のみ。固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断（`item_fit`,
   `m2`, `person_fit`, `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
 - 多肢選択の MC-DINA モデル（`Model.mc_dina`）。属性パターンを、q ベクトルが一致する選択肢でグループに分け、
-  グループごとに選択肢の確率を持つ。選択肢の確率を逐次的な形に書き直して推定する。EM のみで、選択肢の確率の標準誤差は
-  デルタ法。VB、`simulate`、固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断とはまだ併用できない
+  グループごとに選択肢の確率を持つ。選択肢の確率を逐次的な形に書き直して推定する。EM（選択肢の確率の標準誤差は
+  デルタ法）と、グループごとの選択肢の確率に Dirichlet 事前分布を置く VB（`VB(option_prior=...)`;
+  Yamaguchi, 2020）。`simulate`、固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断とはまだ併用できない
 - 縦断データの隠れマルコフ DCM（`Model.longitudinal`）。最初の時点のクラスの割合と、隣り合う時点の組ごとの遷移行列を、
   前向き・後ろ向きアルゴリズムの EM で推定する。項目パラメタは時点の間で共通か時点ごと。途中の時点の欠測も扱える。
   項目パラメタの標準誤差つき。VB、`simulate`、多母集団、属性の階層、固定・等値のパラメタ、横断データ用の診断とは
@@ -458,7 +461,7 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   - `EM`: 周辺最尤法。共分散（`res.vcov`）は自動微分で求めた観測情報行列（`se="hessian"`）、スコアの外積
     （`"opg"`）またはサンドイッチ型（`"sandwich"`）。多重初期値（`EM(n_starts=..., seed=...)`）: ランダムな初期値から
     短い EM を回し、よいものだけ収束まで続けて最も高い最大値を採る（`res.starts`）。縦断モデルではまだ使えない
-  - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO` に対応
+  - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO` と MC-DINA モデルに対応
 - 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed）。
   `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可
   - `VB` は `Saturated`（属性階層つきも可）のみ
@@ -599,6 +602,17 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   である。`item_model=DINA()` と PVAF または stepwise Wald の検証では 3 属性を提案する。提案は慎重に扱うこと
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
+- `benchmarks/compare_vb_mcdina.py`: MC-DINA の VB を R の variationalDCM `mc_dina` と比較（シミュレーション、
+  500 人、選択肢が 2〜4 個の 12 項目）。variationalDCM は毎反復で事前分布を推定し直し、開始値が乱数で、報告する
+  下限は事前分布の 2 つの項の符号が逆なので、収束した解どうしは比べられない。1 反復ずつなら厳密に比べられる:
+  variationalDCM の 2 反復後と 40 反復後の状態から flexpydcm の更新を 1 回行うと、次の反復の期待度数に一致し
+  （6e-13）、flexpydcm の下限は符号を直した variationalDCM の値に一致する（6e-12）
+  （`tests/test_variationaldcm_mcdina.py`）。項目は両者のグループ分けが一致するものに限っている: variationalDCM は
+  どの q ベクトルとも一致しないパターンをすべて「対応づけなし」の選択肢のグループに入れ、対応づけなしの選択肢が
+  ない項目や q ベクトルが同じ選択肢を、グループごとの 1 つの多項分布としては扱わない。R を使わない確認として
+  `tests/test_vb_mcdina.py` で、各反復と ELBO が、選択肢の確率に Dirichlet の事後分布を置いて直接書いた
+  NumPy の実装と一致すること（1e-8。欠測あり・別の事前分布でも）、選択肢が 2 つの項目だけなら DINA の VB と
+  一致すること、ELBO が単調に増えること、シミュレーションで選択肢の確率が回復することを確かめている
 
 ## 開発
 

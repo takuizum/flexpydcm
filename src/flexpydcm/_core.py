@@ -687,6 +687,18 @@ def cavi(
     evidence lower bound is the summed log normaliser of :math:`q(Z)` minus the KL divergences
     of :math:`q(\theta)` and :math:`q(\pi)` from their priors. ``complete`` (static under
     ``jax.jit``) selects the faster path for data without missing responses.
+
+    ``prior_a`` and ``prior_b`` are scalars or arrays of shape (J, G). With the rows of a
+    multiple-choice item, i.e. the steps :math:`s_{jgh} = P(X_j \ge h \mid X_j \ge h - 1)`
+    observed by the persons with :math:`X_j \ge h - 1`, and the priors
+    :math:`s_{jgh} \sim \mathrm{Beta}(\sum_{k \ge h} a^0_{jgk}, a^0_{jg,h-1})`, this is
+    variational Bayes for the MC-DINA model with
+    :math:`p_{jg} \sim \mathrm{Dir}(a^0_{jg})` on the option probabilities
+    (Yamaguchi, 2020): the stick-breaking map from :math:`p_{jg}` to the steps is one-to-one
+    and takes a Dirichlet to independent Betas, so the posterior
+    :math:`\mathrm{Dir}(a^0_{jgh} + \sum_i r_{ig} 1\{x_{ij} = h\})`, the expected log
+    probabilities :math:`E[\log p_{jgh}] = E[\log(1 - s_{jg,h+1})] + \sum_{x \le h}
+    E[\log s_{jgx}]` and the KL divergences are the same in both forms.
     """
     X, W, H = problem.X, problem.W, problem.H
 
