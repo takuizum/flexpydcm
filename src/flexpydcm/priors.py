@@ -30,13 +30,16 @@ class BetaPrior:
 
 @dataclass(frozen=True)
 class DirichletPrior:
-    r"""Symmetric Dirichlet prior on the latent class proportions.
+    r"""Symmetric Dirichlet prior on a vector of probabilities.
+
+    Used for the latent class proportions and for the option probabilities of an MC-DINA
+    model (see :class:`flexpydcm.VB`).
 
     Parameters
     ----------
     concentration : float
-        Concentration of every class; ``1`` is uniform on the simplex. Values below 1 shrink
-        the proportions of unneeded classes towards zero.
+        Concentration of every class (or option); ``1`` is uniform on the simplex. Values
+        below 1 shrink the proportions of unneeded classes towards zero.
     """
 
     concentration: float = 1.0

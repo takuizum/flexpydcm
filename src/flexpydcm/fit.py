@@ -70,7 +70,8 @@ def fit(
 
     With :class:`EM` (the default) the item parameters and the latent distribution are
     estimated by marginal maximum likelihood. With :class:`VB` their posterior is approximated
-    by mean-field variational Bayes.
+    by mean-field variational Bayes (``GDINA``, ``DINA`` and ``DINO`` items or an MC-DINA
+    model, with the saturated attribute distribution).
 
     Parameters
     ----------
@@ -138,7 +139,7 @@ def fit(
         raise SpecificationError("VB does not support multiple-group models; use EM.")
     if isinstance(method, VB) and spec.constrained_items:
         raise SpecificationError("VB does not support fixed or equal item parameters; use EM.")
-    if isinstance(method, VB) and spec.is_sequential:
+    if isinstance(method, VB) and spec.is_sequential and not spec.is_mc:
         raise SpecificationError(f"VB does not support {spec.polytomous_kind} yet; use EM.")
     if isinstance(method, VB) and spec.has_polytomous_attributes:
         raise SpecificationError("VB does not support polytomous attributes yet; use EM.")
@@ -554,6 +555,36 @@ def _standard_errors(
     return delta_se, latent_se
 
 
+def vb_item_priors(design: Design, method: VB) -> tuple[np.ndarray, np.ndarray]:
+    r"""Return the Beta prior parameters of every design row and group, each of shape (J, G).
+
+    A binary item has ``method.item_prior`` on the success probability of every group. The
+    rows of a multiple-choice item (:meth:`Model.mc_dina`) are the steps
+    :math:`s_{jgh} = P(X_j \ge h \mid X_j \ge h - 1)`, :math:`h = 1, \dots, H_j - 1`, of the
+    option positions :math:`0, \dots, H_j - 1`. Stick-breaking turns the Dirichlet prior on the
+    option probabilities of a group into independent Beta priors on its steps
+    (Connor & Mosimann, 1969):
+
+    .. math::
+
+        (p_{jg0}, \dots, p_{jg,H_j-1}) \sim \mathrm{Dir}(a_0, \dots, a_{H_j-1})
+        \iff s_{jgh} \sim \mathrm{Beta}\Bigl(\sum_{k \ge h} a_k,\; a_{h-1}\Bigr)
+        \text{ independently},
+
+    so with the symmetric ``method.option_prior`` of concentration :math:`a`, step :math:`h`
+    has :math:`\mathrm{Beta}((H_j - h)\,a,\; a)`.
+    """
+    shape = design.H.shape[0], design.H.shape[2]
+    prior_a = np.full(shape, float(method.item_prior.a))
+    prior_b = np.full(shape, float(method.item_prior.b))
+    concentration = float(method.option_prior.concentration)
+    for j, structure in enumerate(design.structures):
+        if structure == "grouped":
+            prior_a[j] = (design.n_options(j) - design.item_step[j]) * concentration
+            prior_b[j] = concentration
+    return prior_a, prior_b
+
+
 def _fit_vb(spec: Model, design: Design, problem: _core.Problem, method: VB) -> VBFitResult:
     if not design.closed_form.all():
         unsupported = sorted(
@@ -564,7 +595,8 @@ def _fit_vb(spec: Model, design: Design, problem: _core.Problem, method: VB) -> 
             }
         )
         raise SpecificationError(
-            f"VB supports GDINA, DINA and DINO items only, got {', '.join(unsupported)}."
+            f"VB supports GDINA, DINA and DINO items and MC-DINA models only, got "
+            f"{', '.join(unsupported)}."
         )
     if not isinstance(spec.latent, Saturated):
         raise SpecificationError(
@@ -573,6 +605,7 @@ def _fit_vb(spec: Model, design: Design, problem: _core.Problem, method: VB) -> 
     n_persons = int(problem.X.shape[0])
     class_mask = design.class_mask
     prior_dirichlet = np.where(class_mask, float(method.class_prior.concentration), 0.0)
+    prior_a, prior_b = vb_item_priors(design, method)
 
     # Start at the EM starting values, held with the weight of a few observations.
     start_probs = np.asarray(
@@ -586,8 +619,8 @@ def _fit_vb(spec: Model, design: Design, problem: _core.Problem, method: VB) -> 
         jnp.asarray(1 + VB_START_WEIGHT * start),
         jnp.asarray(1 + VB_START_WEIGHT * (1 - start)),
         jnp.asarray(prior_dirichlet + class_mask * n_persons / class_mask.sum()),
-        prior_a=float(method.item_prior.a),
-        prior_b=float(method.item_prior.b),
+        prior_a=jnp.asarray(prior_a),
+        prior_b=jnp.asarray(prior_b),
         prior_dirichlet=jnp.asarray(prior_dirichlet),
         tol=method.tol,
         max_iter=method.max_iter,

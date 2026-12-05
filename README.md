@@ -421,6 +421,8 @@ q_mc = pd.DataFrame(
 res = fit(Model.mc_dina(q_matrix=q_mc), df_mc)  # responses are the option codes
 res.parameters  # item, group (options coded for the group), option, estimate, se
 res.category_probs  # P(X_j = option | class)
+vb = fit(Model.mc_dina(q_matrix=q_mc), df_mc, method=VB())  # Dirichlet priors on the options
+vb.parameters  # item, group, option, mean, sd
 ```
 
 Longitudinal data with the hidden Markov DCM: the attribute patterns follow a first-order
@@ -489,9 +491,10 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   `validate_q_matrix`)
 - Multiple-choice responses with the MC-DINA model (`Model.mc_dina`): every group of
   attribute patterns (by the options whose q-vectors they match) has its own option
-  probabilities. Estimated through the sequential form of the option probabilities, EM only;
-  standard errors of the option probabilities by the delta method. Not yet with VB,
-  `simulate`, fixed or equal parameters, items freed across groups, or the binary-response
+  probabilities. Estimated through the sequential form of the option probabilities, by EM
+  (standard errors of the option probabilities by the delta method) or by VB with a
+  Dirichlet prior on the option probabilities of every group (`VB(option_prior=...)`;
+  Yamaguchi, 2020). Not yet with `simulate`, fixed or equal parameters, items freed across groups, or the binary-response
   diagnostics
 - Longitudinal data with the hidden Markov DCM (`Model.longitudinal`): initial class
   proportions and a transition matrix per pair of consecutive time points, estimated by EM
@@ -511,7 +514,7 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
     seed=...)`): random starting points run a short EM, the best continue to convergence and
     the highest maximum is kept (`res.starts`); not yet for longitudinal models
   - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
-    and `DINO`
+    and `DINO` and for the MC-DINA model
 - Structural models: `Saturated` (default), `Independent`, `LogLinear`, `HigherOrder` (slopes
   free / equal / fixed). Attribute hierarchies (restricting the permitted patterns) via
   `Model.with_hierarchy` combine with any of them
@@ -710,6 +713,22 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
 - `benchmarks/compare_variationaldcm.py`: variational Bayes against R variationalDCM. The
   reference values saved with `--write-reference` are used by `tests/test_variationaldcm.py`
   (the tests do not need R)
+- `benchmarks/compare_vb_mcdina.py`: VB for the MC-DINA model against R variationalDCM
+  `mc_dina` (simulated data, 500 persons, 12 items with 2 to 4 options). variationalDCM
+  re-estimates its priors in every iteration, starts at random and reports a bound with the
+  sign of two prior terms reversed, so two converged fits cannot be compared; single
+  iterations are, exactly. From variationalDCM's state after 2 and after 40 iterations, one
+  flexpydcm update gives the expected counts of its next iteration (6e-13), and flexpydcm's
+  bound equals the one it reports once the sign is corrected (6e-12)
+  (`tests/test_variationaldcm_mcdina.py`). The items are such that both packages form the
+  same groups: variationalDCM puts every pattern that equals no coded q-vector in the group
+  of the uncoded option, and does not model items without an uncoded option, or options
+  sharing a q-vector, as one multinomial distribution per group. Without R,
+  `tests/test_vb_mcdina.py` checks that every iteration and the bound equal a direct NumPy
+  implementation with Dirichlet posteriors on the option probabilities (1e-8, also with
+  missing responses and other priors), that items with two options give the DINA model's VB
+  fit, that the bound increases monotonically, and that simulated option probabilities are
+  recovered
 
 ## Development
 
