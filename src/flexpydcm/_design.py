@@ -606,7 +606,7 @@ def starting_delta(design: Design, *, low: Any = 0.2, high: Any = 0.8) -> np.nda
         lower = _apply_link(low[j], design.links[j])
         upper = _apply_link(high[j], design.links[j])
         if design.structures[j] == "grouped":
-            delta[j, : len(design.option_sets[j])] = _option_start(
+            delta[j, : len(design.option_sets[j])] = option_step_probs(
                 design.option_sets[j], int(design.item_step[j]), design.n_options(j)
             )
             continue
@@ -622,20 +622,21 @@ def starting_delta(design: Design, *, low: Any = 0.2, high: Any = 0.8) -> np.nda
     return delta
 
 
-def _option_start(
-    option_sets: tuple[tuple[int, ...], ...], step: int, n_options: int
+def option_step_probs(
+    option_sets: tuple[tuple[int, ...], ...], step: int, n_options: int, coded: float = 0.6
 ) -> np.ndarray:
-    r"""Return the starting success probabilities of a multiple-choice step, one per group.
+    r"""Return the success probabilities of a multiple-choice step, one per group.
 
-    A group chooses its coded options with total probability 0.6 and every other option with
-    an equal share of the rest (uniformly when no or every option is coded); the step
-    probability is :math:`P(X \ge h) / P(X \ge h - 1)` over the option positions.
+    A group chooses its coded options with total probability ``coded`` and every other option
+    with an equal share of the rest (uniformly when no or every option is coded); the step
+    probability is :math:`P(X \ge h) / P(X \ge h - 1)` over the option positions. The default
+    ``coded`` gives the starting values of the estimation.
     """
     start = np.zeros(len(option_sets))
     for g, options in enumerate(option_sets):
         probs: np.ndarray = np.full(n_options, 1 / n_options, dtype=float)
         if 0 < len(options) < n_options:
-            probs[:] = 0.4 / (n_options - len(options))
-            probs[list(options)] = 0.6 / len(options)
+            probs[:] = (1 - coded) / (n_options - len(options))
+            probs[list(options)] = coded / len(options)
         start[g] = float(probs[step:].sum()) / float(probs[step - 1 :].sum())
     return start

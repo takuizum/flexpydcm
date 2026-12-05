@@ -496,7 +496,7 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   probabilities. Estimated through the sequential form of the option probabilities, by EM
   (standard errors of the option probabilities by the delta method) or by VB with a
   Dirichlet prior on the option probabilities of every group (`VB(option_prior=...)`;
-  Yamaguchi, 2020). Not yet with `simulate`, fixed or equal parameters, items freed across groups, or the binary-response
+  Yamaguchi, 2020). Not yet with fixed or equal parameters, items freed across groups, or the binary-response
   diagnostics
 - Longitudinal data with the hidden Markov DCM (`Model.longitudinal`): initial class
   proportions and a transition matrix per pair of consecutive time points, estimated by EM
@@ -504,7 +504,7 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   with Dirichlet priors on the initial proportions and on every transition row
   (`VB(transition_prior=...)`; Yamaguchi & Martinez, 2024; `GDINA`, `DINA` and `DINO` items);
   item parameters invariant across time or per time point; persons may miss time points.
-  Not yet with `simulate`, multiple groups, attribute hierarchies, fixed or equal parameters, or the
+  Not yet with multiple groups, attribute hierarchies, fixed or equal parameters, or the
   cross-sectional diagnostics
 - Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the
   isotonic regression of the success proportions on the order of the attribute patterns, the
@@ -559,6 +559,8 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   Levine & Williams, 1985; Cui & Li, 2015). `lz` has no reference in R GDINA or CDM and is
   checked only against its formula
 - Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, data generation with `simulate`
+  (also for sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial
+  class proportions and the transition matrices)
 - Model fit: M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen et
   al., 2016); item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)
 - Classification accuracy and consistency: `classification_accuracy()` (Cui, Gierl & Chang,
