@@ -20,7 +20,7 @@ import pandas as pd
 import pytest
 from scipy.special import logsumexp
 
-from flexpydcm import DINA, EM, GDINA, VB, Model, _core, fit, simulate
+from flexpydcm import DINA, EM, GDINA, Model, _core, fit, simulate
 from flexpydcm._longitudinal import _Parameterization, build_problem
 from flexpydcm.errors import SpecificationError
 
@@ -205,8 +205,6 @@ def test_tables(three_times):
 def test_errors(three_times):
     spec, data, _ = three_times
     base = Model.uniform(DINA(), q_matrix=Q)
-    with pytest.raises(SpecificationError, match="VB"):
-        fit(spec, data, method=VB())
     with pytest.raises(SpecificationError, match="no groups"):
         fit(spec, data, group=np.zeros(len(data)))
     with pytest.raises(SpecificationError, match="longitudinal"):

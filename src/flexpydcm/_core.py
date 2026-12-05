@@ -920,3 +920,154 @@ def hmm_em(
     return HMMOutput(
         delta, log_initial, log_transition, n_iter, change <= tol, loglik, posterior, P
     )
+
+
+class HMMCAVIOutput(NamedTuple):
+    """Result of :func:`hmm_cavi`."""
+
+    beta_a: Array
+    beta_b: Array
+    initial: Array
+    transition: Array
+    n_iter: Array
+    converged: Array
+    elbo: Array
+    posterior: Array
+
+
+_HMMCAVIState = tuple[Array, Array, Array, Array, Array, Array]
+
+
+def hmm_cavi(
+    problem: Problem,
+    beta_a_init: Array,
+    beta_b_init: Array,
+    initial_init: Array,
+    transition_init: Array,
+    *,
+    prior_a: float | Array,
+    prior_b: float | Array,
+    prior_initial: Array,
+    prior_transition: Array,
+    tol: float | Array,
+    max_iter: int | Array,
+) -> HMMCAVIOutput:
+    r"""Variational Bayes for a longitudinal (hidden Markov) DCM by coordinate ascent.
+
+    Model (Yamaguchi & Martinez, 2024): the classes :math:`z_{i1}, \dots, z_{iT}` of a person
+    form a Markov chain, with conjugate priors
+
+    .. math::
+
+        \theta_{jg} \sim \mathrm{Beta}(a_0, b_0), \qquad \pi \sim \mathrm{Dir}(\delta_0),
+        \qquad \tau^{(t)}_{c\cdot} \sim \mathrm{Dir}(\omega_{0c\cdot})
+
+    on the success probability of every group :math:`g` of classes that item :math:`j` cannot
+    distinguish, the initial class proportions and every row of the transition matrix of every
+    pair of consecutive time points. The posterior is approximated by
+    :math:`q(Z)\,q(\theta)\,q(\pi)\,q(\tau)`, where :math:`q(Z)` keeps the dependence between
+    the time points of a person (structured mean field). :math:`q(Z)` is the posterior of a
+    hidden Markov chain with the expected log parameters
+
+    .. math::
+
+        E[\log\pi_c] = \psi(\delta_c) - \psi\Bigl(\sum_{c'}\delta_{c'}\Bigr), \qquad
+        E[\log\tau^{(t)}_{cc'}] = \psi(\omega^{(t)}_{cc'})
+        - \psi\Bigl(\sum_{c''}\omega^{(t)}_{cc''}\Bigr),
+
+    :math:`E[\log\theta_{jg}]` and :math:`E[\log(1 - \theta_{jg})]` (:func:`expected_logs`) in
+    place of the log parameters, computed by :func:`forward_backward`. With its marginals
+    :math:`r_{itc}` and expected transitions :math:`\xi^{(t)}_{cc'}` the other updates are
+
+    .. math::
+
+        a_{jg} = a_0 + \sum_{i,t} w_{ijt} x_{ijt} r_{itg}, \quad
+        b_{jg} = b_0 + \sum_{i,t} w_{ijt} (1 - x_{ijt}) r_{itg}, \quad
+        \delta_c = \delta_{0c} + \sum_i r_{i1c}, \quad
+        \omega^{(t)}_{cc'} = \omega_{0cc'} + \xi^{(t)}_{cc'}.
+
+    The evidence lower bound is the summed log normaliser of :math:`q(Z)` (the forward pass)
+    minus the KL divergences of :math:`q(\theta)`, :math:`q(\pi)` and every row of
+    :math:`q(\tau)` from their priors.
+
+    Parameters
+    ----------
+    problem : Problem
+        ``X`` and ``W`` have shape (N, T, J).
+    beta_a_init, beta_b_init : Array, shape (J, G)
+    initial_init : Array, shape (L,)
+        Dirichlet parameters of the initial class proportions.
+    transition_init : Array, shape (T - 1, L, L)
+        Dirichlet parameters of the rows of the transition matrices.
+    prior_a, prior_b : float or Array, shape (J, G)
+    prior_initial : Array, shape (L,)
+    prior_transition : Array, shape (T - 1, L, L) or (L, L)
+    tol, max_iter
+        Convergence when the largest change of the posterior means is at most ``tol``.
+    """
+    X, W, H = problem.X, problem.W, problem.H
+    every_class = jnp.ones_like(prior_initial, dtype=bool)
+    prior_transition = jnp.broadcast_to(prior_transition, transition_init.shape)
+
+    def update_classes(
+        beta_a: Array, beta_b: Array, initial: Array, transition: Array
+    ) -> tuple[Array, Array, Array]:
+        log_p, log_1mp, log_initial = expected_logs(beta_a, beta_b, initial, H, every_class)
+        log_transition = digamma(transition) - digamma(transition.sum(axis=2, keepdims=True))
+        emission = time_log_likelihoods(log_p, log_1mp, X, W)
+        posterior, transitions, log_normalisers = forward_backward(
+            emission, log_initial, log_transition
+        )
+        kl_rows = jax.vmap(jax.vmap(_kl_dirichlet, in_axes=(0, 0, None)), in_axes=(0, 0, None))(
+            transition, prior_transition, every_class
+        )
+        elbo = (
+            log_normalisers.sum()
+            - _kl_beta(beta_a, beta_b, prior_a, prior_b).sum()
+            - _kl_dirichlet(initial, prior_initial, every_class)
+            - kl_rows.sum()
+        )
+        return posterior, transitions, elbo
+
+    def iterate(state: _HMMCAVIState) -> _HMMCAVIState:
+        beta_a, beta_b, initial, transition, n_iter, _ = state
+        posterior, transitions, _ = update_classes(beta_a, beta_b, initial, transition)
+        R = jnp.einsum("ntj,ntl->jl", W * X, posterior)
+        N = jnp.einsum("ntj,ntl->jl", W, posterior)
+        R_group = jnp.einsum("jl,jlg->jg", R, H)
+        N_group = jnp.einsum("jl,jlg->jg", N, H)
+        beta_a_new = prior_a + R_group
+        beta_b_new = prior_b + N_group - R_group
+        initial_new = prior_initial + posterior[:, 0].sum(axis=0)
+        transition_new = prior_transition + transitions
+
+        def row_means(values: Array) -> Array:
+            return values / values.sum(axis=-1, keepdims=True)
+
+        change = jnp.maximum(
+            jnp.max(jnp.abs(beta_a_new / (beta_a_new + beta_b_new) - beta_a / (beta_a + beta_b))),
+            jnp.maximum(
+                jnp.max(jnp.abs(row_means(initial_new) - row_means(initial))),
+                jnp.max(jnp.abs(row_means(transition_new) - row_means(transition))),
+            ),
+        )
+        return beta_a_new, beta_b_new, initial_new, transition_new, n_iter + 1, change
+
+    def not_converged(state: _HMMCAVIState) -> Array:
+        return (state[4] < max_iter) & (state[5] > tol)
+
+    start = (
+        beta_a_init,
+        beta_b_init,
+        initial_init,
+        transition_init,
+        jnp.asarray(0),
+        jnp.asarray(jnp.inf),
+    )
+    beta_a, beta_b, initial, transition, n_iter, change = jax.lax.while_loop(
+        not_converged, iterate, start
+    )
+    posterior, _, elbo = update_classes(beta_a, beta_b, initial, transition)
+    return HMMCAVIOutput(
+        beta_a, beta_b, initial, transition, n_iter, change <= tol, elbo, posterior
+    )
