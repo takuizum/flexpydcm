@@ -150,9 +150,11 @@ def covariance(
     return np.asarray(0.5 * (sandwich + sandwich.T), dtype=float)
 
 
-@partial(jax.jit, static_argnames=("n_newton",))
-def _hmm_em(problem: _core.Problem, *args: Any, n_newton: int, **kwargs: Any) -> _core.HMMOutput:
-    return _core.hmm_em(problem, *args, n_newton=n_newton, **kwargs)
+@partial(jax.jit, static_argnames=("n_newton", "monotone"))
+def _hmm_em(
+    problem: _core.Problem, *args: Any, n_newton: int, monotone: bool, **kwargs: Any
+) -> _core.HMMOutput:
+    return _core.hmm_em(problem, *args, n_newton=n_newton, monotone=monotone, **kwargs)
 
 
 _forward_backward = jax.jit(_core.forward_backward)
@@ -183,6 +185,7 @@ def fit_longitudinal(
             max_iter=max_iter,
             bound=method.probability_bound,
             n_newton=method.m_step_newton_steps,
+            monotone=bool(design.monotone.any()),
         )
         return out
 

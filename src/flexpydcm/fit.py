@@ -125,6 +125,8 @@ def fit(
     if not isinstance(method, EM | VB):
         raise SpecificationError(f"method must be EM or VB, got {type(method).__name__}.")
 
+    if isinstance(method, VB) and any(model.monotone for _, model in spec.items):
+        raise SpecificationError("VB does not support monotone=True yet; use EM.")
     if spec.is_longitudinal:
         if group is not None:
             raise SpecificationError("group is given, but the model has no groups.")
@@ -149,8 +151,6 @@ def fit(
         raise SpecificationError(f"VB does not support {spec.polytomous_kind} yet; use EM.")
     if isinstance(method, VB) and spec.has_polytomous_attributes:
         raise SpecificationError("VB does not support polytomous attributes yet; use EM.")
-    if isinstance(method, VB) and any(model.monotone for _, model in spec.items):
-        raise SpecificationError("VB does not support monotone=True yet; use EM.")
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
     group_index = prepare_groups(spec, group, responses.shape[0])
     design = compile_design(spec)
