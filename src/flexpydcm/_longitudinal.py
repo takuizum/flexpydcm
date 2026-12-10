@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from functools import partial
-from typing import Any, Literal
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -17,21 +17,19 @@ import numpy as np
 import pandas as pd
 from scipy.special import digamma
 
-from flexpydcm import _core
+from flexpydcm import _core, _se
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import Design, compile_design, pattern_labels, starting_delta
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem as cross_sectional_problem
-from flexpydcm._problem import vb_item_priors
+from flexpydcm._problem import check_conjugate, vb_item_priors, vb_item_start
+from flexpydcm._se import SEMethod
 from flexpydcm._starts import multi_start, random_start
 from flexpydcm._tables import parameter_frame
-from flexpydcm.errors import SpecificationError
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
 
 __all__ = ["LongitudinalFitResult", "LongitudinalVBFitResult"]
-
-SEMethod = Literal["hessian", "opg", "sandwich"]
 
 
 def time_arrays(
@@ -127,7 +125,7 @@ class _Parameterization:
 def covariance(
     parameterization: _Parameterization, problem: _core.Problem, theta: np.ndarray, kind: SEMethod
 ) -> np.ndarray:
-    r"""Covariance of the free parameters (see :func:`flexpydcm.fit.covariance`).
+    r"""Covariance of the free parameters (see :mod:`flexpydcm._se`).
 
     :math:`H^{+}`, :math:`I^{+}` or :math:`H^{+} I H^{+}` with the observed information
     :math:`H` and the outer product :math:`I` of the per-person scores, by automatic
@@ -137,19 +135,7 @@ def covariance(
     def person_logliks(values: jax.Array) -> jax.Array:
         return _core.hmm_person_logliks(*parameterization.unpack(values), problem, 0.0)
 
-    estimate = jnp.asarray(theta)
-    hessian_inverse = None
-    if kind in ("hessian", "sandwich"):
-        hessian = jax.hessian(lambda values: -person_logliks(values).sum())(estimate)
-        hessian_inverse = np.linalg.pinv(np.asarray(hessian), hermitian=True)
-        if kind == "hessian":
-            return hessian_inverse
-    scores = np.asarray(jax.jacfwd(person_logliks)(estimate))
-    outer = scores.T @ scores
-    if hessian_inverse is None:
-        return np.linalg.pinv(outer, hermitian=True)
-    sandwich = hessian_inverse @ outer @ hessian_inverse
-    return np.asarray(0.5 * (sandwich + sandwich.T), dtype=float)
+    return _se.covariance(lambda values: person_logliks(values).sum(), person_logliks, theta, kind)
 
 
 @partial(jax.jit, static_argnames=("n_newton", "monotone"))
@@ -405,7 +391,7 @@ class LongitudinalFitResult(_LongitudinalTables):
     vcov: np.ndarray | None
     """Covariance of the free parameters (item parameters, then the log-odds of the initial
     and the transition probabilities), or ``None`` when fitted with ``se=None``."""
-    se_method: str | None
+    se_method: SEMethod | None
     """How :attr:`vcov` was computed, or ``None``."""
     starts: pd.DataFrame | None = field(default=None, kw_only=True)
     """Every starting point of a multi-start fit (``EM(n_starts > 1)``), or ``None``; see
@@ -456,9 +442,6 @@ class LongitudinalFitResult(_LongitudinalTables):
         return self.summary()
 
 
-VB_START_WEIGHT = 10.0
-"""Pseudo-observations behind the starting values of the Beta posteriors."""
-
 _hmm_cavi = jax.jit(_core.hmm_cavi)
 
 
@@ -468,25 +451,13 @@ def fit_longitudinal_vb(
     """Fit a longitudinal model by variational Bayes (see :func:`flexpydcm._core.hmm_cavi`).
 
     The Beta posteriors start at the EM starting values held with the weight of
-    ``VB_START_WEIGHT`` observations, the Dirichlet posteriors at their priors plus the
-    persons spread evenly over the classes and over the transitions.
+    :data:`flexpydcm._problem.VB_START_WEIGHT` observations, the Dirichlet posteriors at their
+    priors plus the persons spread evenly over the classes and over the transitions.
     """
     check_x64()
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
     design = compile_design(spec.measurement_model())
-    if not design.closed_form.all():
-        unsupported = sorted(
-            {
-                type(item_model).__name__
-                for (_, item_model), conjugate in zip(
-                    spec.measurement_model().items, design.closed_form, strict=True
-                )
-                if not conjugate
-            }
-        )
-        raise SpecificationError(
-            f"VB supports GDINA, DINA and DINO items only, got {', '.join(unsupported)}."
-        )
+    check_conjugate(spec.measurement_model().items, design, "GDINA, DINA and DINO items")
     problem = build_problem(spec, design, responses, observed)
     n_persons = responses.shape[0]
     L = design.patterns.shape[0]
@@ -494,16 +465,11 @@ def fit_longitudinal_vb(
     prior_a, prior_b = vb_item_priors(design, method)
     prior_initial = np.full(L, float(method.class_prior.concentration))
     prior_transition = np.full((n_times - 1, L, L), float(method.transition_prior.concentration))
-    start_probs = np.asarray(
-        _core.item_probabilities(
-            jnp.asarray(starting_delta(design)), problem.M, problem.link_id, 0.0
-        )
-    )
-    start = np.einsum("jl,jlg->jg", start_probs, design.H) / np.maximum(design.H.sum(axis=1), 1)
+    beta_a0, beta_b0 = vb_item_start(design, problem)
     out = _hmm_cavi(
         problem,
-        jnp.asarray(1 + VB_START_WEIGHT * start),
-        jnp.asarray(1 + VB_START_WEIGHT * (1 - start)),
+        jnp.asarray(beta_a0),
+        jnp.asarray(beta_b0),
         jnp.asarray(prior_initial + n_persons / L),
         jnp.asarray(prior_transition + n_persons / L**2),
         prior_a=jnp.asarray(prior_a),

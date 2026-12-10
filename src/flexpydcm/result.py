@@ -23,6 +23,7 @@ from flexpydcm._personfit import appropriateness, lz_statistic
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem
 from flexpydcm._qmatrix import QMatrixValidation
+from flexpydcm._se import SEMethod
 from flexpydcm._tables import option_posterior_frame, parameter_frame
 from flexpydcm.errors import SpecificationError
 from flexpydcm.items import ACDM, DINA, DINO, LLM, RRUM, ItemModel
@@ -562,7 +563,7 @@ class FitResult(_BaseResult):
 
     Rows and columns follow :attr:`free_parameters`.
     """
-    se_method: str | None
+    se_method: SEMethod | None
     """How :attr:`vcov` was computed (``"hessian"``), or ``None``."""
     free_parameters: pd.DataFrame
     """The free parameters indexing :attr:`vcov`: columns ``block``, ``item``, ``param``,

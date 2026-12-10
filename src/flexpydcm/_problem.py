@@ -7,10 +7,22 @@ import numpy as np
 
 from flexpydcm import _core
 from flexpydcm._data import expand_responses
-from flexpydcm._design import Design
+from flexpydcm._design import Design, starting_delta
+from flexpydcm.errors import SpecificationError
+from flexpydcm.items import ItemModel
 from flexpydcm.method import VB
 
-__all__ = ["build_problem", "is_complete", "vb_item_priors"]
+__all__ = [
+    "VB_START_WEIGHT",
+    "build_problem",
+    "check_conjugate",
+    "is_complete",
+    "vb_item_priors",
+    "vb_item_start",
+]
+
+VB_START_WEIGHT = 10.0
+"""Pseudo-observations behind the starting values of the Beta posteriors."""
 
 
 def build_problem(
@@ -85,3 +97,44 @@ def vb_item_priors(design: Design, method: VB) -> tuple[np.ndarray, np.ndarray]:
             prior_a[j] = (design.n_options(j) - design.item_step[j]) * concentration
             prior_b[j] = concentration
     return prior_a, prior_b
+
+
+def check_conjugate(
+    items: tuple[tuple[str, ItemModel], ...], design: Design, supported: str
+) -> None:
+    """Raise unless every design row has the closed-form (conjugate) updates VB needs.
+
+    ``items`` are the items of the design rows and ``supported`` names what VB supports, for
+    the message.
+
+    Raises
+    ------
+    SpecificationError
+        If an item model is not conjugate.
+    """
+    if design.closed_form.all():
+        return
+    unsupported = sorted(
+        {
+            type(item_model).__name__
+            for (_, item_model), conjugate in zip(items, design.closed_form, strict=True)
+            if not conjugate
+        }
+    )
+    raise SpecificationError(f"VB supports {supported} only, got {', '.join(unsupported)}.")
+
+
+def vb_item_start(design: Design, problem: _core.Problem) -> tuple[np.ndarray, np.ndarray]:
+    r"""Return the starting Beta posteriors of every design row and group, each (J, G).
+
+    The posterior means are the EM starting values, averaged over the classes of a group and
+    held with the weight of ``VB_START_WEIGHT`` observations:
+    :math:`a = 1 + w\,p`, :math:`b = 1 + w\,(1 - p)`.
+    """
+    start_probs = np.asarray(
+        _core.item_probabilities(
+            jnp.asarray(starting_delta(design)), problem.M, problem.link_id, 0.0
+        )
+    )
+    start = np.einsum("jl,jlg->jg", start_probs, design.H) / np.maximum(design.H.sum(axis=1), 1)
+    return 1 + VB_START_WEIGHT * start, 1 + VB_START_WEIGHT * (1 - start)
