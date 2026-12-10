@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
-from typing import Any, Literal, get_args, overload
+from typing import Any, get_args, overload
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 
-from flexpydcm import _core
+from flexpydcm import _core, _se
 from flexpydcm._data import prepare_groups, prepare_responses
 from flexpydcm._design import Design, compile_design, starting_delta
 from flexpydcm._longitudinal import (
@@ -22,7 +22,14 @@ from flexpydcm._longitudinal import (
 )
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
-from flexpydcm._problem import build_problem, is_complete, vb_item_priors
+from flexpydcm._problem import (
+    build_problem,
+    check_conjugate,
+    is_complete,
+    vb_item_priors,
+    vb_item_start,
+)
+from flexpydcm._se import SEMethod
 from flexpydcm._starts import constrained_start, multi_start, random_start
 from flexpydcm._tables import option_parameter_frame, parameter_frame
 from flexpydcm.errors import ConvergenceWarning, SpecificationError
@@ -32,11 +39,6 @@ from flexpydcm.model import Model
 from flexpydcm.result import FitResult, VBFitResult
 
 __all__ = ["fit"]
-
-SEMethod = Literal["hessian", "opg", "sandwich"]
-
-VB_START_WEIGHT = 10.0
-"""Pseudo-observations behind the starting values of the Beta posteriors."""
 
 _em = jax.jit(
     _core.em,
@@ -255,10 +257,6 @@ def _fit_em(
     )
 
 
-SCORE_BATCH = 32
-"""Parameters whose score columns are computed together (bounds the memory to a few N x L)."""
-
-
 def covariance(
     parameterization: FreeParameterization,
     problem: _core.Problem,
@@ -285,24 +283,14 @@ def covariance(
     of losing its derivative; its standard error then ignores the bound.
     """
     complete = is_complete(problem)
-    bound = 0.0
-    estimate = jnp.asarray(theta)
-    if kind in ("hessian", "sandwich"):
-
-        def negative_loglik(values: jax.Array) -> jax.Array:
-            return -parameterization.log_likelihood(values, problem, bound, complete=complete)
-
-        hessian_inverse = np.linalg.pinv(
-            np.asarray(jax.hessian(negative_loglik)(estimate)), hermitian=True
-        )
-        if kind == "hessian":
-            return hessian_inverse
-    scores = _scores(parameterization, problem, estimate, bound, complete)
-    outer = scores.T @ scores
-    if kind == "opg":
-        return np.linalg.pinv(outer, hermitian=True)
-    sandwich = hessian_inverse @ outer @ hessian_inverse
-    return np.asarray(0.5 * (sandwich + sandwich.T), dtype=float)
+    return _se.covariance(
+        lambda values: parameterization.log_likelihood(values, problem, 0.0, complete=complete),
+        lambda values: parameterization.person_log_likelihoods(
+            values, problem, 0.0, complete=complete
+        ),
+        theta,
+        kind,
+    )
 
 
 def _scores(
@@ -313,21 +301,12 @@ def _scores(
     complete: bool,
 ) -> np.ndarray:
     """Per-person scores, shape (n_persons, n_free_params), by forward-mode derivatives."""
-
-    def person_logliks(values: jax.Array) -> jax.Array:
-        return parameterization.person_log_likelihoods(values, problem, bound, complete=complete)
-
-    @jax.jit
-    def columns(point: jax.Array) -> jax.Array:
-        directions = jnp.eye(point.shape[0])
-        derivatives: jax.Array = jax.lax.map(
-            lambda direction: jax.jvp(person_logliks, (point,), (direction,))[1],
-            directions,
-            batch_size=SCORE_BATCH,
-        )
-        return derivatives
-
-    return np.asarray(columns(theta)).T
+    return _se.person_scores(
+        lambda values: parameterization.person_log_likelihoods(
+            values, problem, bound, complete=complete
+        ),
+        theta,
+    )
 
 
 def _latent_frame(design: Design, latent_params: np.ndarray, latent_se: np.ndarray) -> pd.DataFrame:
@@ -379,18 +358,7 @@ def _standard_errors(
 
 
 def _fit_vb(spec: Model, design: Design, problem: _core.Problem, method: VB) -> VBFitResult:
-    if not design.closed_form.all():
-        unsupported = sorted(
-            {
-                type(item_model).__name__
-                for (_, item_model), conjugate in zip(spec.items, design.closed_form, strict=True)
-                if not conjugate
-            }
-        )
-        raise SpecificationError(
-            f"VB supports GDINA, DINA and DINO items and MC-DINA models only, got "
-            f"{', '.join(unsupported)}."
-        )
+    check_conjugate(spec.items, design, "GDINA, DINA and DINO items and MC-DINA models")
     if not isinstance(spec.latent, Saturated):
         raise SpecificationError(
             f"VB supports the Saturated latent distribution only, got {type(spec.latent).__name__}."
@@ -399,18 +367,11 @@ def _fit_vb(spec: Model, design: Design, problem: _core.Problem, method: VB) -> 
     class_mask = design.class_mask
     prior_dirichlet = np.where(class_mask, float(method.class_prior.concentration), 0.0)
     prior_a, prior_b = vb_item_priors(design, method)
-
-    # Start at the EM starting values, held with the weight of a few observations.
-    start_probs = np.asarray(
-        _core.item_probabilities(
-            jnp.asarray(starting_delta(design)), problem.M, problem.link_id, 0.0
-        )
-    )
-    start = np.einsum("jl,jlg->jg", start_probs, design.H) / np.maximum(design.H.sum(axis=1), 1)
+    beta_a0, beta_b0 = vb_item_start(design, problem)
     out = _cavi(
         problem,
-        jnp.asarray(1 + VB_START_WEIGHT * start),
-        jnp.asarray(1 + VB_START_WEIGHT * (1 - start)),
+        jnp.asarray(beta_a0),
+        jnp.asarray(beta_b0),
         jnp.asarray(prior_dirichlet + class_mask * n_persons / class_mask.sum()),
         prior_a=jnp.asarray(prior_a),
         prior_b=jnp.asarray(prior_b),
