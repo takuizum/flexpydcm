@@ -17,8 +17,8 @@ from flexpydcm import (
     simulate,
 )
 from flexpydcm._design import attribute_patterns
+from flexpydcm._problem import build_problem
 from flexpydcm.errors import SpecificationError
-from flexpydcm.fit import build_problem
 
 from .conftest import numpy_loglik
 

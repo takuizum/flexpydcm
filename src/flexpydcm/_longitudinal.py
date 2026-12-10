@@ -21,6 +21,10 @@ from flexpydcm import _core
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import Design, compile_design, pattern_labels, starting_delta
 from flexpydcm._precision import check_x64
+from flexpydcm._problem import build_problem as cross_sectional_problem
+from flexpydcm._problem import vb_item_priors
+from flexpydcm._starts import multi_start, random_start
+from flexpydcm._tables import parameter_frame
 from flexpydcm.errors import SpecificationError
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
@@ -62,8 +66,6 @@ def build_problem(
     spec: Model, design: Design, responses: np.ndarray, observed: np.ndarray
 ) -> _core.Problem:
     """Bundle the data and the design arrays; ``X`` and ``W`` have shape (N, T, J)."""
-    from flexpydcm.fit import build_problem as cross_sectional_problem
-
     X, W = time_arrays(spec, design, responses, observed)
     problem = cross_sectional_problem(design, X[:, 0], W[:, 0])
     return problem._replace(X=jnp.asarray(X), W=jnp.asarray(W))
@@ -162,9 +164,6 @@ def fit_longitudinal(
     spec: Model, data: Any, *, method: EM, se: SEMethod | None, item_names: Any = None
 ) -> LongitudinalFitResult:
     """Fit a longitudinal model by EM (see :meth:`flexpydcm.Model.longitudinal`)."""
-    from flexpydcm.fit import _multi_start, _random_start
-    from flexpydcm.result import parameter_frame
-
     check_x64()
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
     design = compile_design(spec.measurement_model())
@@ -188,10 +187,8 @@ def fit_longitudinal(
 
     def draw(rng: np.random.Generator) -> tuple[Any, Any, Any]:
         # The item parameters and the initial proportions as for a cross-sectional model
-        # (see flexpydcm.fit._random_start); every transition row is Dirichlet(1).
-        delta, initial = _random_start(
-            design, rng, delta0, initial0[None], method.probability_bound
-        )
+        # (see flexpydcm._starts.random_start); every transition row is Dirichlet(1).
+        delta, initial = random_start(design, rng, delta0, initial0[None], method.probability_bound)
         transition = np.log(rng.dirichlet(np.ones(L), size=(n_times - 1, L)))
         return delta, initial[0], transition
 
@@ -199,7 +196,7 @@ def fit_longitudinal(
     if method.n_starts == 1:
         out = run((delta0, initial0, transition0), method.max_iter)
     else:
-        out, starts = _multi_start(
+        out, starts = multi_start(
             method,
             run,
             (delta0, initial0, transition0),
@@ -471,8 +468,6 @@ def fit_longitudinal_vb(
     ``VB_START_WEIGHT`` observations, the Dirichlet posteriors at their priors plus the
     persons spread evenly over the classes and over the transitions.
     """
-    from flexpydcm.fit import vb_item_priors
-
     check_x64()
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
     design = compile_design(spec.measurement_model())

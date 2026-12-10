@@ -19,9 +19,9 @@ import pandas as pd
 import pytest
 
 from flexpydcm import DINA, EM, GDINA, VB, Model, Saturated, fit, simulate
+from flexpydcm._problem import build_problem, is_complete
 from flexpydcm.datasets import load_ecpe
 from flexpydcm.errors import SpecificationError
-from flexpydcm.fit import _is_complete, build_problem
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "benchmarks"))
 from compare_constraints import CASES, COMPARED, differences, our_fit
@@ -49,7 +49,7 @@ def gradient_at_estimate(result):
     parameterization = result._parameterization
     return np.asarray(
         jax.grad(parameterization.log_likelihood)(
-            theta, problem, result._method.probability_bound, complete=_is_complete(problem)
+            theta, problem, result._method.probability_bound, complete=is_complete(problem)
         )
     )
 

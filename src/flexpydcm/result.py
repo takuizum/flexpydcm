@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, get_args
 
@@ -21,7 +21,9 @@ from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
 from flexpydcm._params import FreeParameterization
 from flexpydcm._personfit import appropriateness, lz_statistic
 from flexpydcm._precision import check_x64
+from flexpydcm._problem import build_problem
 from flexpydcm._qmatrix import QMatrixValidation
+from flexpydcm._tables import option_posterior_frame, parameter_frame
 from flexpydcm.errors import SpecificationError
 from flexpydcm.items import ACDM, DINA, DINO, LLM, RRUM, ItemModel
 from flexpydcm.method import EM
@@ -583,6 +585,10 @@ class FitResult(_BaseResult):
     _delta: np.ndarray = field(kw_only=True)
     _latent_params: np.ndarray = field(kw_only=True)
     _method: EM = field(kw_only=True)
+    _refit: Callable[..., FitResult] = field(kw_only=True)
+    """:func:`flexpydcm.fit`, which made this result; the tests that fit a model again
+    (:meth:`item_model_tests`, :meth:`dif`) call it. Passed in so that this module does not
+    import :mod:`flexpydcm.fit`, which imports this one."""
 
     @property
     def n_params(self) -> int:
@@ -661,7 +667,6 @@ class FitResult(_BaseResult):
             then NaN.
         """
         from flexpydcm import _m2
-        from flexpydcm.fit import build_problem
 
         check_x64()
         self._binary("m2()")
@@ -921,8 +926,6 @@ class FitResult(_BaseResult):
         data: Any,
         item_names: Sequence[str] | None,
     ) -> list[tuple[Any, ...]]:
-        from flexpydcm.fit import fit
-
         rows = []
         for j in selected:
             name = self.spec.item_names[j]
@@ -931,7 +934,7 @@ class FitResult(_BaseResult):
                     (other, model if other == name else item_model)
                     for other, item_model in self.spec.items
                 )
-                reduced = fit(
+                reduced = self._refit(
                     replace(self.spec, items=items),
                     data,
                     item_names=item_names,
@@ -1004,7 +1007,6 @@ class FitResult(_BaseResult):
             groups, or ``test`` is unknown.
         """
         from flexpydcm._dif import group_wald_test
-        from flexpydcm.fit import fit
 
         check_x64()
         self._binary("dif()")
@@ -1032,13 +1034,13 @@ class FitResult(_BaseResult):
         se = (self.se_method or "opg") if test == "wald" else None
         rows = []
         for name in selected:
-            refit = fit(
+            refit = self._refit(
                 self.spec.free_across_groups(items=[name]),
                 data,
                 group=group,
                 item_names=item_names,
                 method=self._method,
-                se=se,  # type: ignore[arg-type]
+                se=se,
             )
             if test == "wald":
                 x2, df, p = group_wald_test(refit, name)
@@ -1297,134 +1299,6 @@ class VBFitResult(_BaseResult):
     def __repr__(self) -> str:
         """Return the summary."""
         return self.summary()
-
-
-def parameter_frame(design: Design, columns: dict[str, np.ndarray]) -> pd.DataFrame:
-    """Tabulate padded (n_items, n_params) arrays as a long ``item``, ``param``, ... table.
-
-    A multiple-group model has a ``group`` column after ``item`` (``None`` for shared items),
-    a sequential model a ``step`` column.
-    """
-    item_index, param_index = np.nonzero(design.mask)
-    groups = {"group": [design.item_rows[j][1] for j in item_index]} if design.group_names else {}
-    steps = {"step": design.item_step[item_index]} if design.sequential else {}
-    return pd.DataFrame(
-        {
-            "item": [design.item_rows[j][0] for j in item_index],
-            **steps,
-            **groups,
-            "param": [
-                design.param_names[j][p] for j, p in zip(item_index, param_index, strict=True)
-            ],
-            **{name: values[item_index, param_index] for name, values in columns.items()},
-        }
-    )
-
-
-def option_parameter_frame(
-    spec: Model, design: Design, delta: np.ndarray, vcov: np.ndarray | None
-) -> pd.DataFrame:
-    r"""Tabulate the option probabilities of an MC-DINA model with delta-method standard errors.
-
-    The probabilities follow from the step probabilities :math:`S_{jhg}` of group :math:`g`
-    as :math:`p_{jgh} = (1 - S_{j,h+1,g}) \prod_{x \le h} S_{jxg}`, so that
-    :math:`\partial p_{jgh} / \partial S_{jxg}` is :math:`p_{jgh} / S_{jxg}` for
-    :math:`x \le h`, :math:`-p_{jgh} / (1 - S_{j,h+1,g})` for :math:`x = h + 1` and 0
-    otherwise.
-
-    Returns
-    -------
-    DataFrame
-        Columns ``item``, ``group`` (the options coded for the group), ``option``,
-        ``estimate`` and ``se`` (NaN without ``vcov``).
-    """
-    frames = []
-    for j, item in enumerate(spec.response_items):
-        rows = np.flatnonzero(design.item_source == j)
-        rows = rows[np.argsort(design.item_step[rows])]
-        labels = design.param_names[rows[0]]
-        steps = delta[rows][:, : len(labels)]  # (H - 1, n_groups)
-        n_options = len(rows) + 1
-        reach = np.vstack([np.ones(len(labels)), np.cumprod(steps, axis=0)])
-        stop = np.vstack([1 - steps, np.ones(len(labels))])
-        probs = reach * stop  # (H, n_groups)
-        se = np.full(probs.shape, np.nan)
-        if vcov is not None:
-            for g in range(len(labels)):
-                jacobian = np.zeros((n_options, n_options - 1))
-                for h in range(n_options):
-                    jacobian[h, :h] = probs[h, g] / steps[:h, g]
-                    if h < n_options - 1:
-                        jacobian[h, h] = -probs[h, g] / (1 - steps[h, g])
-                position = design.entry_column[rows, g]
-                variance = np.einsum(
-                    "hx,xy,hy->h", jacobian, vcov[np.ix_(position, position)], jacobian
-                )
-                se[:, g] = np.sqrt(np.where(variance > 0, variance, np.nan))
-        frames.append(
-            pd.DataFrame(
-                {
-                    "item": item,
-                    "group": np.repeat(labels, n_options),
-                    "option": np.tile(spec.options[j], len(labels)),
-                    "estimate": probs.T.ravel(),
-                    "se": se.T.ravel(),
-                }
-            )
-        )
-    return pd.concat(frames, ignore_index=True)
-
-
-def option_posterior_frame(
-    spec: Model, design: Design, beta_a: np.ndarray, beta_b: np.ndarray
-) -> pd.DataFrame:
-    r"""Tabulate the posterior of the option probabilities of an MC-DINA model.
-
-    With independent step probabilities :math:`S_{jhg} \sim \mathrm{Beta}(a_{jhg}, b_{jhg})`
-    and :math:`p_{jgh} = (1 - S_{j,h+1,g}) \prod_{x \le h} S_{jxg}`,
-
-    .. math::
-
-        E[p_{jgh}^m] = E[(1 - S_{j,h+1,g})^m] \prod_{x \le h} E[S_{jxg}^m], \qquad m = 1, 2,
-
-    which are the moments of the Dirichlet posterior
-    :math:`\mathrm{Dir}(b_{j1g}, \dots, b_{j,H-1,g}, a_{j,H-1,g})` (see
-    :func:`flexpydcm.fit.vb_item_priors`).
-
-    Returns
-    -------
-    DataFrame
-        Columns ``item``, ``group`` (the options coded for the group), ``option``, ``mean``
-        and ``sd``.
-    """
-    frames = []
-    for j, item in enumerate(spec.response_items):
-        rows = np.flatnonzero(design.item_source == j)
-        rows = rows[np.argsort(design.item_step[rows])]
-        labels = design.param_names[rows[0]]
-        a = beta_a[rows][:, : len(labels)]  # (H - 1, n_groups)
-        b = beta_b[rows][:, : len(labels)]
-        ones = np.ones((1, len(labels)))
-        moments = []
-        for m in (1, 2):
-            passed = np.prod([(a + k) / (a + b + k) for k in range(m)], axis=0)
-            stopped = np.prod([(b + k) / (a + b + k) for k in range(m)], axis=0)
-            reach = np.vstack([ones, np.cumprod(passed, axis=0)])
-            moments.append(reach * np.vstack([stopped, ones]))  # (H, n_groups)
-        mean = moments[0]
-        sd = np.sqrt(np.maximum(moments[1] - mean**2, 0.0))
-        frames.append(
-            pd.DataFrame(
-                {
-                    "item": item,
-                    "group": np.repeat(labels, len(rows) + 1),
-                    "option": np.tile(spec.options[j], len(labels)),
-                    "mean": mean.T.ravel(),
-                    "sd": sd.T.ravel(),
-                }
-            )
-        )
-    return pd.concat(frames, ignore_index=True)
 
 
 def lr_test(restricted: FitResult, full: FitResult) -> pd.DataFrame:
