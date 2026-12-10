@@ -864,6 +864,7 @@ def hmm_em(
     max_iter: int | Array,
     bound: float | Array,
     n_newton: int,
+    monotone: bool = False,
 ) -> HMMOutput:
     r"""Marginal maximum likelihood of a longitudinal (hidden Markov) DCM by EM.
 
@@ -873,8 +874,9 @@ def hmm_em(
     :math:`N_{jc} = \sum_{i,t} w_{ijt} r_{itc}`; the latent M-step is closed form,
     :math:`\hat\pi_c = N^{-1}\sum_i r_{i1c}` and
     :math:`\hat\tau^{(t)}_{cc'} = \xi^{(t)}_{cc'} / \sum_{c''}\xi^{(t)}_{cc''}`
-    (Baum-Welch). ``problem.X`` and ``problem.W`` have shape (N, T, J); ``n_newton`` must be
-    static under ``jax.jit``.
+    (Baum-Welch). ``problem.X`` and ``problem.W`` have shape (N, T, J). ``monotone`` projects
+    the group proportions of monotone items on their order, as in :func:`em`; ``n_newton``
+    and ``monotone`` must be static under ``jax.jit``.
     """
     X, W = problem.X, problem.W
 
@@ -895,7 +897,7 @@ def hmm_em(
         P, posterior, transitions, _ = e_step(delta, log_initial, log_transition)
         R = jnp.einsum("ntj,ntl->jl", W * X, posterior)
         N = jnp.einsum("ntj,ntl->jl", W, posterior)
-        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton)
+        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, monotone=monotone)
         log_initial_new = jnp.log(jnp.maximum(posterior[:, 0].mean(axis=0), MIN_CLASS_PROBABILITY))
         rows = transitions / jnp.maximum(transitions.sum(axis=2, keepdims=True), 1e-300)
         log_transition_new = jnp.log(jnp.maximum(rows, MIN_CLASS_PROBABILITY))

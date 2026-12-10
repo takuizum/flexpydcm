@@ -654,7 +654,8 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   does not match its estimates; there flexpydcm's maximum is higher and its gradient vanishes.
   Three time points are checked by the likelihood of all paths of patterns and by the
   gradient at the estimate; two time points without invariance reproduce the G-DINA model
-  over 2K attributes, standard errors included (`tests/test_longitudinal.py`)
+  over 2K attributes, standard errors included, and with monotone items the monotone G-DINA
+  model over 2K attributes (`tests/test_longitudinal.py`)
 - `benchmarks/compare_polytomous.py`: polytomous attributes on simulated data. pG-DINA (the
   G-DINA and DINA models; 2 attributes with 3 levels, and 3 attributes with 3, 2 and 4 levels
   and 5% missing responses) against R GDINA `GDINA`: the log-likelihood agrees to 5e-11, the
