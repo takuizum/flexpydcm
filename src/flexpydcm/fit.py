@@ -12,8 +12,8 @@ import numpy as np
 import pandas as pd
 
 from flexpydcm import _core
-from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
-from flexpydcm._design import Design, _apply_link, compile_design, starting_delta
+from flexpydcm._data import prepare_groups, prepare_responses
+from flexpydcm._design import Design, compile_design, starting_delta
 from flexpydcm._longitudinal import (
     LongitudinalFitResult,
     LongitudinalVBFitResult,
@@ -22,11 +22,14 @@ from flexpydcm._longitudinal import (
 )
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
+from flexpydcm._problem import build_problem, is_complete, vb_item_priors
+from flexpydcm._starts import constrained_start, multi_start, random_start
+from flexpydcm._tables import option_parameter_frame, parameter_frame
 from flexpydcm.errors import ConvergenceWarning, SpecificationError
 from flexpydcm.latent import Saturated
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
-from flexpydcm.result import FitResult, VBFitResult, option_parameter_frame, parameter_frame
+from flexpydcm.result import FitResult, VBFitResult
 
 __all__ = ["fit"]
 
@@ -172,50 +175,6 @@ def fit(
     return result
 
 
-def build_problem(
-    design: Design,
-    responses: np.ndarray,
-    observed: np.ndarray,
-    group_index: np.ndarray | None = None,
-) -> _core.Problem:
-    """Bundle the data and the design arrays for the jit kernels.
-
-    ``responses`` and ``observed`` are in model item order; they are mapped to the design
-    rows (see :func:`flexpydcm._data.expand_responses`). ``group_index`` is every person's
-    group (default: all in one population).
-    """
-    if group_index is None:
-        group_index = np.zeros(responses.shape[0], dtype=int)
-    responses, observed = expand_responses(design, responses, observed, group_index)
-    return _core.Problem(
-        X=jnp.asarray(responses),
-        W=jnp.asarray(observed),
-        M=jnp.asarray(design.M),
-        M_pinv=jnp.asarray(design.M_pinv),
-        H=jnp.asarray(design.H),
-        mask=jnp.asarray(design.mask),
-        link_id=jnp.asarray(design.link_id),
-        closed_form=jnp.asarray(design.closed_form),
-        patterns=jnp.asarray(design.patterns),
-        class_mask=jnp.asarray(design.class_mask),
-        latent_design=jnp.asarray(design.latent_design),
-        nodes=jnp.asarray(design.nodes),
-        log_weights=jnp.asarray(design.log_weights),
-        group=jnp.asarray(group_index),
-        item_map=jnp.asarray(design.item_map),
-        item_offset=jnp.asarray(design.item_offset),
-        constrained=jnp.asarray(design.constrained),
-        monotone=jnp.asarray(design.monotone),
-        lower_sets=jnp.asarray(design.lower_sets),
-        upper_sets=jnp.asarray(design.upper_sets),
-    )
-
-
-def _is_complete(problem: _core.Problem) -> bool:
-    """Return whether no response is missing, which enables the faster E-step."""
-    return bool(np.asarray(problem.W).all())
-
-
 def _fit_em(
     spec: Model, design: Design, problem: _core.Problem, method: EM, se: SEMethod | None
 ) -> FitResult:
@@ -227,7 +186,7 @@ def _fit_em(
     latent0 = np.tile(latent_start, (design.n_groups, 1))
     delta0 = starting_delta(design)
     if design.has_constraints:
-        delta0 = _constrained_start(design, delta0, method.probability_bound)
+        delta0 = constrained_start(design, delta0, method.probability_bound)
 
     def run(delta: Any, latent_params: Any, max_iter: int) -> _core.EMOutput:
         out: _core.EMOutput = _em(
@@ -239,7 +198,7 @@ def _fit_em(
             bound=method.probability_bound,
             n_newton=method.m_step_newton_steps,
             latent_kind=design.latent_kind,
-            complete=_is_complete(problem),
+            complete=is_complete(problem),
             constrained=design.has_constraints,
             monotone=bool(design.monotone.any()),
         )
@@ -249,14 +208,13 @@ def _fit_em(
     if method.n_starts == 1:
         out = run(delta0, latent0, method.max_iter)
     else:
-        out, starts = _multi_start(
+        out, starts = multi_start(
             method,
             lambda start, max_iter: run(start[0], start[1], max_iter),
             (delta0, latent0),
-            lambda rng: _random_start(design, rng, delta0, latent0, method.probability_bound),
+            lambda rng: random_start(design, rng, delta0, latent0, method.probability_bound),
             lambda screen: (screen.delta, screen.latent_params),
         )
-    delta = np.asarray(out.delta)
     delta = np.asarray(out.delta)
     latent_params = np.asarray(out.latent_params)  # (n_groups, n_latent)
     log_class_probs = np.asarray(out.log_class_probs)  # (n_groups, L)
@@ -292,163 +250,9 @@ def _fit_em(
         _delta=delta,
         _latent_params=latent_params,
         _method=method,
+        _refit=fit,
         _expected_logs=(np.log(item_class_probs), np.log1p(-item_class_probs), log_class_probs),
     )
-
-
-def _multi_start(
-    method: EM, run: Any, first: tuple[Any, ...], draw: Any, restart: Any
-) -> tuple[Any, pd.DataFrame]:
-    """Run EM from ``method.n_starts`` starting points and keep the highest maximum.
-
-    Start 0 is the default start ``first``; the others come from ``draw(rng)`` (see
-    :func:`_random_start`). Every start runs ``method.screen_iter`` iterations, and the
-    ``method.n_refine`` with the highest log-likelihood continue from there to convergence.
-
-    Parameters
-    ----------
-    method : EM
-        Settings of the starts.
-    run : callable
-        ``run(start, max_iter)`` runs EM from a starting point and returns its output, with
-        the fields ``loglik``, ``converged`` and ``n_iter``.
-    first : tuple
-        The default starting point.
-    draw : callable
-        ``draw(rng)`` returns a random starting point.
-    restart : callable
-        ``restart(out)`` returns the starting point that continues an output.
-    """
-    rng = np.random.default_rng(method.seed)
-    screened = [run(first, method.screen_iter)]
-    for _ in range(method.n_starts - 1):
-        screened.append(run(draw(rng), method.screen_iter))
-    screen_loglik = np.array([float(out.loglik) for out in screened])
-    ranked = np.argsort(-np.nan_to_num(screen_loglik, nan=-np.inf), kind="stable")
-    refined: dict[int, Any] = {}
-    for k in ranked[: method.n_refine]:
-        screen = screened[k]
-        refined[int(k)] = (
-            screen if bool(screen.converged) else run(restart(screen), method.max_iter)
-        )
-    final = {k: float(out.loglik) for k, out in refined.items()}
-    best = max(final, key=lambda k: np.nan_to_num(final[k], nan=-np.inf))
-    starts = pd.DataFrame(
-        {
-            "start": np.arange(method.n_starts),
-            "screen_loglik": screen_loglik,
-            "loglik": [final.get(k, np.nan) for k in range(method.n_starts)],
-            "converged": [
-                bool(refined[k].converged) if k in refined else False
-                for k in range(method.n_starts)
-            ],
-            "n_iter": [
-                int(screened[k].n_iter)
-                + (int(refined[k].n_iter) if k in refined and refined[k] is not screened[k] else 0)
-                for k in range(method.n_starts)
-            ],
-            "selected": np.arange(method.n_starts) == best,
-        }
-    )
-    return refined[best], starts
-
-
-def _random_start(
-    design: Design,
-    rng: np.random.Generator,
-    delta0: np.ndarray,
-    latent0: np.ndarray,
-    bound: float,
-) -> tuple[np.ndarray, np.ndarray]:
-    r"""Return a random starting point for EM.
-
-    Every item succeeds with probability :math:`l_j \sim U(0.05, 0.4)` without and
-    :math:`h_j \sim U(0.6, 0.95)` with all required attributes. The other patterns of a
-    saturated item draw their probabilities uniformly between the two; the effects of an
-    additive item split :math:`s_j (h_j - l_j)` on the link scale by Dirichlet(1) weights,
-    with :math:`s_j \sim U(1, 2.5)` for the logit link and 1 otherwise. Monotone
-    and multiple-choice items keep the default shape. The class proportions of a saturated
-    distribution are Dirichlet(1) over the permitted classes; other latent parameters are
-    perturbed by :math:`N(0, 0.5^2)`.
-    """
-    J = design.mask.shape[0]
-    low = np.asarray(rng.uniform(0.05, 0.4, J))
-    high = np.asarray(rng.uniform(0.6, 0.95, J))
-    delta = starting_delta(design, low=low, high=high)
-    for j in range(J):
-        structure, link = design.structures[j], design.links[j]
-        n_required = int(design.n_required[j])
-        if structure == "grouped" or design.monotone[j] or n_required < 2:
-            continue
-        lower, upper = _apply_link(low[j], link), _apply_link(high[j], link)
-        effects = design.M[j, :, 1 : n_required + 1]
-        if structure == "additive":
-            weights = rng.dirichlet(np.ones(n_required))
-            reach = float((effects.max(axis=0) * weights).sum())
-            # Steeper logits than the default reach the probabilities near 0 and 1 below
-            # the highest levels, as at maxima where few persons have the highest level.
-            stretch = rng.uniform(1.0, 2.5) if link == "logit" else 1.0
-            delta[j, 1 : n_required + 1] = stretch * (upper - lower) * weights / reach
-        elif structure == "saturated":
-            n_params = int(design.mask[j].sum())
-            rows, inverse = np.unique(design.M[j, :, :n_params], axis=0, return_inverse=True)
-            draws = rng.uniform(lower, upper, len(rows))
-            draws[rows[:, 1:].sum(axis=1) == 0] = lower
-            draws[rows.sum(axis=1) == n_params] = upper
-            eta = draws[inverse.ravel()]
-            delta[j] = design.M_pinv[j] @ eta
-    if design.has_constraints:
-        try:
-            delta = _constrained_start(design, delta, bound)
-        except SpecificationError:
-            delta = delta0
-    latent = latent0.copy()
-    if design.latent_kind == "saturated":
-        permitted = design.class_mask.astype(bool)
-        for g in range(latent.shape[0]):
-            latent[g, permitted] = np.log(rng.dirichlet(np.ones(int(permitted.sum()))))
-    else:
-        latent = latent + rng.normal(0, 0.5, latent.shape)
-    return delta, latent
-
-
-def _constrained_start(design: Design, delta0: np.ndarray, bound: float) -> np.ndarray:
-    r"""Return starting values that satisfy the fixed and equal constraints.
-
-    The free parameters are fitted by least squares to the unconstrained starting values on
-    the link scale, :math:`\min_\phi \sum_j \lVert M_j(\delta_j(\phi) - \delta^{(0)}_j)
-    \rVert^2`, so that the success probabilities of the other patterns stay near their
-    defaults when a parameter is fixed.
-
-    Raises
-    ------
-    SpecificationError
-        If a success probability is still outside the bounds (e.g. a fixed value that no
-        other parameter values can make valid with the identity link).
-    """
-    J, L, P = design.M.shape
-    blocks = np.zeros((J * L, J * P))
-    for j in range(J):
-        blocks[j * L : (j + 1) * L, j * P : (j + 1) * P] = design.M[j]
-    target = blocks @ (delta0 - design.item_offset).ravel()
-    phi = np.linalg.lstsq(blocks @ design.item_map, target, rcond=None)[0]
-    delta: np.ndarray = (design.item_map @ phi).reshape(J, P) + design.item_offset
-    probabilities = np.asarray(
-        _core._inverse_link(
-            jnp.einsum("jlp,jp->jl", design.M, delta), jnp.asarray(design.link_id)[:, None]
-        )
-    )
-    outside = ~((probabilities >= bound) & (probabilities <= 1 - bound)).all(axis=1)
-    if (outside & design.constrained).any():
-        names = sorted(
-            {design.item_rows[j][0] for j in np.flatnonzero(outside & design.constrained)}
-        )
-        raise SpecificationError(
-            f"No valid starting values satisfy the fixed and equal parameters of "
-            f"{', '.join(names)}: a success probability is outside (0, 1). Check the fixed "
-            "values."
-        )
-    return delta
 
 
 SCORE_BATCH = 32
@@ -480,7 +284,7 @@ def covariance(
     probability sits at the bound is treated as an interior point (as R GDINA does) instead
     of losing its derivative; its standard error then ignores the bound.
     """
-    complete = _is_complete(problem)
+    complete = is_complete(problem)
     bound = 0.0
     estimate = jnp.asarray(theta)
     if kind in ("hessian", "sandwich"):
@@ -574,36 +378,6 @@ def _standard_errors(
     return delta_se, latent_se
 
 
-def vb_item_priors(design: Design, method: VB) -> tuple[np.ndarray, np.ndarray]:
-    r"""Return the Beta prior parameters of every design row and group, each of shape (J, G).
-
-    A binary item has ``method.item_prior`` on the success probability of every group. The
-    rows of a multiple-choice item (:meth:`Model.mc_dina`) are the steps
-    :math:`s_{jgh} = P(X_j \ge h \mid X_j \ge h - 1)`, :math:`h = 1, \dots, H_j - 1`, of the
-    option positions :math:`0, \dots, H_j - 1`. Stick-breaking turns the Dirichlet prior on the
-    option probabilities of a group into independent Beta priors on its steps
-    (Connor & Mosimann, 1969):
-
-    .. math::
-
-        (p_{jg0}, \dots, p_{jg,H_j-1}) \sim \mathrm{Dir}(a_0, \dots, a_{H_j-1})
-        \iff s_{jgh} \sim \mathrm{Beta}\Bigl(\sum_{k \ge h} a_k,\; a_{h-1}\Bigr)
-        \text{ independently},
-
-    so with the symmetric ``method.option_prior`` of concentration :math:`a`, step :math:`h`
-    has :math:`\mathrm{Beta}((H_j - h)\,a,\; a)`.
-    """
-    shape = design.H.shape[0], design.H.shape[2]
-    prior_a = np.full(shape, float(method.item_prior.a))
-    prior_b = np.full(shape, float(method.item_prior.b))
-    concentration = float(method.option_prior.concentration)
-    for j, structure in enumerate(design.structures):
-        if structure == "grouped":
-            prior_a[j] = (design.n_options(j) - design.item_step[j]) * concentration
-            prior_b[j] = concentration
-    return prior_a, prior_b
-
-
 def _fit_vb(spec: Model, design: Design, problem: _core.Problem, method: VB) -> VBFitResult:
     if not design.closed_form.all():
         unsupported = sorted(
@@ -643,7 +417,7 @@ def _fit_vb(spec: Model, design: Design, problem: _core.Problem, method: VB) -> 
         prior_dirichlet=jnp.asarray(prior_dirichlet),
         tol=method.tol,
         max_iter=method.max_iter,
-        complete=_is_complete(problem),
+        complete=is_complete(problem),
     )
     beta_a, beta_b = np.asarray(out.beta_a), np.asarray(out.beta_b)
     dirichlet = np.asarray(out.dirichlet)

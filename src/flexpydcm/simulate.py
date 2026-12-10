@@ -9,9 +9,9 @@ import numpy as np
 import pandas as pd
 
 from flexpydcm._design import Design, compile_design, option_step_probs, starting_delta
+from flexpydcm._tables import option_parameter_frame, parameter_frame
 from flexpydcm.errors import SpecificationError
 from flexpydcm.model import Model
-from flexpydcm.result import option_parameter_frame, parameter_frame
 
 __all__ = ["SimulatedData", "simulate"]
 

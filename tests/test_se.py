@@ -14,8 +14,9 @@ import numpy as np
 import pytest
 
 from flexpydcm import DINA, EM, GDINA, Model, fit, simulate
+from flexpydcm._problem import build_problem
 from flexpydcm.errors import SpecificationError
-from flexpydcm.fit import _scores, build_problem
+from flexpydcm.fit import _scores
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "benchmarks"))
 from compare_se import opg_item_block

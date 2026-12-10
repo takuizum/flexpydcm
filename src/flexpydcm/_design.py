@@ -572,7 +572,7 @@ def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
     }
 
 
-def _apply_link(probability: float, link: str) -> float:
+def apply_link(probability: float, link: str) -> float:
     if link == "logit":
         return float(np.log(probability) - np.log1p(-probability))
     if link == "log":
@@ -603,8 +603,8 @@ def starting_delta(design: Design, *, low: Any = 0.2, high: Any = 0.8) -> np.nda
     high = np.broadcast_to(np.asarray(high, dtype=float), (J,))
     delta = np.zeros(design.mask.shape)
     for j in range(J):
-        lower = _apply_link(low[j], design.links[j])
-        upper = _apply_link(high[j], design.links[j])
+        lower = apply_link(low[j], design.links[j])
+        upper = apply_link(high[j], design.links[j])
         if design.structures[j] == "grouped":
             delta[j, : len(design.option_sets[j])] = option_step_probs(
                 design.option_sets[j], int(design.item_step[j]), design.n_options(j)

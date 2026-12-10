@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 
 from flexpydcm import ACDM, DINA, DINO, EM, GDINA, LLM, RRUM, Model, _core, fit, simulate
+from flexpydcm._problem import build_problem
 from flexpydcm.errors import ConvergenceWarning
-from flexpydcm.fit import build_problem
 
 from .conftest import numpy_loglik
 
