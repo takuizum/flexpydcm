@@ -290,6 +290,7 @@ def covariance(
         ),
         theta,
         kind,
+        n_values=problem.X.shape[0] * problem.M.shape[1],
     )
 
 
@@ -306,6 +307,7 @@ def _scores(
             values, problem, bound, complete=complete
         ),
         theta,
+        n_values=problem.X.shape[0] * problem.M.shape[1],
     )
 
 

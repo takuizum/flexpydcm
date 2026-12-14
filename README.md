@@ -401,9 +401,12 @@ q_seq = pd.DataFrame(
     index=pd.MultiIndex.from_tuples([("q1", 1), ("q1", 2), ("q2", 1)], names=["item", "step"]),
     columns=["A1", "A2"],
 )
-res = fit(Model.sequential(GDINA(), q_matrix=q_seq), df_poly)  # q1 in {0, 1, 2}, q2 in {0, 1}
+spec_seq = Model.sequential(GDINA(), q_matrix=q_seq)
+res = fit(spec_seq, df_poly)  # q1 in {0, 1, 2}, q2 in {0, 1}
 res.parameters  # item, step, param, estimate, se
 res.category_probs  # P(X_j = h | class), index (item, category)
+fit(spec_seq, df_poly, se="opg").item_model_tests()  # per step: item, step, model, x2, df, ...
+res.validate_q_matrix(df_poly, method="stepwise_wald").q_matrix  # one row per (item, step)
 ```
 
 Multiple-choice responses with the MC-DINA model (de la Torre, 2009): one Q-matrix row per
@@ -488,9 +491,11 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   and `validate_q_matrix`
 - Polytomous responses with the sequential model (`Model.sequential`): every step is a
   binary item model (G-DINA, DINA, ACDM, ...) answered by those who passed the previous step.
-  EM only; not yet with fixed or equal parameters, items freed across groups, or the
-  binary-response diagnostics (`item_fit`, `m2`, `person_fit`, `item_model_tests`, `dif`,
-  `validate_q_matrix`)
+  EM only. `item_model_tests()` tests every step that requires two or more attributes,
+  `validate_q_matrix()` validates the q-vector of every step (PVAF and stepwise Wald) and
+  `m2()` reports the limited-information fit of the item scores. Not yet with fixed or equal
+  parameters, items freed across groups, or the other binary-response diagnostics
+  (`item_fit`, `person_fit`, `dif`)
 - Multiple-choice responses with the MC-DINA model (`Model.mc_dina`): every group of
   attribute patterns (by the options whose q-vectors they match) has its own option
   probabilities. Estimated through the sequential form of the option probabilities, by EM
@@ -530,7 +535,8 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   classification accuracy and `item_model_tests` are for a single group only
 - Q-matrix validation: PVAF (de la Torre & Chiu, 2016), stepwise Wald (Ma & de la Torre,
   2020) and the Hull method with the PVAF or McFadden's R2 (Nájera et al., 2021; one pass, not
-  iterated) with `validate_q_matrix()`. Single group only
+  iterated) with `validate_q_matrix()`. Single group only. For a sequential model the
+  q-vectors of the steps are validated by PVAF and stepwise Wald (not yet by the Hull method)
 - Identifiability of a Q-matrix with `check_identifiability()` (Gu & Xu, 2021): the necessary
   and sufficient conditions for the DINA and DINO models, and for general models the necessary
   conditions and the sufficient conditions for generic identifiability. Returns `None` where
@@ -563,7 +569,8 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   (also for sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial
   class proportions and the transition matrices)
 - Model fit: M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen et
-  al., 2016); item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)
+  al., 2016), for a sequential model from the means and cross-products of the item scores
+  (Maydeu-Olivares & Joe, 2014); item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)
 - Classification accuracy and consistency: `classification_accuracy()` (Cui, Gierl & Chang,
   2012; Wang et al., 2015), for both EM and VB
 - Model comparison: Wald and likelihood ratio tests of reduced models per item with
@@ -580,6 +587,16 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   counts the degrees of freedom from the rank of the Jacobian while GDINA counts parameters, so
   M2 differs. With structural models GDINA uses the mean of the posterior probabilities for the
   marginal probabilities, so the values differ as well
+- `benchmarks/compare_sequential_m2.py`: `m2()` of the sequential DINA, G-DINA and A-CDM (DINA
+  and G-DINA also with 5% missing responses) on `sim21seqDINA` against R GDINA `modelfit()`.
+  SRMSR agrees to a relative 1e-8. GDINA's M2 and RMSEA2 do not: the means and cross-products
+  of the scores leave directions of every item with several steps unidentified, so the rank of
+  their Jacobian (the same in GDINA and flexpydcm) is 16 below the number of parameters, and
+  GDINA still takes df = s - q with part of the orthogonal complement (e.g. G-DINA: GDINA
+  M2 = 89.21 with df = 86, flexpydcm 96.66 with df = 102). M2 is therefore compared with the
+  quadratic form computed in R from the matrices `modelfit()` builds (Jacobian, covariance of
+  the margins, residuals) with the whole orthogonal complement, which agrees to a relative
+  1.5e-11 (`tests/test_sequential_m2.py`)
 - `benchmarks/compare_item_fit.py`: item fit against R GDINA `itemfit()`. GDINA approximates the
   expected values by simulating responses and flexpydcm computes them exactly, so the expected
   values and z agree within simulation error, while the observed values and the multiple
@@ -644,6 +661,23 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   TRUE)`: the log-likelihood agrees to 6e-11, the category probabilities to 3e-8, the class
   proportions to 7e-9, the mastery probabilities to 1.4e-7 and the OPG standard errors to a
   relative 5e-10 (`tests/test_sequential.py`)
+- `benchmarks/compare_sequential_item_model_tests.py`: the tests of reduced models per step of
+  the sequential G-DINA model on `sim21seqDINA` (13 steps requiring two or three attributes,
+  also with 5% missing responses) against R GDINA `modelcomp()`. The Wald statistics agree
+  with `modelcomp(method = "Wald", Wald.args = list(SE.type = 3))` to a relative 1e-10 at
+  GDINA's estimates and to 7e-9 from flexpydcm's own fit, with the same degrees of freedom
+  and Holm-adjusted p-values; the likelihood ratio statistics agree to 1.5e-10 with the
+  deviance differences of the steps refitted in GDINA
+  (`tests/test_sequential_item_model_tests.py`)
+- `benchmarks/compare_sequential_q_validation.py`: Q-matrix validation of the sequential
+  G-DINA on `sim21seqDINA` (the Q-matrix the data were simulated with, the same with 5% missing
+  responses, and a Q-matrix with three wrong steps) against R GDINA `Qval()`. At GDINA's
+  estimates the variances agree to a relative 1.3e-7, the PVAF to 3.1e-8 and the logarithms of
+  the p-values of the stepwise Wald tests (first step) to 1e-8; from flexpydcm's own fit the
+  PVAF agrees to 2.5e-10. The suggested Q-matrices are the same as `Qval(method = "PVAF")` and
+  `Qval(method = "wald")` in every case. Stepwise Wald returns the simulated Q-matrix in all
+  three cases; PVAF with the cutoff 0.95 differs from it in 7 to 9 of the 40 steps, as GDINA
+  does (`tests/test_sequential_q_validation.py`)
 - `benchmarks/compare_mcdina.py`: MC-DINA against R CDM `mcdina` (saturated attribute
   distribution) on CDM's `data.cdm01`, the same data with 5% missing responses, and simulated
   data with options sharing a q-vector: the log-likelihood agrees to 8e-8, the option
