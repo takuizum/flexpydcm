@@ -384,6 +384,7 @@ q_seq = pd.DataFrame(
 res = fit(Model.sequential(GDINA(), q_matrix=q_seq), df_poly)  # q1 は {0, 1, 2}, q2 は {0, 1}
 res.parameters  # item, step, param, estimate, se
 res.category_probs  # P(X_j = h | クラス)。インデックスは (item, category)
+res.validate_q_matrix(df_poly, method="stepwise_wald").q_matrix  # 1 行が (item, step)
 ```
 
 多肢選択の反応は MC-DINA モデルで扱う（de la Torre, 2009）。Q 行列は 1 行が 1 選択肢で、インデックスは
@@ -458,8 +459,9 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - 項目パラメタの固定（`Model.fix`）と項目間の等値（`Model.equal_across_items`）。EM のみで、制約でつながる項目は
   合同に推定する。VB、群別にした項目、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない
 - 多値反応の sequential モデル（`Model.sequential`）。各段階は、前の段階を通過した人だけが答える 2 値の項目モデル
-  （G-DINA, DINA, ACDM など）。EM のみ。固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断（`item_fit`,
-  `m2`, `person_fit`, `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
+  （G-DINA, DINA, ACDM など）。EM のみ。`validate_q_matrix()` は段階ごとの q ベクトルを検証する（PVAF と
+  stepwise Wald）。固定・等値のパラメタ、群別にした項目、2 値反応を前提にしたほかの診断（`item_fit`,
+  `m2`, `person_fit`, `item_model_tests`, `dif`）とはまだ併用できない
 - 多肢選択の MC-DINA モデル（`Model.mc_dina`）。属性パターンを、q ベクトルが一致する選択肢でグループに分け、
   グループごとに選択肢の確率を持つ。選択肢の確率を逐次的な形に書き直して推定する。EM（選択肢の確率の標準誤差は
   デルタ法）と、グループごとの選択肢の確率に Dirichlet 事前分布を置く VB（`VB(option_prior=...)`;
@@ -486,7 +488,8 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   （George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ
 - Q 行列の検証: `validate_q_matrix()` による PVAF（de la Torre & Chiu, 2016）、stepwise Wald
   （Ma & de la Torre, 2020）、Hull 法（指標は PVAF または McFadden の R2; Nájera et al., 2021。1 回の適用で、
-  反復はしない）。単一母集団のみ
+  反復はしない）。単一母集団のみ。sequential モデルでは段階ごとの q ベクトルを PVAF と stepwise Wald で検証する
+  （Hull 法は未対応）
 - Q 行列の識別性: `check_identifiability()`（Gu & Xu, 2021）。DINA・DINO モデルの必要十分条件と、一般の
   モデルの必要条件・generic な識別性の十分条件。定理で決まらない場合は `None` を返す
 - DINA モデルの Q 行列の推定: `estimate_q_matrix()`。ミニバッチ上の変分ベイズと q ベクトルの探索
@@ -561,6 +564,13 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - `benchmarks/compare_sequential.py`: GDINA 同梱の `sim21seqDINA` で、sequential の DINA・G-DINA・A-CDM（と 5% を
   欠測にした G-DINA）を R の GDINA `GDINA(sequential = TRUE)` と比較。対数尤度は 6e-11、カテゴリ確率は 3e-8、
   クラスの割合は 7e-9、習得確率は 1.4e-7、OPG 標準誤差は相対 5e-10 で一致する（`tests/test_sequential.py`）
+- `benchmarks/compare_sequential_q_validation.py`: `sim21seqDINA` の sequential G-DINA の Q 行列検証を R の
+  GDINA `Qval()` と比較（データを生成した Q 行列、その 5% を欠測にしたもの、3 つの段階を誤らせた Q 行列）。
+  GDINA の推定値のもとで分散は相対 1.3e-7、PVAF は 3.1e-8、stepwise Wald の検定（第 1 ステップ）の p 値の対数は
+  1e-8 で一致し、flexpydcm 自身の推定では PVAF が 2.5e-10 で一致する。提案する Q 行列はどのケースでも
+  `Qval(method = "PVAF")`・`Qval(method = "wald")` と同じ。stepwise Wald は 3 ケースとも生成時の Q 行列を返す。
+  PVAF（閾値 0.95）は GDINA と同じく 40 段階のうち 7〜9 段階で生成時の Q 行列と異なる
+  （`tests/test_sequential_q_validation.py`）
 - `benchmarks/compare_mcdina.py`: MC-DINA を R の CDM `mcdina`（属性の分布は飽和）と比較。CDM 同梱の
   `data.cdm01`、その 5% を欠測にしたもの、q ベクトルが同じ選択肢を含むシミュレーションで、対数尤度は 8e-8、
   選択肢の確率は 4e-10、クラスの割合は 2e-10、習得確率は 6e-9 で一致する。属性に対応づけない選択肢がない項目を
