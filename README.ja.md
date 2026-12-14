@@ -458,8 +458,8 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - 項目パラメタの固定（`Model.fix`）と項目間の等値（`Model.equal_across_items`）。EM のみで、制約でつながる項目は
   合同に推定する。VB、群別にした項目、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない
 - 多値反応の sequential モデル（`Model.sequential`）。各段階は、前の段階を通過した人だけが答える 2 値の項目モデル
-  （G-DINA, DINA, ACDM など）。EM のみ。固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断（`item_fit`,
-  `m2`, `person_fit`, `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
+  （G-DINA, DINA, ACDM など）。EM のみ。`m2()` は項目得点の限定情報の適合度を返す。固定・等値のパラメタ、群別にした項目、2 値反応を前提にした
+  ほかの診断（`item_fit`, `person_fit`, `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
 - 多肢選択の MC-DINA モデル（`Model.mc_dina`）。属性パターンを、q ベクトルが一致する選択肢でグループに分け、
   グループごとに選択肢の確率を持つ。選択肢の確率を逐次的な形に書き直して推定する。EM（選択肢の確率の標準誤差は
   デルタ法）と、グループごとの選択肢の確率に Dirichlet 事前分布を置く VB（`VB(option_prior=...)`;
@@ -509,7 +509,8 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   参照がないため、式との照合だけ
 - 欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成（sequential・MC-DINA・
   縦断モデルを含む。縦断モデルは最初の時点のクラスの割合と遷移行列を指定できる）
-- 適合度: `FitResult.m2()` による M2・RMSEA2・SRMSR（Maydeu-Olivares & Joe, 2005; Hansen et al., 2016）、
+- 適合度: `FitResult.m2()` による M2・RMSEA2・SRMSR（Maydeu-Olivares & Joe, 2005; Hansen et al., 2016。
+  sequential モデルでは項目得点の平均と積の平均を使う; Maydeu-Olivares & Joe, 2014）、
   `item_fit()` / `item_pair_fit()` による項目適合度（Chen, de la Torre & Zhang, 2013）
 - 分類の精度と一貫性: `classification_accuracy()`（Cui, Gierl & Chang, 2012; Wang et al., 2015）。EM・VB の両方
 - モデル比較: `item_model_tests()` による項目ごとの縮約モデルの Wald 検定・尤度比検定（de la Torre & Lee, 2013;
@@ -523,6 +524,13 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   周辺確率がモデルを局所的に同定しない場合（飽和分布での ACDM、3 属性すべてを要する G-DINA 項目など）は、
   flexpydcm は df をヤコビアンのランクから数え、GDINA はパラメタ数から数えるので M2 の値が異なる。
   構造モデルつきでは GDINA が事後確率の平均を周辺確率の計算に使うため、これも値が異なる
+- `benchmarks/compare_sequential_m2.py`: `sim21seqDINA` で sequential の DINA・G-DINA・A-CDM（DINA と G-DINA は
+  5% 欠測も）の `m2()` を R の GDINA `modelfit()` と比較。SRMSR は相対 1e-8 で一致する。GDINA の M2 と RMSEA2 とは
+  一致しない: 得点の平均と積の平均では、複数の段階をもつ項目ごとに同定されない方向が残り、ヤコビアンのランク
+  （GDINA と flexpydcm で同じ）はパラメタ数より 16 小さいが、GDINA は df = s - q のまま直交補空間の一部だけを使う
+  （例: G-DINA で GDINA は M2 = 89.21、df = 86、flexpydcm は 96.66、df = 102）。そこで M2 は、`modelfit()` が
+  内部で作る行列（ヤコビアン、周辺の共分散、残差）から R で直交補空間全体を使って計算した二次形式と比べ、
+  相対 1.5e-11 で一致する（`tests/test_sequential_m2.py`）
 - `benchmarks/compare_item_fit.py`: R の GDINA `itemfit()` と項目適合度を比較。GDINA は期待値を応答の
   シミュレーションで近似し、flexpydcm は厳密に計算するので、期待値と z はシミュレーション誤差の範囲で一致し、
   観測値と多重比較の補正は一致する（`tests/test_item_fit.py`）。欠測があるとき、flexpydcm は標準誤差に

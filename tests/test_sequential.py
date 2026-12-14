@@ -141,7 +141,6 @@ def test_errors(small):
                 spec.free_across_groups(items=["a"])
     for call in (
         result.item_fit,
-        result.m2,
         result.person_fit,
         result.validate_q_matrix,
         result.item_model_tests,

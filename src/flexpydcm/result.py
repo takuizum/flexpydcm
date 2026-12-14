@@ -640,6 +640,16 @@ class FitResult(_BaseResult):
         proportions, which differ for structured latent distributions). With missing responses
         each sample margin and correlation uses the persons who answered its items.
 
+        For a sequential model (:meth:`Model.sequential`; Ma & de la Torre, 2016) the statistic
+        is the one for polytomous scores :math:`X_j \in \{0, \dots, H_j\}` of Maydeu-Olivares
+        & Joe (2014), :math:`M_{ord}`: the margins are the mean scores :math:`E[X_j]` and the
+        cross-products :math:`E[X_j X_k]` of the :math:`J` items (not of the steps), and SRMSR
+        compares the correlations of the scores, as R GDINA's ``modelfit()``; see
+        :func:`flexpydcm._m2.m2_statistic`. These margins do not identify the steps of an item
+        with several steps locally, so the rank of :math:`\Delta_2` is below the number of
+        parameters and ``m2`` and ``df`` differ from GDINA's, which keeps
+        :math:`df = J(J+1)/2 - q`; SRMSR is the same.
+
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
@@ -670,7 +680,9 @@ class FitResult(_BaseResult):
         from flexpydcm import _m2
 
         check_x64()
-        self._binary("m2()")
+        if self.spec.is_mc:
+            raise SpecificationError("m2() is not available for MC-DINA models yet.")
+        self._binary_attributes("m2()")
         self._single_group("m2()")
         if not 0.0 < ci < 1.0:
             raise SpecificationError(f"ci must be in (0, 1), got {ci}.")
@@ -679,7 +691,9 @@ class FitResult(_BaseResult):
         responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
         problem = build_problem(self._design, responses, observed)
         theta = self.free_parameters["estimate"].to_numpy()
-        values = _m2.m2_statistic(self._parameterization, theta, problem, level=ci)
+        design = self._design
+        steps = _m2.step_rows(design.item_source, design.item_step) if design.sequential else None
+        values = _m2.m2_statistic(self._parameterization, theta, problem, level=ci, steps=steps)
         lower, upper = _m2.ci_column_names(ci)
         return pd.DataFrame(
             {
