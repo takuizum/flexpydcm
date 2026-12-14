@@ -606,6 +606,14 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   (`Pa_est`, `Pc_est`; MAP and MLE; patterns and attributes) and GDINA `CA()` (`tau`, `tau_k`,
   `tau_l`), evaluated at each package's estimates and including missing data
   (`tests/test_classification.py`)
+- `benchmarks/compare_sequential_classification.py`: `classification_accuracy()` of the
+  sequential DINA and G-DINA (and G-DINA with 5% missing responses) on `sim21seqDINA` against
+  R GDINA `CA()`: the accuracies `tau`, `tau_k`, `tau_l` and the classification matrix agree to
+  3e-10 at GDINA's estimates and to 4e-9 from flexpydcm's own fit. The consistency is not
+  compared: GDINA's `gamma` is another estimator (the agreement of two draws from a person's
+  posterior; 0.59 against flexpydcm's 0.52 for the G-DINA), and CDM, whose `Pc_est` flexpydcm
+  matches for binary items, has no sequential model
+  (`tests/test_sequential_classification.py`)
 - `benchmarks/compare_se.py`: the covariance of the item parameters with `se="opg"` agrees with
   R GDINA `vcov(fit, SE.type = 3)` (`tests/test_se.py`). Parameters on the probability boundary
   are differentiated as interior points, as in GDINA
