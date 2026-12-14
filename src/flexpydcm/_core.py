@@ -30,6 +30,7 @@ __all__ = [
     "marginal_loglik",
     "model_margins",
     "person_logliks",
+    "score_moments",
 ]
 
 N_LINE_SEARCH_STEPS = 12
@@ -271,6 +272,37 @@ def model_margins(P: Array, class_probs: Array) -> tuple[Array, Array]:
     second = (P * class_probs) @ P.T
     second = second.at[jnp.diag_indices(P.shape[0])].set(first)
     return first, second
+
+
+def score_moments(P: Array, rows: Array, valid: Array) -> tuple[Array, Array]:
+    r"""First and second moments of the item scores in every class of a sequential model.
+
+    With the step probabilities :math:`S_{jh}(\alpha_c)` (Ma & de la Torre, 2016),
+    :math:`P(X_j \ge h \mid \alpha_c) = \prod_{x \le h} S_{jx}(\alpha_c)` and, because
+    :math:`X = \sum_h 1\{X \ge h\}` and :math:`X^2 = \sum_h (2h - 1)\,1\{X \ge h\}`,
+
+    .. math::
+
+        E[X_j \mid \alpha_c] = \sum_{h=1}^{H_j} P(X_j \ge h \mid \alpha_c), \qquad
+        E[X_j^2 \mid \alpha_c] = \sum_{h=1}^{H_j} (2h - 1)\,P(X_j \ge h \mid \alpha_c).
+
+    Parameters
+    ----------
+    P : Array, shape (R, L)
+        Step probabilities, one row per step.
+    rows : Array of int, shape (J, H)
+        Row of ``P`` of step :math:`h` of item :math:`j`, padded for items with fewer steps.
+    valid : Array of bool, shape (J, H)
+        False for the padding.
+
+    Returns
+    -------
+    first, second : Array, shape (J, L)
+    """
+    steps = jnp.where(valid[:, :, None], P[rows], 1.0)
+    reach = jnp.cumprod(steps, axis=1) * valid[:, :, None]
+    weights = 2.0 * jnp.arange(1, rows.shape[1] + 1) - 1.0
+    return reach.sum(axis=1), jnp.einsum("h,jhl->jl", weights, reach)
 
 
 def marginal_loglik(

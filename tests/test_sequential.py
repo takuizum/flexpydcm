@@ -139,10 +139,7 @@ def test_errors(small):
                 spec.equal_across_items(items=["a", "b"], params=["intercept"])
     for call in (
         result.item_fit,
-        result.m2,
         result.person_fit,
-        result.validate_q_matrix,
-        result.item_model_tests,
     ):
         with pytest.raises(SpecificationError, match="sequential"):
             call(responses)
