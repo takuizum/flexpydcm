@@ -381,9 +381,11 @@ q_seq = pd.DataFrame(
     index=pd.MultiIndex.from_tuples([("q1", 1), ("q1", 2), ("q2", 1)], names=["item", "step"]),
     columns=["A1", "A2"],
 )
-res = fit(Model.sequential(GDINA(), q_matrix=q_seq), df_poly)  # q1 は {0, 1, 2}, q2 は {0, 1}
+spec_seq = Model.sequential(GDINA(), q_matrix=q_seq)
+res = fit(spec_seq, df_poly)  # q1 は {0, 1, 2}, q2 は {0, 1}
 res.parameters  # item, step, param, estimate, se
 res.category_probs  # P(X_j = h | クラス)。インデックスは (item, category)
+fit(spec_seq, df_poly, se="opg").item_model_tests()  # 段階ごと: item, step, model, x2, df, ...
 ```
 
 多肢選択の反応は MC-DINA モデルで扱う（de la Torre, 2009）。Q 行列は 1 行が 1 選択肢で、インデックスは
@@ -458,8 +460,9 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - 項目パラメタの固定（`Model.fix`）と項目間の等値（`Model.equal_across_items`）。EM のみで、制約でつながる項目は
   合同に推定する。VB、群別にした項目、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない
 - 多値反応の sequential モデル（`Model.sequential`）。各段階は、前の段階を通過した人だけが答える 2 値の項目モデル
-  （G-DINA, DINA, ACDM など）。EM のみ。固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断（`item_fit`,
-  `m2`, `person_fit`, `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
+  （G-DINA, DINA, ACDM など）。EM のみ。`item_model_tests()` は 2 つ以上の属性を要する段階ごとに検定する。
+  固定・等値のパラメタ、群別にした項目、2 値反応を前提にしたほかの診断（`item_fit`, `m2`, `person_fit`, `dif`,
+  `validate_q_matrix`）とはまだ併用できない
 - 多肢選択の MC-DINA モデル（`Model.mc_dina`）。属性パターンを、q ベクトルが一致する選択肢でグループに分け、
   グループごとに選択肢の確率を持つ。選択肢の確率を逐次的な形に書き直して推定する。EM（選択肢の確率の標準誤差は
   デルタ法）と、グループごとの選択肢の確率に Dirichlet 事前分布を置く VB（`VB(option_prior=...)`;
@@ -561,6 +564,11 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - `benchmarks/compare_sequential.py`: GDINA 同梱の `sim21seqDINA` で、sequential の DINA・G-DINA・A-CDM（と 5% を
   欠測にした G-DINA）を R の GDINA `GDINA(sequential = TRUE)` と比較。対数尤度は 6e-11、カテゴリ確率は 3e-8、
   クラスの割合は 7e-9、習得確率は 1.4e-7、OPG 標準誤差は相対 5e-10 で一致する（`tests/test_sequential.py`）
+- `benchmarks/compare_sequential_item_model_tests.py`: `sim21seqDINA` の sequential G-DINA で、段階ごとの
+  縮約モデルの検定（2 つか 3 つの属性を要する 13 段階。5% を欠測にしたデータも）を R の GDINA `modelcomp()` と比較。
+  Wald 統計量は `modelcomp(method = "Wald", Wald.args = list(SE.type = 3))` と、GDINA の推定値で評価して
+  相対 1e-10、flexpydcm 自身の推定で 7e-9 で一致し、自由度と Holm の調整済み p 値も一致する。尤度比統計量は、
+  GDINA で段階を推定し直した逸脱度の差と 1.5e-10 で一致する（`tests/test_sequential_item_model_tests.py`）
 - `benchmarks/compare_mcdina.py`: MC-DINA を R の CDM `mcdina`（属性の分布は飽和）と比較。CDM 同梱の
   `data.cdm01`、その 5% を欠測にしたもの、q ベクトルが同じ選択肢を含むシミュレーションで、対数尤度は 8e-8、
   選択肢の確率は 4e-10、クラスの割合は 2e-10、習得確率は 6e-9 で一致する。属性に対応づけない選択肢がない項目を

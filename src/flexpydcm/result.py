@@ -806,7 +806,10 @@ class FitResult(_BaseResult):
         r"""Test whether reduced models can replace the saturated G-DINA model item by item.
 
         For every item fitted with :class:`~flexpydcm.GDINA` that requires at least two
-        attributes, and every reduced model (DINA, DINO, ACDM, LLM, RRUM by default):
+        attributes, and every reduced model (DINA, DINO, ACDM, LLM, RRUM by default). In a
+        sequential model (:meth:`Model.sequential`) the tests are per step: :math:`p_j` below
+        are the probabilities :math:`S_{jh}` of passing step :math:`h` of the item, whose
+        processing function is the G-DINA model (Ma & de la Torre, 2016):
 
         - ``test="wald"``: with the success probabilities :math:`p_j` of the item's
           :math:`2^{K_j^*}` reduced patterns, the reduced model with link :math:`h` and design
@@ -826,7 +829,8 @@ class FitResult(_BaseResult):
           reduced model, and :math:`LR_j = 2(\ell - \ell_{j}) \sim \chi^2_{df}` with
           :math:`df` the difference in the number of item parameters (Sorrel, Abad, Olea, de
           la Torre & Barrada, 2017). The latent distribution, the hierarchy and the
-          estimation settings stay those of this fit.
+          estimation settings stay those of this fit. In a sequential model only the step
+          is replaced; the other steps of the item stay G-DINA.
 
         Parameters
         ----------
@@ -835,7 +839,8 @@ class FitResult(_BaseResult):
         test : {"wald", "lr"}
             Wald tests (from :attr:`vcov`) or likelihood ratio tests (by refitting).
         items : sequence of str, optional
-            Items to test (default: every G-DINA item with at least two attributes).
+            Items to test (default: every G-DINA item with at least two attributes). An item
+            of a sequential model stands for all its steps that can be tested.
         models : sequence of ItemModel
             Reduced models; any item model other than :class:`~flexpydcm.GDINA`.
         p_adjust : {"holm", "BH", "none"}
@@ -846,7 +851,9 @@ class FitResult(_BaseResult):
         Returns
         -------
         DataFrame
-            One row per item and model: ``item``, ``model``, ``x2``, ``df``, ``p``, ``adj_p``.
+            One row per item and model: ``item``, ``model``, ``x2``, ``df``, ``p``, ``adj_p``;
+            for a sequential model one row per item, step and model, with a ``step`` column
+            after ``item``.
 
         Raises
         ------
@@ -857,7 +864,11 @@ class FitResult(_BaseResult):
         """
         check_x64()
         self._unconstrained("item_model_tests()")
-        self._binary("item_model_tests()")
+        if self.spec.is_mc:
+            raise SpecificationError(
+                f"item_model_tests() is not available for {self.spec.polytomous_kind} yet."
+            )
+        self._binary_attributes("item_model_tests()")
         self._single_group("item_model_tests()")
         check_p_adjust(p_adjust)
         if test not in get_args(ItemModelTest):
@@ -869,7 +880,7 @@ class FitResult(_BaseResult):
                     f"models must be reduced item models such as DINA(), got {model!r}."
                 )
         design = self._design
-        names = self.spec.item_names
+        names = self.spec.item_names  # one per Q-matrix row: an item, or a step of an item
         testable = [
             j
             for j in range(len(names))
@@ -881,8 +892,9 @@ class FitResult(_BaseResult):
             unknown = [name for name in items if name not in names]
             if unknown:
                 raise SpecificationError(f"Unknown items: {', '.join(map(str, unknown))}.")
-            selected = [names.index(name) for name in items]
-            wrong = [names[j] for j in selected if j not in testable]
+            chosen = list(dict.fromkeys(items))
+            selected = [j for name in chosen for j in testable if names[j] == name]
+            wrong = [name for name in chosen if not any(names[j] == name for j in selected)]
             if wrong:
                 raise SpecificationError(
                     "Only GDINA items with at least two attributes can be tested; not "
@@ -897,8 +909,12 @@ class FitResult(_BaseResult):
             if data is None:
                 raise SpecificationError("test='lr' fits the model again and needs data.")
             rows = self._lr_rows(selected, models, data, item_names)
-        table = pd.DataFrame(rows, columns=["item", "model", "x2", "df", "p"])
+        table = pd.DataFrame(rows, columns=["row", "model", "x2", "df", "p"])
         table["adj_p"] = adjust_p(table["p"].to_numpy(dtype=float), p_adjust)
+        tested = table.pop("row").to_numpy()
+        if design.sequential:
+            table.insert(0, "step", design.item_step[tested])
+        table.insert(0, "item", [names[j] for j in tested])
         return table
 
     def _wald_rows(self, selected: list[int], models: list[ItemModel]) -> list[tuple[Any, ...]]:
@@ -917,7 +933,7 @@ class FitResult(_BaseResult):
             vcov = self.vcov[np.ix_(position, position)]
             results = item_wald_tests(self._design, j, delta, vcov, models)
             for model, (x2, df, p) in zip(models, results, strict=True):
-                rows.append((self.spec.item_names[j], type(model).__name__, x2, df, p))
+                rows.append((j, type(model).__name__, x2, df, p))
         return rows
 
     def _lr_rows(
@@ -929,11 +945,10 @@ class FitResult(_BaseResult):
     ) -> list[tuple[Any, ...]]:
         rows = []
         for j in selected:
-            name = self.spec.item_names[j]
             for model in models:
                 items = tuple(
-                    (other, model if other == name else item_model)
-                    for other, item_model in self.spec.items
+                    (name, model if row == j else item_model)
+                    for row, (name, item_model) in enumerate(self.spec.items)
                 )
                 reduced = self._refit(
                     replace(self.spec, items=items),
@@ -944,7 +959,7 @@ class FitResult(_BaseResult):
                 )
                 x2 = 2 * (self.loglik - reduced.loglik)
                 df = len(self.parameters) - len(reduced.parameters)
-                rows.append((name, type(model).__name__, x2, df, float(stats.chi2.sf(x2, df))))
+                rows.append((j, type(model).__name__, x2, df, float(stats.chi2.sf(x2, df))))
         return rows
 
     def dif(
