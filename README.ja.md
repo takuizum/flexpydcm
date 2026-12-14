@@ -530,6 +530,11 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - `benchmarks/compare_classification.py`: R の CDM `cdm.est.class.accuracy()`（`Pa_est`・`Pc_est`、MAP と MLE、
   パターンと属性）および GDINA `CA()`（`tau`・`tau_k`・`tau_l`）と、各パッケージの推定値で評価した値が
   欠測ありも含めて一致する（`tests/test_classification.py`）
+- `benchmarks/compare_sequential_classification.py`: `sim21seqDINA` で sequential の DINA・G-DINA（と 5% を欠測に
+  した G-DINA）の `classification_accuracy()` を R の GDINA `CA()` と比較。精度（`tau`・`tau_k`・`tau_l`）と
+  分類行列は、GDINA の推定値のもとで 3e-10、flexpydcm 自身の推定で 4e-9 で一致する。一貫性は比較していない:
+  GDINA の `gamma` は別の推定量で（事後分布からの 2 回の抽出が一致する確率。G-DINA で 0.59、flexpydcm は 0.52）、
+  2 値の項目で `Pc_est` が一致する CDM には sequential モデルがない（`tests/test_sequential_classification.py`）
 - `benchmarks/compare_se.py`: `se="opg"` の項目パラメタの共分散が R の GDINA `vcov(fit, SE.type = 3)` と
   一致する（`tests/test_se.py`）。確率の境界に張り付いたパラメタは、GDINA と同じく内点として微分する
 - `benchmarks/compare_item_model_tests.py`: 項目ごとの Wald 検定が R の GDINA
