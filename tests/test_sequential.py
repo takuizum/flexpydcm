@@ -131,14 +131,12 @@ def test_errors(small):
         fit(spec, out_of_range)
     with pytest.raises(SpecificationError, match="VB"):
         fit(spec, responses, method=VB())
-    for method in ("fix", "equal_across_items", "free_across_groups"):
+    for method in ("fix", "equal_across_items"):
         with pytest.raises(SpecificationError, match="sequential"):
             if method == "fix":
                 spec.fix(item="a", intercept=0.2)
-            elif method == "equal_across_items":
-                spec.equal_across_items(items=["a", "b"], params=["intercept"])
             else:
-                spec.free_across_groups(items=["a"])
+                spec.equal_across_items(items=["a", "b"], params=["intercept"])
     for call in (
         result.item_fit,
         result.m2,

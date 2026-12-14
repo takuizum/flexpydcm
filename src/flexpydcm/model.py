@@ -164,7 +164,7 @@ class Model:
                 raise SpecificationError(
                     f"The steps of item {name!r} must be 1, 2, ..., H once each; got {steps}."
                 )
-        if self.fixed or self.equal_items or self.free_items:
+        if self.fixed or self.equal_items or (self.free_items and self.options):
             raise SpecificationError(
                 "Fixed, equal and group-specific item parameters are not available for "
                 f"{self.polytomous_kind} yet."
@@ -636,6 +636,8 @@ class Model:
     def free_across_groups(self, *, items: Iterable[str]) -> Model:
         """Return a model whose ``items`` have separate parameters in every group.
 
+        An item of a sequential model (:meth:`sequential`) is freed with all its steps.
+
         Parameters
         ----------
         items : iterable of str
@@ -645,12 +647,16 @@ class Model:
         -------
         Model
         """
-        self._binary_only("free_across_groups()")
+        self._cross_sectional_only("free_across_groups()")
+        if self.options:
+            raise SpecificationError(
+                f"free_across_groups() is not available for {self.polytomous_kind} yet."
+            )
         chosen = {str(name) for name in items} | set(self.free_items)
         unknown = sorted(chosen - set(self.item_names))
         if unknown:
             raise SpecificationError(f"Unknown items: {', '.join(unknown)}.")
-        return replace(self, free_items=tuple(n for n in self.item_names if n in chosen))
+        return replace(self, free_items=tuple(n for n in self.response_items if n in chosen))
 
     def with_hierarchy(self, prerequisites: Iterable[tuple[str, str]]) -> Model:
         """Return a model whose attribute patterns respect an attribute hierarchy.

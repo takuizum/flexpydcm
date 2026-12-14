@@ -488,9 +488,10 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   and `validate_q_matrix`
 - Polytomous responses with the sequential model (`Model.sequential`): every step is a
   binary item model (G-DINA, DINA, ACDM, ...) answered by those who passed the previous step.
-  EM only; not yet with fixed or equal parameters, items freed across groups, or the
-  binary-response diagnostics (`item_fit`, `m2`, `person_fit`, `item_model_tests`, `dif`,
-  `validate_q_matrix`)
+  EM only. In a multiple-group model an item can be freed across groups with all its steps
+  (`free_across_groups`), and `dif()` tests an item once over its steps. Not yet with fixed or
+  equal parameters, or the other binary-response diagnostics (`item_fit`, `m2`, `person_fit`,
+  `item_model_tests`, `validate_q_matrix`)
 - Multiple-choice responses with the MC-DINA model (`Model.mc_dina`): every group of
   attribute patterns (by the options whose q-vectors they match) has its own option
   probabilities. Estimated through the sequential form of the option probabilities, by EM
@@ -605,6 +606,17 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   covariance between groups is left out as in GDINA; flexpydcm includes it by default, which
   gives larger values), and the likelihood ratio test agrees with the log-likelihood difference
   from refitting in CDM with the item group-specific (`tests/test_dif.py`)
+- `benchmarks/compare_sequential_dif.py`: group-specific items and DIF tests of the sequential
+  DINA and G-DINA on `sim21seqDINA` in two random groups (item 14 lowered in the second), every
+  item freed in turn with all its steps, against R GDINA. The likelihood ratio agrees to 2e-10
+  with the log-likelihood difference of `GDINA(group =, sequential = TRUE)` fits in which the
+  item of the second group is a virtual item of its own. GDINA's `dif(sequential = TRUE,
+  SE.type = 3)` tests every step by itself without the covariance between groups; flexpydcm's
+  statistic of a step computed that way agrees to a relative 2.4e-7. `dif()` tests an item
+  once over its steps with the whole covariance, which `dif()` of GDINA does not report; it
+  agrees to a relative 2.5e-7 with the same quadratic form computed in R from the estimates
+  and the covariance of the model that GDINA's `dif()` fits. The likelihood ratio test
+  flags item 14 (with the DINA also item 16) (`tests/test_sequential_dif.py`)
 - `benchmarks/compare_q_validation.py`: the PVAF table and the suggested Q-matrix agree with R
   GDINA `Qval(method = "PVAF")`, and the p-values of the stepwise Wald tests (first step) and the
   suggested Q-matrix agree with `Qval(method = "wald")` (`tests/test_q_validation.py`). Three

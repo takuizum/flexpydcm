@@ -458,8 +458,9 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - 項目パラメタの固定（`Model.fix`）と項目間の等値（`Model.equal_across_items`）。EM のみで、制約でつながる項目は
   合同に推定する。VB、群別にした項目、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない
 - 多値反応の sequential モデル（`Model.sequential`）。各段階は、前の段階を通過した人だけが答える 2 値の項目モデル
-  （G-DINA, DINA, ACDM など）。EM のみ。固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断（`item_fit`,
-  `m2`, `person_fit`, `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
+  （G-DINA, DINA, ACDM など）。EM のみ。多母集団では項目を全段階まとめて群別にでき（`free_across_groups`）、`dif()` は項目ごとに全段階を
+  まとめて検定する。固定・等値のパラメタ、2 値反応を前提にしたほかの診断（`item_fit`, `m2`, `person_fit`,
+  `item_model_tests`, `validate_q_matrix`）とはまだ併用できない
 - 多肢選択の MC-DINA モデル（`Model.mc_dina`）。属性パターンを、q ベクトルが一致する選択肢でグループに分け、
   グループごとに選択肢の確率を持つ。選択肢の確率を逐次的な形に書き直して推定する。EM（選択肢の確率の標準誤差は
   デルタ法）と、グループごとの選択肢の確率に Dirichlet 事前分布を置く VB（`VB(option_prior=...)`;
@@ -541,6 +542,14 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - `benchmarks/compare_dif.py`: DIF の Wald 検定が R の GDINA `dif(SE.type = 3)` と一致し（GDINA と同じく群の間の
   共分散を除いた場合。flexpydcm の既定はそれを含めるので値が大きくなる）、尤度比検定が CDM で項目を群別にして
   推定し直した対数尤度の差と一致する（`tests/test_dif.py`）
+- `benchmarks/compare_sequential_dif.py`: `sim21seqDINA` を無作為に 2 群に分け（第 2 群で項目 14 の得点を下げる）、
+  sequential の DINA・G-DINA で項目を 1 つずつ全段階まとめて群別にして R の GDINA と比較。尤度比は、第 2 群の
+  項目を別の仮想項目にした `GDINA(group =, sequential = TRUE)` の対数尤度の差と 2e-10 で一致する。GDINA の
+  `dif(sequential = TRUE, SE.type = 3)` は段階ごとに、群の間の共分散を除いて検定する。同じ条件で計算した
+  flexpydcm の段階ごとの統計量は相対 2.4e-7 で一致する。`dif()` は項目ごとに全段階をまとめ、共分散全体を使って
+  1 回検定する（GDINA の `dif()` はこの値を返さない）。この値は、GDINA の `dif()` が当てはめるモデルの推定値と
+  共分散から R で同じ二次形式を計算した値と相対 2.5e-7 で一致する。尤度比検定は項目 14 を検出する（DINA では項目 16 も）
+  （`tests/test_sequential_dif.py`）
 - `benchmarks/compare_q_validation.py`: PVAF の表と提案する Q 行列が R の GDINA `Qval(method = "PVAF")` と、
   stepwise Wald の検定の p 値（第 1 ステップ）と提案する Q 行列が `Qval(method = "wald")` と一致する
   （`tests/test_q_validation.py`）。誤指定した 3 項目がどちらの方法でも真の q ベクトルに戻る

@@ -980,6 +980,11 @@ class FitResult(_BaseResult):
         - ``test="lr"``: :math:`X^2 = 2(\ell_j - \ell)` against this fit, with :math:`df` the
           number of added parameters (Ma, Terzi & de la Torre, 2021).
 
+        An item of a sequential model (:meth:`Model.sequential`; Ma & de la Torre, 2016) is
+        freed with all its steps and tested once: :math:`\delta^{(g)}_j` stacks the parameters
+        of the steps and :math:`p_j` is their total number. R GDINA's
+        ``dif(sequential = TRUE)`` tests every step by itself instead.
+
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
@@ -1010,18 +1015,20 @@ class FitResult(_BaseResult):
         from flexpydcm._dif import group_wald_test
 
         check_x64()
-        self._binary("dif()")
+        if self.spec.is_mc:
+            raise SpecificationError("dif() is not available for MC-DINA models yet.")
+        self._binary_attributes("dif()")
         self._unconstrained("dif()")
         if not self.groups:
             raise SpecificationError("dif() needs a multiple-group fit; use Model.with_groups().")
         check_p_adjust(p_adjust)
         if test not in get_args(ItemModelTest):
             raise SpecificationError(f"Unknown test={test!r}; use 'wald' or 'lr'.")
-        shared = [name for name in self.spec.item_names if name not in self.spec.free_items]
+        shared = [name for name in self.spec.response_items if name not in self.spec.free_items]
         if items is None:
             selected = shared
         else:
-            selected = [str(name) for name in items]
+            selected = list(dict.fromkeys(str(name) for name in items))
             unknown = [name for name in selected if name not in self.spec.item_names]
             if unknown:
                 raise SpecificationError(f"Unknown items: {', '.join(unknown)}.")
