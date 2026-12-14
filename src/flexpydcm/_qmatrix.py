@@ -58,13 +58,16 @@ class QMatrixValidation:
     Attributes
     ----------
     q_matrix : DataFrame
-        Suggested Q-matrix: items as the index, attributes as the columns.
+        Suggested Q-matrix: items as the index, attributes as the columns. For a sequential
+        model the index is (item, step), as :meth:`flexpydcm.Model.sequential` takes it.
     changed : DataFrame
         Entries that differ from the fitted Q-matrix: ``item``, ``attribute``, ``original``,
         ``suggested``.
     pvaf : DataFrame
         Every item and candidate q-vector: ``item``, ``pattern`` (e.g. ``"101"``),
         ``variance`` (:math:`\varsigma^2`) and ``pvaf``.
+
+    For a sequential model ``changed`` and ``pvaf`` have a ``step`` column after ``item``.
     hull : DataFrame or None
         For ``method="hull"``, every item and number of attributes: ``item``,
         ``n_attributes``, ``pattern`` (the q-vector with the largest fit index among those with
@@ -179,19 +182,32 @@ def validation_tables(
     *,
     suggested: np.ndarray | None = None,
     hull: pd.DataFrame | None = None,
+    steps: np.ndarray | None = None,
 ) -> QMatrixValidation:
-    """Tabulate the PVAF and the suggested Q-matrix (by PVAF unless ``suggested`` is given)."""
+    """Tabulate the PVAF and the suggested Q-matrix (by PVAF unless ``suggested`` is given).
+
+    ``steps`` gives the step of every row of the Q-matrix of a sequential model; the rows are
+    then labelled by (item, step).
+    """
     n_attributes = len(attribute_names)
     if suggested is None:
         suggested = suggest_q_vectors(pvaf_values, n_attributes, cutoff)
     items, attributes = np.nonzero(suggested != q_matrix)
     labels = pattern_labels(candidate_q_vectors(n_attributes))
     n_candidates = len(labels)
+    index: pd.Index = pd.Index(list(item_names))
+    changed_step: dict[str, np.ndarray] = {}
+    pvaf_step: dict[str, np.ndarray] = {}
+    if steps is not None:
+        index = pd.MultiIndex.from_arrays([list(item_names), steps], names=["item", "step"])
+        changed_step = {"step": steps[items]}
+        pvaf_step = {"step": np.repeat(steps, n_candidates)}
     return QMatrixValidation(
-        q_matrix=pd.DataFrame(suggested, index=list(item_names), columns=list(attribute_names)),
+        q_matrix=pd.DataFrame(suggested, index=index, columns=list(attribute_names)),
         changed=pd.DataFrame(
             {
                 "item": [item_names[j] for j in items],
+                **changed_step,
                 "attribute": [attribute_names[k] for k in attributes],
                 "original": q_matrix[items, attributes],
                 "suggested": suggested[items, attributes],
@@ -200,6 +216,7 @@ def validation_tables(
         pvaf=pd.DataFrame(
             {
                 "item": np.repeat(item_names, n_candidates),
+                **pvaf_step,
                 "pattern": labels * len(item_names),
                 "variance": variances.ravel(),
                 "pvaf": pvaf_values.ravel(),

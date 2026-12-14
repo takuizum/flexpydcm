@@ -22,19 +22,51 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-__all__ = ["SCORE_BATCH", "SEMethod", "covariance", "person_scores"]
+__all__ = [
+    "BATCH_VALUES",
+    "SCORE_BATCH",
+    "SEMethod",
+    "batch_size",
+    "covariance",
+    "observed_information",
+    "person_scores",
+]
 
 SEMethod = Literal["hessian", "opg", "sandwich"]
 
 SCORE_BATCH = 32
-"""Parameters whose score columns are computed together (bounds the memory to a few N x L)."""
+"""Largest number of parameters whose derivatives are computed together."""
+
+BATCH_VALUES = 2**27
+"""Values (1 GiB of float64) that one array of the likelihood may take over a batch."""
 
 
-def person_scores(person_logliks: Callable[[jax.Array], jax.Array], theta: jax.Array) -> np.ndarray:
+def batch_size(n_values: int | None) -> int:
+    """Return the number of parameters to differentiate together.
+
+    Forward-mode differentiation along ``b`` directions keeps ``b`` copies of every
+    intermediate array of the likelihood. ``n_values`` is the size of the largest of them
+    (persons x classes, times the number of time points for a longitudinal model); the batch
+    is at most ``SCORE_BATCH`` and small enough that ``b * n_values <= BATCH_VALUES``, so the
+    memory does not grow with the number of parameters. ``None`` gives ``SCORE_BATCH``.
+    """
+    if n_values is None:
+        return SCORE_BATCH
+    return int(max(1, min(SCORE_BATCH, BATCH_VALUES // max(n_values, 1))))
+
+
+def person_scores(
+    person_logliks: Callable[[jax.Array], jax.Array],
+    theta: jax.Array,
+    *,
+    n_values: int | None = None,
+) -> np.ndarray:
     """Per-person scores, shape (n_persons, n_free_params), by forward-mode derivatives.
 
-    ``person_logliks`` maps the free parameters to the log-likelihood of every person.
+    ``person_logliks`` maps the free parameters to the log-likelihood of every person. The
+    columns are computed ``batch_size(n_values)`` at a time.
     """
+    batch = batch_size(n_values)
 
     @jax.jit
     def columns(point: jax.Array) -> jax.Array:
@@ -42,7 +74,37 @@ def person_scores(person_logliks: Callable[[jax.Array], jax.Array], theta: jax.A
         derivatives: jax.Array = jax.lax.map(
             lambda direction: jax.jvp(person_logliks, (point,), (direction,))[1],
             directions,
-            batch_size=SCORE_BATCH,
+            batch_size=batch,
+        )
+        return derivatives
+
+    return np.asarray(columns(theta)).T
+
+
+def observed_information(
+    log_likelihood: Callable[[jax.Array], jax.Array],
+    theta: jax.Array,
+    *,
+    n_values: int | None = None,
+) -> np.ndarray:
+    r"""Observed information :math:`H = -\nabla^2_\theta \ell(\theta)`, forward over reverse.
+
+    Column :math:`k` is the directional derivative of the gradient along the unit vector
+    :math:`e_k`, :math:`H e_k = -\partial_{e_k} \nabla_\theta \ell(\theta)`. The columns are
+    computed ``batch_size(n_values)`` at a time: differentiating along all directions at once
+    (as ``jax.hessian`` does) keeps one copy of every intermediate array of the likelihood per
+    parameter, n_free_params x N x L values.
+    """
+    batch = batch_size(n_values)
+    gradient = jax.grad(lambda values: -log_likelihood(values))
+
+    @jax.jit
+    def columns(point: jax.Array) -> jax.Array:
+        directions = jnp.eye(point.shape[0])
+        derivatives: jax.Array = jax.lax.map(
+            lambda direction: jax.jvp(gradient, (point,), (direction,))[1],
+            directions,
+            batch_size=batch,
         )
         return derivatives
 
@@ -54,6 +116,8 @@ def covariance(
     person_logliks: Callable[[jax.Array], jax.Array],
     theta: np.ndarray,
     kind: SEMethod,
+    *,
+    n_values: int | None = None,
 ) -> np.ndarray:
     r"""Return :math:`H^{+}`, :math:`I^{+}` or :math:`H^{+} I H^{+}` at ``theta``.
 
@@ -66,15 +130,18 @@ def covariance(
     theta : ndarray
         The estimate :math:`\hat\theta`.
     kind : {"hessian", "opg", "sandwich"}
+    n_values : int, optional
+        Size of the largest intermediate array of the likelihood (persons x classes), which
+        bounds the number of parameters differentiated together (see :func:`batch_size`).
     """
     estimate = jnp.asarray(theta)
     hessian_inverse = None
     if kind in ("hessian", "sandwich"):
-        hessian = jax.hessian(lambda values: -log_likelihood(values))(estimate)
+        hessian = observed_information(log_likelihood, estimate, n_values=n_values)
         hessian_inverse = np.linalg.pinv(np.asarray(hessian), hermitian=True)
         if kind == "hessian":
             return hessian_inverse
-    scores = person_scores(person_logliks, estimate)
+    scores = person_scores(person_logliks, estimate, n_values=n_values)
     outer = scores.T @ scores
     if hessian_inverse is None:
         return np.linalg.pinv(outer, hermitian=True)
