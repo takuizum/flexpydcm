@@ -6,7 +6,8 @@ the orthogonal complement of the Jacobian and the fit indices are computed in Nu
 
 References: Maydeu-Olivares & Joe (2005, 2006); Hansen, Cai, Monroe & Li (2016) and
 Liu, Tian & Xin (2016) for diagnostic classification models; MacCallum, Browne & Sugawara (1996)
-for the RMSEA confidence interval.
+for the RMSEA confidence interval; Maydeu-Olivares & Joe (2014) for the statistic of
+polytomous responses (:math:`M_{ord}`), used for sequential models.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from flexpydcm import _core
 from flexpydcm._params import FreeParameterization
 from flexpydcm.errors import FlexpydcmWarning
 
-__all__ = ["M2Result", "ci_column_names", "m2_statistic", "margin_covariance"]
+__all__ = ["M2Result", "ci_column_names", "m2_statistic", "margin_covariance", "step_rows"]
 
 
 @dataclass(frozen=True)
@@ -53,7 +54,32 @@ def _pairs(n_items: int) -> tuple[np.ndarray, np.ndarray]:
     return first.astype(int), second.astype(int)
 
 
-def margin_covariance(P: np.ndarray, class_probs: np.ndarray) -> np.ndarray:
+def step_rows(item_source: np.ndarray, item_step: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Design rows of the steps of every item of a sequential model.
+
+    Parameters
+    ----------
+    item_source, item_step : ndarray of int, shape (R,)
+        Item (column of the data) and step of every design row.
+
+    Returns
+    -------
+    rows : ndarray of int, shape (J, H)
+        Row of step ``h + 1`` of item ``j``; 0 where the item has fewer steps.
+    valid : ndarray of bool, shape (J, H)
+        False for the padding.
+    """
+    n_items, n_steps = int(item_source.max()) + 1, int(item_step.max())
+    rows = np.zeros((n_items, n_steps), dtype=int)
+    valid = np.zeros((n_items, n_steps), dtype=bool)
+    rows[item_source, item_step - 1] = np.arange(len(item_source))
+    valid[item_source, item_step - 1] = True
+    return rows, valid
+
+
+def margin_covariance(
+    P: np.ndarray, class_probs: np.ndarray, second: np.ndarray | None = None
+) -> np.ndarray:
     r"""Asymptotic covariance :math:`\Xi_2` of the first- and second-order sample margins.
 
     For margins :math:`a, b` (single items, then pairs :math:`i < j` in :func:`_pairs` order),
@@ -67,12 +93,24 @@ def margin_covariance(P: np.ndarray, class_probs: np.ndarray) -> np.ndarray:
     0/1, so :math:`y_k^2 = y_k`) and local independence gives the product (Maydeu-Olivares &
     Joe, 2005, 2006).
 
+    For polytomous scores the margins are the means :math:`E[y_j]` and the cross-products
+    :math:`E[y_j y_k]` (Maydeu-Olivares & Joe, 2014), and an item that appears in both
+    :math:`a` and :math:`b` contributes its second moment:
+
+    .. math::
+
+        E[y_a y_b] = \sum_c \pi_c \prod_{k \in a \cap b} E[y_k^2 \mid c]
+        \prod_{k \in a \triangle b} E[y_k \mid c].
+
     Parameters
     ----------
     P : ndarray, shape (J, L)
-        Success probabilities of the items in the latent classes.
+        Success probabilities of the items in the latent classes; for polytomous items the
+        expected scores :math:`E[y_j \mid c]`.
     class_probs : ndarray, shape (L,)
         Class proportions.
+    second : ndarray, shape (J, L), optional
+        :math:`E[y_j^2 \mid c]`; default ``P`` (binary responses).
 
     Returns
     -------
@@ -81,22 +119,25 @@ def margin_covariance(P: np.ndarray, class_probs: np.ndarray) -> np.ndarray:
     n_items = P.shape[0]
     first_item, second_item = _pairs(n_items)
     pair_index = np.arange(first_item.size)
+    if second is None:
+        second = P
     weighted = P * class_probs
+    weighted_second = second * class_probs
     pair_probs = P[first_item] * P[second_item]
     e1 = P @ class_probs
     e2 = pair_probs @ class_probs
 
     xi11 = weighted @ P.T
-    xi11[np.diag_indices(n_items)] = e1
+    xi11[np.diag_indices(n_items)] = second @ class_probs
     xi12 = weighted @ pair_probs.T
-    xi12[first_item, pair_index] = e2
-    xi12[second_item, pair_index] = e2
+    xi12[first_item, pair_index] = (weighted_second[first_item] * P[second_item]).sum(axis=1)
+    xi12[second_item, pair_index] = (weighted_second[second_item] * P[first_item]).sum(axis=1)
     xi22 = (pair_probs * class_probs) @ pair_probs.T
     for item in range(n_items):
         sharing = np.flatnonzero((first_item == item) | (second_item == item))
         others = np.where(first_item[sharing] == item, second_item[sharing], first_item[sharing])
-        xi22[np.ix_(sharing, sharing)] = (weighted[item] * P[others]) @ P[others].T
-    xi22[pair_index, pair_index] = e2
+        xi22[np.ix_(sharing, sharing)] = (weighted_second[item] * P[others]) @ P[others].T
+    xi22[pair_index, pair_index] = (weighted_second[first_item] * second[second_item]).sum(axis=1)
 
     e = np.concatenate([e1, e2])
     xi = np.block([[xi11, xi12], [xi12.T, xi22]]) - np.outer(e, e)
@@ -108,8 +149,8 @@ def _observed_margins(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Sample margins and correlations, each over the persons who answered the items.
 
-    Returns the proportions correct (J,), the joint proportions correct of the pairs and the
-    pairwise-complete Pearson correlations of the pairs.
+    Returns the mean scores (J,) (the proportions correct of binary items), the mean products
+    of the scores of the pairs and the pairwise-complete Pearson correlations of the pairs.
     """
     first_item, second_item = _pairs(responses.shape[1])
     correct = responses * observed
@@ -117,10 +158,10 @@ def _observed_margins(
         p1 = correct.sum(axis=0) / observed.sum(axis=0)
         n_pair = observed.T @ observed
         joint = (correct.T @ correct) / n_pair
-        # Proportions correct of item i (rows) among persons who also answered item j.
+        # Mean score of item i (rows) among persons who also answered item j.
         conditional = (correct.T @ observed) / n_pair
         covariance = joint - conditional * conditional.T
-        variance = conditional - conditional**2
+        variance = ((correct**2).T @ observed) / n_pair - conditional**2
         correlation = covariance / np.sqrt(variance * variance.T)
     pairs = (first_item, second_item)
     return p1, joint[pairs], correlation[pairs]
@@ -189,6 +230,7 @@ def m2_statistic(
     problem: _core.Problem,
     *,
     level: float,
+    steps: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> M2Result:
     r"""Compute :math:`M_2`, RMSEA2 and SRMSR at the free parameters ``theta``.
 
@@ -217,26 +259,59 @@ def m2_statistic(
 
     with pairwise-complete sample correlations :math:`r_{jk}` and model-implied correlations
     :math:`\hat r_{jk}`.
+
+    With ``steps`` (:func:`step_rows`; a sequential model, Ma & de la Torre, 2016) the rows of
+    the problem are the steps of :math:`J` polytomous items and the statistic is that of
+    Maydeu-Olivares & Joe (2014) for the scores :math:`X_j \in \{0, \dots, H_j\}`
+    (:math:`M_{ord}`): the margins are the means :math:`E[X_j]` and the cross-products
+    :math:`E[X_j X_k]`, :math:`j < k`,
+
+    .. math::
+
+        E[X_j] = \sum_c \pi_c\,E[X_j \mid \alpha_c], \qquad
+        E[X_j X_k] = \sum_c \pi_c\,E[X_j \mid \alpha_c]\,E[X_k \mid \alpha_c],
+
+    with the moments of :func:`flexpydcm._core.score_moments`, :math:`\Xi_2` is the covariance
+    of :math:`(X_j, X_j X_k)` (:func:`margin_covariance`), and :math:`\Delta_2` is their
+    Jacobian with respect to the parameters of all steps and of the latent distribution.
+    SRMSR uses the correlations of the scores. For binary items this is the statistic above.
+    These margins never identify the steps of an item locally: its expected score
+    :math:`S_{j1}(1 + S_{j2})` is unchanged when :math:`S_{j1}` is multiplied and
+    :math:`1 + S_{j2}` divided by a constant, so :math:`\operatorname{rank}\Delta_2 < q` and
+    the degrees of freedom exceed R GDINA's :math:`J(J+1)/2 - q`.
     """
     responses = np.asarray(problem.X)
     observed = np.asarray(problem.W)
+    if steps is not None:
+        # A step response is 1{X >= h}, observed when the step was reached: their sum is X.
+        rows, valid = steps
+        responses = np.where(valid, (responses * observed)[:, rows], 0.0).sum(axis=2)
+        observed = observed[:, rows[:, 0]]
     n_persons, n_items = responses.shape
     first_item, second_item = _pairs(n_items)
     theta_jax = jnp.asarray(theta)
 
-    def stacked(values: Array) -> Array:
+    def moments(values: Array) -> tuple[Array, Array, Array]:
+        """Return the expected score and squared score per class, and the class proportions."""
         P, class_probs = _margins_of(parameterization, values, problem)
+        if steps is None:
+            return P, P, class_probs
+        return (*_core.score_moments(P, jnp.asarray(steps[0]), jnp.asarray(steps[1])), class_probs)
+
+    def stacked(values: Array) -> Array:
+        P, _, class_probs = moments(values)
         first, second = _core.model_margins(P, class_probs)
         return jnp.concatenate([first, second[first_item, second_item]])
 
-    P, class_probs = (np.asarray(a) for a in _margins_of(parameterization, theta_jax, problem))
+    P, P_squared, class_probs = (np.asarray(a) for a in moments(theta_jax))
     expected = np.asarray(stacked(theta_jax))
     e1 = expected[:n_items]
     e2 = expected[n_items:]
     p1, p2, sample_correlation = _observed_margins(responses, observed)
 
+    variance = P_squared @ class_probs - e1**2
     model_correlation = (e2 - e1[first_item] * e1[second_item]) / np.sqrt(
-        e1[first_item] * (1 - e1[first_item]) * e1[second_item] * (1 - e1[second_item])
+        variance[first_item] * variance[second_item]
     )
     srmsr = float(np.sqrt(np.mean((sample_correlation - model_correlation) ** 2)))
 
@@ -256,7 +331,7 @@ def m2_statistic(
 
     residual = np.concatenate([p1, p2]) - expected
     projected = complement.T @ residual
-    middle = complement.T @ margin_covariance(P, class_probs) @ complement
+    middle = complement.T @ margin_covariance(P, class_probs, P_squared) @ complement
     m2 = float(n_persons * projected @ np.linalg.solve(0.5 * (middle + middle.T), projected))
     lower, upper = rmsea_ci(m2, df, n_persons, level)
     return M2Result(

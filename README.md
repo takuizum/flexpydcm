@@ -491,10 +491,11 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   and `validate_q_matrix`
 - Polytomous responses with the sequential model (`Model.sequential`): every step is a
   binary item model (G-DINA, DINA, ACDM, ...) answered by those who passed the previous step.
-  EM only. `item_model_tests()` tests every step that requires two or more attributes and
-  `validate_q_matrix()` validates the q-vector of every step (PVAF and stepwise Wald). Not
-  yet with fixed or equal parameters, items freed across groups, or the other
-  binary-response diagnostics (`item_fit`, `m2`, `person_fit`, `dif`)
+  EM only. `item_model_tests()` tests every step that requires two or more attributes,
+  `validate_q_matrix()` validates the q-vector of every step (PVAF and stepwise Wald) and
+  `m2()` reports the limited-information fit of the item scores. Not yet with fixed or equal
+  parameters, items freed across groups, or the other binary-response diagnostics
+  (`item_fit`, `person_fit`, `dif`)
 - Multiple-choice responses with the MC-DINA model (`Model.mc_dina`): every group of
   attribute patterns (by the options whose q-vectors they match) has its own option
   probabilities. Estimated through the sequential form of the option probabilities, by EM
@@ -568,7 +569,8 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   (also for sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial
   class proportions and the transition matrices)
 - Model fit: M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen et
-  al., 2016); item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)
+  al., 2016), for a sequential model from the means and cross-products of the item scores
+  (Maydeu-Olivares & Joe, 2014); item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)
 - Classification accuracy and consistency: `classification_accuracy()` (Cui, Gierl & Chang,
   2012; Wang et al., 2015), for both EM and VB
 - Model comparison: Wald and likelihood ratio tests of reduced models per item with
@@ -585,6 +587,16 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   counts the degrees of freedom from the rank of the Jacobian while GDINA counts parameters, so
   M2 differs. With structural models GDINA uses the mean of the posterior probabilities for the
   marginal probabilities, so the values differ as well
+- `benchmarks/compare_sequential_m2.py`: `m2()` of the sequential DINA, G-DINA and A-CDM (DINA
+  and G-DINA also with 5% missing responses) on `sim21seqDINA` against R GDINA `modelfit()`.
+  SRMSR agrees to a relative 1e-8. GDINA's M2 and RMSEA2 do not: the means and cross-products
+  of the scores leave directions of every item with several steps unidentified, so the rank of
+  their Jacobian (the same in GDINA and flexpydcm) is 16 below the number of parameters, and
+  GDINA still takes df = s - q with part of the orthogonal complement (e.g. G-DINA: GDINA
+  M2 = 89.21 with df = 86, flexpydcm 96.66 with df = 102). M2 is therefore compared with the
+  quadratic form computed in R from the matrices `modelfit()` builds (Jacobian, covariance of
+  the margins, residuals) with the whole orthogonal complement, which agrees to a relative
+  1.5e-11 (`tests/test_sequential_m2.py`)
 - `benchmarks/compare_item_fit.py`: item fit against R GDINA `itemfit()`. GDINA approximates the
   expected values by simulating responses and flexpydcm computes them exactly, so the expected
   values and z agree within simulation error, while the observed values and the multiple
