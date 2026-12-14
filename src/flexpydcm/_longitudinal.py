@@ -135,7 +135,14 @@ def covariance(
     def person_logliks(values: jax.Array) -> jax.Array:
         return _core.hmm_person_logliks(*parameterization.unpack(values), problem, 0.0)
 
-    return _se.covariance(lambda values: person_logliks(values).sum(), person_logliks, theta, kind)
+    n_values = problem.X.shape[0] * problem.X.shape[1] * problem.M.shape[1]  # N x T x L
+    return _se.covariance(
+        lambda values: person_logliks(values).sum(),
+        person_logliks,
+        theta,
+        kind,
+        n_values=n_values,
+    )
 
 
 @partial(jax.jit, static_argnames=("n_newton", "monotone"))

@@ -13,7 +13,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from flexpydcm import DINA, EM, GDINA, Model, fit, simulate
+from flexpydcm import DINA, EM, GDINA, Model, _se, fit, simulate
 from flexpydcm._problem import build_problem
 from flexpydcm.errors import SpecificationError
 from flexpydcm.fit import _scores
@@ -92,3 +92,72 @@ def test_unknown_se(q_matrix):
     data = simulate(spec, 100, seed=1).responses
     with pytest.raises(SpecificationError, match="se="):
         fit(spec, data, se="bootstrap")
+
+
+def test_batch_size_bounds_the_memory():
+    # 20000 persons x 256 classes: all 335 directions at once would take 13.7 GB per array.
+    n_values = 20000 * 256
+    assert 1 <= _se.batch_size(n_values) <= _se.SCORE_BATCH
+    assert _se.batch_size(n_values) * n_values <= _se.BATCH_VALUES
+    assert _se.batch_size(None) == _se.SCORE_BATCH
+    assert _se.batch_size(100) == _se.SCORE_BATCH
+    assert _se.batch_size(10 * _se.BATCH_VALUES) == 1
+
+
+@pytest.mark.parametrize("batch_values", [1, 7 * 800 * 8, 2**27])
+def test_observed_information_is_the_hessian(q_matrix, monkeypatch, batch_values):
+    """The batched columns equal ``jax.hessian``, whatever the batch (1, 7 or all at once)."""
+    spec = Model.uniform(GDINA(), q_matrix=q_matrix)
+    data = simulate(spec, 800, seed=3).responses
+    result = fit(spec, data, se=None)
+    problem = problem_of(result, data)
+    theta = jnp.asarray(result.free_parameters["estimate"].to_numpy())
+    parameterization = result._parameterization
+
+    def log_likelihood(values):
+        return parameterization.log_likelihood(values, problem, 0.0)
+
+    monkeypatch.setattr(_se, "BATCH_VALUES", batch_values)
+    n_values = 800 * 8
+    assert _se.batch_size(n_values) == min(_se.SCORE_BATCH, max(1, batch_values // n_values))
+    information = _se.observed_information(log_likelihood, theta, n_values=n_values)
+    expected = np.asarray(jax.hessian(lambda values: -log_likelihood(values))(theta))
+    assert np.allclose(information, expected, rtol=1e-10, atol=1e-10 * np.abs(expected).max())
+    scores = _se.person_scores(
+        lambda values: parameterization.person_log_likelihoods(values, problem, 0.0),
+        theta,
+        n_values=n_values,
+    )
+    assert np.allclose(scores.sum(axis=0), jax.grad(log_likelihood)(theta), atol=1e-8)
+
+
+@pytest.mark.parametrize("kind", ["hessian", "opg", "sandwich"])
+def test_fit_batches_by_persons_times_classes(q_matrix, monkeypatch, kind):
+    spec = Model.uniform(DINA(), q_matrix=q_matrix)
+    data = simulate(spec, 300, seed=2).responses
+    seen = []
+    batch_size = _se.batch_size
+
+    def recording(n_values):
+        seen.append(n_values)
+        return batch_size(n_values)
+
+    monkeypatch.setattr(_se, "batch_size", recording)
+    fit(spec, data, se=kind)
+    assert seen and set(seen) == {300 * 8}
+
+
+def test_longitudinal_fit_batches_by_persons_times_time_points_times_classes(monkeypatch):
+    spec = Model.uniform(DINA(), q_matrix=np.array([[1, 0], [0, 1], [1, 1], [1, 0], [0, 1]]))
+    long = spec.longitudinal(times=2)
+    data = simulate(long, 200, seed=4).responses
+    seen = []
+    batch_size = _se.batch_size
+
+    def recording(n_values):
+        seen.append(n_values)
+        return batch_size(n_values)
+
+    monkeypatch.setattr(_se, "batch_size", recording)
+    fit(long, data)
+    assert seen and set(seen) == {200 * 2 * 4}
