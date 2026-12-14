@@ -1119,6 +1119,14 @@ class FitResult(_BaseResult):
         All methods assume a saturated G-DINA fit; refit with the suggested Q-matrix to
         iterate.
 
+        For a sequential model (:meth:`Model.sequential`; Ma & de la Torre, 2016) every step
+        is validated as the binary item it is in the likelihood: its response is
+        :math:`1\{X_j \ge h\}` and only the persons who reached the step
+        (:math:`X_j \ge h - 1`) count, so that :math:`\hat p_{jhc}` estimates the processing
+        function :math:`S_{jh}`. The suggested Q-matrix has one row per step, indexed by
+        (item, step), and the tables have a ``step`` column (as R GDINA's ``Qval()`` for
+        ``sequential = TRUE``). ``method="hull"`` is not available for sequential models.
+
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
@@ -1145,8 +1153,9 @@ class FitResult(_BaseResult):
         SpecificationError
             If ``method`` or ``hull_index`` is unknown, ``pvaf_cutoff`` or ``alpha`` is not in
             (0, 1), the fit
-            has groups, or for ``"stepwise_wald"`` an item is not a G-DINA item or the
-            attributes have a hierarchy.
+            has groups, polytomous attributes or is an MC-DINA model, ``method="hull"`` is
+            used with a sequential model, or for ``"stepwise_wald"`` an item is not a G-DINA
+            item or the attributes have a hierarchy.
         """
         from flexpydcm._qmatrix import (
             AdditionTests,
@@ -1160,11 +1169,18 @@ class FitResult(_BaseResult):
 
         check_x64()
         self._unconstrained("validate_q_matrix()")
-        self._binary("validate_q_matrix()")
+        if self.spec.is_mc:
+            raise SpecificationError("validate_q_matrix() is not available for MC-DINA models yet.")
+        self._binary_attributes("validate_q_matrix()")
         self._single_group("validate_q_matrix()")
         if method not in get_args(QValidationMethod):
             raise SpecificationError(
                 f"Unknown method={method!r}; use 'pvaf', 'stepwise_wald' or 'hull'."
+            )
+        if method == "hull" and self.spec.is_sequential:
+            raise SpecificationError(
+                "method='hull' is not available for the sequential model yet; "
+                "use 'pvaf' or 'stepwise_wald'."
             )
         if hull_index not in get_args(HullIndex):
             raise SpecificationError(f"Unknown hull_index={hull_index!r}; use 'pvaf' or 'r2'.")
@@ -1184,6 +1200,10 @@ class FitResult(_BaseResult):
                 )
         responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
         posterior = self._posterior(responses, observed, uniform_prior=False)
+        # One column per row of the Q-matrix: a step is answered by those who reached it.
+        responses, observed = expand_responses(
+            design, responses, observed, np.zeros(responses.shape[0], dtype=int)
+        )
         variances, pvaf_values = pvaf(
             posterior, responses, observed, self.class_probs, design.patterns
         )
@@ -1219,6 +1239,7 @@ class FitResult(_BaseResult):
             pvaf_cutoff,
             suggested=suggested,
             hull=hull,
+            steps=design.item_step if design.sequential else None,
         )
 
     def summary(self) -> str:

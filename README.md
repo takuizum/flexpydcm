@@ -406,6 +406,7 @@ res = fit(spec_seq, df_poly)  # q1 in {0, 1, 2}, q2 in {0, 1}
 res.parameters  # item, step, param, estimate, se
 res.category_probs  # P(X_j = h | class), index (item, category)
 fit(spec_seq, df_poly, se="opg").item_model_tests()  # per step: item, step, model, x2, df, ...
+res.validate_q_matrix(df_poly, method="stepwise_wald").q_matrix  # one row per (item, step)
 ```
 
 Multiple-choice responses with the MC-DINA model (de la Torre, 2009): one Q-matrix row per
@@ -490,9 +491,10 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   and `validate_q_matrix`
 - Polytomous responses with the sequential model (`Model.sequential`): every step is a
   binary item model (G-DINA, DINA, ACDM, ...) answered by those who passed the previous step.
-  EM only. `item_model_tests()` tests every step that requires two or more attributes. Not
+  EM only. `item_model_tests()` tests every step that requires two or more attributes and
+  `validate_q_matrix()` validates the q-vector of every step (PVAF and stepwise Wald). Not
   yet with fixed or equal parameters, items freed across groups, or the other
-  binary-response diagnostics (`item_fit`, `m2`, `person_fit`, `dif`, `validate_q_matrix`)
+  binary-response diagnostics (`item_fit`, `m2`, `person_fit`, `dif`)
 - Multiple-choice responses with the MC-DINA model (`Model.mc_dina`): every group of
   attribute patterns (by the options whose q-vectors they match) has its own option
   probabilities. Estimated through the sequential form of the option probabilities, by EM
@@ -532,7 +534,8 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   classification accuracy and `item_model_tests` are for a single group only
 - Q-matrix validation: PVAF (de la Torre & Chiu, 2016), stepwise Wald (Ma & de la Torre,
   2020) and the Hull method with the PVAF or McFadden's R2 (Nájera et al., 2021; one pass, not
-  iterated) with `validate_q_matrix()`. Single group only
+  iterated) with `validate_q_matrix()`. Single group only. For a sequential model the
+  q-vectors of the steps are validated by PVAF and stepwise Wald (not yet by the Hull method)
 - Identifiability of a Q-matrix with `check_identifiability()` (Gu & Xu, 2021): the necessary
   and sufficient conditions for the DINA and DINO models, and for general models the necessary
   conditions and the sufficient conditions for generic identifiability. Returns `None` where
@@ -646,6 +649,15 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   and Holm-adjusted p-values; the likelihood ratio statistics agree to 1.5e-10 with the
   deviance differences of the steps refitted in GDINA
   (`tests/test_sequential_item_model_tests.py`)
+- `benchmarks/compare_sequential_q_validation.py`: Q-matrix validation of the sequential
+  G-DINA on `sim21seqDINA` (the Q-matrix the data were simulated with, the same with 5% missing
+  responses, and a Q-matrix with three wrong steps) against R GDINA `Qval()`. At GDINA's
+  estimates the variances agree to a relative 1.3e-7, the PVAF to 3.1e-8 and the logarithms of
+  the p-values of the stepwise Wald tests (first step) to 1e-8; from flexpydcm's own fit the
+  PVAF agrees to 2.5e-10. The suggested Q-matrices are the same as `Qval(method = "PVAF")` and
+  `Qval(method = "wald")` in every case. Stepwise Wald returns the simulated Q-matrix in all
+  three cases; PVAF with the cutoff 0.95 differs from it in 7 to 9 of the 40 steps, as GDINA
+  does (`tests/test_sequential_q_validation.py`)
 - `benchmarks/compare_mcdina.py`: MC-DINA against R CDM `mcdina` (saturated attribute
   distribution) on CDM's `data.cdm01`, the same data with 5% missing responses, and simulated
   data with options sharing a q-vector: the log-likelihood agrees to 8e-8, the option
