@@ -16,6 +16,10 @@ classification method (NPC; Chiu & Douglas, 2013): :math:`a^{(1)}_j` weighs a co
 to an item the pattern should fail (a guess) and :math:`a^{(0)}_j` an incorrect response to an
 item the pattern should pass (a slip). With :math:`p = 2` and unit weights it is the squared
 Euclidean distance of the general NPC method (GNPC; Chiu, Sun & Bian, 2018).
+
+For multiple-choice items (MC-NPC; Wang, Chiu & Köhn, 2023) the ideal response is an option,
+and the distance counts, with pattern-specific weights, the items whose chosen option differs
+from it (:func:`option_distances`).
 """
 
 from __future__ import annotations
@@ -26,7 +30,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
-__all__ = ["distances", "group_totals"]
+__all__ = ["distances", "group_totals", "option_distances"]
 
 
 @partial(jax.jit, static_argnames=("power",))
@@ -99,3 +103,34 @@ def group_totals(
     sums = jax.ops.segment_sum((observed * responses).ravel(), segment, num_segments=size)
     counts = jax.ops.segment_sum(observed.ravel(), segment, num_segments=size)
     return sums.reshape(n_patterns, n_items), counts.reshape(n_patterns, n_items)
+
+
+@jax.jit
+def option_distances(chosen: Array, observed: Array, weights: Array, matches: Array) -> Array:
+    r"""Weighted Hamming distances of multiple-choice responses to the ideal options.
+
+    With :math:`x_{ijh} = 1` if person :math:`i` chose option :math:`h` of item :math:`j`,
+    :math:`e_{mjh} = 1` if that option agrees with the ideal response of pattern :math:`m`,
+    and item weights :math:`w_{mj}` (Wang, Chiu & Köhn, 2023),
+
+    .. math::
+
+        D_{im} = \sum_j r_{ij}\, w_{mj} \Bigl(1 - \sum_h x_{ijh} e_{mjh}\Bigr)
+            = \sum_j r_{ij} w_{mj} - \sum_{j, h} x_{ijh}\, w_{mj} e_{mjh}.
+
+    Parameters
+    ----------
+    chosen : Array, shape (N, S)
+        :math:`x_{ijh}` over the options of all items (zero where the response is missing).
+    observed : Array, shape (N, J)
+        :math:`r_{ij}`, 1 where the response is observed.
+    weights : Array, shape (M, J)
+        :math:`w_{mj}`.
+    matches : Array, shape (M, S)
+        :math:`w_{mj} e_{mjh}`.
+
+    Returns
+    -------
+    Array, shape (N, M)
+    """
+    return observed @ weights.T - chosen @ matches.T

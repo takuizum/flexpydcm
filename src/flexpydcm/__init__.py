@@ -18,7 +18,17 @@ from flexpydcm.items import ACDM, DINA, DINO, GDINA, GDM, LLM, RRUM, ItemModel
 from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Saturated
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
-from flexpydcm.nonparametric import GNPC, NPC, GNPCResult, NPCResult, classify
+from flexpydcm.nonparametric import (
+    GNPC,
+    MCNPC,
+    NPC,
+    GNPCResult,
+    MCNPCResult,
+    NPCResult,
+    QRefinement,
+    classify,
+    refine_q_matrix,
+)
 from flexpydcm.priors import BetaPrior, DirichletPrior
 from flexpydcm.q_estimation import (
     FactorLoading,
@@ -54,6 +64,7 @@ __all__ = [
     "GDM",
     "GNPC",
     "LLM",
+    "MCNPC",
     "NPC",
     "RRUM",
     "VB",
@@ -72,6 +83,7 @@ __all__ = [
     "LogLinear",
     "LongitudinalFitResult",
     "LongitudinalVBFitResult",
+    "MCNPCResult",
     "Model",
     "NPCResult",
     "ParallelAnalysis",
@@ -80,6 +92,7 @@ __all__ = [
     "QMatrixEstimate",
     "QMatrixIdentifiability",
     "QMatrixValidation",
+    "QRefinement",
     "Saturated",
     "SimulatedData",
     "StochasticVB",
@@ -96,5 +109,6 @@ __all__ = [
     "fit",
     "lr_test",
     "parallel_analysis",
+    "refine_q_matrix",
     "simulate",
 ]
