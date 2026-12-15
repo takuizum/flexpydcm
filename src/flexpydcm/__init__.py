@@ -18,6 +18,7 @@ from flexpydcm.items import ACDM, DINA, DINO, GDINA, GDM, LLM, RRUM, ItemModel
 from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Saturated
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
+from flexpydcm.nonparametric import GNPC, NPC, GNPCResult, NPCResult, classify
 from flexpydcm.priors import BetaPrior, DirichletPrior
 from flexpydcm.q_estimation import (
     FactorLoading,
@@ -51,7 +52,9 @@ __all__ = [
     "EM",
     "GDINA",
     "GDM",
+    "GNPC",
     "LLM",
+    "NPC",
     "RRUM",
     "VB",
     "AttributeNumberComparison",
@@ -61,6 +64,7 @@ __all__ = [
     "FactorLoading",
     "FactorLoadingEstimate",
     "FitResult",
+    "GNPCResult",
     "HigherOrder",
     "Independent",
     "ItemModel",
@@ -69,6 +73,7 @@ __all__ = [
     "LongitudinalFitResult",
     "LongitudinalVBFitResult",
     "Model",
+    "NPCResult",
     "ParallelAnalysis",
     "PenalizedEM",
     "PenalizedEMEstimate",
@@ -83,6 +88,7 @@ __all__ = [
     "__version__",
     "align_q_matrix",
     "check_identifiability",
+    "classify",
     "compare_n_attributes",
     "datasets",
     "errors",

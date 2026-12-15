@@ -360,6 +360,26 @@ comparison = compare_n_attributes(df, candidates=range(1, 6))  # AIC of the fitt
 comparison.table
 ```
 
+Nonparametric classification, with no item parameters and no distribution of the attribute
+patterns, for samples too small for EM: every person is assigned to the pattern whose ideal
+responses are closest to the person's responses. NPC uses the ideal responses of the DINA
+(`gate="and"`) or DINO (`gate="or"`) model and the Hamming distance (Chiu & Douglas, 2013);
+GNPC estimates the ideal responses of partial mastery from the data, alternately with the
+classification, and so suits any model of the G-DINA family (Chiu, Sun & Bian, 2018). Ties are
+broken at random, reproducibly for a seed:
+
+```python
+from flexpydcm import GNPC, NPC, classify
+
+npc = classify(df, q_matrix=q_matrix, method=NPC(distance="weighted_hamming"))
+npc.patterns  # DataFrame: persons x attributes (0/1)
+npc.distances  # distance of every person to every pattern
+npc.n_tied  # patterns at the smallest distance (above 1: drawn at random)
+gnpc = classify(df, q_matrix=q_matrix, method=GNPC(), seed=0)
+gnpc.ideal_responses  # estimated ideal responses: patterns x items
+gnpc.history  # per iteration: changed (proportion of persons), total_distance
+```
+
 Structural models (the distribution of attribute patterns) and attribute hierarchies:
 
 ```python
@@ -572,6 +592,11 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
 - Model fit: M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen et
   al., 2016), for a sequential model from the means and cross-products of the item scores
   (Maydeu-Olivares & Joe, 2014); item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)
+- Nonparametric classification: `classify()` with `NPC` (Chiu & Douglas, 2013; Hamming,
+  weighted and penalised Hamming distances to the DINA or DINO ideal responses) and `GNPC`
+  (Chiu, Sun & Bian, 2018; ideal responses of partial mastery estimated by least squares,
+  alternately with the classification). Missing responses drop out of the distances. Checked
+  against R NPCDTools
 - Classification accuracy and consistency: `classification_accuracy()` (Cui, Gierl & Chang,
   2012; Wang et al., 2015), for both EM and VB
 - Model comparison: Wald and likelihood ratio tests of reduced models per item with
@@ -773,6 +798,44 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   an item that requires two attributes together is described almost as well by one more
   attribute with fewer parameters. With `item_model=DINA()` and the PVAF or stepwise Wald
   validation it suggests 3. Treat its suggestion with care
+- `benchmarks/compare_nonparametric.py`: `classify()` against R NPCDTools 1.3.0 `NPC()` and
+  `GNPC()` on the ECPE and fraction subtraction data and on responses simulated from the A-CDM
+  (4 attributes, 24 items, 400 persons). For NPC (Hamming and weighted Hamming with the AND
+  gate, Hamming with the OR gate, and the penalised distance), the distances agree to 6e-13,
+  the numbers of tied patterns are the same and so are the classes of every person without a
+  tie. NPCDTools breaks ties at random, so GNPC is compared iteration by iteration: from
+  NPCDTools' classes of the previous iteration, flexpydcm's ideal responses agree to 5e-16 and
+  its classes of the persons without a tie are the same, in every iteration of all six runs
+  (both starting classifications). Where NPCDTools gives the same result for every seed and no
+  tie occurs (ECPE from NPC, the simulated data from the proportional start), the final
+  classes, ideal responses and number of iterations are the same. Elsewhere the result depends
+  on how the ties are broken: GNPC stops at a fixed point, and different draws reach different
+  ones (on the fraction subtraction data from NPC, flexpydcm's total distance is 722.4 and
+  NPCDTools' 751.2). flexpydcm keeps the current class of a person whose class is among the
+  tied ones; NPCDTools redraws it, and on the fraction subtraction data from the proportional
+  start it cycles until `max.iter`, while flexpydcm converges in 5 iterations at the same total
+  distance (`tests/test_nonparametric.py`). Missing responses and the empty-group value have
+  no reference in NPCDTools (which accepts no missing responses) and are checked by direct
+  computation
+- `benchmarks/simulate_nonparametric.py`: proportion of persons whose whole pattern is
+  recovered (PAR), averaged over 50 replications (3 attributes, 20 items, uniform class
+  proportions; DINA and A-CDM with guessing = slip = 0.2, G-DINA with random item
+  probabilities). EM uses the saturated distribution and the MAP pattern.
+
+  | model | N | NPC | GNPC | EM (true model) | EM (G-DINA) |
+  |---|---:|---:|---:|---:|---:|
+  | DINA | 30 | 0.827 | 0.820 | 0.788 | 0.741 |
+  | DINA | 100 | 0.824 | 0.811 | 0.817 | 0.778 |
+  | DINA | 500 | 0.828 | 0.815 | 0.828 | 0.822 |
+  | A-CDM | 30 | 0.641 | 0.760 | 0.719 | 0.719 |
+  | A-CDM | 100 | 0.631 | 0.764 | 0.723 | 0.702 |
+  | A-CDM | 500 | 0.628 | 0.774 | 0.781 | 0.775 |
+  | G-DINA | 30 | 0.641 | 0.774 | 0.725 | 0.725 |
+  | G-DINA | 100 | 0.632 | 0.780 | 0.740 | 0.740 |
+  | G-DINA | 500 | 0.641 | 0.785 | 0.803 | 0.803 |
+
+  NPC suits DINA data only; GNPC classifies better than EM in small samples and nearly as well
+  at N = 500, as reported by Chiu, Sun & Bian (2018)
 - `benchmarks/compare_variationaldcm.py`: variational Bayes against R variationalDCM. The
   reference values saved with `--write-reference` are used by `tests/test_variationaldcm.py`
   (the tests do not need R)
