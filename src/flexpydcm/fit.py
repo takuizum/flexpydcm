@@ -4,31 +4,41 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
-from typing import Any, Literal, get_args, overload
+from typing import Any, get_args, overload
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 
-from flexpydcm import _core
-from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
+from flexpydcm import _core, _se
+from flexpydcm._data import prepare_groups, prepare_responses
 from flexpydcm._design import Design, compile_design, starting_delta
-from flexpydcm._longitudinal import fit_longitudinal
+from flexpydcm._longitudinal import (
+    LongitudinalFitResult,
+    LongitudinalVBFitResult,
+    fit_longitudinal,
+    fit_longitudinal_vb,
+)
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
+from flexpydcm._problem import (
+    build_problem,
+    check_conjugate,
+    is_complete,
+    vb_item_priors,
+    vb_item_start,
+)
+from flexpydcm._se import SEMethod
+from flexpydcm._starts import constrained_start, multi_start, random_start
+from flexpydcm._tables import option_parameter_frame, parameter_frame
 from flexpydcm.errors import ConvergenceWarning, SpecificationError
 from flexpydcm.latent import Saturated
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
-from flexpydcm.result import FitResult, VBFitResult, option_parameter_frame, parameter_frame
+from flexpydcm.result import FitResult, VBFitResult
 
 __all__ = ["fit"]
-
-SEMethod = Literal["hessian", "opg", "sandwich"]
-
-VB_START_WEIGHT = 10.0
-"""Pseudo-observations behind the starting values of the Beta posteriors."""
 
 _em = jax.jit(
     _core.em,
@@ -70,7 +80,8 @@ def fit(
 
     With :class:`EM` (the default) the item parameters and the latent distribution are
     estimated by marginal maximum likelihood. With :class:`VB` their posterior is approximated
-    by mean-field variational Bayes.
+    by mean-field variational Bayes (``GDINA``, ``DINA`` and ``DINO`` items or an MC-DINA
+    model, with the saturated attribute distribution, or a longitudinal model).
 
     Parameters
     ----------
@@ -97,8 +108,8 @@ def fit(
     -------
     FitResult or VBFitResult
         :class:`FitResult` for :class:`EM`, :class:`VBFitResult` for :class:`VB`; a
-        :class:`LongitudinalFitResult` for a longitudinal model (:meth:`Model.longitudinal`,
-        EM only).
+        :class:`LongitudinalFitResult` or :class:`LongitudinalVBFitResult` for a longitudinal
+        model (:meth:`Model.longitudinal`).
 
     Raises
     ------
@@ -119,15 +130,20 @@ def fit(
     if not isinstance(method, EM | VB):
         raise SpecificationError(f"method must be EM or VB, got {type(method).__name__}.")
 
+    if isinstance(method, VB) and any(model.monotone for _, model in spec.items):
+        raise SpecificationError("VB does not support monotone=True yet; use EM.")
     if spec.is_longitudinal:
-        if isinstance(method, VB):
-            raise SpecificationError("VB does not support longitudinal models yet; use EM.")
         if group is not None:
             raise SpecificationError("group is given, but the model has no groups.")
-        longitudinal = fit_longitudinal(spec, data, method=method, se=se, item_names=item_names)
+        longitudinal: LongitudinalFitResult | LongitudinalVBFitResult
+        if isinstance(method, VB):
+            longitudinal = fit_longitudinal_vb(spec, data, method=method, item_names=item_names)
+        else:
+            longitudinal = fit_longitudinal(spec, data, method=method, se=se, item_names=item_names)
         if not longitudinal.converged:
             warnings.warn(
-                f"EM did not converge in {method.max_iter} iterations (tol={method.tol}).",
+                f"{type(method).__name__} did not converge in {method.max_iter} iterations "
+                f"(tol={method.tol}).",
                 ConvergenceWarning,
                 stacklevel=2,
             )
@@ -136,12 +152,10 @@ def fit(
         raise SpecificationError("VB does not support multiple-group models; use EM.")
     if isinstance(method, VB) and spec.constrained_items:
         raise SpecificationError("VB does not support fixed or equal item parameters; use EM.")
-    if isinstance(method, VB) and spec.is_sequential:
+    if isinstance(method, VB) and spec.is_sequential and not spec.is_mc:
         raise SpecificationError(f"VB does not support {spec.polytomous_kind} yet; use EM.")
     if isinstance(method, VB) and spec.has_polytomous_attributes:
         raise SpecificationError("VB does not support polytomous attributes yet; use EM.")
-    if isinstance(method, VB) and any(model.monotone for _, model in spec.items):
-        raise SpecificationError("VB does not support monotone=True yet; use EM.")
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
     group_index = prepare_groups(spec, group, responses.shape[0])
     design = compile_design(spec)
@@ -163,50 +177,6 @@ def fit(
     return result
 
 
-def build_problem(
-    design: Design,
-    responses: np.ndarray,
-    observed: np.ndarray,
-    group_index: np.ndarray | None = None,
-) -> _core.Problem:
-    """Bundle the data and the design arrays for the jit kernels.
-
-    ``responses`` and ``observed`` are in model item order; they are mapped to the design
-    rows (see :func:`flexpydcm._data.expand_responses`). ``group_index`` is every person's
-    group (default: all in one population).
-    """
-    if group_index is None:
-        group_index = np.zeros(responses.shape[0], dtype=int)
-    responses, observed = expand_responses(design, responses, observed, group_index)
-    return _core.Problem(
-        X=jnp.asarray(responses),
-        W=jnp.asarray(observed),
-        M=jnp.asarray(design.M),
-        M_pinv=jnp.asarray(design.M_pinv),
-        H=jnp.asarray(design.H),
-        mask=jnp.asarray(design.mask),
-        link_id=jnp.asarray(design.link_id),
-        closed_form=jnp.asarray(design.closed_form),
-        patterns=jnp.asarray(design.patterns),
-        class_mask=jnp.asarray(design.class_mask),
-        latent_design=jnp.asarray(design.latent_design),
-        nodes=jnp.asarray(design.nodes),
-        log_weights=jnp.asarray(design.log_weights),
-        group=jnp.asarray(group_index),
-        item_map=jnp.asarray(design.item_map),
-        item_offset=jnp.asarray(design.item_offset),
-        constrained=jnp.asarray(design.constrained),
-        monotone=jnp.asarray(design.monotone),
-        lower_sets=jnp.asarray(design.lower_sets),
-        upper_sets=jnp.asarray(design.upper_sets),
-    )
-
-
-def _is_complete(problem: _core.Problem) -> bool:
-    """Return whether no response is missing, which enables the faster E-step."""
-    return bool(np.asarray(problem.W).all())
-
-
 def _fit_em(
     spec: Model, design: Design, problem: _core.Problem, method: EM, se: SEMethod | None
 ) -> FitResult:
@@ -215,22 +185,38 @@ def _fit_em(
             latent_start = np.log(design.class_mask / design.class_mask.sum())
     else:
         latent_start = design.latent_start
+    latent0 = np.tile(latent_start, (design.n_groups, 1))
     delta0 = starting_delta(design)
     if design.has_constraints:
-        delta0 = _constrained_start(design, delta0, method.probability_bound)
-    out = _em(
-        problem,
-        jnp.asarray(delta0),
-        jnp.asarray(np.tile(latent_start, (design.n_groups, 1))),
-        tol=method.tol,
-        max_iter=method.max_iter,
-        bound=method.probability_bound,
-        n_newton=method.m_step_newton_steps,
-        latent_kind=design.latent_kind,
-        complete=_is_complete(problem),
-        constrained=design.has_constraints,
-        monotone=bool(design.monotone.any()),
-    )
+        delta0 = constrained_start(design, delta0, method.probability_bound)
+
+    def run(delta: Any, latent_params: Any, max_iter: int) -> _core.EMOutput:
+        out: _core.EMOutput = _em(
+            problem,
+            jnp.asarray(delta),
+            jnp.asarray(latent_params),
+            tol=method.tol,
+            max_iter=max_iter,
+            bound=method.probability_bound,
+            n_newton=method.m_step_newton_steps,
+            latent_kind=design.latent_kind,
+            complete=is_complete(problem),
+            constrained=design.has_constraints,
+            monotone=bool(design.monotone.any()),
+        )
+        return out
+
+    starts = None
+    if method.n_starts == 1:
+        out = run(delta0, latent0, method.max_iter)
+    else:
+        out, starts = multi_start(
+            method,
+            lambda start, max_iter: run(start[0], start[1], max_iter),
+            (delta0, latent0),
+            lambda rng: random_start(design, rng, delta0, latent0, method.probability_bound),
+            lambda screen: (screen.delta, screen.latent_params),
+        )
     delta = np.asarray(out.delta)
     latent_params = np.asarray(out.latent_params)  # (n_groups, n_latent)
     log_class_probs = np.asarray(out.log_class_probs)  # (n_groups, L)
@@ -248,7 +234,7 @@ def _fit_em(
         class_probs=np.exp(log_class_probs),
         posterior=np.asarray(out.posterior),
         n_persons=int(problem.X.shape[0]),
-        n_iter=int(out.n_iter),
+        n_iter=int(out.n_iter) if starts is None else int(starts["n_iter"].sum()),
         converged=bool(out.converged),
         parameters=(
             option_parameter_frame(spec, design, delta, vcov)
@@ -260,56 +246,15 @@ def _fit_em(
         vcov=vcov,
         se_method=se,
         free_parameters=parameterization.frame(theta),
+        starts=starts,
         _design=design,
         _parameterization=parameterization,
         _delta=delta,
         _latent_params=latent_params,
         _method=method,
+        _refit=fit,
         _expected_logs=(np.log(item_class_probs), np.log1p(-item_class_probs), log_class_probs),
     )
-
-
-def _constrained_start(design: Design, delta0: np.ndarray, bound: float) -> np.ndarray:
-    r"""Return starting values that satisfy the fixed and equal constraints.
-
-    The free parameters are fitted by least squares to the unconstrained starting values on
-    the link scale, :math:`\min_\phi \sum_j \lVert M_j(\delta_j(\phi) - \delta^{(0)}_j)
-    \rVert^2`, so that the success probabilities of the other patterns stay near their
-    defaults when a parameter is fixed.
-
-    Raises
-    ------
-    SpecificationError
-        If a success probability is still outside the bounds (e.g. a fixed value that no
-        other parameter values can make valid with the identity link).
-    """
-    J, L, P = design.M.shape
-    blocks = np.zeros((J * L, J * P))
-    for j in range(J):
-        blocks[j * L : (j + 1) * L, j * P : (j + 1) * P] = design.M[j]
-    target = blocks @ (delta0 - design.item_offset).ravel()
-    phi = np.linalg.lstsq(blocks @ design.item_map, target, rcond=None)[0]
-    delta: np.ndarray = (design.item_map @ phi).reshape(J, P) + design.item_offset
-    probabilities = np.asarray(
-        _core._inverse_link(
-            jnp.einsum("jlp,jp->jl", design.M, delta), jnp.asarray(design.link_id)[:, None]
-        )
-    )
-    outside = ~((probabilities >= bound) & (probabilities <= 1 - bound)).all(axis=1)
-    if (outside & design.constrained).any():
-        names = sorted(
-            {design.item_rows[j][0] for j in np.flatnonzero(outside & design.constrained)}
-        )
-        raise SpecificationError(
-            f"No valid starting values satisfy the fixed and equal parameters of "
-            f"{', '.join(names)}: a success probability is outside (0, 1). Check the fixed "
-            "values."
-        )
-    return delta
-
-
-SCORE_BATCH = 32
-"""Parameters whose score columns are computed together (bounds the memory to a few N x L)."""
 
 
 def covariance(
@@ -337,25 +282,16 @@ def covariance(
     probability sits at the bound is treated as an interior point (as R GDINA does) instead
     of losing its derivative; its standard error then ignores the bound.
     """
-    complete = _is_complete(problem)
-    bound = 0.0
-    estimate = jnp.asarray(theta)
-    if kind in ("hessian", "sandwich"):
-
-        def negative_loglik(values: jax.Array) -> jax.Array:
-            return -parameterization.log_likelihood(values, problem, bound, complete=complete)
-
-        hessian_inverse = np.linalg.pinv(
-            np.asarray(jax.hessian(negative_loglik)(estimate)), hermitian=True
-        )
-        if kind == "hessian":
-            return hessian_inverse
-    scores = _scores(parameterization, problem, estimate, bound, complete)
-    outer = scores.T @ scores
-    if kind == "opg":
-        return np.linalg.pinv(outer, hermitian=True)
-    sandwich = hessian_inverse @ outer @ hessian_inverse
-    return np.asarray(0.5 * (sandwich + sandwich.T), dtype=float)
+    complete = is_complete(problem)
+    return _se.covariance(
+        lambda values: parameterization.log_likelihood(values, problem, 0.0, complete=complete),
+        lambda values: parameterization.person_log_likelihoods(
+            values, problem, 0.0, complete=complete
+        ),
+        theta,
+        kind,
+        n_values=problem.X.shape[0] * problem.M.shape[1],
+    )
 
 
 def _scores(
@@ -366,21 +302,13 @@ def _scores(
     complete: bool,
 ) -> np.ndarray:
     """Per-person scores, shape (n_persons, n_free_params), by forward-mode derivatives."""
-
-    def person_logliks(values: jax.Array) -> jax.Array:
-        return parameterization.person_log_likelihoods(values, problem, bound, complete=complete)
-
-    @jax.jit
-    def columns(point: jax.Array) -> jax.Array:
-        directions = jnp.eye(point.shape[0])
-        derivatives: jax.Array = jax.lax.map(
-            lambda direction: jax.jvp(person_logliks, (point,), (direction,))[1],
-            directions,
-            batch_size=SCORE_BATCH,
-        )
-        return derivatives
-
-    return np.asarray(columns(theta)).T
+    return _se.person_scores(
+        lambda values: parameterization.person_log_likelihoods(
+            values, problem, bound, complete=complete
+        ),
+        theta,
+        n_values=problem.X.shape[0] * problem.M.shape[1],
+    )
 
 
 def _latent_frame(design: Design, latent_params: np.ndarray, latent_se: np.ndarray) -> pd.DataFrame:
@@ -432,17 +360,7 @@ def _standard_errors(
 
 
 def _fit_vb(spec: Model, design: Design, problem: _core.Problem, method: VB) -> VBFitResult:
-    if not design.closed_form.all():
-        unsupported = sorted(
-            {
-                type(item_model).__name__
-                for (_, item_model), conjugate in zip(spec.items, design.closed_form, strict=True)
-                if not conjugate
-            }
-        )
-        raise SpecificationError(
-            f"VB supports GDINA, DINA and DINO items only, got {', '.join(unsupported)}."
-        )
+    check_conjugate(spec.items, design, "GDINA, DINA and DINO items and MC-DINA models")
     if not isinstance(spec.latent, Saturated):
         raise SpecificationError(
             f"VB supports the Saturated latent distribution only, got {type(spec.latent).__name__}."
@@ -450,25 +368,19 @@ def _fit_vb(spec: Model, design: Design, problem: _core.Problem, method: VB) -> 
     n_persons = int(problem.X.shape[0])
     class_mask = design.class_mask
     prior_dirichlet = np.where(class_mask, float(method.class_prior.concentration), 0.0)
-
-    # Start at the EM starting values, held with the weight of a few observations.
-    start_probs = np.asarray(
-        _core.item_probabilities(
-            jnp.asarray(starting_delta(design)), problem.M, problem.link_id, 0.0
-        )
-    )
-    start = np.einsum("jl,jlg->jg", start_probs, design.H) / np.maximum(design.H.sum(axis=1), 1)
+    prior_a, prior_b = vb_item_priors(design, method)
+    beta_a0, beta_b0 = vb_item_start(design, problem)
     out = _cavi(
         problem,
-        jnp.asarray(1 + VB_START_WEIGHT * start),
-        jnp.asarray(1 + VB_START_WEIGHT * (1 - start)),
+        jnp.asarray(beta_a0),
+        jnp.asarray(beta_b0),
         jnp.asarray(prior_dirichlet + class_mask * n_persons / class_mask.sum()),
-        prior_a=float(method.item_prior.a),
-        prior_b=float(method.item_prior.b),
+        prior_a=jnp.asarray(prior_a),
+        prior_b=jnp.asarray(prior_b),
         prior_dirichlet=jnp.asarray(prior_dirichlet),
         tol=method.tol,
         max_iter=method.max_iter,
-        complete=_is_complete(problem),
+        complete=is_complete(problem),
     )
     beta_a, beta_b = np.asarray(out.beta_a), np.asarray(out.beta_b)
     dirichlet = np.asarray(out.dirichlet)

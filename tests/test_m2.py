@@ -17,8 +17,8 @@ from flexpydcm._data import prepare_responses
 from flexpydcm._design import compile_design
 from flexpydcm._m2 import _pairs, m2_statistic, margin_covariance
 from flexpydcm._params import FreeParameterization
+from flexpydcm._problem import build_problem
 from flexpydcm.errors import FlexpydcmWarning, SpecificationError
-from flexpydcm.fit import build_problem
 
 REFERENCE = json.loads((Path(__file__).parent / "reference" / "m2.json").read_text())
 ITEM_MODELS = {

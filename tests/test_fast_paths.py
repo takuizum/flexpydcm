@@ -7,7 +7,7 @@ import pytest
 from flexpydcm import ACDM, DINA, EM, GDINA, Model, _core, fit, simulate
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import compile_design, starting_delta
-from flexpydcm.fit import build_problem
+from flexpydcm._problem import build_problem
 
 from .conftest import numpy_loglik
 

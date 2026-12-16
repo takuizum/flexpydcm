@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, get_args
 
@@ -21,7 +21,10 @@ from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
 from flexpydcm._params import FreeParameterization
 from flexpydcm._personfit import appropriateness, lz_statistic
 from flexpydcm._precision import check_x64
+from flexpydcm._problem import build_problem
 from flexpydcm._qmatrix import QMatrixValidation
+from flexpydcm._se import SEMethod
+from flexpydcm._tables import option_posterior_frame, parameter_frame
 from flexpydcm.errors import SpecificationError
 from flexpydcm.items import ACDM, DINA, DINO, LLM, RRUM, ItemModel
 from flexpydcm.method import EM
@@ -38,7 +41,8 @@ __all__ = [
 
 ScoreMethod = Literal["EAP", "MAP", "MLE"]
 ItemModelTest = Literal["wald", "lr"]
-QValidationMethod = Literal["pvaf", "stepwise_wald"]
+QValidationMethod = Literal["pvaf", "stepwise_wald", "hull"]
+HullIndex = Literal["pvaf", "r2"]
 
 REDUCED_MODELS: tuple[ItemModel, ...] = (DINA(), DINO(), ACDM(), LLM(), RRUM())
 """Reduced models tested by :meth:`FitResult.item_model_tests` by default."""
@@ -559,7 +563,7 @@ class FitResult(_BaseResult):
 
     Rows and columns follow :attr:`free_parameters`.
     """
-    se_method: str | None
+    se_method: SEMethod | None
     """How :attr:`vcov` was computed (``"hessian"``), or ``None``."""
     free_parameters: pd.DataFrame
     """The free parameters indexing :attr:`vcov`: columns ``block``, ``item``, ``param``,
@@ -571,10 +575,21 @@ class FitResult(_BaseResult):
     against the largest estimated class, named like ``log(101/000)``; for other distributions
     they are the rows of :attr:`latent`.
     """
+    starts: pd.DataFrame | None = field(default=None, kw_only=True)
+    """Every starting point of a multi-start fit (``EM(n_starts > 1)``), or ``None``.
+
+    Columns ``start`` (0 is the default start), ``screen_loglik`` (after ``screen_iter``
+    iterations), ``loglik`` (at convergence; NaN for starts not refined), ``converged``,
+    ``n_iter`` and ``selected`` (the start whose maximum is reported).
+    """
     _parameterization: FreeParameterization = field(kw_only=True)
     _delta: np.ndarray = field(kw_only=True)
     _latent_params: np.ndarray = field(kw_only=True)
     _method: EM = field(kw_only=True)
+    _refit: Callable[..., FitResult] = field(kw_only=True)
+    """:func:`flexpydcm.fit`, which made this result; the tests that fit a model again
+    (:meth:`item_model_tests`, :meth:`dif`) call it. Passed in so that this module does not
+    import :mod:`flexpydcm.fit`, which imports this one."""
 
     @property
     def n_params(self) -> int:
@@ -625,6 +640,16 @@ class FitResult(_BaseResult):
         proportions, which differ for structured latent distributions). With missing responses
         each sample margin and correlation uses the persons who answered its items.
 
+        For a sequential model (:meth:`Model.sequential`; Ma & de la Torre, 2016) the statistic
+        is the one for polytomous scores :math:`X_j \in \{0, \dots, H_j\}` of Maydeu-Olivares
+        & Joe (2014), :math:`M_{ord}`: the margins are the mean scores :math:`E[X_j]` and the
+        cross-products :math:`E[X_j X_k]` of the :math:`J` items (not of the steps), and SRMSR
+        compares the correlations of the scores, as R GDINA's ``modelfit()``; see
+        :func:`flexpydcm._m2.m2_statistic`. These margins do not identify the steps of an item
+        with several steps locally, so the rank of :math:`\Delta_2` is below the number of
+        parameters and ``m2`` and ``df`` differ from GDINA's, which keeps
+        :math:`df = J(J+1)/2 - q`; SRMSR is the same.
+
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
@@ -653,10 +678,11 @@ class FitResult(_BaseResult):
             then NaN.
         """
         from flexpydcm import _m2
-        from flexpydcm.fit import build_problem
 
         check_x64()
-        self._binary("m2()")
+        if self.spec.is_mc:
+            raise SpecificationError("m2() is not available for MC-DINA models yet.")
+        self._binary_attributes("m2()")
         self._single_group("m2()")
         if not 0.0 < ci < 1.0:
             raise SpecificationError(f"ci must be in (0, 1), got {ci}.")
@@ -665,7 +691,9 @@ class FitResult(_BaseResult):
         responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
         problem = build_problem(self._design, responses, observed)
         theta = self.free_parameters["estimate"].to_numpy()
-        values = _m2.m2_statistic(self._parameterization, theta, problem, level=ci)
+        design = self._design
+        steps = _m2.step_rows(design.item_source, design.item_step) if design.sequential else None
+        values = _m2.m2_statistic(self._parameterization, theta, problem, level=ci, steps=steps)
         lower, upper = _m2.ci_column_names(ci)
         return pd.DataFrame(
             {
@@ -792,7 +820,10 @@ class FitResult(_BaseResult):
         r"""Test whether reduced models can replace the saturated G-DINA model item by item.
 
         For every item fitted with :class:`~flexpydcm.GDINA` that requires at least two
-        attributes, and every reduced model (DINA, DINO, ACDM, LLM, RRUM by default):
+        attributes, and every reduced model (DINA, DINO, ACDM, LLM, RRUM by default). In a
+        sequential model (:meth:`Model.sequential`) the tests are per step: :math:`p_j` below
+        are the probabilities :math:`S_{jh}` of passing step :math:`h` of the item, whose
+        processing function is the G-DINA model (Ma & de la Torre, 2016):
 
         - ``test="wald"``: with the success probabilities :math:`p_j` of the item's
           :math:`2^{K_j^*}` reduced patterns, the reduced model with link :math:`h` and design
@@ -812,7 +843,8 @@ class FitResult(_BaseResult):
           reduced model, and :math:`LR_j = 2(\ell - \ell_{j}) \sim \chi^2_{df}` with
           :math:`df` the difference in the number of item parameters (Sorrel, Abad, Olea, de
           la Torre & Barrada, 2017). The latent distribution, the hierarchy and the
-          estimation settings stay those of this fit.
+          estimation settings stay those of this fit. In a sequential model only the step
+          is replaced; the other steps of the item stay G-DINA.
 
         Parameters
         ----------
@@ -821,7 +853,8 @@ class FitResult(_BaseResult):
         test : {"wald", "lr"}
             Wald tests (from :attr:`vcov`) or likelihood ratio tests (by refitting).
         items : sequence of str, optional
-            Items to test (default: every G-DINA item with at least two attributes).
+            Items to test (default: every G-DINA item with at least two attributes). An item
+            of a sequential model stands for all its steps that can be tested.
         models : sequence of ItemModel
             Reduced models; any item model other than :class:`~flexpydcm.GDINA`.
         p_adjust : {"holm", "BH", "none"}
@@ -832,7 +865,9 @@ class FitResult(_BaseResult):
         Returns
         -------
         DataFrame
-            One row per item and model: ``item``, ``model``, ``x2``, ``df``, ``p``, ``adj_p``.
+            One row per item and model: ``item``, ``model``, ``x2``, ``df``, ``p``, ``adj_p``;
+            for a sequential model one row per item, step and model, with a ``step`` column
+            after ``item``.
 
         Raises
         ------
@@ -843,7 +878,11 @@ class FitResult(_BaseResult):
         """
         check_x64()
         self._unconstrained("item_model_tests()")
-        self._binary("item_model_tests()")
+        if self.spec.is_mc:
+            raise SpecificationError(
+                f"item_model_tests() is not available for {self.spec.polytomous_kind} yet."
+            )
+        self._binary_attributes("item_model_tests()")
         self._single_group("item_model_tests()")
         check_p_adjust(p_adjust)
         if test not in get_args(ItemModelTest):
@@ -855,7 +894,7 @@ class FitResult(_BaseResult):
                     f"models must be reduced item models such as DINA(), got {model!r}."
                 )
         design = self._design
-        names = self.spec.item_names
+        names = self.spec.item_names  # one per Q-matrix row: an item, or a step of an item
         testable = [
             j
             for j in range(len(names))
@@ -867,8 +906,9 @@ class FitResult(_BaseResult):
             unknown = [name for name in items if name not in names]
             if unknown:
                 raise SpecificationError(f"Unknown items: {', '.join(map(str, unknown))}.")
-            selected = [names.index(name) for name in items]
-            wrong = [names[j] for j in selected if j not in testable]
+            chosen = list(dict.fromkeys(items))
+            selected = [j for name in chosen for j in testable if names[j] == name]
+            wrong = [name for name in chosen if not any(names[j] == name for j in selected)]
             if wrong:
                 raise SpecificationError(
                     "Only GDINA items with at least two attributes can be tested; not "
@@ -883,8 +923,12 @@ class FitResult(_BaseResult):
             if data is None:
                 raise SpecificationError("test='lr' fits the model again and needs data.")
             rows = self._lr_rows(selected, models, data, item_names)
-        table = pd.DataFrame(rows, columns=["item", "model", "x2", "df", "p"])
+        table = pd.DataFrame(rows, columns=["row", "model", "x2", "df", "p"])
         table["adj_p"] = adjust_p(table["p"].to_numpy(dtype=float), p_adjust)
+        tested = table.pop("row").to_numpy()
+        if design.sequential:
+            table.insert(0, "step", design.item_step[tested])
+        table.insert(0, "item", [names[j] for j in tested])
         return table
 
     def _wald_rows(self, selected: list[int], models: list[ItemModel]) -> list[tuple[Any, ...]]:
@@ -903,7 +947,7 @@ class FitResult(_BaseResult):
             vcov = self.vcov[np.ix_(position, position)]
             results = item_wald_tests(self._design, j, delta, vcov, models)
             for model, (x2, df, p) in zip(models, results, strict=True):
-                rows.append((self.spec.item_names[j], type(model).__name__, x2, df, p))
+                rows.append((j, type(model).__name__, x2, df, p))
         return rows
 
     def _lr_rows(
@@ -913,17 +957,14 @@ class FitResult(_BaseResult):
         data: Any,
         item_names: Sequence[str] | None,
     ) -> list[tuple[Any, ...]]:
-        from flexpydcm.fit import fit
-
         rows = []
         for j in selected:
-            name = self.spec.item_names[j]
             for model in models:
                 items = tuple(
-                    (other, model if other == name else item_model)
-                    for other, item_model in self.spec.items
+                    (name, model if row == j else item_model)
+                    for row, (name, item_model) in enumerate(self.spec.items)
                 )
-                reduced = fit(
+                reduced = self._refit(
                     replace(self.spec, items=items),
                     data,
                     item_names=item_names,
@@ -932,7 +973,7 @@ class FitResult(_BaseResult):
                 )
                 x2 = 2 * (self.loglik - reduced.loglik)
                 df = len(self.parameters) - len(reduced.parameters)
-                rows.append((name, type(model).__name__, x2, df, float(stats.chi2.sf(x2, df))))
+                rows.append((j, type(model).__name__, x2, df, float(stats.chi2.sf(x2, df))))
         return rows
 
     def dif(
@@ -968,6 +1009,11 @@ class FitResult(_BaseResult):
         - ``test="lr"``: :math:`X^2 = 2(\ell_j - \ell)` against this fit, with :math:`df` the
           number of added parameters (Ma, Terzi & de la Torre, 2021).
 
+        An item of a sequential model (:meth:`Model.sequential`; Ma & de la Torre, 2016) is
+        freed with all its steps and tested once: :math:`\delta^{(g)}_j` stacks the parameters
+        of the steps and :math:`p_j` is their total number. R GDINA's
+        ``dif(sequential = TRUE)`` tests every step by itself instead.
+
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
@@ -996,21 +1042,22 @@ class FitResult(_BaseResult):
             groups, or ``test`` is unknown.
         """
         from flexpydcm._dif import group_wald_test
-        from flexpydcm.fit import fit
 
         check_x64()
-        self._binary("dif()")
+        if self.spec.is_mc:
+            raise SpecificationError("dif() is not available for MC-DINA models yet.")
+        self._binary_attributes("dif()")
         self._unconstrained("dif()")
         if not self.groups:
             raise SpecificationError("dif() needs a multiple-group fit; use Model.with_groups().")
         check_p_adjust(p_adjust)
         if test not in get_args(ItemModelTest):
             raise SpecificationError(f"Unknown test={test!r}; use 'wald' or 'lr'.")
-        shared = [name for name in self.spec.item_names if name not in self.spec.free_items]
+        shared = [name for name in self.spec.response_items if name not in self.spec.free_items]
         if items is None:
             selected = shared
         else:
-            selected = [str(name) for name in items]
+            selected = list(dict.fromkeys(str(name) for name in items))
             unknown = [name for name in selected if name not in self.spec.item_names]
             if unknown:
                 raise SpecificationError(f"Unknown items: {', '.join(unknown)}.")
@@ -1024,13 +1071,13 @@ class FitResult(_BaseResult):
         se = (self.se_method or "opg") if test == "wald" else None
         rows = []
         for name in selected:
-            refit = fit(
+            refit = self._refit(
                 self.spec.free_across_groups(items=[name]),
                 data,
                 group=group,
                 item_names=item_names,
                 method=self._method,
-                se=se,  # type: ignore[arg-type]
+                se=se,
             )
             if test == "wald":
                 x2, df, p = group_wald_test(refit, name)
@@ -1050,6 +1097,7 @@ class FitResult(_BaseResult):
         method: QValidationMethod = "pvaf",
         pvaf_cutoff: float = 0.95,
         alpha: float = 0.05,
+        hull_index: HullIndex = "pvaf",
         item_names: Sequence[str] | None = None,
     ) -> QMatrixValidation:
         r"""Suggest a Q-matrix from the proportion of variance accounted for (PVAF).
@@ -1081,43 +1129,82 @@ class FitResult(_BaseResult):
         (the latent distribution left out, as GDINA's default ``SE.type = 2``); see
         :func:`flexpydcm._qmatrix.stepwise_wald`.
 
-        Both methods assume a saturated G-DINA fit; refit with the suggested Q-matrix to
+        ``method="hull"`` (Nájera, Sorrel, de la Torre & Abad, 2021; R cdmTools'
+        ``valQ(iterative = "none")``) needs no cutoff. For every item it takes the q-vector with
+        the largest fit index among those with :math:`k = 1, \dots, K` attributes, removes the
+        points :math:`(2^k, f_k)` below the upper convex hull that starts at the origin, and
+        suggests the q-vector at the vertex with the largest ratio of the slope before it to the
+        slope after it; see :func:`flexpydcm._qmatrix.hull_statistics`. The fit index is the
+        PVAF or McFadden's pseudo :math:`R^2` (:func:`flexpydcm._qmatrix.mcfadden_r2`).
+
+        All methods assume a saturated G-DINA fit; refit with the suggested Q-matrix to
         iterate.
+
+        For a sequential model (:meth:`Model.sequential`; Ma & de la Torre, 2016) every step
+        is validated as the binary item it is in the likelihood: its response is
+        :math:`1\{X_j \ge h\}` and only the persons who reached the step
+        (:math:`X_j \ge h - 1`) count, so that :math:`\hat p_{jhc}` estimates the processing
+        function :math:`S_{jh}`. The suggested Q-matrix has one row per step, indexed by
+        (item, step), and the tables have a ``step`` column (as R GDINA's ``Qval()`` for
+        ``sequential = TRUE``). ``method="hull"`` is not available for sequential models.
 
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
             The responses the model was fitted to.
-        method : {"pvaf", "stepwise_wald"}
+        method : {"pvaf", "stepwise_wald", "hull"}
             How the q-vectors are chosen.
         pvaf_cutoff : float
             :math:`\epsilon`, in (0, 1).
         alpha : float
             Significance level of the Wald tests of ``"stepwise_wald"``, in (0, 1).
+        hull_index : {"pvaf", "r2"}
+            Fit index of ``"hull"``.
         item_names : sequence of str, optional
             Column names when ``data`` is an array.
 
         Returns
         -------
         QMatrixValidation
-            ``q_matrix`` (suggested), ``changed`` (entries that differ) and ``pvaf`` (every
-            item and candidate q-vector).
+            ``q_matrix`` (suggested), ``changed`` (entries that differ), ``pvaf`` (every
+            item and candidate q-vector) and, for ``"hull"``, ``hull``.
 
         Raises
         ------
         SpecificationError
-            If ``method`` is unknown, ``pvaf_cutoff`` or ``alpha`` is not in (0, 1), the fit
-            has groups, or for ``"stepwise_wald"`` an item is not a G-DINA item or the
-            attributes have a hierarchy.
+            If ``method`` or ``hull_index`` is unknown, ``pvaf_cutoff`` or ``alpha`` is not in
+            (0, 1), the fit
+            has groups, polytomous attributes or is an MC-DINA model, ``method="hull"`` is
+            used with a sequential model, or for ``"stepwise_wald"`` an item is not a G-DINA
+            item or the attributes have a hierarchy.
         """
-        from flexpydcm._qmatrix import AdditionTests, pvaf, stepwise_wald, validation_tables
+        from flexpydcm._qmatrix import (
+            AdditionTests,
+            hull_table,
+            mcfadden_r2,
+            pvaf,
+            stepwise_wald,
+            suggest_by_hull,
+            validation_tables,
+        )
 
         check_x64()
         self._unconstrained("validate_q_matrix()")
-        self._binary("validate_q_matrix()")
+        if self.spec.is_mc:
+            raise SpecificationError("validate_q_matrix() is not available for MC-DINA models yet.")
+        self._binary_attributes("validate_q_matrix()")
         self._single_group("validate_q_matrix()")
         if method not in get_args(QValidationMethod):
-            raise SpecificationError(f"Unknown method={method!r}; use 'pvaf' or 'stepwise_wald'.")
+            raise SpecificationError(
+                f"Unknown method={method!r}; use 'pvaf', 'stepwise_wald' or 'hull'."
+            )
+        if method == "hull" and self.spec.is_sequential:
+            raise SpecificationError(
+                "method='hull' is not available for the sequential model yet; "
+                "use 'pvaf' or 'stepwise_wald'."
+            )
+        if hull_index not in get_args(HullIndex):
+            raise SpecificationError(f"Unknown hull_index={hull_index!r}; use 'pvaf' or 'r2'.")
         if not 0.0 < pvaf_cutoff < 1.0:
             raise SpecificationError(f"pvaf_cutoff must be in (0, 1), got {pvaf_cutoff}.")
         if not 0.0 < alpha < 1.0:
@@ -1134,6 +1221,10 @@ class FitResult(_BaseResult):
                 )
         responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
         posterior = self._posterior(responses, observed, uniform_prior=False)
+        # One column per row of the Q-matrix: a step is answered by those who reached it.
+        responses, observed = expand_responses(
+            design, responses, observed, np.zeros(responses.shape[0], dtype=int)
+        )
         variances, pvaf_values = pvaf(
             posterior, responses, observed, self.class_probs, design.patterns
         )
@@ -1148,6 +1239,18 @@ class FitResult(_BaseResult):
                 self.item_class_probs,
             )
             suggested = stepwise_wald(tests, pvaf_values, cutoff=pvaf_cutoff, alpha=alpha)
+        hull = None
+        if method == "hull":
+            n_attributes = len(self.spec.attribute_names)
+            index_values = (
+                pvaf_values
+                if hull_index == "pvaf"
+                else mcfadden_r2(posterior, responses, observed, design.patterns)
+            )
+            suggested, position, best, statistics = suggest_by_hull(index_values, n_attributes)
+            hull = hull_table(
+                self.spec.item_names, n_attributes, suggested, position, best, statistics
+            )
         return validation_tables(
             self.spec.item_names,
             self.spec.attribute_names,
@@ -1156,6 +1259,8 @@ class FitResult(_BaseResult):
             pvaf_values,
             pvaf_cutoff,
             suggested=suggested,
+            hull=hull,
+            steps=design.item_step if design.sequential else None,
         )
 
     def summary(self) -> str:
@@ -1217,7 +1322,9 @@ class VBFitResult(_BaseResult):
         """Posterior of the item parameters: columns ``item``, ``param``, ``mean`` and ``sd``.
 
         Exact for the identity link, where the parameters are linear in the success
-        probabilities.
+        probabilities. For an MC-DINA model (:meth:`Model.mc_dina`): ``item``, ``group`` (the
+        options coded for the group), ``option``, ``mean`` and ``sd`` of the option
+        probabilities, whose posterior is Dirichlet.
 
         Raises
         ------
@@ -1225,6 +1332,8 @@ class VBFitResult(_BaseResult):
             If an item uses a logit or log link.
         """
         design = self._design
+        if self.spec.is_mc:
+            return option_posterior_frame(self.spec, design, self.beta_a, self.beta_b)
         if any(link != "identity" for link in design.links):
             raise SpecificationError(
                 "parameters is only available for the identity link; use item_probabilities."
@@ -1248,82 +1357,6 @@ class VBFitResult(_BaseResult):
     def __repr__(self) -> str:
         """Return the summary."""
         return self.summary()
-
-
-def parameter_frame(design: Design, columns: dict[str, np.ndarray]) -> pd.DataFrame:
-    """Tabulate padded (n_items, n_params) arrays as a long ``item``, ``param``, ... table.
-
-    A multiple-group model has a ``group`` column after ``item`` (``None`` for shared items),
-    a sequential model a ``step`` column.
-    """
-    item_index, param_index = np.nonzero(design.mask)
-    groups = {"group": [design.item_rows[j][1] for j in item_index]} if design.group_names else {}
-    steps = {"step": design.item_step[item_index]} if design.sequential else {}
-    return pd.DataFrame(
-        {
-            "item": [design.item_rows[j][0] for j in item_index],
-            **steps,
-            **groups,
-            "param": [
-                design.param_names[j][p] for j, p in zip(item_index, param_index, strict=True)
-            ],
-            **{name: values[item_index, param_index] for name, values in columns.items()},
-        }
-    )
-
-
-def option_parameter_frame(
-    spec: Model, design: Design, delta: np.ndarray, vcov: np.ndarray | None
-) -> pd.DataFrame:
-    r"""Tabulate the option probabilities of an MC-DINA model with delta-method standard errors.
-
-    The probabilities follow from the step probabilities :math:`S_{jhg}` of group :math:`g`
-    as :math:`p_{jgh} = (1 - S_{j,h+1,g}) \prod_{x \le h} S_{jxg}`, so that
-    :math:`\partial p_{jgh} / \partial S_{jxg}` is :math:`p_{jgh} / S_{jxg}` for
-    :math:`x \le h`, :math:`-p_{jgh} / (1 - S_{j,h+1,g})` for :math:`x = h + 1` and 0
-    otherwise.
-
-    Returns
-    -------
-    DataFrame
-        Columns ``item``, ``group`` (the options coded for the group), ``option``,
-        ``estimate`` and ``se`` (NaN without ``vcov``).
-    """
-    frames = []
-    for j, item in enumerate(spec.response_items):
-        rows = np.flatnonzero(design.item_source == j)
-        rows = rows[np.argsort(design.item_step[rows])]
-        labels = design.param_names[rows[0]]
-        steps = delta[rows][:, : len(labels)]  # (H - 1, n_groups)
-        n_options = len(rows) + 1
-        reach = np.vstack([np.ones(len(labels)), np.cumprod(steps, axis=0)])
-        stop = np.vstack([1 - steps, np.ones(len(labels))])
-        probs = reach * stop  # (H, n_groups)
-        se = np.full(probs.shape, np.nan)
-        if vcov is not None:
-            for g in range(len(labels)):
-                jacobian = np.zeros((n_options, n_options - 1))
-                for h in range(n_options):
-                    jacobian[h, :h] = probs[h, g] / steps[:h, g]
-                    if h < n_options - 1:
-                        jacobian[h, h] = -probs[h, g] / (1 - steps[h, g])
-                position = design.entry_column[rows, g]
-                variance = np.einsum(
-                    "hx,xy,hy->h", jacobian, vcov[np.ix_(position, position)], jacobian
-                )
-                se[:, g] = np.sqrt(np.where(variance > 0, variance, np.nan))
-        frames.append(
-            pd.DataFrame(
-                {
-                    "item": item,
-                    "group": np.repeat(labels, n_options),
-                    "option": np.tile(spec.options[j], len(labels)),
-                    "estimate": probs.T.ravel(),
-                    "se": se.T.ravel(),
-                }
-            )
-        )
-    return pd.concat(frames, ignore_index=True)
 
 
 def lr_test(restricted: FitResult, full: FitResult) -> pd.DataFrame:

@@ -5,14 +5,36 @@ from __future__ import annotations
 from importlib.metadata import PackageNotFoundError, version
 
 from flexpydcm import datasets, errors
-from flexpydcm._longitudinal import LongitudinalFitResult
+from flexpydcm._identifiability import QMatrixIdentifiability, check_identifiability
+from flexpydcm._longitudinal import LongitudinalFitResult, LongitudinalVBFitResult
+from flexpydcm.dimensionality import (
+    AttributeNumberComparison,
+    ParallelAnalysis,
+    compare_n_attributes,
+    parallel_analysis,
+)
 from flexpydcm.fit import fit
 from flexpydcm.items import ACDM, DINA, DINO, GDINA, GDM, LLM, RRUM, ItemModel
 from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Saturated
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
+from flexpydcm.nonparametric import (
+    GNPC,
+    MCNPC,
+    NPC,
+    GNPCResult,
+    MCNPCResult,
+    NPCResult,
+    QRefinement,
+    classify,
+    refine_q_matrix,
+)
 from flexpydcm.priors import BetaPrior, DirichletPrior
 from flexpydcm.q_estimation import (
+    FactorLoading,
+    FactorLoadingEstimate,
+    PenalizedEM,
+    PenalizedEMEstimate,
     QMatrixEstimate,
     StochasticVB,
     StochasticVBEstimate,
@@ -40,22 +62,37 @@ __all__ = [
     "EM",
     "GDINA",
     "GDM",
+    "GNPC",
     "LLM",
+    "MCNPC",
+    "NPC",
     "RRUM",
     "VB",
+    "AttributeNumberComparison",
     "BetaPrior",
     "ClassificationAccuracy",
     "DirichletPrior",
+    "FactorLoading",
+    "FactorLoadingEstimate",
     "FitResult",
+    "GNPCResult",
     "HigherOrder",
     "Independent",
     "ItemModel",
     "LatentSpec",
     "LogLinear",
     "LongitudinalFitResult",
+    "LongitudinalVBFitResult",
+    "MCNPCResult",
     "Model",
+    "NPCResult",
+    "ParallelAnalysis",
+    "PenalizedEM",
+    "PenalizedEMEstimate",
     "QMatrixEstimate",
+    "QMatrixIdentifiability",
     "QMatrixValidation",
+    "QRefinement",
     "Saturated",
     "SimulatedData",
     "StochasticVB",
@@ -63,10 +100,15 @@ __all__ = [
     "VBFitResult",
     "__version__",
     "align_q_matrix",
+    "check_identifiability",
+    "classify",
+    "compare_n_attributes",
     "datasets",
     "errors",
     "estimate_q_matrix",
     "fit",
     "lr_test",
+    "parallel_analysis",
+    "refine_q_matrix",
     "simulate",
 ]

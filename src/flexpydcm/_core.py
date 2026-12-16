@@ -30,6 +30,7 @@ __all__ = [
     "marginal_loglik",
     "model_margins",
     "person_logliks",
+    "score_moments",
 ]
 
 N_LINE_SEARCH_STEPS = 12
@@ -271,6 +272,37 @@ def model_margins(P: Array, class_probs: Array) -> tuple[Array, Array]:
     second = (P * class_probs) @ P.T
     second = second.at[jnp.diag_indices(P.shape[0])].set(first)
     return first, second
+
+
+def score_moments(P: Array, rows: Array, valid: Array) -> tuple[Array, Array]:
+    r"""First and second moments of the item scores in every class of a sequential model.
+
+    With the step probabilities :math:`S_{jh}(\alpha_c)` (Ma & de la Torre, 2016),
+    :math:`P(X_j \ge h \mid \alpha_c) = \prod_{x \le h} S_{jx}(\alpha_c)` and, because
+    :math:`X = \sum_h 1\{X \ge h\}` and :math:`X^2 = \sum_h (2h - 1)\,1\{X \ge h\}`,
+
+    .. math::
+
+        E[X_j \mid \alpha_c] = \sum_{h=1}^{H_j} P(X_j \ge h \mid \alpha_c), \qquad
+        E[X_j^2 \mid \alpha_c] = \sum_{h=1}^{H_j} (2h - 1)\,P(X_j \ge h \mid \alpha_c).
+
+    Parameters
+    ----------
+    P : Array, shape (R, L)
+        Step probabilities, one row per step.
+    rows : Array of int, shape (J, H)
+        Row of ``P`` of step :math:`h` of item :math:`j`, padded for items with fewer steps.
+    valid : Array of bool, shape (J, H)
+        False for the padding.
+
+    Returns
+    -------
+    first, second : Array, shape (J, L)
+    """
+    steps = jnp.where(valid[:, :, None], P[rows], 1.0)
+    reach = jnp.cumprod(steps, axis=1) * valid[:, :, None]
+    weights = 2.0 * jnp.arange(1, rows.shape[1] + 1) - 1.0
+    return reach.sum(axis=1), jnp.einsum("h,jhl->jl", weights, reach)
 
 
 def marginal_loglik(
@@ -687,6 +719,18 @@ def cavi(
     evidence lower bound is the summed log normaliser of :math:`q(Z)` minus the KL divergences
     of :math:`q(\theta)` and :math:`q(\pi)` from their priors. ``complete`` (static under
     ``jax.jit``) selects the faster path for data without missing responses.
+
+    ``prior_a`` and ``prior_b`` are scalars or arrays of shape (J, G). With the rows of a
+    multiple-choice item, i.e. the steps :math:`s_{jgh} = P(X_j \ge h \mid X_j \ge h - 1)`
+    observed by the persons with :math:`X_j \ge h - 1`, and the priors
+    :math:`s_{jgh} \sim \mathrm{Beta}(\sum_{k \ge h} a^0_{jgk}, a^0_{jg,h-1})`, this is
+    variational Bayes for the MC-DINA model with
+    :math:`p_{jg} \sim \mathrm{Dir}(a^0_{jg})` on the option probabilities
+    (Yamaguchi, 2020): the stick-breaking map from :math:`p_{jg}` to the steps is one-to-one
+    and takes a Dirichlet to independent Betas, so the posterior
+    :math:`\mathrm{Dir}(a^0_{jgh} + \sum_i r_{ig} 1\{x_{ij} = h\})`, the expected log
+    probabilities :math:`E[\log p_{jgh}] = E[\log(1 - s_{jg,h+1})] + \sum_{x \le h}
+    E[\log s_{jgx}]` and the KL divergences are the same in both forms.
     """
     X, W, H = problem.X, problem.W, problem.H
 
@@ -852,6 +896,7 @@ def hmm_em(
     max_iter: int | Array,
     bound: float | Array,
     n_newton: int,
+    monotone: bool = False,
 ) -> HMMOutput:
     r"""Marginal maximum likelihood of a longitudinal (hidden Markov) DCM by EM.
 
@@ -861,8 +906,9 @@ def hmm_em(
     :math:`N_{jc} = \sum_{i,t} w_{ijt} r_{itc}`; the latent M-step is closed form,
     :math:`\hat\pi_c = N^{-1}\sum_i r_{i1c}` and
     :math:`\hat\tau^{(t)}_{cc'} = \xi^{(t)}_{cc'} / \sum_{c''}\xi^{(t)}_{cc''}`
-    (Baum-Welch). ``problem.X`` and ``problem.W`` have shape (N, T, J); ``n_newton`` must be
-    static under ``jax.jit``.
+    (Baum-Welch). ``problem.X`` and ``problem.W`` have shape (N, T, J). ``monotone`` projects
+    the group proportions of monotone items on their order, as in :func:`em`; ``n_newton``
+    and ``monotone`` must be static under ``jax.jit``.
     """
     X, W = problem.X, problem.W
 
@@ -883,7 +929,7 @@ def hmm_em(
         P, posterior, transitions, _ = e_step(delta, log_initial, log_transition)
         R = jnp.einsum("ntj,ntl->jl", W * X, posterior)
         N = jnp.einsum("ntj,ntl->jl", W, posterior)
-        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton)
+        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, monotone=monotone)
         log_initial_new = jnp.log(jnp.maximum(posterior[:, 0].mean(axis=0), MIN_CLASS_PROBABILITY))
         rows = transitions / jnp.maximum(transitions.sum(axis=2, keepdims=True), 1e-300)
         log_transition_new = jnp.log(jnp.maximum(rows, MIN_CLASS_PROBABILITY))
@@ -907,4 +953,155 @@ def hmm_em(
     P, posterior, _, loglik = e_step(delta, log_initial, log_transition)
     return HMMOutput(
         delta, log_initial, log_transition, n_iter, change <= tol, loglik, posterior, P
+    )
+
+
+class HMMCAVIOutput(NamedTuple):
+    """Result of :func:`hmm_cavi`."""
+
+    beta_a: Array
+    beta_b: Array
+    initial: Array
+    transition: Array
+    n_iter: Array
+    converged: Array
+    elbo: Array
+    posterior: Array
+
+
+_HMMCAVIState = tuple[Array, Array, Array, Array, Array, Array]
+
+
+def hmm_cavi(
+    problem: Problem,
+    beta_a_init: Array,
+    beta_b_init: Array,
+    initial_init: Array,
+    transition_init: Array,
+    *,
+    prior_a: float | Array,
+    prior_b: float | Array,
+    prior_initial: Array,
+    prior_transition: Array,
+    tol: float | Array,
+    max_iter: int | Array,
+) -> HMMCAVIOutput:
+    r"""Variational Bayes for a longitudinal (hidden Markov) DCM by coordinate ascent.
+
+    Model (Yamaguchi & Martinez, 2024): the classes :math:`z_{i1}, \dots, z_{iT}` of a person
+    form a Markov chain, with conjugate priors
+
+    .. math::
+
+        \theta_{jg} \sim \mathrm{Beta}(a_0, b_0), \qquad \pi \sim \mathrm{Dir}(\delta_0),
+        \qquad \tau^{(t)}_{c\cdot} \sim \mathrm{Dir}(\omega_{0c\cdot})
+
+    on the success probability of every group :math:`g` of classes that item :math:`j` cannot
+    distinguish, the initial class proportions and every row of the transition matrix of every
+    pair of consecutive time points. The posterior is approximated by
+    :math:`q(Z)\,q(\theta)\,q(\pi)\,q(\tau)`, where :math:`q(Z)` keeps the dependence between
+    the time points of a person (structured mean field). :math:`q(Z)` is the posterior of a
+    hidden Markov chain with the expected log parameters
+
+    .. math::
+
+        E[\log\pi_c] = \psi(\delta_c) - \psi\Bigl(\sum_{c'}\delta_{c'}\Bigr), \qquad
+        E[\log\tau^{(t)}_{cc'}] = \psi(\omega^{(t)}_{cc'})
+        - \psi\Bigl(\sum_{c''}\omega^{(t)}_{cc''}\Bigr),
+
+    :math:`E[\log\theta_{jg}]` and :math:`E[\log(1 - \theta_{jg})]` (:func:`expected_logs`) in
+    place of the log parameters, computed by :func:`forward_backward`. With its marginals
+    :math:`r_{itc}` and expected transitions :math:`\xi^{(t)}_{cc'}` the other updates are
+
+    .. math::
+
+        a_{jg} = a_0 + \sum_{i,t} w_{ijt} x_{ijt} r_{itg}, \quad
+        b_{jg} = b_0 + \sum_{i,t} w_{ijt} (1 - x_{ijt}) r_{itg}, \quad
+        \delta_c = \delta_{0c} + \sum_i r_{i1c}, \quad
+        \omega^{(t)}_{cc'} = \omega_{0cc'} + \xi^{(t)}_{cc'}.
+
+    The evidence lower bound is the summed log normaliser of :math:`q(Z)` (the forward pass)
+    minus the KL divergences of :math:`q(\theta)`, :math:`q(\pi)` and every row of
+    :math:`q(\tau)` from their priors.
+
+    Parameters
+    ----------
+    problem : Problem
+        ``X`` and ``W`` have shape (N, T, J).
+    beta_a_init, beta_b_init : Array, shape (J, G)
+    initial_init : Array, shape (L,)
+        Dirichlet parameters of the initial class proportions.
+    transition_init : Array, shape (T - 1, L, L)
+        Dirichlet parameters of the rows of the transition matrices.
+    prior_a, prior_b : float or Array, shape (J, G)
+    prior_initial : Array, shape (L,)
+    prior_transition : Array, shape (T - 1, L, L) or (L, L)
+    tol, max_iter
+        Convergence when the largest change of the posterior means is at most ``tol``.
+    """
+    X, W, H = problem.X, problem.W, problem.H
+    every_class = jnp.ones_like(prior_initial, dtype=bool)
+    prior_transition = jnp.broadcast_to(prior_transition, transition_init.shape)
+
+    def update_classes(
+        beta_a: Array, beta_b: Array, initial: Array, transition: Array
+    ) -> tuple[Array, Array, Array]:
+        log_p, log_1mp, log_initial = expected_logs(beta_a, beta_b, initial, H, every_class)
+        log_transition = digamma(transition) - digamma(transition.sum(axis=2, keepdims=True))
+        emission = time_log_likelihoods(log_p, log_1mp, X, W)
+        posterior, transitions, log_normalisers = forward_backward(
+            emission, log_initial, log_transition
+        )
+        kl_rows = jax.vmap(jax.vmap(_kl_dirichlet, in_axes=(0, 0, None)), in_axes=(0, 0, None))(
+            transition, prior_transition, every_class
+        )
+        elbo = (
+            log_normalisers.sum()
+            - _kl_beta(beta_a, beta_b, prior_a, prior_b).sum()
+            - _kl_dirichlet(initial, prior_initial, every_class)
+            - kl_rows.sum()
+        )
+        return posterior, transitions, elbo
+
+    def iterate(state: _HMMCAVIState) -> _HMMCAVIState:
+        beta_a, beta_b, initial, transition, n_iter, _ = state
+        posterior, transitions, _ = update_classes(beta_a, beta_b, initial, transition)
+        R = jnp.einsum("ntj,ntl->jl", W * X, posterior)
+        N = jnp.einsum("ntj,ntl->jl", W, posterior)
+        R_group = jnp.einsum("jl,jlg->jg", R, H)
+        N_group = jnp.einsum("jl,jlg->jg", N, H)
+        beta_a_new = prior_a + R_group
+        beta_b_new = prior_b + N_group - R_group
+        initial_new = prior_initial + posterior[:, 0].sum(axis=0)
+        transition_new = prior_transition + transitions
+
+        def row_means(values: Array) -> Array:
+            return values / values.sum(axis=-1, keepdims=True)
+
+        change = jnp.maximum(
+            jnp.max(jnp.abs(beta_a_new / (beta_a_new + beta_b_new) - beta_a / (beta_a + beta_b))),
+            jnp.maximum(
+                jnp.max(jnp.abs(row_means(initial_new) - row_means(initial))),
+                jnp.max(jnp.abs(row_means(transition_new) - row_means(transition))),
+            ),
+        )
+        return beta_a_new, beta_b_new, initial_new, transition_new, n_iter + 1, change
+
+    def not_converged(state: _HMMCAVIState) -> Array:
+        return (state[4] < max_iter) & (state[5] > tol)
+
+    start = (
+        beta_a_init,
+        beta_b_init,
+        initial_init,
+        transition_init,
+        jnp.asarray(0),
+        jnp.asarray(jnp.inf),
+    )
+    beta_a, beta_b, initial, transition, n_iter, change = jax.lax.while_loop(
+        not_converged, iterate, start
+    )
+    posterior, _, elbo = update_classes(beta_a, beta_b, initial, transition)
+    return HMMCAVIOutput(
+        beta_a, beta_b, initial, transition, n_iter, change <= tol, elbo, posterior
     )

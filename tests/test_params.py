@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from flexpydcm import DINA, GDINA, HigherOrder, Independent, LogLinear, Model, fit, simulate
-from flexpydcm.fit import build_problem
+from flexpydcm._problem import build_problem
 
 from .conftest import numpy_loglik
 

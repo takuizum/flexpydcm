@@ -13,6 +13,10 @@ with the other items shared as anchors, and its group-specific parameters
 with :math:`df = p_j(G - 1)` (Hou, de la Torre & Nandakumar, 2014), or by the likelihood ratio
 against the fit with all items shared (Thissen, Steinberg & Wainer, 1993; Ma, Terzi & de la
 Torre, 2021).
+
+An item of a sequential model (Ma & de la Torre, 2016) is freed with all its steps, and
+:math:`\delta^{(g)}_j` stacks the parameters of its steps, so that :math:`p_j` is their total
+number.
 """
 
 from __future__ import annotations
@@ -42,7 +46,7 @@ def group_contrast(n_params: int, n_groups: int) -> np.ndarray:
 
 
 def group_wald_test(
-    result: FitResult, item: str, *, block_diagonal: bool = False
+    result: FitResult, item: str, *, block_diagonal: bool = False, step: int | None = None
 ) -> tuple[float, int, float]:
     r"""Wald test that an item freed across groups has the same parameters in every group.
 
@@ -54,6 +58,10 @@ def group_wald_test(
         Item name.
     block_diagonal : bool
         Ignore the covariances between the groups' parameters, as R GDINA's ``dif()``.
+    step : int, optional
+        Test the parameters of this step of an item of a sequential model only, as R GDINA's
+        ``dif(sequential = TRUE)``, which tests every step by itself (default: all steps
+        together).
 
     Returns
     -------
@@ -64,6 +72,8 @@ def group_wald_test(
     blocks = []
     for group in result.groups:
         rows = (free["block"] == "item") & (free["item"] == item) & (free["group"] == group)
+        if step is not None:
+            rows &= free["step"] == step
         blocks.append(np.flatnonzero(rows.to_numpy()))
     positions = np.concatenate(blocks)
     estimate = free["estimate"].to_numpy()[positions]

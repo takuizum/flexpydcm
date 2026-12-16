@@ -31,9 +31,14 @@ it leaves (almost) no persons at the highest levels. So the GDM cases check that
 CDM's estimate is not a maximum (EM started there still climbs) and flexpydcm stops at a
 different local maximum, 11 below CDM's log-likelihood; the anchored CDM fit reaches it.
 
+``--multi-start`` also fits every GDM case with ``EM(n_starts=50, seed=1, n_refine=3)``
+(``max_iter=200000``) and prints the maximum, the default start's maximum and CDM's
+log-likelihood, with the distinct maxima of the refined starts.
+
 Run with ``uv run python benchmarks/compare_polytomous.py``; ``--write-reference`` saves the
 data and the R results for ``tests/test_polytomous.py``, which then runs without R;
-``--from-reference`` compares with the saved R results.
+``--from-reference`` compares with the saved R results; ``--multi-start`` adds the multi-start
+fits.
 """
 
 from __future__ import annotations
@@ -391,7 +396,26 @@ def run_r(cases: dict[str, dict[str, Any]]) -> tuple[str, dict[str, Any]]:
         return f"GDINA {gdina}, CDM {cdm}", json.loads((tmp / "out.json").read_text())
 
 
-def main(*, write_reference: bool = False, from_reference: bool = False) -> None:
+def multi_start(reference: dict[str, Any], cases: dict[str, Any]) -> None:
+    """Print the multi-start fit of every GDM case against the default start and CDM."""
+    method = EM(
+        tol=1e-10, max_iter=200000, probability_bound=1e-10, n_starts=50, seed=1, n_refine=3
+    )
+    print(f"{'case':17s} {'multi':>12s} {'default':>12s} {'CDM':>12s}  refined maxima")
+    for name in (*GDM_CASES, "gdm_misspecified"):
+        spec, responses = case_data(cases[name])
+        result = fit(spec, responses, method=method, se=None)
+        assert result.starts is not None
+        maxima = sorted({round(v, 3) for v in result.starts["loglik"].dropna()}, reverse=True)
+        print(
+            f"{name:17s} {result.loglik:12.3f} {our_fit(name, cases[name]).loglik:12.3f} "
+            f"{reference[name]['loglik']:12.3f}  {maxima}"
+        )
+
+
+def main(
+    *, write_reference: bool = False, from_reference: bool = False, multi: bool = False
+) -> None:
     """Fit every case with flexpydcm and R and print the differences.
 
     ``from_reference`` reuses the R results of the reference file instead of running R (the
@@ -430,10 +454,13 @@ def main(*, write_reference: bool = False, from_reference: bool = False) -> None
             f"{diff['loglik']:+9.1e} {diff['item_params']:8.1e} {diff['class_probs']:8.1e} "
             f"{diff['levels']:8.1e} {extra} {r['n_iter']:6d}"
         )
+    if multi:
+        multi_start(reference, cases)
 
 
 if __name__ == "__main__":
     main(
         write_reference="--write-reference" in sys.argv,
         from_reference="--from-reference" in sys.argv,
+        multi="--multi-start" in sys.argv,
     )

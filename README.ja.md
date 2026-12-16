@@ -258,8 +258,20 @@ BIC は 246 個少ないパラメタの高次モデルを選ぶ。
 | 分数の引き算 / DINA | -4402.2997 | 295 | 2.7e-12 | 4.5e-11 | 1.6e-12 | 2.5e-10 |
 
 右 3 列は GDINA との差の絶対値の最大値（項目 × 属性パターン、クラス、受検者 × 属性）。パラメタ数は GDINA・CDM と
-一致する。CDM の対数尤度は ECPE の DINA・DINO で 3e-7 以内で一致し、ほかのモデルでは最大 0.022 ずれる（ACDM・
-LLM・RRUM では CDM の値が低く、G-DINA と分数の DINA では高い。原因は未調査）。
+一致する。CDM の対数尤度は ECPE の DINA・DINO で 3e-7 以内で一致し、ほかのモデルでは最大 0.022 ずれる。CDM が
+別の量を計算しているためで、理由は 2 つある。
+
+- G-DINA と分数の DINA では CDM の方が高い（7e-4 と 0.012）。flexpydcm と GDINA は項目の正答確率を
+  `[1e-4, 1 - 1e-4]` に収め、CDM は収めない。これらの推定値にはその境界に張り付いたものがある。
+  `EM(probability_bound=1e-12)` にすると flexpydcm は CDM と 5e-11 以内で一致する。
+- ACDM・LLM・RRUM では CDM の方が低い（0.019、0.022、0.0014）。CDM の ACDM と LLM の既定の M ステップは
+  リンク関数の尺度での重み付き最小二乗法（`method = "WLS"`）で、最尤法ではない。この M ステップを使った EM の
+  不動点は CDM の値を 4e-6（ACDM）と 2e-9（LLM）以内で再現する。RRUM では CDM は期待度数に擬似度数を足した
+  尤度を最大化する。この M ステップを再現すると CDM の値と 2e-6 以内で一致した（1 回限りの確認で、テストには
+  入れていない）。CDM についての以上の理解はソースコードと上の再現によるもので、CDM を `method = "ML"` で
+  動かした確認はしていない。
+
+`tests/test_datasets.py` が最初の 2 つの再現を R なしで確かめる。
 
 照合しているほかの機能（標準誤差、適合度、検定、多母集団、DIF、Q 行列の検証、変分ベイズ）は下の「検証」を参照。
 
@@ -274,6 +286,8 @@ res.item_pair_fit(df)  # 項目対ごとの相関・対数オッズ比の残差
 fit(spec, df, se="opg")  # 標準誤差: "hessian"（既定）/ "opg" / "sandwich"
 full.item_model_tests(df, test="lr")  # 項目ごとに推定し直す尤度比検定
 res.validate_q_matrix(df, method="stepwise_wald")  # stepwise Wald による Q 行列の検証
+res.validate_q_matrix(df, method="hull")  # Hull 法。.hull に表
+check_identifiability(q_matrix, model="dina")  # Q 行列が識別できる条件
 res.person_fit(df)  # 受検者ごと: lz と、異常に高い / 低い反応の尤度比検定
 ```
 
@@ -298,6 +312,67 @@ est = estimate_q_matrix(df, n_attributes=3, method=StochasticVB(seed=0))
 est.q_matrix  # DataFrame: 項目 × 属性
 est.mean_q  # 反復の平均（丸める前）
 aligned, order = align_q_matrix(est.q_matrix, q_matrix)  # 属性を参照の Q 行列の順に並べる
+```
+
+DINA モデルを仮定しない罰則付き尤度による推定（Chen, Liu, Xu & Ying, 2015）。各項目に全属性の飽和ロジット
+モデルを当て、SCAD・lasso・truncated lasso の罰則で 0 にならなかった係数から Q 行列を読み取る。罰則の重みは
+BIC で選ぶ。初期値に乱数を使うのでシードが必須:
+
+```python
+from flexpydcm import PenalizedEM
+
+est = estimate_q_matrix(df, n_attributes=3, method=PenalizedEM(seed=0, penalty="scad"))
+est.q_matrix  # DataFrame: 項目 × 属性
+est.coefficients  # 罰則なしで推定し直した係数: intercept, A1, ..., A1:A2, ...
+est.path  # 罰則の重みごとの非ゼロ係数の数・対数尤度・BIC
+```
+
+探索的因子分析による高速で決定論的な初期推定（Wang, Song & Ding, 2018 の discrete factor loading 法）と、
+属性数の目安:
+
+```python
+from flexpydcm import FactorLoading, compare_n_attributes, parallel_analysis
+
+est = estimate_q_matrix(df, n_attributes=3, method=FactorLoading())
+est.q_matrix  # 項目の平均負荷量以上の負荷量を 1 とする
+est.loadings  # quartimin 回転後の負荷量（四分相関、最小二乗法）
+
+parallel_analysis(df, seed=0).n_attributes  # 固有値を並べ替えデータと比べる
+comparison = compare_n_attributes(df, candidates=range(1, 6))  # 当てはめたモデルの AIC
+comparison.table
+```
+
+項目パラメタも属性パターンの分布も推定しないノンパラメトリックな分類。EM には小さすぎる標本でも使える。
+受検者を、理想反応が受検者の反応に最も近い属性パターンに分類する。NPC は DINA（`gate="and"`）または
+DINO（`gate="or"`）モデルの理想反応とハミング距離を使う（Chiu & Douglas, 2013）。GNPC は一部の属性だけを
+習得したパターンの理想反応を、分類と交互にデータから推定するので、G-DINA 族のどのモデルにも合う
+（Chiu, Sun & Bian, 2018）。距離が同じパターンからは乱数で選び、シードで再現できる:
+
+```python
+from flexpydcm import GNPC, NPC, classify
+
+npc = classify(df, q_matrix=q_matrix, method=NPC(distance="weighted_hamming"))
+npc.patterns  # DataFrame: 受検者 × 属性（0/1）
+npc.distances  # 受検者と各パターンの距離
+npc.n_tied  # 最小の距離をとるパターンの数（2 以上なら乱数で選んだ）
+gnpc = classify(df, q_matrix=q_matrix, method=GNPC(), seed=0)
+gnpc.ideal_responses  # 推定した理想反応: パターン × 項目
+gnpc.history  # 反復ごと: changed（クラスが変わった受検者の割合）, total_distance
+```
+
+MC-NPC は、錯乱肢を属性にコード化した多肢選択式の反応を分類する（Wang, Chiu & Köhn, 2023）。Q 行列は
+`Model.mc_dina()` と同じく (項目, 選択肢) を索引とする選択肢ごとの行列で、コード化した錯乱肢が正答肢に
+入れ子になっている必要はない。Q 行列の精緻化（QR; Chiu, 2013）は、NPC の分類のもとで残差平方和が最も大きい
+項目の q ベクトルを、それを最小にするものに置き換えることを項目ごとに繰り返し、暫定の Q 行列を修正する:
+
+```python
+from flexpydcm import MCNPC, refine_q_matrix
+
+mc = classify(choices, q_matrix=option_q, method=MCNPC(keys={"item5": 3}))
+mc.ideal_responses  # 理想の選択肢: パターン × 項目（NaN はコード化していないどの選択肢でもよい）
+refined = refine_q_matrix(df, q_matrix=q_matrix)
+refined.q_matrix  # 精緻化した Q 行列
+refined.modified  # 変更した要素: item, attribute, initial, refined
 ```
 
 構造モデル（属性パターンの分布）と属性階層:
@@ -339,9 +414,12 @@ q_seq = pd.DataFrame(
     index=pd.MultiIndex.from_tuples([("q1", 1), ("q1", 2), ("q2", 1)], names=["item", "step"]),
     columns=["A1", "A2"],
 )
-res = fit(Model.sequential(GDINA(), q_matrix=q_seq), df_poly)  # q1 は {0, 1, 2}, q2 は {0, 1}
+spec_seq = Model.sequential(GDINA(), q_matrix=q_seq)
+res = fit(spec_seq, df_poly)  # q1 は {0, 1, 2}, q2 は {0, 1}
 res.parameters  # item, step, param, estimate, se
 res.category_probs  # P(X_j = h | クラス)。インデックスは (item, category)
+fit(spec_seq, df_poly, se="opg").item_model_tests()  # 段階ごと: item, step, model, x2, df, ...
+res.validate_q_matrix(df_poly, method="stepwise_wald").q_matrix  # 1 行が (item, step)
 ```
 
 多肢選択の反応は MC-DINA モデルで扱う（de la Torre, 2009）。Q 行列は 1 行が 1 選択肢で、インデックスは
@@ -358,6 +436,8 @@ q_mc = pd.DataFrame(
 res = fit(Model.mc_dina(q_matrix=q_mc), df_mc)  # 反応は選択肢のコード
 res.parameters  # item, group（そのグループに対応する選択肢）, option, estimate, se
 res.category_probs  # P(X_j = 選択肢 | クラス)
+vb = fit(Model.mc_dina(q_matrix=q_mc), df_mc, method=VB())  # 選択肢の確率に Dirichlet 事前分布
+vb.parameters  # item, group, option, mean, sd
 ```
 
 縦断データは隠れマルコフ DCM で扱う。時点の間で属性パターンが 1 次マルコフ連鎖に従う（2 時点なら遷移 DCM と同じ）。
@@ -370,6 +450,8 @@ res.transitions  # from_time, to_time, from, to, probability
 res.attribute_transitions  # P(t + 1 時点の属性 | t 時点の属性)
 res.attributes  # time, attribute, prevalence
 res.score(df_long)  # 受検者ごとの習得確率。列は (time, attribute)
+vb = fit(long, df_long, method=VB())  # 遷移行列の各行に Dirichlet 事前分布
+vb.transitions  # ..., probability（事後平均）, sd
 ```
 
 多値属性（水準 `0, ..., M_k - 1`）では、Q 行列の要素は項目が求める水準。G-DINA 系のモデルは「水準が求める水準以上」の
@@ -377,14 +459,16 @@ res.score(df_long)  # 受検者ごとの習得確率。列は (time, attribute)
 
 ```python
 import numpy as np
-from flexpydcm import GDM
+from flexpydcm import EM, GDM
 
 q_levels = np.array([[1, 0], [2, 0], [0, 1], [2, 1], [1, 2]])
 res = fit(Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3), df)
 res.attributes  # attribute, level, proportion
 res.score(df)  # 受検者ごとの各水準の確率。列は (attribute, level)
 res.score(df, method="MAP")  # 水準
-fit(Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3), df)
+gdm = Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3)
+res = fit(gdm, df, method=EM(n_starts=20, seed=1))  # 局所最大が複数あるので 20 個の初期値を試す
+res.starts  # 初期値ごとの対数尤度
 ```
 
 多母集団（群ごとに属性の分布を推定。項目パラメタは既定で群の間で共通）:
@@ -410,40 +494,68 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - 項目パラメタの固定（`Model.fix`）と項目間の等値（`Model.equal_across_items`）。EM のみで、制約でつながる項目は
   合同に推定する。VB、群別にした項目、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない
 - 多値反応の sequential モデル（`Model.sequential`）。各段階は、前の段階を通過した人だけが答える 2 値の項目モデル
-  （G-DINA, DINA, ACDM など）。EM のみ。固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断（`item_fit`,
-  `m2`, `person_fit`, `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
+  （G-DINA, DINA, ACDM など）。EM のみ。`item_model_tests()` は 2 つ以上の属性を要する段階ごとに検定し、
+  `validate_q_matrix()` は段階ごとの q ベクトルを検証し（PVAF と stepwise Wald）、`m2()` は項目得点の
+  限定情報の適合度を返す。多母集団では項目を全段階まとめて群別にでき（`free_across_groups`）、`dif()` は
+  項目ごとに全段階をまとめて検定する。固定・等値のパラメタ、2 値反応を前提にしたほかの診断（`item_fit`,
+  `person_fit`）とはまだ併用できない
 - 多肢選択の MC-DINA モデル（`Model.mc_dina`）。属性パターンを、q ベクトルが一致する選択肢でグループに分け、
-  グループごとに選択肢の確率を持つ。選択肢の確率を逐次的な形に書き直して推定する。EM のみで、選択肢の確率の標準誤差は
-  デルタ法。VB、`simulate`、固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断とはまだ併用できない
+  グループごとに選択肢の確率を持つ。選択肢の確率を逐次的な形に書き直して推定する。EM（選択肢の確率の標準誤差は
+  デルタ法）と、グループごとの選択肢の確率に Dirichlet 事前分布を置く VB（`VB(option_prior=...)`;
+  Yamaguchi, 2020）。固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断とはまだ併用できない
 - 縦断データの隠れマルコフ DCM（`Model.longitudinal`）。最初の時点のクラスの割合と、隣り合う時点の組ごとの遷移行列を、
-  前向き・後ろ向きアルゴリズムの EM で推定する。項目パラメタは時点の間で共通か時点ごと。途中の時点の欠測も扱える。
-  項目パラメタの標準誤差つき。VB、`simulate`、多母集団、属性の階層、固定・等値のパラメタ、横断データ用の診断とは
+  前向き・後ろ向きアルゴリズムの EM（項目パラメタの標準誤差つき）か、最初の時点の割合と遷移行列の各行に Dirichlet
+  事前分布を置く VB（`VB(transition_prior=...)`; Yamaguchi & Martinez, 2024。項目は `GDINA`, `DINA`, `DINO`）で
+  推定する。項目パラメタは時点の間で共通か時点ごと。途中の時点の欠測も扱える。多母集団、属性の階層、固定・等値のパラメタ、横断データ用の診断とは
   まだ併用できない
 - 単調な項目（`GDINA`・`DINA`・`DINO` の `monotone=True`）。EM のみ。M ステップは属性パターンの順序のもとでの正答率の
   単調回帰（isotonic regression）で、順序制約のもとでの厳密な最大化になる。G-DINA は必要な属性が 4 つまでの項目。
   標準誤差は順序制約を考慮しない（制約のない項目と同じ計算）。制約付きの尤度には複数の極大がありうる
 - 推定法
   - `EM`: 周辺最尤法。共分散（`res.vcov`）は自動微分で求めた観測情報行列（`se="hessian"`）、スコアの外積
-    （`"opg"`）またはサンドイッチ型（`"sandwich"`）
-  - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO` に対応
+    （`"opg"`）またはサンドイッチ型（`"sandwich"`）。多重初期値（`EM(n_starts=..., seed=...)`）: ランダムな初期値から
+    短い EM を回し、よいものだけ収束まで続けて最も高い最大値を採る（`res.starts`）。縦断モデルでは遷移行列の各行も
+    ランダムに引く
+  - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO`、MC-DINA モデル、
+    縦断モデル（受検者の時点間のクラスの依存は近似に残す）に対応
 - 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed）。
   `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可
   - `VB` は `Saturated`（属性階層つきも可）のみ
 - 多母集団: `Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ
   （George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ
-- Q 行列の検証: `validate_q_matrix()` による PVAF（de la Torre & Chiu, 2016）と stepwise Wald
-  （Ma & de la Torre, 2020）。単一母集団のみ
+- Q 行列の検証: `validate_q_matrix()` による PVAF（de la Torre & Chiu, 2016）、stepwise Wald
+  （Ma & de la Torre, 2020）、Hull 法（指標は PVAF または McFadden の R2; Nájera et al., 2021。1 回の適用で、
+  反復はしない）。単一母集団のみ。sequential モデルでは段階ごとの q ベクトルを PVAF と stepwise Wald で検証する
+  （Hull 法は未対応）
+- Q 行列の識別性: `check_identifiability()`（Gu & Xu, 2021）。DINA・DINO モデルの必要十分条件と、一般の
+  モデルの必要条件・generic な識別性の十分条件。定理で決まらない場合は `None` を返す
 - DINA モデルの Q 行列の推定: `estimate_q_matrix()`。ミニバッチ上の変分ベイズと q ベクトルの探索
   （`StochasticVB`; Oka & Okada, 2023）。乱数を使うがシードで再現できる。参照実装との数値照合はしていない
   （「検証」を参照）
+- 罰則付き尤度による Q 行列の推定: `estimate_q_matrix(method=PenalizedEM())`。全属性の飽和ロジットモデルに
+  SCAD・lasso（Chen et al., 2015）または truncated lasso（Xu & Shang, 2018）の罰則をかけ、罰則なしで
+  推定し直した BIC で重みを選ぶ。属性は 8 個まで。初期値に乱数を使うがシードで再現できる。参照実装との
+  数値照合はしていない（「検証」を参照）
+- 因子負荷量による Q 行列の推定: `estimate_q_matrix(method=FactorLoading())`（Wang, Song & Ding, 2018）。
+  四分相関、重みなし最小二乗法の因子分析、斜交 quartimin 回転のあと、負荷量を項目平均・因子平均・固定値で
+  二値化する。R の cdmTools・psych・sirt と照合済み
+- 属性数: `parallel_analysis()`（Horn, 1965。Pearson または四分相関の固有値を、列ごとに並べ替えたデータの
+  固有値と比べる。シードで再現できる）と `compare_n_attributes()`（推定した Q 行列を PVAF・stepwise Wald・
+  Hull 法のいずれかで 1 回検証し、当てはめたモデルの AIC・BIC を比べる）。選択規則は参照実装と照合していない（「検証」を参照）
 - DIF: `FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。
   アンカーは検定しないほかの全項目
 - 個人適合度: `person_fit()` による異常に高い・低い反応の尤度比検定（appropriateness; Liu, Douglas &
   Henson, 2009）と `lz`（Drasgow, Levine & Williams, 1985; Cui & Li, 2015）。`lz` は R の GDINA・CDM に
   参照がないため、式との照合だけ
-- 欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成
-- 適合度: `FitResult.m2()` による M2・RMSEA2・SRMSR（Maydeu-Olivares & Joe, 2005; Hansen et al., 2016）、
+- 欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成（sequential・MC-DINA・
+  縦断モデルを含む。縦断モデルは最初の時点のクラスの割合と遷移行列を指定できる）
+- 適合度: `FitResult.m2()` による M2・RMSEA2・SRMSR（Maydeu-Olivares & Joe, 2005; Hansen et al., 2016。
+  sequential モデルでは項目得点の平均と積の平均を使う; Maydeu-Olivares & Joe, 2014）、
   `item_fit()` / `item_pair_fit()` による項目適合度（Chen, de la Torre & Zhang, 2013）
+- ノンパラメトリックな分類: `classify()`。`NPC`（Chiu & Douglas, 2013。DINA・DINO の理想反応へのハミング距離・
+  重み付きハミング距離・罰則付きハミング距離）と `GNPC`（Chiu, Sun & Bian, 2018。一部の属性を習得したパターンの
+  理想反応を分類と交互に最小二乗法で推定）、錯乱肢をコード化した多肢選択式項目の `MCNPC`（Wang, Chiu & Köhn,
+  2023）、Q 行列の精緻化 `refine_q_matrix()`（Chiu, 2013）。欠測の反応は距離に入れない。R の NPCDTools と照合済み
 - 分類の精度と一貫性: `classification_accuracy()`（Cui, Gierl & Chang, 2012; Wang et al., 2015）。EM・VB の両方
 - モデル比較: `item_model_tests()` による項目ごとの縮約モデルの Wald 検定・尤度比検定（de la Torre & Lee, 2013;
   Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017）、`lr_test()` による入れ子のモデルの尤度比検定
@@ -456,6 +568,13 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   周辺確率がモデルを局所的に同定しない場合（飽和分布での ACDM、3 属性すべてを要する G-DINA 項目など）は、
   flexpydcm は df をヤコビアンのランクから数え、GDINA はパラメタ数から数えるので M2 の値が異なる。
   構造モデルつきでは GDINA が事後確率の平均を周辺確率の計算に使うため、これも値が異なる
+- `benchmarks/compare_sequential_m2.py`: `sim21seqDINA` で sequential の DINA・G-DINA・A-CDM（DINA と G-DINA は
+  5% 欠測も）の `m2()` を R の GDINA `modelfit()` と比較。SRMSR は相対 1e-8 で一致する。GDINA の M2 と RMSEA2 とは
+  一致しない: 得点の平均と積の平均では、複数の段階をもつ項目ごとに同定されない方向が残り、ヤコビアンのランク
+  （GDINA と flexpydcm で同じ）はパラメタ数より 16 小さいが、GDINA は df = s - q のまま直交補空間の一部だけを使う
+  （例: G-DINA で GDINA は M2 = 89.21、df = 86、flexpydcm は 96.66、df = 102）。そこで M2 は、`modelfit()` が
+  内部で作る行列（ヤコビアン、周辺の共分散、残差）から R で直交補空間全体を使って計算した二次形式と比べ、
+  相対 1.5e-11 で一致する（`tests/test_sequential_m2.py`）
 - `benchmarks/compare_item_fit.py`: R の GDINA `itemfit()` と項目適合度を比較。GDINA は期待値を応答の
   シミュレーションで近似し、flexpydcm は厳密に計算するので、期待値と z はシミュレーション誤差の範囲で一致し、
   観測値と多重比較の補正は一致する（`tests/test_item_fit.py`）。欠測があるとき、flexpydcm は標準誤差に
@@ -463,6 +582,11 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - `benchmarks/compare_classification.py`: R の CDM `cdm.est.class.accuracy()`（`Pa_est`・`Pc_est`、MAP と MLE、
   パターンと属性）および GDINA `CA()`（`tau`・`tau_k`・`tau_l`）と、各パッケージの推定値で評価した値が
   欠測ありも含めて一致する（`tests/test_classification.py`）
+- `benchmarks/compare_sequential_classification.py`: `sim21seqDINA` で sequential の DINA・G-DINA（と 5% を欠測に
+  した G-DINA）の `classification_accuracy()` を R の GDINA `CA()` と比較。精度（`tau`・`tau_k`・`tau_l`）と
+  分類行列は、GDINA の推定値のもとで 3e-10、flexpydcm 自身の推定で 4e-9 で一致する。一貫性は比較していない:
+  GDINA の `gamma` は別の推定量で（事後分布からの 2 回の抽出が一致する確率。G-DINA で 0.59、flexpydcm は 0.52）、
+  2 値の項目で `Pc_est` が一致する CDM には sequential モデルがない（`tests/test_sequential_classification.py`）
 - `benchmarks/compare_se.py`: `se="opg"` の項目パラメタの共分散が R の GDINA `vcov(fit, SE.type = 3)` と
   一致する（`tests/test_se.py`）。確率の境界に張り付いたパラメタは、GDINA と同じく内点として微分する
 - `benchmarks/compare_item_model_tests.py`: 項目ごとの Wald 検定が R の GDINA
@@ -474,9 +598,25 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - `benchmarks/compare_dif.py`: DIF の Wald 検定が R の GDINA `dif(SE.type = 3)` と一致し（GDINA と同じく群の間の
   共分散を除いた場合。flexpydcm の既定はそれを含めるので値が大きくなる）、尤度比検定が CDM で項目を群別にして
   推定し直した対数尤度の差と一致する（`tests/test_dif.py`）
+- `benchmarks/compare_sequential_dif.py`: `sim21seqDINA` を無作為に 2 群に分け（第 2 群で項目 14 の得点を下げる）、
+  sequential の DINA・G-DINA で項目を 1 つずつ全段階まとめて群別にして R の GDINA と比較。尤度比は、第 2 群の
+  項目を別の仮想項目にした `GDINA(group =, sequential = TRUE)` の対数尤度の差と 2e-10 で一致する。GDINA の
+  `dif(sequential = TRUE, SE.type = 3)` は段階ごとに、群の間の共分散を除いて検定する。同じ条件で計算した
+  flexpydcm の段階ごとの統計量は相対 2.4e-7 で一致する。`dif()` は項目ごとに全段階をまとめ、共分散全体を使って
+  1 回検定する（GDINA の `dif()` はこの値を返さない）。この値は、GDINA の `dif()` が当てはめるモデルの推定値と
+  共分散から R で同じ二次形式を計算した値と相対 2.5e-7 で一致する。尤度比検定は項目 14 を検出する（DINA では項目 16 も）
+  （`tests/test_sequential_dif.py`）
 - `benchmarks/compare_q_validation.py`: PVAF の表と提案する Q 行列が R の GDINA `Qval(method = "PVAF")` と、
   stepwise Wald の検定の p 値（第 1 ステップ）と提案する Q 行列が `Qval(method = "wald")` と一致する
   （`tests/test_q_validation.py`）。誤指定した 3 項目がどちらの方法でも真の q ベクトルに戻る
+- `benchmarks/compare_q_hull.py`: Hull 法を R の cdmTools 1.0.6 `valQ(iterative = "none")` と比較
+  （データは `compare_q_validation.py` と同じ）。GDINA の推定値のもとで、McFadden の R2 は相対 7e-7、
+  傾きの比は 6e-9 まで一致。PVAF では傾きの比が 3e-5 まで一致（cdmTools は GDINA が 8 桁に丸めた PVAF を使う）。
+  凸包の頂点と提案する Q 行列は同じで、flexpydcm 自身の推定からも同じ Q 行列になる（`tests/test_q_hull.py`）。
+  DINA モデルの厳密な識別性の条件は、ランダムな Q 行列 251 個で `is.Qid(model = "DINA")` と一致し、
+  generic な識別性は flexpydcm が判定できる 237 個で一致する。Gu & Xu (2021) のそのほかの場合は論文の例で
+  確認している。ほかのモデルの `is.Qid()` は参照にしていない（十分条件の 2 つのブロックの対角成分を
+  調べていないため）。cdmTools はインストールせず、CRAN のソースを読み込んで実行した（ベンチマークを参照）
 - `benchmarks/compare_datasets.py`: 同梱の ECPE・分数の引き算データで、対数尤度・パラメタ数・項目確率・クラスの割合・
   受検者の習得確率が R の GDINA `GDINA()` と一致する（`tests/test_datasets.py`。上の「R との数値比較」）
 - `benchmarks/compare_constraints.py`: 固定したパラメタは R の CDM `gdina(delta.fixed =)`（項目全体の固定）および
@@ -486,6 +626,18 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - `benchmarks/compare_sequential.py`: GDINA 同梱の `sim21seqDINA` で、sequential の DINA・G-DINA・A-CDM（と 5% を
   欠測にした G-DINA）を R の GDINA `GDINA(sequential = TRUE)` と比較。対数尤度は 6e-11、カテゴリ確率は 3e-8、
   クラスの割合は 7e-9、習得確率は 1.4e-7、OPG 標準誤差は相対 5e-10 で一致する（`tests/test_sequential.py`）
+- `benchmarks/compare_sequential_item_model_tests.py`: `sim21seqDINA` の sequential G-DINA で、段階ごとの
+  縮約モデルの検定（2 つか 3 つの属性を要する 13 段階。5% を欠測にしたデータも）を R の GDINA `modelcomp()` と比較。
+  Wald 統計量は `modelcomp(method = "Wald", Wald.args = list(SE.type = 3))` と、GDINA の推定値で評価して
+  相対 1e-10、flexpydcm 自身の推定で 7e-9 で一致し、自由度と Holm の調整済み p 値も一致する。尤度比統計量は、
+  GDINA で段階を推定し直した逸脱度の差と 1.5e-10 で一致する（`tests/test_sequential_item_model_tests.py`）
+- `benchmarks/compare_sequential_q_validation.py`: `sim21seqDINA` の sequential G-DINA の Q 行列検証を R の
+  GDINA `Qval()` と比較（データを生成した Q 行列、その 5% を欠測にしたもの、3 つの段階を誤らせた Q 行列）。
+  GDINA の推定値のもとで分散は相対 1.3e-7、PVAF は 3.1e-8、stepwise Wald の検定（第 1 ステップ）の p 値の対数は
+  1e-8 で一致し、flexpydcm 自身の推定では PVAF が 2.5e-10 で一致する。提案する Q 行列はどのケースでも
+  `Qval(method = "PVAF")`・`Qval(method = "wald")` と同じ。stepwise Wald は 3 ケースとも生成時の Q 行列を返す。
+  PVAF（閾値 0.95）は GDINA と同じく 40 段階のうち 7〜9 段階で生成時の Q 行列と異なる
+  （`tests/test_sequential_q_validation.py`）
 - `benchmarks/compare_mcdina.py`: MC-DINA を R の CDM `mcdina`（属性の分布は飽和）と比較。CDM 同梱の
   `data.cdm01`、その 5% を欠測にしたもの、q ベクトルが同じ選択肢を含むシミュレーションで、対数尤度は 8e-8、
   選択肢の確率は 4e-10、クラスの割合は 2e-10、習得確率は 6e-9 で一致する。属性に対応づけない選択肢がない項目を
@@ -498,14 +650,18 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   flexpydcm より 0.88 低い極大で止まる（尤度は同じで、CDM の推定値は EM の不動点）。測定不変性ありでは、CDM の
   `delta.designmatrix` による推定は最大値の手前で止まり、報告する対数尤度が推定値と合わない。そこでは flexpydcm の
   極大のほうが高く、勾配が 0 になることを確かめる。3 時点は、パターンの全経路の尤度と推定値での勾配で確かめる。
-  測定不変性なしの 2 時点は、2K 属性の G-DINA を標準誤差まで再現する（`tests/test_longitudinal.py`）
+  測定不変性なしの 2 時点は、2K 属性の G-DINA を標準誤差まで再現し、単調な項目では 2K 属性の単調な G-DINA を
+  再現する（`tests/test_longitudinal.py`）
 - `benchmarks/compare_polytomous.py`: 多値属性をシミュレーションデータで照合。pG-DINA（G-DINA と DINA。3 水準の 2 属性と、
   水準数 3・2・4 の 3 属性で欠測 5%）を R の GDINA `GDINA` と比較し、対数尤度は 5e-11、項目の確率は 7e-9、クラスの割合は
   2e-9、水準ごとの事後確率は 2e-8 まで一致。GDM（3 水準の 2 属性と 3 属性。GDM から生成）は R の CDM
   `gdm(irtmodel = "2PL", skillspace = "full")` と比較。尤度には局所最大が複数あり、CDM の EM（初期値を指定できない）は
   flexpydcm の最大値より 5.6 と 0.4 低い点で止まる。flexpydcm の推定値では勾配が 1e-6 未満で、CDM の推定値での
   flexpydcm の対数尤度は CDM のものと 3e-11 まで一致し、傾きを flexpydcm の推定値に固定した CDM は対数尤度・切片・クラスの
-  割合を 3e-7 まで再現する（`tests/test_polytomous.py`）。2 値属性の GDM は LLM を再現する
+  割合を 3e-7 まで再現する（`tests/test_polytomous.py`）。pG-DINA から生成したデータでは、既定の初期値だと CDM より
+  11 低い点で止まるが、20 個の初期値（`EM(n_starts=20)`）では CDM より 6.4 高い最大値（CDM の推定値から始めた EM も
+  到達する点）に達する。50 個の初期値（`--multi-start`）では、2 属性のケースは既定の初期値と同じ最大値のままで、3 属性の
+  ケースは 0.10 高い最大値に達する（ほぼ空のクラスを持つ最大値が 0.2 の範囲に複数ある）。2 値属性の GDM は LLM を再現する
 - `benchmarks/compare_monotone.py`: 単調な項目を R の GDINA `mono.constraint = TRUE` と比較（ECPE の G-DINA、属性が
   4 つまでの G-DINA 項目を含み一部は制約なしのシミュレーション、逆転した項目を 2 つ含む DINA）。対数尤度は 5e-11 と
   5e-8、項目とクラスの確率は 3e-7 で一致する（`tests/test_monotone.py`）。逆転項目のケースでは GDINA の最適化が
@@ -521,8 +677,94 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   一致すること、同じシードで同じ結果になること、真の Q 行列から始めるとそれが保たれること、Oka & Okada (2023)
   の小規模条件（DINA、3 属性、20 項目、1000 人、guessing = slip = 0.2）のシミュレーションで Q 行列が
   回復すること（属性を並べ替えたうえで要素の 93% 以上。論文と同水準）を確認している
+- Q 行列の推定（`PenalizedEM`）: 実装している R パッケージがなく、数値照合はしていない。
+  `tests/test_q_penalized.py` でカーネルを別の計算と比べている: 罰則なしで真の q ベクトルの外の係数を 0 に
+  固定すると、対数尤度が G-DINA モデルの `fit()` と一致する（1e-6）。1 項目の M ステップが汎用の最適化
+  （scipy の L-BFGS-B）の解と一致する。収束点で罰則付き尤度の停留条件が成り立つ（lasso・SCAD・truncated
+  lasso）。Chen et al. (2015) のシミュレーション条件（DINA、18 項目、3 属性、guessing = slip = 0.2）の
+  2000 人のデータで、SCAD と truncated lasso は真の Q 行列を返し、lasso は要素の 95% 以上を回復する。
+  罰則の重みの選び方（推定し直したうえでの BIC）は flexpydcm 独自で、論文に式はない
+- `benchmarks/compare_q_factor.py`: 因子負荷量による Q 行列の推定を、シミュレーションデータ（DINA、3 属性、
+  20 項目、2000 人）で R の cdmTools 1.0.6 `estQ()`・psych `fa(fm = "uls", rotate = "oblimin")`・sirt
+  `tetrachoric2()` と比較。四分相関は 3e-5（sirt は反復を早く止める）、回転後の負荷量・共通性・因子間相関は
+  2・3・4 因子で 4e-5 で一致し、項目平均・因子平均のどちらの基準でも Q 行列が一致する。参照値は
+  `tests/test_q_factor.py` が使う。cdmTools の Q 行列のブートストラップと `criterion = "loaddiff"` は
+  実装していない
+- 属性数: `parallel_analysis()` のデータの固有値は R の `eigen(cor(X))` と一致する。並べ替えデータの固有値と
+  属性数の提案は cdmTools の `paK()` と照合していない（乱数が異なる）。`compare_n_attributes()` は cdmTools の
+  `modelcompK()`（Hull 法で Q 行列を検証する）と照合していない。情報量規準は同じ Q 行列の `fit()` の値である。
+  上のシミュレーションデータ（DINA、3 属性）では、既定の G-DINA で当てはめると検証方法によらず 4 属性を
+  提案する: 2 つの属性を両方とも要する項目は、属性を 1 つ増やしても少ないパラメータでほぼ同じに表せるため
+  である。`item_model=DINA()` と PVAF または stepwise Wald の検証では 3 属性を提案する。提案は慎重に扱うこと
+- `benchmarks/compare_nonparametric.py`: `classify()` を R の NPCDTools 1.3.0 `NPC()`・`GNPC()` と、ECPE・分数の
+  引き算データと A-CDM から生成したデータ（4 属性、24 項目、400 人）で比較。NPC（AND ゲートのハミング距離と
+  重み付きハミング距離、OR ゲートのハミング距離、罰則付きの距離）では、距離は 6e-13 で一致し、同順位のパターンの数も、
+  同順位のない受検者のクラスも同じ。NPCDTools は同順位を乱数で選ぶので、GNPC は反復ごとに比べる: NPCDTools の
+  前の反復のクラスから計算した flexpydcm の理想反応は 5e-16 で一致し、同順位のない受検者のクラスも同じ
+  （6 つの実行の全反復。開始の分類は 2 通り）。NPCDTools がどのシードでも同じ結果を返し、同順位が起きないケース
+  （ECPE の NPC からの開始、シミュレーションデータの比例重みからの開始）では、最終的なクラス・理想反応・反復回数が
+  一致する。それ以外では結果が同順位の選び方に依存する: GNPC は不動点で止まり、選び方が違えば別の不動点に着く
+  （分数の引き算データで NPC から始めると、距離の総和は flexpydcm が 722.4、NPCDTools が 751.2）。flexpydcm は
+  現在のクラスが同順位に含まれる受検者のクラスを変えない。NPCDTools は選び直すため、分数の引き算データで比例重み
+  から始めると `max.iter` まで循環するが、flexpydcm は同じ距離の総和で 5 回で収束する（`tests/test_nonparametric.py`）。
+  欠測と、受検者のいない潜在グループの値は NPCDTools に参照がなく（欠測を受け付けない）、直接の計算と比べている
+- `benchmarks/simulate_nonparametric.py`: 属性パターン全体を正しく推定した受検者の割合（PAR）の 50 回の平均
+  （3 属性、20 項目、クラスの割合は一様。DINA と A-CDM は guessing = slip = 0.2、G-DINA は項目の確率が乱数）。
+  EM は飽和した属性の分布で、MAP のパターン。
+
+  | モデル | N | NPC | GNPC | EM（真のモデル） | EM（G-DINA） |
+  |---|---:|---:|---:|---:|---:|
+  | DINA | 30 | 0.827 | 0.820 | 0.788 | 0.741 |
+  | DINA | 100 | 0.824 | 0.811 | 0.817 | 0.778 |
+  | DINA | 500 | 0.828 | 0.815 | 0.828 | 0.822 |
+  | A-CDM | 30 | 0.641 | 0.760 | 0.719 | 0.719 |
+  | A-CDM | 100 | 0.631 | 0.764 | 0.723 | 0.702 |
+  | A-CDM | 500 | 0.628 | 0.774 | 0.781 | 0.775 |
+  | G-DINA | 30 | 0.641 | 0.774 | 0.725 | 0.725 |
+  | G-DINA | 100 | 0.632 | 0.780 | 0.740 | 0.740 |
+  | G-DINA | 500 | 0.641 | 0.785 | 0.803 | 0.803 |
+
+  NPC が合うのは DINA のデータだけ。GNPC は小標本では EM よりよく分類し、N = 500 でもほぼ同じ精度になる
+  （Chiu, Sun & Bian, 2018 の報告と同じ傾向）
+- `benchmarks/compare_mcnpc_qr.py`: `MCNPC` と `refine_q_matrix()` を NPCDTools 1.3.0 の `MCNPC()`・`QR()` と比較。
+  MC-NPC は NPCDTools で生成した反応と選択肢ごとの Q 行列（3 属性・4 選択肢と 4 属性・5 選択肢、各 300 人。正答肢に
+  入れ子でない錯乱肢を含む）で、距離が 1e-14 以内で一致し、同順位と同順位のない受検者のクラスも同じ（同順位は丸め誤差を
+  許して数える。NPCDTools は小数の重みの和を完全一致で比べる）。QR は、誤りを 4 か所入れた DINA データ（3 属性、20 項目、
+  500 人）と ECPE で 1 ステップずつ追跡し、各ステップの NPCDTools の Q 行列とクラスから計算した項目の残差平方和と全候補
+  q ベクトルの残差平方和が完全に一致し、更新も同じ。シミュレーションデータでは NPCDTools がどのシードでも同じ最終の
+  Q 行列を返し、flexpydcm も同じ（真の Q 行列）。NPCDTools の `QR()` は `gate` を使わず（常に AND）、1 巡で残差平方和の
+  合計が変わらないときに止まるが、同順位の乱数でこれが妨げられることがある。flexpydcm は `NPC` の設定のゲートを使い、
+  どの q ベクトルも変えなかった巡で止まる（`tests/test_mcnpc_qr.py`）。MC-NPC の選択肢の順序と重みは NPCDTools に
+  従っており、論文本体とは照合できていない
+- `benchmarks/simulate_q_refinement.py`: 60 要素のうち 4 か所をランダムに反転した Q 行列の回復（DINA データ、3 属性、
+  20 項目、50 回）。N = 100 では反転した要素の 99.5% を修正し、その他の 99.96% を保ち、96% の回で真の Q 行列に戻った。
+  N = 500 ではすべての回で戻った
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
+- `benchmarks/compare_vb_mcdina.py`: MC-DINA の VB を R の variationalDCM `mc_dina` と比較（シミュレーション、
+  500 人、選択肢が 2〜4 個の 12 項目）。variationalDCM は毎反復で事前分布を推定し直し、開始値が乱数で、報告する
+  下限は事前分布の 2 つの項の符号が逆なので、収束した解どうしは比べられない。1 反復ずつなら厳密に比べられる:
+  variationalDCM の 2 反復後と 40 反復後の状態から flexpydcm の更新を 1 回行うと、次の反復の期待度数に一致し
+  （6e-13）、flexpydcm の下限は符号を直した variationalDCM の値に一致する（6e-12）
+  （`tests/test_variationaldcm_mcdina.py`）。項目は両者のグループ分けが一致するものに限っている: variationalDCM は
+  どの q ベクトルとも一致しないパターンをすべて「対応づけなし」の選択肢のグループに入れ、対応づけなしの選択肢が
+  ない項目や q ベクトルが同じ選択肢を、グループごとの 1 つの多項分布としては扱わない。R を使わない確認として
+  `tests/test_vb_mcdina.py` で、各反復と ELBO が、選択肢の確率に Dirichlet の事後分布を置いて直接書いた
+  NumPy の実装と一致すること（1e-8。欠測あり・別の事前分布でも）、選択肢が 2 つの項目だけなら DINA の VB と
+  一致すること、ELBO が単調に増えること、シミュレーションで選択肢の確率が回復することを確かめている
+- `benchmarks/compare_vb_hmdcm.py`: 縦断モデルの VB を R の variationalDCM `hm_dcm` と比較（シミュレーション、
+  400 人、時点ごとに 8 項目、項目パラメタは時点ごと。variationalDCM の既定の事前分布を flexpydcm のカーネルに渡す）。
+  variationalDCM は遷移行列が全時点で共通なので、同じモデルになるのは 2 時点のときだけ。2 時点（飽和モデルと
+  DINA）: variationalDCM の解で、flexpydcm の前向き・後ろ向きがそのクラスの帰属（6e-15）と遷移の期待度数
+  （2e-13）を再現し、下限は variationalDCM の報告値に一致し（5e-12）、flexpydcm の更新 1 回でパラメタは
+  高々 1e-5 しか動かない（variationalDCM の収束の精度）。flexpydcm も同じ下限に達する。3 時点: その解での
+  クラスの帰属・遷移の期待度数・下限が同じ精度で一致する。遷移のパラメタの更新はモデルの違いにより異なる
+  （flexpydcm の遷移の期待度数を時点の組について足すと variationalDCM の値になる）。参照値は
+  `tests/test_variationaldcm_hmdcm.py` が使う。測定不変性と時点の欠測には R の参照がない。R を使わない確認として
+  `tests/test_vb_longitudinal.py` で、各反復と ELBO が、確率スケールの前向き・後ろ向きの漸化式で直接書いた
+  NumPy の実装と一致すること（1e-8。3 時点・欠測あり、測定不変性あり / なし）、小さい問題で全経路を列挙した
+  厳密な対数周辺尤度を ELBO が超えないこと、ELBO が単調に増えること、第 2 時点が未観測で遷移の事前分布を
+  強くすると横断の VB に近づくこと、シミュレーションでパラメタが回復することを確かめている
 
 ## 開発
 

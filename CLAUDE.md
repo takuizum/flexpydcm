@@ -19,7 +19,10 @@ JAX ベースの診断分類モデル（DCM / CDM）ライブラリ。設計・�
 - 仕様層: `model.py`（`Model`）, `items.py`（項目モデル）, `latent.py`（構造モデル）, `priors.py`, `method.py`（`EM`, `VB`）
 - 推定の入口: `fit.py`。結果: `result.py`（`FitResult`, `VBFitResult`）
 - コンパイル: `_design.py`（仕様 → パディングした設計配列）, `_data.py`（データ検証）
+- 推定と結果の共有部品: `_problem.py`（カーネルへの入力、VB の事前分布）, `_starts.py`（初期値、多重スタート）,
+  `_tables.py`（項目パラメタの表）, `_se.py`（自動微分による漸近共分散）。`fit.py`・`result.py`・`_longitudinal.py` が互いを import しないよう、共有するものはここに置く。
 - カーネル: `_core.py`（EM、座標上昇法の変分ベイズ、構造モデル）
+- ノンパラメトリックな分類（NPC・GNPC・MC-NPC）と Q 行列の精緻化（QR）: `nonparametric.py`（入口と結果）, `_nonparametric.py`（距離と潜在グループの集計のカーネル）
 
 ## コーディング規約
 

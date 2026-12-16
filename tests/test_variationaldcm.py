@@ -15,7 +15,7 @@ import pytest
 from flexpydcm import DINA, GDINA, VB, Model, _core, fit
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import compile_design
-from flexpydcm.fit import build_problem
+from flexpydcm._problem import build_problem
 
 REFERENCE = json.loads((Path(__file__).parent / "reference" / "variationaldcm.json").read_text())
 

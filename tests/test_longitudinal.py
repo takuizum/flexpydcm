@@ -20,7 +20,7 @@ import pandas as pd
 import pytest
 from scipy.special import logsumexp
 
-from flexpydcm import DINA, EM, GDINA, VB, Model, _core, fit, simulate
+from flexpydcm import DINA, EM, GDINA, VB, Model, _core, fit
 from flexpydcm._longitudinal import _Parameterization, build_problem
 from flexpydcm.errors import SpecificationError
 
@@ -205,12 +205,8 @@ def test_tables(three_times):
 def test_errors(three_times):
     spec, data, _ = three_times
     base = Model.uniform(DINA(), q_matrix=Q)
-    with pytest.raises(SpecificationError, match="VB"):
-        fit(spec, data, method=VB())
     with pytest.raises(SpecificationError, match="no groups"):
         fit(spec, data, group=np.zeros(len(data)))
-    with pytest.raises(SpecificationError, match="longitudinal"):
-        simulate(spec, 10)
     with pytest.raises(SpecificationError, match="at least two"):
         base.longitudinal(times=1)
     with pytest.raises(SpecificationError, match="already longitudinal"):
@@ -224,3 +220,73 @@ def test_errors(three_times):
             call()
     with pytest.raises(SpecificationError, match="single-population"):
         base.with_hierarchy([("A1", "A2")]).longitudinal(times=2)
+
+
+def test_multi_start(three_times):
+    spec, data, single = three_times
+    method = EM(tol=1e-8, n_starts=6, seed=1, screen_iter=30, n_refine=2)
+    result = fit(spec, data, method=method, se=None)
+    starts = result.starts
+    assert single.starts is None
+    assert list(starts.columns) == [
+        "start",
+        "screen_loglik",
+        "loglik",
+        "converged",
+        "n_iter",
+        "selected",
+    ]
+    assert len(starts) == 6 and starts["selected"].sum() == 1
+    assert starts["loglik"].notna().sum() == 2
+    assert result.n_iter == starts["n_iter"].sum()
+    # The reported maximum is the best refined start and no lower than the default start's.
+    assert result.loglik == pytest.approx(starts["loglik"].max(), abs=1e-9)
+    assert result.loglik >= starts["screen_loglik"][0]
+    # Start 0 is the default start: 30 iterations of the single-start fit.
+    short = fit(spec, data, method=EM(tol=1e-8, max_iter=30), se=None)
+    assert starts["screen_loglik"][0] == pytest.approx(short.loglik, abs=1e-9)
+    # The random starts differ from the default one, and the seed reproduces the fit.
+    assert starts["screen_loglik"].nunique() == 6
+    again = fit(spec, data, method=method, se=None)
+    pd.testing.assert_frame_equal(starts, again.starts)
+    np.testing.assert_array_equal(result.transition_probs, again.transition_probs)
+    other = fit(spec, data, method=EM(tol=1e-8, n_starts=6, seed=2, screen_iter=30), se=None)
+    assert (other.starts["screen_loglik"][1:] != starts["screen_loglik"][1:]).all()
+
+
+def test_monotone_items():
+    """``monotone=True`` constrains the item M-step of a longitudinal model too."""
+    data = simulate_paths(200, 2, seed=2)
+    method = EM(tol=1e-10, max_iter=5000)
+
+    def largest_decrease(result):  # classes 00, 01, 10, 11: over every pair alpha <= alpha'
+        P = result.item_class_probs
+        return (P[:, [0, 0, 1, 2]] - P[:, [1, 2, 3, 3]]).max()
+
+    def spec(item_model, *, invariant):
+        return Model.uniform(item_model, q_matrix=Q).longitudinal(times=2, invariant=invariant)
+
+    # The constraint binds on these data: it removes the decreases at a lower likelihood.
+    free = fit(spec(GDINA(), invariant=True), data, method=method, se=None)
+    monotone = fit(spec(GDINA(monotone=True), invariant=True), data, method=method, se=None)
+    assert largest_decrease(free) > 0.05
+    assert largest_decrease(monotone) < 1e-12
+    assert monotone.loglik < free.loglik - 0.5
+
+    # Without invariance, two time points are a monotone G-DINA model over 2K attributes.
+    longitudinal = fit(spec(GDINA(monotone=True), invariant=False), data, method=method, se=None)
+    block = np.zeros((2 * len(Q), 4), dtype=int)
+    block[: len(Q), :2] = Q
+    block[len(Q) :, 2:] = Q
+    cross = fit(
+        Model.uniform(GDINA(monotone=True), q_matrix=block, items=longitudinal.spec.response_items),
+        data,
+        method=method,
+        se=None,
+    )
+    assert largest_decrease(longitudinal) < 1e-12
+    assert longitudinal.loglik == pytest.approx(cross.loglik, abs=1e-6)
+    assert np.allclose(longitudinal.parameters["estimate"], cross.parameters["estimate"], atol=1e-6)
+
+    with pytest.raises(SpecificationError, match="monotone"):
+        fit(spec(DINA(monotone=True), invariant=True), data, method=VB())

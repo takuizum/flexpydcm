@@ -273,8 +273,20 @@ were recorded (`benchmarks/compare_datasets.py`; the R results are saved in
 The last three columns are the largest absolute differences from GDINA (over items x attribute
 patterns, classes, and persons x attributes). The numbers of parameters match GDINA and CDM.
 CDM's log-likelihood agrees within 3e-7 for DINA and DINO on ECPE and differs by up to 0.022 for
-the other models (CDM is lower for ACDM, LLM and RRUM, and higher for G-DINA and the fraction
-DINA; the cause has not been investigated).
+the other models, because CDM computes a different quantity in two ways:
+
+- CDM is higher for G-DINA and the fraction DINA (by 7e-4 and 0.012). flexpydcm and GDINA keep the
+  item success probabilities in `[1e-4, 1 - 1e-4]` and CDM does not, and these fits have estimates
+  on that bound. With `EM(probability_bound=1e-12)` flexpydcm agrees with CDM within 5e-11.
+- CDM is lower for ACDM, LLM and RRUM (by 0.019, 0.022 and 0.0014). Its default M-step for the
+  ACDM and the LLM is weighted least squares on the link scale (`method = "WLS"`), not maximum
+  likelihood. The fixed point of EM with that M-step reproduces CDM's value within 4e-6 (ACDM)
+  and 2e-9 (LLM). For the RRUM, CDM maximises a likelihood with pseudo-counts added to the
+  expected counts; reproducing that M-step gave CDM's value within 2e-6 (a one-off check that is
+  not part of the tests). This reading of CDM comes from its source and these reproductions;
+  CDM with `method = "ML"` has not been run.
+
+`tests/test_datasets.py` checks the first two reproductions without R.
 
 The other features checked against R (standard errors, fit, tests, multiple groups, DIF,
 Q-matrix validation, variational Bayes) are listed under [Validation](#validation).
@@ -290,6 +302,8 @@ res.item_pair_fit(df)  # residual correlations and log odds ratios of item pairs
 fit(spec, df, se="opg")  # standard errors: "hessian" (default) / "opg" / "sandwich"
 full.item_model_tests(df, test="lr")  # likelihood ratio tests, refitting each item
 res.validate_q_matrix(df, method="stepwise_wald")  # Q-matrix validation by stepwise Wald
+res.validate_q_matrix(df, method="hull")  # by the Hull method; .hull has the table
+check_identifiability(q_matrix, model="dina")  # conditions for an identifiable Q-matrix
 res.person_fit(df)  # per person: lz, and LR tests of spuriously high / low responding
 ```
 
@@ -315,6 +329,72 @@ est = estimate_q_matrix(df, n_attributes=3, method=StochasticVB(seed=0))
 est.q_matrix  # DataFrame: items x attributes
 est.mean_q  # average over the iterations, before rounding
 aligned, order = align_q_matrix(est.q_matrix, q_matrix)  # attributes in the order of a reference
+```
+
+Without assuming the DINA model, by penalised likelihood (Chen, Liu, Xu & Ying, 2015): every
+item gets the saturated logit model over all attributes, and the Q-matrix is read from the
+coefficients that a SCAD, lasso or truncated lasso penalty leaves non-zero. The penalty weight
+is chosen by BIC. The starting values are random, so a seed is required:
+
+```python
+from flexpydcm import PenalizedEM
+
+est = estimate_q_matrix(df, n_attributes=3, method=PenalizedEM(seed=0, penalty="scad"))
+est.q_matrix  # DataFrame: items x attributes
+est.coefficients  # intercept, A1, ..., A1:A2, ... of the refit without a penalty
+est.path  # per penalty weight: non-zero coefficients, log-likelihood, BIC
+```
+
+A fast, deterministic first guess from an exploratory factor analysis (the discrete factor
+loading method of Wang, Song & Ding, 2018), and suggestions for the number of attributes:
+
+```python
+from flexpydcm import FactorLoading, compare_n_attributes, parallel_analysis
+
+est = estimate_q_matrix(df, n_attributes=3, method=FactorLoading())
+est.q_matrix  # loadings at or above the mean loading of the item
+est.loadings  # quartimin-rotated loadings (tetrachoric correlations, least squares)
+
+parallel_analysis(df, seed=0).n_attributes  # eigenvalues against permuted data
+comparison = compare_n_attributes(df, candidates=range(1, 6))  # AIC of the fitted models
+comparison.table
+```
+
+Nonparametric classification, with no item parameters and no distribution of the attribute
+patterns, for samples too small for EM: every person is assigned to the pattern whose ideal
+responses are closest to the person's responses. NPC uses the ideal responses of the DINA
+(`gate="and"`) or DINO (`gate="or"`) model and the Hamming distance (Chiu & Douglas, 2013);
+GNPC estimates the ideal responses of partial mastery from the data, alternately with the
+classification, and so suits any model of the G-DINA family (Chiu, Sun & Bian, 2018). Ties are
+broken at random, reproducibly for a seed:
+
+```python
+from flexpydcm import GNPC, NPC, classify
+
+npc = classify(df, q_matrix=q_matrix, method=NPC(distance="weighted_hamming"))
+npc.patterns  # DataFrame: persons x attributes (0/1)
+npc.distances  # distance of every person to every pattern
+npc.n_tied  # patterns at the smallest distance (above 1: drawn at random)
+gnpc = classify(df, q_matrix=q_matrix, method=GNPC(), seed=0)
+gnpc.ideal_responses  # estimated ideal responses: patterns x items
+gnpc.history  # per iteration: changed (proportion of persons), total_distance
+```
+
+MC-NPC classifies multiple-choice responses whose distractors are coded to attributes (Wang,
+Chiu & Köhn, 2023), with an option-level Q-matrix indexed by (item, option) as in
+`Model.mc_dina()`; the coded distractors need not be nested in the key. The Q-matrix refinement
+method (QR; Chiu, 2013) corrects a provisional Q-matrix item by item, replacing the q-vector of
+the item with the largest residual sum of squares under the NPC classification by the one that
+minimises it:
+
+```python
+from flexpydcm import MCNPC, refine_q_matrix
+
+mc = classify(choices, q_matrix=option_q, method=MCNPC(keys={"item5": 3}))
+mc.ideal_responses  # ideal option: patterns x items (NaN: any non-coded option)
+refined = refine_q_matrix(df, q_matrix=q_matrix)
+refined.q_matrix  # refined Q-matrix
+refined.modified  # changed entries: item, attribute, initial, refined
 ```
 
 Structural models (the distribution of attribute patterns) and attribute hierarchies:
@@ -358,9 +438,12 @@ q_seq = pd.DataFrame(
     index=pd.MultiIndex.from_tuples([("q1", 1), ("q1", 2), ("q2", 1)], names=["item", "step"]),
     columns=["A1", "A2"],
 )
-res = fit(Model.sequential(GDINA(), q_matrix=q_seq), df_poly)  # q1 in {0, 1, 2}, q2 in {0, 1}
+spec_seq = Model.sequential(GDINA(), q_matrix=q_seq)
+res = fit(spec_seq, df_poly)  # q1 in {0, 1, 2}, q2 in {0, 1}
 res.parameters  # item, step, param, estimate, se
 res.category_probs  # P(X_j = h | class), index (item, category)
+fit(spec_seq, df_poly, se="opg").item_model_tests()  # per step: item, step, model, x2, df, ...
+res.validate_q_matrix(df_poly, method="stepwise_wald").q_matrix  # one row per (item, step)
 ```
 
 Multiple-choice responses with the MC-DINA model (de la Torre, 2009): one Q-matrix row per
@@ -378,6 +461,8 @@ q_mc = pd.DataFrame(
 res = fit(Model.mc_dina(q_matrix=q_mc), df_mc)  # responses are the option codes
 res.parameters  # item, group (options coded for the group), option, estimate, se
 res.category_probs  # P(X_j = option | class)
+vb = fit(Model.mc_dina(q_matrix=q_mc), df_mc, method=VB())  # Dirichlet priors on the options
+vb.parameters  # item, group, option, mean, sd
 ```
 
 Longitudinal data with the hidden Markov DCM: the attribute patterns follow a first-order
@@ -391,6 +476,8 @@ res.transitions  # from_time, to_time, from, to, probability
 res.attribute_transitions  # P(attribute at t + 1 | attribute at t)
 res.attributes  # time, attribute, prevalence
 res.score(df_long)  # mastery per person; columns (time, attribute)
+vb = fit(long, df_long, method=VB())  # Dirichlet priors on the transition rows
+vb.transitions  # ..., probability (posterior mean), sd
 ```
 
 Polytomous attributes (levels `0, ..., M_k - 1`): a Q-matrix entry is the level the item
@@ -399,14 +486,16 @@ la Torre, 2013); `GDM` (von Davier, 2008) uses the levels themselves on the logi
 
 ```python
 import numpy as np
-from flexpydcm import GDM
+from flexpydcm import EM, GDM
 
 q_levels = np.array([[1, 0], [2, 0], [0, 1], [2, 1], [1, 2]])
 res = fit(Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3), df)
 res.attributes  # attribute, level, proportion
 res.score(df)  # P(level) per person; columns (attribute, level)
 res.score(df, method="MAP")  # levels
-fit(Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3), df)
+gdm = Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3)
+res = fit(gdm, df, method=EM(n_starts=20, seed=1))  # several local maxima: try 20 starts
+res.starts  # log-likelihood of every start
 ```
 
 Multiple groups (an attribute distribution per group; item parameters are shared across groups
@@ -439,20 +528,26 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   and `validate_q_matrix`
 - Polytomous responses with the sequential model (`Model.sequential`): every step is a
   binary item model (G-DINA, DINA, ACDM, ...) answered by those who passed the previous step.
-  EM only; not yet with fixed or equal parameters, items freed across groups, or the
-  binary-response diagnostics (`item_fit`, `m2`, `person_fit`, `item_model_tests`, `dif`,
-  `validate_q_matrix`)
+  EM only. `item_model_tests()` tests every step that requires two or more attributes,
+  `validate_q_matrix()` validates the q-vector of every step (PVAF and stepwise Wald) and
+  `m2()` reports the limited-information fit of the item scores. In a multiple-group model
+  an item can be freed across groups with all its steps (`free_across_groups`), and `dif()`
+  tests an item once over its steps. Not yet with fixed or equal parameters, or the other
+  binary-response diagnostics (`item_fit`, `person_fit`)
 - Multiple-choice responses with the MC-DINA model (`Model.mc_dina`): every group of
   attribute patterns (by the options whose q-vectors they match) has its own option
-  probabilities. Estimated through the sequential form of the option probabilities, EM only;
-  standard errors of the option probabilities by the delta method. Not yet with VB,
-  `simulate`, fixed or equal parameters, items freed across groups, or the binary-response
+  probabilities. Estimated through the sequential form of the option probabilities, by EM
+  (standard errors of the option probabilities by the delta method) or by VB with a
+  Dirichlet prior on the option probabilities of every group (`VB(option_prior=...)`;
+  Yamaguchi, 2020). Not yet with fixed or equal parameters, items freed across groups, or the binary-response
   diagnostics
 - Longitudinal data with the hidden Markov DCM (`Model.longitudinal`): initial class
   proportions and a transition matrix per pair of consecutive time points, estimated by EM
-  with the forward-backward algorithm; item parameters invariant across time or per time
-  point; persons may miss time points. Standard errors of the item parameters. Not yet with
-  VB, `simulate`, multiple groups, attribute hierarchies, fixed or equal parameters, or the
+  with the forward-backward algorithm (with standard errors of the item parameters) or by VB
+  with Dirichlet priors on the initial proportions and on every transition row
+  (`VB(transition_prior=...)`; Yamaguchi & Martinez, 2024; `GDINA`, `DINA` and `DINO` items);
+  item parameters invariant across time or per time point; persons may miss time points.
+  Not yet with multiple groups, attribute hierarchies, fixed or equal parameters, or the
   cross-sectional diagnostics
 - Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the
   isotonic regression of the success proportions on the order of the attribute patterns, the
@@ -462,9 +557,13 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
 - Estimation
   - `EM`: marginal maximum likelihood. The covariance matrix (`res.vcov`) is the observed
     information from automatic differentiation (`se="hessian"`), the outer product of scores
-    (`"opg"`) or the sandwich estimator (`"sandwich"`)
+    (`"opg"`) or the sandwich estimator (`"sandwich"`). Multi-start (`EM(n_starts=...,
+    seed=...)`): random starting points run a short EM, the best continue to convergence and
+    the highest maximum is kept (`res.starts`); a longitudinal model also draws every row of
+    its transition matrices
   - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
-    and `DINO`
+    and `DINO`, for the MC-DINA model and for longitudinal models (where the class
+    memberships of a person stay dependent across the time points)
 - Structural models: `Saturated` (default), `Independent`, `LogLinear`, `HigherOrder` (slopes
   free / equal / fixed). Attribute hierarchies (restricting the permitted patterns) via
   `Model.with_hierarchy` combine with any of them
@@ -472,12 +571,32 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
 - Multiple groups: a latent distribution per group with `Model.with_groups`, and group-specific
   item parameters with `free_across_groups` (George & Robitzsch, 2014). EM only. Fit,
   classification accuracy and `item_model_tests` are for a single group only
-- Q-matrix validation: PVAF (de la Torre & Chiu, 2016) and stepwise Wald (Ma & de la Torre,
-  2020) with `validate_q_matrix()`. Single group only
+- Q-matrix validation: PVAF (de la Torre & Chiu, 2016), stepwise Wald (Ma & de la Torre,
+  2020) and the Hull method with the PVAF or McFadden's R2 (Nájera et al., 2021; one pass, not
+  iterated) with `validate_q_matrix()`. Single group only. For a sequential model the
+  q-vectors of the steps are validated by PVAF and stepwise Wald (not yet by the Hull method)
+- Identifiability of a Q-matrix with `check_identifiability()` (Gu & Xu, 2021): the necessary
+  and sufficient conditions for the DINA and DINO models, and for general models the necessary
+  conditions and the sufficient conditions for generic identifiability. Returns `None` where
+  the theorems decide nothing
 - Q-matrix estimation for the DINA model with `estimate_q_matrix()`: variational Bayes on
   mini-batches with a search over the q-vectors (`StochasticVB`; Oka & Okada, 2023). Random,
   reproducible for a seed. Not compared with a reference implementation (see
   [Validation](#validation))
+- Q-matrix estimation by penalised likelihood with `estimate_q_matrix(method=PenalizedEM())`:
+  the saturated logit model over all attributes with a SCAD, lasso (Chen et al., 2015) or
+  truncated lasso (Xu & Shang, 2018) penalty, the penalty weight chosen by BIC after a refit
+  without a penalty. Up to 8 attributes. Random starting values, reproducible for a seed. Not
+  compared with a reference implementation (see [Validation](#validation))
+- Q-matrix estimation from factor loadings with `estimate_q_matrix(method=FactorLoading())`
+  (Wang, Song & Ding, 2018): tetrachoric correlations, unweighted least squares factor
+  analysis, oblique quartimin rotation, loadings dichotomised at the item mean, the factor mean
+  or a fixed value. Checked against R cdmTools, psych and sirt
+- Number of attributes: `parallel_analysis()` (Horn, 1965; eigenvalues of the Pearson or
+  tetrachoric correlations against column-permuted data, reproducible for a seed) and
+  `compare_n_attributes()` (AIC or BIC of the models fitted with the estimated Q-matrices,
+  validated once by the PVAF, stepwise Wald or Hull method). The selection rules are not compared with a reference
+  implementation (see [Validation](#validation))
 - DIF: Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with
   `FitResult.dif()`. All other items serve as anchors
 - Person fit: `person_fit()` with likelihood ratio tests of spuriously high and low
@@ -485,8 +604,17 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   Levine & Williams, 1985; Cui & Li, 2015). `lz` has no reference in R GDINA or CDM and is
   checked only against its formula
 - Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, data generation with `simulate`
+  (also for sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial
+  class proportions and the transition matrices)
 - Model fit: M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen et
-  al., 2016); item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)
+  al., 2016), for a sequential model from the means and cross-products of the item scores
+  (Maydeu-Olivares & Joe, 2014); item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)
+- Nonparametric classification: `classify()` with `NPC` (Chiu & Douglas, 2013; Hamming,
+  weighted and penalised Hamming distances to the DINA or DINO ideal responses) and `GNPC`
+  (Chiu, Sun & Bian, 2018; ideal responses of partial mastery estimated by least squares,
+  alternately with the classification); `MCNPC` for multiple-choice items with coded
+  distractors (Wang, Chiu & Köhn, 2023); the Q-matrix refinement method `refine_q_matrix()`
+  (Chiu, 2013). Missing responses drop out of the distances. Checked against R NPCDTools
 - Classification accuracy and consistency: `classification_accuracy()` (Cui, Gierl & Chang,
   2012; Wang et al., 2015), for both EM and VB
 - Model comparison: Wald and likelihood ratio tests of reduced models per item with
@@ -503,6 +631,16 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   counts the degrees of freedom from the rank of the Jacobian while GDINA counts parameters, so
   M2 differs. With structural models GDINA uses the mean of the posterior probabilities for the
   marginal probabilities, so the values differ as well
+- `benchmarks/compare_sequential_m2.py`: `m2()` of the sequential DINA, G-DINA and A-CDM (DINA
+  and G-DINA also with 5% missing responses) on `sim21seqDINA` against R GDINA `modelfit()`.
+  SRMSR agrees to a relative 1e-8. GDINA's M2 and RMSEA2 do not: the means and cross-products
+  of the scores leave directions of every item with several steps unidentified, so the rank of
+  their Jacobian (the same in GDINA and flexpydcm) is 16 below the number of parameters, and
+  GDINA still takes df = s - q with part of the orthogonal complement (e.g. G-DINA: GDINA
+  M2 = 89.21 with df = 86, flexpydcm 96.66 with df = 102). M2 is therefore compared with the
+  quadratic form computed in R from the matrices `modelfit()` builds (Jacobian, covariance of
+  the margins, residuals) with the whole orthogonal complement, which agrees to a relative
+  1.5e-11 (`tests/test_sequential_m2.py`)
 - `benchmarks/compare_item_fit.py`: item fit against R GDINA `itemfit()`. GDINA approximates the
   expected values by simulating responses and flexpydcm computes them exactly, so the expected
   values and z agree within simulation error, while the observed values and the multiple
@@ -512,6 +650,14 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   (`Pa_est`, `Pc_est`; MAP and MLE; patterns and attributes) and GDINA `CA()` (`tau`, `tau_k`,
   `tau_l`), evaluated at each package's estimates and including missing data
   (`tests/test_classification.py`)
+- `benchmarks/compare_sequential_classification.py`: `classification_accuracy()` of the
+  sequential DINA and G-DINA (and G-DINA with 5% missing responses) on `sim21seqDINA` against
+  R GDINA `CA()`: the accuracies `tau`, `tau_k`, `tau_l` and the classification matrix agree to
+  3e-10 at GDINA's estimates and to 4e-9 from flexpydcm's own fit. The consistency is not
+  compared: GDINA's `gamma` is another estimator (the agreement of two draws from a person's
+  posterior; 0.59 against flexpydcm's 0.52 for the G-DINA), and CDM, whose `Pc_est` flexpydcm
+  matches for binary items, has no sequential model
+  (`tests/test_sequential_classification.py`)
 - `benchmarks/compare_se.py`: the covariance of the item parameters with `se="opg"` agrees with
   R GDINA `vcov(fit, SE.type = 3)` (`tests/test_se.py`). Parameters on the probability boundary
   are differentiated as interior points, as in GDINA
@@ -528,10 +674,32 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   covariance between groups is left out as in GDINA; flexpydcm includes it by default, which
   gives larger values), and the likelihood ratio test agrees with the log-likelihood difference
   from refitting in CDM with the item group-specific (`tests/test_dif.py`)
+- `benchmarks/compare_sequential_dif.py`: group-specific items and DIF tests of the sequential
+  DINA and G-DINA on `sim21seqDINA` in two random groups (item 14 lowered in the second), every
+  item freed in turn with all its steps, against R GDINA. The likelihood ratio agrees to 2e-10
+  with the log-likelihood difference of `GDINA(group =, sequential = TRUE)` fits in which the
+  item of the second group is a virtual item of its own. GDINA's `dif(sequential = TRUE,
+  SE.type = 3)` tests every step by itself without the covariance between groups; flexpydcm's
+  statistic of a step computed that way agrees to a relative 2.4e-7. `dif()` tests an item
+  once over its steps with the whole covariance, which `dif()` of GDINA does not report; it
+  agrees to a relative 2.5e-7 with the same quadratic form computed in R from the estimates
+  and the covariance of the model that GDINA's `dif()` fits. The likelihood ratio test
+  flags item 14 (with the DINA also item 16) (`tests/test_sequential_dif.py`)
 - `benchmarks/compare_q_validation.py`: the PVAF table and the suggested Q-matrix agree with R
   GDINA `Qval(method = "PVAF")`, and the p-values of the stepwise Wald tests (first step) and the
   suggested Q-matrix agree with `Qval(method = "wald")` (`tests/test_q_validation.py`). Three
   misspecified items return to their true q-vectors with both methods
+- `benchmarks/compare_q_hull.py`: the Hull method against R cdmTools 1.0.6
+  `valQ(iterative = "none")` on the data of `compare_q_validation.py`. At GDINA's estimates
+  McFadden's R2 agrees to a relative 7e-7 and the ratios of slopes to 6e-9; with the PVAF the
+  ratios agree to 3e-5 (cdmTools takes the PVAF from GDINA rounded to 8 digits). The hull
+  vertices and the suggested Q-matrices are the same, also from flexpydcm's own fit
+  (`tests/test_q_hull.py`). The strict identifiability conditions for the DINA model agree with
+  `is.Qid(model = "DINA")` on 251 random Q-matrices, and the generic ones on the 237 that
+  flexpydcm decides; the other cases of Gu & Xu (2021) are checked by the examples of the
+  paper. `is.Qid()` for other models is not used as a reference (it does not test the
+  diagonals of the two blocks of the sufficient condition). cdmTools was not installed but
+  sourced from its CRAN package (see the benchmark)
 - `benchmarks/compare_datasets.py`: on the bundled ECPE and fraction subtraction data, the
   log-likelihood, number of parameters, item probabilities, class proportions and person
   mastery probabilities agree with R GDINA `GDINA()` (`tests/test_datasets.py`; see
@@ -548,6 +716,23 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   TRUE)`: the log-likelihood agrees to 6e-11, the category probabilities to 3e-8, the class
   proportions to 7e-9, the mastery probabilities to 1.4e-7 and the OPG standard errors to a
   relative 5e-10 (`tests/test_sequential.py`)
+- `benchmarks/compare_sequential_item_model_tests.py`: the tests of reduced models per step of
+  the sequential G-DINA model on `sim21seqDINA` (13 steps requiring two or three attributes,
+  also with 5% missing responses) against R GDINA `modelcomp()`. The Wald statistics agree
+  with `modelcomp(method = "Wald", Wald.args = list(SE.type = 3))` to a relative 1e-10 at
+  GDINA's estimates and to 7e-9 from flexpydcm's own fit, with the same degrees of freedom
+  and Holm-adjusted p-values; the likelihood ratio statistics agree to 1.5e-10 with the
+  deviance differences of the steps refitted in GDINA
+  (`tests/test_sequential_item_model_tests.py`)
+- `benchmarks/compare_sequential_q_validation.py`: Q-matrix validation of the sequential
+  G-DINA on `sim21seqDINA` (the Q-matrix the data were simulated with, the same with 5% missing
+  responses, and a Q-matrix with three wrong steps) against R GDINA `Qval()`. At GDINA's
+  estimates the variances agree to a relative 1.3e-7, the PVAF to 3.1e-8 and the logarithms of
+  the p-values of the stepwise Wald tests (first step) to 1e-8; from flexpydcm's own fit the
+  PVAF agrees to 2.5e-10. The suggested Q-matrices are the same as `Qval(method = "PVAF")` and
+  `Qval(method = "wald")` in every case. Stepwise Wald returns the simulated Q-matrix in all
+  three cases; PVAF with the cutoff 0.95 differs from it in 7 to 9 of the 40 steps, as GDINA
+  does (`tests/test_sequential_q_validation.py`)
 - `benchmarks/compare_mcdina.py`: MC-DINA against R CDM `mcdina` (saturated attribute
   distribution) on CDM's `data.cdm01`, the same data with 5% missing responses, and simulated
   data with options sharing a q-vector: the log-likelihood agrees to 8e-8, the option
@@ -566,7 +751,8 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   does not match its estimates; there flexpydcm's maximum is higher and its gradient vanishes.
   Three time points are checked by the likelihood of all paths of patterns and by the
   gradient at the estimate; two time points without invariance reproduce the G-DINA model
-  over 2K attributes, standard errors included (`tests/test_longitudinal.py`)
+  over 2K attributes, standard errors included, and with monotone items the monotone G-DINA
+  model over 2K attributes (`tests/test_longitudinal.py`)
 - `benchmarks/compare_polytomous.py`: polytomous attributes on simulated data. pG-DINA (the
   G-DINA and DINA models; 2 attributes with 3 levels, and 3 attributes with 3, 2 and 4 levels
   and 5% missing responses) against R GDINA `GDINA`: the log-likelihood agrees to 5e-11, the
@@ -576,8 +762,12 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   local maxima, and CDM's EM (without starting values) stops 5.6 and 0.4 below flexpydcm's
   maximum, where the gradient is below 1e-6; flexpydcm's likelihood at CDM's estimates is
   CDM's to 3e-11, and CDM with the slopes fixed at flexpydcm's estimates reaches its
-  log-likelihood, intercepts and class proportions to 3e-7 (`tests/test_polytomous.py`). GDM
-  on binary attributes reproduces the LLM
+  log-likelihood, intercepts and class proportions to 3e-7 (`tests/test_polytomous.py`). On
+  data from pG-DINA the default start stops 11 below CDM; with 20 starts (`EM(n_starts=20)`)
+  flexpydcm reaches a maximum 6.4 above CDM, the one that EM started at CDM's estimates also
+  reaches. With 50 starts (`--multi-start`) the 2-attribute case keeps the default start's
+  maximum, and the 3-attribute case reaches one 0.10 higher (several maxima within 0.2, with
+  near-empty classes). GDM on binary attributes reproduces the LLM
 - `benchmarks/compare_monotone.py`: monotone items against R GDINA `mono.constraint = TRUE`
   (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free;
   DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and
@@ -600,9 +790,128 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   Q-matrix is recovered in simulated data under a small-scale condition of Oka & Okada (2023)
   (DINA, 3 attributes, 20 items, 1000 persons, guessing = slip = 0.2; at least 93% of the
   entries after aligning the attributes, as in the paper)
+- Q-matrix estimation (`PenalizedEM`): no R package implements it, so there is no numerical
+  comparison. `tests/test_q_penalized.py` checks the kernel against other computations: with
+  no penalty and the coefficients outside the true q-vectors fixed at zero, the log-likelihood
+  equals that of `fit()` with the G-DINA model (to 1e-6); the M-step of an item equals the
+  solution of a general-purpose optimiser (scipy L-BFGS-B); at convergence the stationarity
+  conditions of the penalised likelihood hold (lasso, SCAD and truncated lasso). In the design
+  of Chen et al. (2015) (DINA, 18 items, 3 attributes, guessing = slip = 0.2) with 2000
+  persons, SCAD and the truncated lasso return the true Q-matrix and the lasso at least 95%
+  of its entries. The rule for the penalty weight (BIC after a refit) is flexpydcm's; the
+  paper gives no formula
+- `benchmarks/compare_q_factor.py`: the factor loading method against R cdmTools 1.0.6
+  `estQ()`, psych `fa(fm = "uls", rotate = "oblimin")` and sirt `tetrachoric2()` on simulated
+  data (DINA, 3 attributes, 20 items, 2000 persons): tetrachoric correlations to 3e-5 (sirt
+  stops its iterations early), rotated loadings, communalities and factor correlations to
+  4e-5 with 2, 3 and 4 factors, and the same Q-matrix with the item-mean and the factor-mean
+  cut-off. The reference values are used by `tests/test_q_factor.py`. cdmTools' bootstrap of
+  the Q-matrix and its `criterion = "loaddiff"` are not implemented
+- Number of attributes: the eigenvalues of `parallel_analysis()` equal R's `eigen(cor(X))`;
+  the permuted reference eigenvalues and the suggestion are not compared with cdmTools'
+  `paK()` (different random numbers). `compare_n_attributes()` is not compared with cdmTools'
+  `modelcompK()`, which validates the Q-matrices with the Hull method; its criteria are those
+  of `fit()` with the same Q-matrix. On the simulated DINA data above (3 attributes)
+  it suggests 4 attributes with the default G-DINA fit, whichever validation method is used:
+  an item that requires two attributes together is described almost as well by one more
+  attribute with fewer parameters. With `item_model=DINA()` and the PVAF or stepwise Wald
+  validation it suggests 3. Treat its suggestion with care
+- `benchmarks/compare_nonparametric.py`: `classify()` against R NPCDTools 1.3.0 `NPC()` and
+  `GNPC()` on the ECPE and fraction subtraction data and on responses simulated from the A-CDM
+  (4 attributes, 24 items, 400 persons). For NPC (Hamming and weighted Hamming with the AND
+  gate, Hamming with the OR gate, and the penalised distance), the distances agree to 6e-13,
+  the numbers of tied patterns are the same and so are the classes of every person without a
+  tie. NPCDTools breaks ties at random, so GNPC is compared iteration by iteration: from
+  NPCDTools' classes of the previous iteration, flexpydcm's ideal responses agree to 5e-16 and
+  its classes of the persons without a tie are the same, in every iteration of all six runs
+  (both starting classifications). Where NPCDTools gives the same result for every seed and no
+  tie occurs (ECPE from NPC, the simulated data from the proportional start), the final
+  classes, ideal responses and number of iterations are the same. Elsewhere the result depends
+  on how the ties are broken: GNPC stops at a fixed point, and different draws reach different
+  ones (on the fraction subtraction data from NPC, flexpydcm's total distance is 722.4 and
+  NPCDTools' 751.2). flexpydcm keeps the current class of a person whose class is among the
+  tied ones; NPCDTools redraws it, and on the fraction subtraction data from the proportional
+  start it cycles until `max.iter`, while flexpydcm converges in 5 iterations at the same total
+  distance (`tests/test_nonparametric.py`). Missing responses and the empty-group value have
+  no reference in NPCDTools (which accepts no missing responses) and are checked by direct
+  computation
+- `benchmarks/simulate_nonparametric.py`: proportion of persons whose whole pattern is
+  recovered (PAR), averaged over 50 replications (3 attributes, 20 items, uniform class
+  proportions; DINA and A-CDM with guessing = slip = 0.2, G-DINA with random item
+  probabilities). EM uses the saturated distribution and the MAP pattern.
+
+  | model | N | NPC | GNPC | EM (true model) | EM (G-DINA) |
+  |---|---:|---:|---:|---:|---:|
+  | DINA | 30 | 0.827 | 0.820 | 0.788 | 0.741 |
+  | DINA | 100 | 0.824 | 0.811 | 0.817 | 0.778 |
+  | DINA | 500 | 0.828 | 0.815 | 0.828 | 0.822 |
+  | A-CDM | 30 | 0.641 | 0.760 | 0.719 | 0.719 |
+  | A-CDM | 100 | 0.631 | 0.764 | 0.723 | 0.702 |
+  | A-CDM | 500 | 0.628 | 0.774 | 0.781 | 0.775 |
+  | G-DINA | 30 | 0.641 | 0.774 | 0.725 | 0.725 |
+  | G-DINA | 100 | 0.632 | 0.780 | 0.740 | 0.740 |
+  | G-DINA | 500 | 0.641 | 0.785 | 0.803 | 0.803 |
+
+  NPC suits DINA data only; GNPC classifies better than EM in small samples and nearly as well
+  at N = 500, as reported by Chiu, Sun & Bian (2018)
+- `benchmarks/compare_mcnpc_qr.py`: `MCNPC` and `refine_q_matrix()` against NPCDTools 1.3.0
+  `MCNPC()` and `QR()`. MC-NPC on responses and option-level Q-matrices generated by NPCDTools
+  (3 attributes with 4 options, 4 attributes with 5 options, 300 persons each, some
+  distractors not nested in the key): the distances agree to 1e-14, and the ties and the
+  classes of the persons without a tie are the same (ties counted up to rounding; NPCDTools
+  compares the sums of its fractional weights exactly). QR is traced step by step on DINA data
+  with 4 misspecified entries (3 attributes, 20 items, 500 persons) and on ECPE: from
+  NPCDTools' Q-matrix and classes of every step, the RSS of the items and of every candidate
+  q-vector agree exactly, and so do the updates. On the simulated data NPCDTools gives the
+  same final Q-matrix with every seed, and so does flexpydcm: the true one. NPCDTools' `QR()`
+  ignores its `gate` (always conjunctive) and stops when the summed RSS is unchanged over a
+  sweep, which random ties can prevent; flexpydcm uses the gate of its `NPC` settings and stops
+  after a sweep that changes no q-vector (`tests/test_mcnpc_qr.py`). The ordering of the coded
+  options and the weights of MC-NPC follow NPCDTools; the article was not available to check
+  them against
+- `benchmarks/simulate_q_refinement.py`: recovery of a Q-matrix with 4 of its 60 entries
+  flipped at random (DINA data, 3 attributes, 20 items, 50 replications). At N = 100, 99.5% of
+  the flipped entries are corrected, 99.96% of the others kept and the true Q-matrix returned
+  in 96% of the replications; at N = 500 in all of them
 - `benchmarks/compare_variationaldcm.py`: variational Bayes against R variationalDCM. The
   reference values saved with `--write-reference` are used by `tests/test_variationaldcm.py`
   (the tests do not need R)
+- `benchmarks/compare_vb_mcdina.py`: VB for the MC-DINA model against R variationalDCM
+  `mc_dina` (simulated data, 500 persons, 12 items with 2 to 4 options). variationalDCM
+  re-estimates its priors in every iteration, starts at random and reports a bound with the
+  sign of two prior terms reversed, so two converged fits cannot be compared; single
+  iterations are, exactly. From variationalDCM's state after 2 and after 40 iterations, one
+  flexpydcm update gives the expected counts of its next iteration (6e-13), and flexpydcm's
+  bound equals the one it reports once the sign is corrected (6e-12)
+  (`tests/test_variationaldcm_mcdina.py`). The items are such that both packages form the
+  same groups: variationalDCM puts every pattern that equals no coded q-vector in the group
+  of the uncoded option, and does not model items without an uncoded option, or options
+  sharing a q-vector, as one multinomial distribution per group. Without R,
+  `tests/test_vb_mcdina.py` checks that every iteration and the bound equal a direct NumPy
+  implementation with Dirichlet posteriors on the option probabilities (1e-8, also with
+  missing responses and other priors), that items with two options give the DINA model's VB
+  fit, that the bound increases monotonically, and that simulated option probabilities are
+  recovered
+- `benchmarks/compare_vb_hmdcm.py`: VB for longitudinal models against R variationalDCM
+  `hm_dcm` (simulated data, 400 persons, 8 items per time point, item parameters per time
+  point, variationalDCM's default priors given to flexpydcm's kernel). variationalDCM has one
+  transition matrix for all time points, so the models are the same for two time points
+  only. Two time points (saturated and DINA items): at variationalDCM's solution,
+  flexpydcm's forward-backward pass gives its class memberships (6e-15) and expected
+  transitions (2e-13), the bound equals the one it reports (5e-12), and one flexpydcm update
+  moves the parameters by at most 1e-5 (variationalDCM's convergence); flexpydcm reaches the
+  same bound. Three time points: the class memberships, expected transitions and the bound
+  agree in the same way at its solution; the update of the transition parameters differs by
+  design (flexpydcm's expected transitions summed over the pairs of time points are
+  variationalDCM's). Reference values for `tests/test_variationaldcm_hmdcm.py`.
+  Measurement invariance and missing time points have no R reference; without R,
+  `tests/test_vb_longitudinal.py` checks that every iteration and the bound equal a direct
+  NumPy implementation of the forward and backward recursions on the probability scale
+  (1e-8; three time points with missing responses, with and without measurement
+  invariance), that the bound is below the exact log evidence of a tiny problem (all paths
+  enumerated), that it increases monotonically, that the fit tends to the cross-sectional
+  VB fit when the second time point is unobserved and the transition prior is made strong,
+  and that simulated parameters are recovered
 
 ## Development
 

@@ -35,12 +35,28 @@ class EM:
     probability_bound : float
         Item success probabilities are kept in ``[probability_bound, 1 - probability_bound]``
         (GDINA's ``lower.p`` / ``upper.p``).
+    n_starts : int
+        Number of starting points. The first is the default start; the others draw the item
+        success probabilities and the class proportions at random (see :func:`fit`). Every
+        start runs ``screen_iter`` EM iterations, the ``n_refine`` with the highest
+        log-likelihood continue to convergence, and the highest maximum is kept. Useful when
+        the likelihood has several local maxima (e.g. the GDM on polytomous attributes).
+    seed : int
+        Seed of the random starts, so that a fit is reproducible.
+    screen_iter : int
+        EM iterations of every start before the best ones are selected.
+    n_refine : int
+        Number of starts that continue to convergence.
     """
 
     tol: float = 1e-5
     max_iter: int = 2000
     m_step_newton_steps: int = 5
     probability_bound: float = 1e-4
+    n_starts: int = 1
+    seed: int = 0
+    screen_iter: int = 100
+    n_refine: int = 3
 
     def __post_init__(self) -> None:
         """Validate settings."""
@@ -53,6 +69,9 @@ class EM:
             raise SpecificationError(
                 f"probability_bound must be in (0, 0.5), got {self.probability_bound}."
             )
+        for name in ("n_starts", "screen_iter", "n_refine"):
+            if getattr(self, name) < 1:
+                raise SpecificationError(f"{name} must be >= 1, got {getattr(self, name)}.")
 
 
 @dataclass(frozen=True)
@@ -61,7 +80,11 @@ class VB:
 
     The posterior is approximated by :math:`q(Z)\,q(\theta)\,q(\pi)` with conjugate priors, so
     every update is closed form and the algorithm is deterministic (Yamaguchi & Okada, 2020).
-    Supported item models: ``GDINA``, ``DINA`` and ``DINO``.
+    Supported item models: ``GDINA``, ``DINA`` and ``DINO``, and the MC-DINA model of
+    :meth:`Model.mc_dina` (Yamaguchi, 2020). For a longitudinal model
+    (:meth:`Model.longitudinal`) the class memberships of a person at the time points stay
+    dependent in :math:`q(Z)` and the rows of the transition matrices get Dirichlet posteriors
+    (Yamaguchi & Martinez, 2024).
 
     Parameters
     ----------
@@ -73,13 +96,22 @@ class VB:
     item_prior : BetaPrior
         Prior on every item success probability.
     class_prior : DirichletPrior
-        Prior on the latent class proportions.
+        Prior on the latent class proportions (at the first time point of a longitudinal
+        model).
+    option_prior : DirichletPrior
+        Prior on the option probabilities of every group of every item of an MC-DINA model
+        (symmetric over the options); not used by other models.
+    transition_prior : DirichletPrior
+        Prior on every row of every transition matrix of a longitudinal model; not used by
+        other models.
     """
 
     tol: float = 1e-5
     max_iter: int = 2000
     item_prior: BetaPrior = field(default_factory=BetaPrior)
     class_prior: DirichletPrior = field(default_factory=DirichletPrior)
+    option_prior: DirichletPrior = field(default_factory=DirichletPrior)
+    transition_prior: DirichletPrior = field(default_factory=DirichletPrior)
 
     def __post_init__(self) -> None:
         """Validate settings."""
@@ -88,3 +120,7 @@ class VB:
             raise SpecificationError("item_prior must be a BetaPrior.")
         if not isinstance(self.class_prior, DirichletPrior):
             raise SpecificationError("class_prior must be a DirichletPrior.")
+        if not isinstance(self.option_prior, DirichletPrior):
+            raise SpecificationError("option_prior must be a DirichletPrior.")
+        if not isinstance(self.transition_prior, DirichletPrior):
+            raise SpecificationError("transition_prior must be a DirichletPrior.")

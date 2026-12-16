@@ -21,7 +21,14 @@ from flexpydcm.errors import SpecificationError
 from flexpydcm.latent import LogLinear
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "benchmarks"))
-from compare_polytomous import EXACT_CASES, GDM_CASES, build_cases, differences, our_fit
+from compare_polytomous import (
+    EXACT_CASES,
+    GDM_CASES,
+    build_cases,
+    case_data,
+    differences,
+    our_fit,
+)
 
 REFERENCE = json.loads((Path(__file__).parent / "reference" / "polytomous.json").read_text())
 CASES = build_cases(REFERENCE["data"])
@@ -66,6 +73,21 @@ def test_misspecified_gdm():
     assert abs(diff["r_loglik"]) < 1e-6
     assert diff["stationary"] > -1e-6
     assert diff["anchor"] < 1e-4
+
+
+def test_multi_start_passes_cdm():
+    """From the default start EM stops 11 below CDM; 20 starts reach a maximum 6.4 above."""
+    name = "gdm_misspecified"
+    spec, responses = case_data(CASES[name])
+    method = EM(tol=1e-8, max_iter=20000, probability_bound=1e-10, n_starts=20, seed=1)
+    result = fit(spec, responses, method=method, se=None)
+    assert result.converged
+    assert result.loglik > REFERENCE["results"][name]["loglik"] + 6
+    starts = result.starts
+    assert len(starts) == 20
+    assert starts["selected"].sum() == 1
+    assert result.loglik == pytest.approx(starts["loglik"].max())
+    assert starts["loglik"].notna().sum() == method.n_refine
 
 
 @pytest.fixture(scope="module")

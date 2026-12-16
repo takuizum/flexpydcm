@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from flexpydcm import DINA, EM, VB, Model, fit, simulate
+from flexpydcm import DINA, EM, Model, fit, simulate
 from flexpydcm.errors import SpecificationError
 from flexpydcm.model import _option_groups
 
@@ -140,10 +140,6 @@ def test_errors(binary):
         Model.mc_dina(q_matrix=not_nested)
     with pytest.raises(SpecificationError, match="at least two options"):
         Model.mc_dina(q_matrix=q.drop(("item1", 0)))
-    with pytest.raises(SpecificationError, match="MC-DINA"):
-        fit(spec, responses, method=VB())
-    with pytest.raises(SpecificationError, match="MC-DINA"):
-        simulate(spec, 10)
     with pytest.raises(SpecificationError, match="MC-DINA"):
         spec.fix(item="item1", **{"0": 0.2})
     for call in (mc.item_fit, mc.m2, mc.person_fit, mc.validate_q_matrix):
