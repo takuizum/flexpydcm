@@ -342,6 +342,39 @@ comparison = compare_n_attributes(df, candidates=range(1, 6))  # 当てはめた
 comparison.table
 ```
 
+項目パラメタも属性パターンの分布も推定しないノンパラメトリックな分類。EM には小さすぎる標本でも使える。
+受検者を、理想反応が受検者の反応に最も近い属性パターンに分類する。NPC は DINA（`gate="and"`）または
+DINO（`gate="or"`）モデルの理想反応とハミング距離を使う（Chiu & Douglas, 2013）。GNPC は一部の属性だけを
+習得したパターンの理想反応を、分類と交互にデータから推定するので、G-DINA 族のどのモデルにも合う
+（Chiu, Sun & Bian, 2018）。距離が同じパターンからは乱数で選び、シードで再現できる:
+
+```python
+from flexpydcm import GNPC, NPC, classify
+
+npc = classify(df, q_matrix=q_matrix, method=NPC(distance="weighted_hamming"))
+npc.patterns  # DataFrame: 受検者 × 属性（0/1）
+npc.distances  # 受検者と各パターンの距離
+npc.n_tied  # 最小の距離をとるパターンの数（2 以上なら乱数で選んだ）
+gnpc = classify(df, q_matrix=q_matrix, method=GNPC(), seed=0)
+gnpc.ideal_responses  # 推定した理想反応: パターン × 項目
+gnpc.history  # 反復ごと: changed（クラスが変わった受検者の割合）, total_distance
+```
+
+MC-NPC は、錯乱肢を属性にコード化した多肢選択式の反応を分類する（Wang, Chiu & Köhn, 2023）。Q 行列は
+`Model.mc_dina()` と同じく (項目, 選択肢) を索引とする選択肢ごとの行列で、コード化した錯乱肢が正答肢に
+入れ子になっている必要はない。Q 行列の精緻化（QR; Chiu, 2013）は、NPC の分類のもとで残差平方和が最も大きい
+項目の q ベクトルを、それを最小にするものに置き換えることを項目ごとに繰り返し、暫定の Q 行列を修正する:
+
+```python
+from flexpydcm import MCNPC, refine_q_matrix
+
+mc = classify(choices, q_matrix=option_q, method=MCNPC(keys={"item5": 3}))
+mc.ideal_responses  # 理想の選択肢: パターン × 項目（NaN はコード化していないどの選択肢でもよい）
+refined = refine_q_matrix(df, q_matrix=q_matrix)
+refined.q_matrix  # 精緻化した Q 行列
+refined.modified  # 変更した要素: item, attribute, initial, refined
+```
+
 構造モデル（属性パターンの分布）と属性階層:
 
 ```python
@@ -519,6 +552,10 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - 適合度: `FitResult.m2()` による M2・RMSEA2・SRMSR（Maydeu-Olivares & Joe, 2005; Hansen et al., 2016。
   sequential モデルでは項目得点の平均と積の平均を使う; Maydeu-Olivares & Joe, 2014）、
   `item_fit()` / `item_pair_fit()` による項目適合度（Chen, de la Torre & Zhang, 2013）
+- ノンパラメトリックな分類: `classify()`。`NPC`（Chiu & Douglas, 2013。DINA・DINO の理想反応へのハミング距離・
+  重み付きハミング距離・罰則付きハミング距離）と `GNPC`（Chiu, Sun & Bian, 2018。一部の属性を習得したパターンの
+  理想反応を分類と交互に最小二乗法で推定）、錯乱肢をコード化した多肢選択式項目の `MCNPC`（Wang, Chiu & Köhn,
+  2023）、Q 行列の精緻化 `refine_q_matrix()`（Chiu, 2013）。欠測の反応は距離に入れない。R の NPCDTools と照合済み
 - 分類の精度と一貫性: `classification_accuracy()`（Cui, Gierl & Chang, 2012; Wang et al., 2015）。EM・VB の両方
 - モデル比較: `item_model_tests()` による項目ごとの縮約モデルの Wald 検定・尤度比検定（de la Torre & Lee, 2013;
   Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017）、`lr_test()` による入れ子のモデルの尤度比検定
@@ -659,6 +696,49 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   上のシミュレーションデータ（DINA、3 属性）では、既定の G-DINA で当てはめると検証方法によらず 4 属性を
   提案する: 2 つの属性を両方とも要する項目は、属性を 1 つ増やしても少ないパラメータでほぼ同じに表せるため
   である。`item_model=DINA()` と PVAF または stepwise Wald の検証では 3 属性を提案する。提案は慎重に扱うこと
+- `benchmarks/compare_nonparametric.py`: `classify()` を R の NPCDTools 1.3.0 `NPC()`・`GNPC()` と、ECPE・分数の
+  引き算データと A-CDM から生成したデータ（4 属性、24 項目、400 人）で比較。NPC（AND ゲートのハミング距離と
+  重み付きハミング距離、OR ゲートのハミング距離、罰則付きの距離）では、距離は 6e-13 で一致し、同順位のパターンの数も、
+  同順位のない受検者のクラスも同じ。NPCDTools は同順位を乱数で選ぶので、GNPC は反復ごとに比べる: NPCDTools の
+  前の反復のクラスから計算した flexpydcm の理想反応は 5e-16 で一致し、同順位のない受検者のクラスも同じ
+  （6 つの実行の全反復。開始の分類は 2 通り）。NPCDTools がどのシードでも同じ結果を返し、同順位が起きないケース
+  （ECPE の NPC からの開始、シミュレーションデータの比例重みからの開始）では、最終的なクラス・理想反応・反復回数が
+  一致する。それ以外では結果が同順位の選び方に依存する: GNPC は不動点で止まり、選び方が違えば別の不動点に着く
+  （分数の引き算データで NPC から始めると、距離の総和は flexpydcm が 722.4、NPCDTools が 751.2）。flexpydcm は
+  現在のクラスが同順位に含まれる受検者のクラスを変えない。NPCDTools は選び直すため、分数の引き算データで比例重み
+  から始めると `max.iter` まで循環するが、flexpydcm は同じ距離の総和で 5 回で収束する（`tests/test_nonparametric.py`）。
+  欠測と、受検者のいない潜在グループの値は NPCDTools に参照がなく（欠測を受け付けない）、直接の計算と比べている
+- `benchmarks/simulate_nonparametric.py`: 属性パターン全体を正しく推定した受検者の割合（PAR）の 50 回の平均
+  （3 属性、20 項目、クラスの割合は一様。DINA と A-CDM は guessing = slip = 0.2、G-DINA は項目の確率が乱数）。
+  EM は飽和した属性の分布で、MAP のパターン。
+
+  | モデル | N | NPC | GNPC | EM（真のモデル） | EM（G-DINA） |
+  |---|---:|---:|---:|---:|---:|
+  | DINA | 30 | 0.827 | 0.820 | 0.788 | 0.741 |
+  | DINA | 100 | 0.824 | 0.811 | 0.817 | 0.778 |
+  | DINA | 500 | 0.828 | 0.815 | 0.828 | 0.822 |
+  | A-CDM | 30 | 0.641 | 0.760 | 0.719 | 0.719 |
+  | A-CDM | 100 | 0.631 | 0.764 | 0.723 | 0.702 |
+  | A-CDM | 500 | 0.628 | 0.774 | 0.781 | 0.775 |
+  | G-DINA | 30 | 0.641 | 0.774 | 0.725 | 0.725 |
+  | G-DINA | 100 | 0.632 | 0.780 | 0.740 | 0.740 |
+  | G-DINA | 500 | 0.641 | 0.785 | 0.803 | 0.803 |
+
+  NPC が合うのは DINA のデータだけ。GNPC は小標本では EM よりよく分類し、N = 500 でもほぼ同じ精度になる
+  （Chiu, Sun & Bian, 2018 の報告と同じ傾向）
+- `benchmarks/compare_mcnpc_qr.py`: `MCNPC` と `refine_q_matrix()` を NPCDTools 1.3.0 の `MCNPC()`・`QR()` と比較。
+  MC-NPC は NPCDTools で生成した反応と選択肢ごとの Q 行列（3 属性・4 選択肢と 4 属性・5 選択肢、各 300 人。正答肢に
+  入れ子でない錯乱肢を含む）で、距離が 1e-14 以内で一致し、同順位と同順位のない受検者のクラスも同じ（同順位は丸め誤差を
+  許して数える。NPCDTools は小数の重みの和を完全一致で比べる）。QR は、誤りを 4 か所入れた DINA データ（3 属性、20 項目、
+  500 人）と ECPE で 1 ステップずつ追跡し、各ステップの NPCDTools の Q 行列とクラスから計算した項目の残差平方和と全候補
+  q ベクトルの残差平方和が完全に一致し、更新も同じ。シミュレーションデータでは NPCDTools がどのシードでも同じ最終の
+  Q 行列を返し、flexpydcm も同じ（真の Q 行列）。NPCDTools の `QR()` は `gate` を使わず（常に AND）、1 巡で残差平方和の
+  合計が変わらないときに止まるが、同順位の乱数でこれが妨げられることがある。flexpydcm は `NPC` の設定のゲートを使い、
+  どの q ベクトルも変えなかった巡で止まる（`tests/test_mcnpc_qr.py`）。MC-NPC の選択肢の順序と重みは NPCDTools に
+  従っており、論文本体とは照合できていない
+- `benchmarks/simulate_q_refinement.py`: 60 要素のうち 4 か所をランダムに反転した Q 行列の回復（DINA データ、3 属性、
+  20 項目、50 回）。N = 100 では反転した要素の 99.5% を修正し、その他の 99.96% を保ち、96% の回で真の Q 行列に戻った。
+  N = 500 ではすべての回で戻った
 - `benchmarks/compare_variationaldcm.py`: R の variationalDCM と変分ベイズを比較。
   `--write-reference` で保存した参照値を `tests/test_variationaldcm.py` が使う（テストに R は不要）
 - `benchmarks/compare_vb_mcdina.py`: MC-DINA の VB を R の variationalDCM `mc_dina` と比較（シミュレーション、
