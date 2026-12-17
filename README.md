@@ -24,7 +24,7 @@ validation and DIF tests.
 
 ## Installation
 
-Python 3.11 or later.
+Python 3.12 or later.
 
 ```bash
 pip install flexpydcm  # or: uv add flexpydcm
