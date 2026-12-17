@@ -21,7 +21,7 @@ Python + JAX による診断分類モデル（DCM / 認知診断モデル, CDM�
 
 ## インストール
 
-Python 3.11 以上。
+Python 3.12 以上。
 
 ```bash
 pip install flexpydcm  # または: uv add flexpydcm
