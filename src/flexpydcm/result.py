@@ -869,7 +869,15 @@ class FitResult(_BaseResult):
         DataFrame
             One row per item and model: ``item``, ``model``, ``x2``, ``df``, ``p``, ``adj_p``;
             for a sequential model one row per item, step and model, with a ``step`` column
-            after ``item``.
+            after ``item``. With ``test="wald"``, ``x2`` and ``p`` are NaN, with a warning, for
+            an item with a success probability at the bound of the EM (``probability_bound``),
+            where the derivatives of the logit and log links diverge, or a covariance of its
+            parameters that is not finite and positive semidefinite; use ``test="lr"`` for it.
+
+        Warns
+        -----
+        FlexpydcmWarning
+            If a Wald statistic is NaN for this reason.
 
         Raises
         ------
@@ -934,7 +942,7 @@ class FitResult(_BaseResult):
         return table
 
     def _wald_rows(self, selected: list[int], models: list[ItemModel]) -> list[tuple[Any, ...]]:
-        from flexpydcm._wald import item_wald_tests
+        from flexpydcm._wald import item_wald_tests, usable_covariance
 
         if self.vcov is None:
             raise SpecificationError(
@@ -942,14 +950,42 @@ class FitResult(_BaseResult):
                 "GDINA) or another se."
             )
         item_index, param_index = self._parameterization.free
+        bound = self._method.probability_bound
+        margin = 1e-6 * bound
         rows = []
+        invalid = []
         for j in selected:
             position = np.flatnonzero(item_index == j)
             delta = self._delta[j, param_index[position]]
             vcov = self.vcov[np.ix_(position, position)]
             results = item_wald_tests(self._design, j, delta, vcov, models)
+            _, classes = self._design.reduced_patterns(j)
+            # Under an attribute hierarchy, only the patterns that permitted classes have.
+            design = self._design
+            occurs = np.isin(np.arange(len(classes)), design.reduced[j][design.class_mask])
+            probabilities = self.item_class_probs[j, classes[occurs]]
+            at_bound = (probabilities <= bound + margin) | (probabilities >= 1 - bound - margin)
+            if at_bound.any() or not usable_covariance(vcov):
+                invalid.append(j)
+                results = [(np.nan, df, np.nan) for _, df, _ in results]
             for model, (x2, df, p) in zip(models, results, strict=True):
                 rows.append((j, type(model).__name__, x2, df, p))
+        if invalid:
+            names = self.spec.item_names
+            labels = [
+                f"{names[j]} (step {self._design.item_step[j]})"
+                if self._design.sequential
+                else names[j]
+                for j in invalid
+            ]
+            warnings.warn(
+                f"The Wald statistics are not valid for {', '.join(labels)}: a success "
+                "probability is at the bound of the EM or the covariance of the item's "
+                "parameters is not positive semidefinite; x2 and p are NaN. Use test='lr' for "
+                "these items.",
+                FlexpydcmWarning,
+                stacklevel=3,
+            )
         return rows
 
     def _lr_rows(
