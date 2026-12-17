@@ -248,7 +248,8 @@ class _BaseResult:
         data : DataFrame or array-like, shape (n_persons, n_items)
             Responses coded 0/1; NaN is missing. Columns must be exactly the model's items.
         group : array-like of shape (n_persons,), optional
-            Group of every person, for a multiple-group model (required there).
+            Group of every person, for a multiple-group model (required there). The data
+            need not contain every group.
         item_names : sequence of str, optional
             Column names when ``data`` is an array.
         method : {"EAP", "MAP", "MLE"}
@@ -267,7 +268,7 @@ class _BaseResult:
         if method not in get_args(ScoreMethod):
             raise SpecificationError(f"Unknown method={method!r}; use 'EAP', 'MAP' or 'MLE'.")
         responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
-        group_index = prepare_groups(self.spec, group, responses.shape[0])
+        group_index = prepare_groups(self.spec, group, responses.shape[0], require_all=False)
         posterior = self._posterior(
             responses, observed, uniform_prior=method == "MLE", group_index=group_index
         )
