@@ -100,10 +100,16 @@ class _BaseResult:
             )
 
     def _per_reduced_pattern(self, columns: dict[str, np.ndarray]) -> pd.DataFrame:
-        """Tabulate (n_items, n_classes) arrays by the reduced patterns of each item."""
+        """Tabulate (n_items, n_classes) arrays by the reduced patterns of each item.
+
+        Patterns that occur only in classes forbidden by an attribute hierarchy are NaN: no
+        person has them, and the item parameters do not identify them.
+        """
+        design = self._design
         rows = []
-        for j, (item, group) in enumerate(self._design.item_rows):
-            labels, classes = self._design.reduced_patterns(j)
+        for j, (item, group) in enumerate(design.item_rows):
+            labels, classes = design.reduced_patterns(j)
+            occurs = np.isin(np.arange(len(labels)), design.reduced[j][design.class_mask])
             rows.append(
                 pd.DataFrame(
                     {
@@ -111,7 +117,10 @@ class _BaseResult:
                         **({"step": self._design.item_step[j]} if self._design.sequential else {}),
                         **({"group": group} if self.groups else {}),
                         "pattern": labels,
-                        **{name: values[j, classes] for name, values in columns.items()},
+                        **{
+                            name: np.where(occurs, values[j, classes], np.nan)
+                            for name, values in columns.items()
+                        },
                     }
                 )
             )
@@ -126,7 +135,9 @@ class _BaseResult:
         column after ``item``: the group of an item freed across groups, ``None`` for a shared
         item. A sequential model has a ``step`` column after ``item``, and the probability is
         that of the step (the processing function
-        :math:`P(X_j \ge h \mid X_j \ge h - 1, \alpha)`).
+        :math:`P(X_j \ge h \mid X_j \ge h - 1, \alpha)`). Under an attribute hierarchy
+        (:meth:`Model.with_hierarchy`) the probability of a pattern that only forbidden
+        classes have is NaN.
         """
         return self._per_reduced_pattern({"probability": self.item_class_probs})
 

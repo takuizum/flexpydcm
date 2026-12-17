@@ -340,6 +340,14 @@ def compile_design(spec: Model) -> Design:
         param_names.append(tuple(labels))
         structures.append(structure)
 
+    latent = _compile_latent(spec, patterns)
+    permitted = latent["class_mask"]
+    for j, design in enumerate(columns):
+        keep = identified_columns(design[permitted])
+        if not keep.all():
+            columns[j] = design[:, keep]
+            param_names[j] = tuple(np.asarray(param_names[j], dtype=object)[keep])
+
     P = max(design.shape[1] for design in columns)
     G = max(int(group.max()) + 1 for group in groups)
     M = np.zeros((J, L, P))
@@ -349,7 +357,8 @@ def compile_design(spec: Model) -> Design:
     for j, (design, group) in enumerate(zip(columns, groups, strict=True)):
         n_params = design.shape[1]
         M[j, :, :n_params] = design
-        M_pinv[j, :n_params, :] = np.linalg.pinv(design)
+        # Over the permitted classes only: the others carry no persons (attribute hierarchy).
+        M_pinv[j, :n_params] = _scatter(np.linalg.pinv(design[permitted]), permitted)
         mask[j, :n_params] = True
         H[j, np.arange(L), group] = 1.0
 
@@ -370,7 +379,7 @@ def compile_design(spec: Model) -> Design:
         param_names=tuple(param_names),
         links=links,
         structures=tuple(structures),
-        **_compile_latent(spec, patterns),
+        **latent,
         item_rows=tuple(rows),
         item_source=np.array([column[spec.item_names[j]] for j in source], dtype=int),
         item_step=steps,
@@ -383,6 +392,50 @@ def compile_design(spec: Model) -> Design:
         **constraints,
         **monotone,
     )
+
+
+def _scatter(values: np.ndarray, columns: np.ndarray) -> np.ndarray:
+    """Place ``values`` in the ``True`` columns of a zero matrix with ``len(columns)`` columns."""
+    out = np.zeros((values.shape[0], len(columns)))
+    out[:, columns] = values
+    return out
+
+
+def identified_columns(design: np.ndarray) -> np.ndarray:
+    r"""Columns of an item's design matrix that the permitted classes identify.
+
+    Under an attribute hierarchy some reduced patterns of an item occur only in forbidden
+    classes, and the rows of the permitted classes need not have full column rank: the
+    parameters then are not identified (for a G-DINA item requiring :math:`\alpha_1` and
+    :math:`\alpha_2`, with :math:`\alpha_2` a prerequisite of :math:`\alpha_1`, the main
+    effect of :math:`\alpha_1` and the interaction are equal over the patterns 00, 01 and 11).
+    The intercept is kept, then the other columns from the last (highest-order interaction)
+    to the first as long as they are linearly independent of those kept, so that the kept
+    columns span the same space with full column rank. Without a hierarchy every column is kept.
+
+    Parameters
+    ----------
+    design : ndarray, shape (n_permitted_classes, n_params)
+        Design matrix of the item over the permitted classes.
+
+    Returns
+    -------
+    ndarray of bool, shape (n_params,)
+    """
+    n_params = design.shape[1]
+    rank = np.linalg.matrix_rank(design)
+    keep = np.zeros(n_params, dtype=bool)
+    if rank == n_params:
+        keep[:] = True
+        return keep
+    kept_rank = 0
+    for p in [0, *range(n_params - 1, 0, -1)]:
+        trial = keep.copy()
+        trial[p] = True
+        trial_rank = np.linalg.matrix_rank(design[:, trial])
+        if trial_rank > kept_rank:
+            keep, kept_rank = trial, trial_rank
+    return keep
 
 
 MAX_MONOTONE_ATTRIBUTES = 4
@@ -469,8 +522,15 @@ def _compile_constraints(
     def entry(item: str, param: str) -> tuple[int, int]:
         j = row_of[item]
         if param not in param_names[j]:
+            hint = (
+                " Parameters that only classes forbidden by the attribute hierarchy use are left "
+                "out, as they are not identified."
+                if spec.prerequisites
+                else ""
+            )
             raise SpecificationError(
-                f"Item {item!r} has no parameter {param!r}; available: {', '.join(param_names[j])}."
+                f"Item {item!r} has no parameter {param!r}; available: "
+                f"{', '.join(param_names[j])}.{hint}"
             )
         return j, param_names[j].index(param)
 

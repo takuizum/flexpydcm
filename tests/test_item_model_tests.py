@@ -149,7 +149,8 @@ def test_lr_keeps_the_latent_model_and_missing_data(q_matrix):
         se=None,
     )
     assert np.isclose(table["x2"].iloc[0], 2 * (result.loglik - reduced.loglik))
-    assert table["df"].iloc[0] == 6
+    # 8 patterns, 2 forbidden by the hierarchy: 6 identified G-DINA parameters, 2 DINA.
+    assert table["df"].iloc[0] == 4
 
 
 def test_wald_at_the_bound_is_nan_with_a_warning():
