@@ -97,7 +97,9 @@ def _option_positions(spec: Model, responses: np.ndarray, observed: np.ndarray) 
     return positions
 
 
-def prepare_groups(spec: Model, group: Any, n_persons: int) -> np.ndarray:
+def prepare_groups(
+    spec: Model, group: Any, n_persons: int, *, require_all: bool = True
+) -> np.ndarray:
     """Return the group index of every person.
 
     Parameters
@@ -109,6 +111,9 @@ def prepare_groups(spec: Model, group: Any, n_persons: int) -> np.ndarray:
         required for a multiple-group model and not allowed otherwise.
     n_persons : int
         Number of persons in the data.
+    require_all : bool
+        Whether every group must have persons: required for estimation, not for scoring with
+        estimated parameters.
 
     Returns
     -------
@@ -119,7 +124,7 @@ def prepare_groups(spec: Model, group: Any, n_persons: int) -> np.ndarray:
     ------
     SpecificationError
         If ``group`` is missing or given when it should not be, has the wrong length, contains
-        an unknown label, or a group has no persons.
+        an unknown label, or (with ``require_all``) a group has no persons.
     """
     names = spec.group_names
     if not names:
@@ -144,7 +149,7 @@ def prepare_groups(spec: Model, group: Any, n_persons: int) -> np.ndarray:
         )
     index = np.array([names.index(label) for label in labels], dtype=int)
     empty = [name for g, name in enumerate(names) if not (index == g).any()]
-    if empty:
+    if require_all and empty:
         raise SpecificationError(f"No persons in group {', '.join(empty)}.")
     return index
 

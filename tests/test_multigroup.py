@@ -136,6 +136,12 @@ def test_result_tables_and_scores(q_matrix):
     # A person's score depends on the group's class proportions.
     other = result.score(data, group=np.where(labels == "p", "q", "p")).to_numpy()
     assert not np.allclose(eap, other)
+    # Scoring needs only the estimated parameters, not persons of every group (issue #80).
+    only_q = labels == "q"
+    some = result.score(data[only_q], group=labels[only_q]).to_numpy()
+    assert np.allclose(some, eap[only_q])
+    one = result.score(data[:1], group=labels[:1]).to_numpy()
+    assert np.allclose(one, eap[:1])
     assert "groups: p, q" in result.summary()
     assert "prevalence (q)" in result.summary()
 

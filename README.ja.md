@@ -21,7 +21,7 @@ Python + JAX による診断分類モデル（DCM / 認知診断モデル, CDM�
 
 ## インストール
 
-Python 3.11 以上。
+Python 3.12 以上。
 
 ```bash
 pip install flexpydcm  # または: uv add flexpydcm
@@ -519,7 +519,8 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO`、MC-DINA モデル、
     縦断モデル（受検者の時点間のクラスの依存は近似に残す）に対応
 - 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed）。
-  `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可
+  `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可。禁止されたパターンでしか
+  使われない項目パラメタは識別されないので除く（`n_params` に数えない）
   - `VB` は `Saturated`（属性階層つきも可）のみ
 - 多母集団: `Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ
   （George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ
