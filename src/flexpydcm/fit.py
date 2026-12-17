@@ -125,9 +125,10 @@ def fit(
     IdentificationWarning
         If the EM fit has free parameters whose standard errors cannot be computed (their
         variances are not positive: the information matrix is not positive definite, because
-        they are not identified or an estimate is at the boundary), or structural parameters of :class:`~flexpydcm.HigherOrder`
-        or :class:`~flexpydcm.LogLinear` beyond :math:`\pm 20` on their logit or log scale
-        (diverging towards the boundary). ``converged`` only says that the EM stopped.
+        they are not identified or an estimate is at the boundary), or structural parameters
+        of :class:`~flexpydcm.HigherOrder` or :class:`~flexpydcm.LogLinear` beyond
+        :math:`\pm 20` on their logit or log scale (diverging towards the boundary).
+        ``converged`` only says that the EM stopped.
     """
     check_x64()
     if se is not None and se not in get_args(SEMethod):
