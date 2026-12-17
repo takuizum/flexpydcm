@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy import stats
 
-from flexpydcm._wald import wald_statistic
+from flexpydcm._wald import usable_covariance, wald_statistic
 
 if TYPE_CHECKING:
     from flexpydcm.result import FitResult
@@ -66,6 +66,9 @@ def group_wald_test(
     Returns
     -------
     x2, df, p
+        ``x2`` and ``p`` are NaN when the statistic is not valid: the covariance of the
+        parameters is not finite and positive semidefinite, or a success probability of the
+        item is at the bound of the EM (``probability_bound``).
     """
     assert result.vcov is not None
     free = result.free_parameters
@@ -83,5 +86,19 @@ def group_wald_test(
         same_group = np.kron(np.eye(len(blocks)), np.ones((n_params, n_params)))
         vcov = vcov * same_group
     R = group_contrast(len(blocks[0]), len(blocks))
+    if not usable_covariance(vcov) or _at_bound(result, item, step):
+        return np.nan, len(R), np.nan
     x2, df = wald_statistic(estimate, vcov, R)
     return x2, df, float(stats.chi2.sf(x2, df)) if df > 0 else np.nan
+
+
+def _at_bound(result: FitResult, item: str, step: int | None) -> bool:
+    """Whether a success probability of the item is at the bound of the EM."""
+    table = result.item_probabilities
+    rows = table["item"] == item
+    if step is not None:
+        rows &= table["step"] == step
+    probabilities = table.loc[rows, "probability"].to_numpy(dtype=float)
+    bound = result._method.probability_bound
+    margin = 1e-6 * bound
+    return bool(((probabilities <= bound + margin) | (probabilities >= 1 - bound - margin)).any())

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, get_args
@@ -25,7 +26,7 @@ from flexpydcm._problem import build_problem
 from flexpydcm._qmatrix import QMatrixValidation
 from flexpydcm._se import SEMethod
 from flexpydcm._tables import option_posterior_frame, parameter_frame
-from flexpydcm.errors import SpecificationError
+from flexpydcm.errors import FlexpydcmWarning, SpecificationError
 from flexpydcm.items import ACDM, DINA, DINO, LLM, RRUM, ItemModel
 from flexpydcm.method import EM
 from flexpydcm.model import Model
@@ -1034,7 +1035,15 @@ class FitResult(_BaseResult):
         -------
         DataFrame
             One row per item: ``item``, ``converged`` (of the refit), ``x2``, ``df``, ``p``,
-            ``adj_p``.
+            ``adj_p``. With ``test="wald"``, ``x2`` and ``p`` are NaN, with a warning, for an
+            item whose refit has a success probability at the bound of the EM
+            (``probability_bound``) or a covariance of the item's parameters that is not
+            finite and positive semidefinite; use ``test="lr"`` for it.
+
+        Warns
+        -----
+        FlexpydcmWarning
+            If a Wald statistic is NaN for this reason.
 
         Raises
         ------
@@ -1089,6 +1098,16 @@ class FitResult(_BaseResult):
             rows.append((name, refit.converged, x2, df, p))
         table = pd.DataFrame(rows, columns=["item", "converged", "x2", "df", "p"])
         table["adj_p"] = adjust_p(table["p"].to_numpy(dtype=float), p_adjust)
+        invalid = table.loc[table["x2"].isna(), "item"].tolist()
+        if test == "wald" and invalid:
+            warnings.warn(
+                "The Wald statistic is not valid for "
+                f"{', '.join(invalid)}: a success probability is at the bound of the EM or "
+                "the covariance of the item's parameters is not positive semidefinite; x2 and "
+                "p are NaN. Use test='lr' for these items.",
+                FlexpydcmWarning,
+                stacklevel=2,
+            )
         return table
 
     def validate_q_matrix(

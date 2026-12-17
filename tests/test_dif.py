@@ -13,9 +13,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from flexpydcm import DINA, Model, Saturated, fit, simulate
+from flexpydcm import DINA, GDINA, Model, Saturated, fit, simulate
 from flexpydcm._dif import group_contrast
-from flexpydcm.errors import SpecificationError
+from flexpydcm._wald import usable_covariance
+from flexpydcm.errors import FlexpydcmWarning, SpecificationError
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "benchmarks"))
 from compare_dif import wald_statistics
@@ -74,6 +75,30 @@ def test_no_dif_without_group_differences(q_matrix):
     table = result.dif(data, group=labels, items=["item1", "item7", "item13"])
     assert np.array_equal(table["df"], [2, 2, 2])
     assert (table["adj_p"] > 0.01).all()
+
+
+def test_usable_covariance():
+    assert usable_covariance(np.array([[2.0, 1.0], [1.0, 2.0]]))
+    assert usable_covariance(np.array([[1.0, 1.0], [1.0, 1.0]]))  # singular is fine
+    assert not usable_covariance(np.array([[1.0, 2.0], [2.0, 1.0]]))
+    assert not usable_covariance(np.array([[1.0, np.nan], [np.nan, 1.0]]))
+
+
+def test_wald_at_the_bound_is_nan_with_a_warning():
+    """Issue #77: a negative Wald statistic was reported with p = 1."""
+    q = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1], [1, 1, 1]] * 2)
+    spec = Model.uniform(GDINA(), q_matrix=q)
+    data = simulate(spec, 1000, seed=3).responses.copy()
+    labels = np.repeat(["a", "b"], 500)
+    data.loc[labels == "a", "item4"] = 0.0  # at the lower bound in group a
+    result = fit(spec.with_groups(a=Saturated(), b=Saturated()), data, group=labels)
+    with pytest.warns(FlexpydcmWarning, match="item4, item9"):
+        table = result.dif(data, group=labels, items=["item1", "item4", "item9"])
+    # item4 is at the bound; the Hessian covariance of item9 is not positive semidefinite
+    # (it would give x2 = -33.6).
+    assert table["x2"].isna().tolist() == [False, True, True]
+    assert table["p"].isna().tolist() == [False, True, True]
+    assert (table["x2"].dropna() >= 0).all()
 
 
 def test_errors(q_matrix):

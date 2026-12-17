@@ -25,7 +25,7 @@ from flexpydcm import _core
 from flexpydcm._design import LINK_IDS, Design, attribute_patterns, structure_columns
 from flexpydcm.items import ItemModel
 
-__all__ = ["item_wald_tests", "restriction_matrix", "wald_statistic"]
+__all__ = ["item_wald_tests", "restriction_matrix", "usable_covariance", "wald_statistic"]
 
 
 def restriction_matrix(structure: str, n_required: int) -> np.ndarray:
@@ -50,6 +50,23 @@ def restriction_matrix(structure: str, n_required: int) -> np.ndarray:
     rank = int((singular > singular.max() * 1e-10).sum())
     restriction: np.ndarray = u[:, rank:].T
     return restriction
+
+
+def usable_covariance(vcov: np.ndarray, *, tol: float = 1e-8) -> bool:
+    r"""Whether a covariance matrix is finite and positive semidefinite.
+
+    An inverse information matrix that is not positive semidefinite (an estimate at the
+    boundary, a likelihood that is not locally concave) can make the Wald quadratic form
+    negative. The smallest eigenvalue must not be below :math:`-\text{tol}` times the largest
+    absolute eigenvalue.
+    """
+    if vcov.size == 0:
+        return True
+    if not np.isfinite(vcov).all():
+        return False
+    eigenvalues = np.linalg.eigvalsh(0.5 * (vcov + vcov.T))
+    scale = max(float(np.abs(eigenvalues).max()), np.finfo(float).tiny)
+    return bool(eigenvalues.min() >= -tol * scale)
 
 
 def wald_statistic(estimate: np.ndarray, vcov: np.ndarray, R: np.ndarray) -> tuple[float, int]:
