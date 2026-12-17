@@ -32,7 +32,7 @@ from flexpydcm._problem import (
 from flexpydcm._se import SEMethod
 from flexpydcm._starts import constrained_start, multi_start, random_start
 from flexpydcm._tables import option_parameter_frame, parameter_frame
-from flexpydcm.errors import ConvergenceWarning, SpecificationError
+from flexpydcm.errors import ConvergenceWarning, IdentificationWarning, SpecificationError
 from flexpydcm.latent import Saturated
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
@@ -122,6 +122,13 @@ def fit(
     -----
     ConvergenceWarning
         If ``max_iter`` is reached before convergence.
+    IdentificationWarning
+        If the EM fit has free parameters whose standard errors cannot be computed (their
+        variances are not positive: the information matrix is not positive definite, because
+        they are not identified or an estimate is at the boundary), or structural parameters
+        of :class:`~flexpydcm.HigherOrder` or :class:`~flexpydcm.LogLinear` beyond
+        :math:`\pm 20` on their logit or log scale (diverging towards the boundary).
+        ``converged`` only says that the EM stopped.
     """
     check_x64()
     if se is not None and se not in get_args(SEMethod):
@@ -174,7 +181,57 @@ def fit(
             ConvergenceWarning,
             stacklevel=2,
         )
+    if isinstance(result, FitResult):
+        _warn_identification(result)
     return result
+
+
+DIVERGENCE_LIMIT = 20.0
+"""Absolute value of a structural parameter (logit or log scale) taken as diverging."""
+
+
+def _parameter_labels(table: pd.DataFrame, limit: int = 5) -> str:
+    """Name the first ``limit`` rows of a free-parameter table, e.g. ``item3: A1``."""
+    labels = [
+        f"{row.item}: {row.param}" if row.block == "item" else str(row.param)
+        for row in table.head(limit).itertuples()
+    ]
+    if "group" in table.columns:
+        labels = [
+            f"{label} ({group})" if isinstance(group, str) else label
+            for label, group in zip(labels, table["group"].head(limit), strict=True)
+        ]
+    more = len(table) - limit
+    return ", ".join(labels) + (f" and {more} more" if more > 0 else "")
+
+
+def _warn_identification(result: FitResult) -> None:
+    """Warn about parameters without standard errors and diverging structural parameters."""
+    free = result.free_parameters
+    if result.vcov is not None:
+        unidentified = free[~(np.diag(result.vcov) > 0)]
+        if len(unidentified):
+            warnings.warn(
+                f"The standard errors of {len(unidentified)} of {len(free)} free parameters "
+                "cannot be computed: the information matrix is not positive definite there "
+                f"({_parameter_labels(unidentified)}). They may not be identified, or an "
+                "estimate is at the boundary (a probability at the bound, a class proportion "
+                "near 0); see FitResult.parameters, latent and classes.",
+                IdentificationWarning,
+                stacklevel=3,
+            )
+    kind = result._design.latent_kind
+    if kind == "log_linear" or kind.startswith("higher_order"):
+        latent = free[free["block"] == "latent"]
+        diverging = latent[latent["estimate"].abs() > DIVERGENCE_LIMIT]
+        if len(diverging):
+            warnings.warn(
+                f"{len(diverging)} structural parameters are beyond ±{DIVERGENCE_LIMIT:g} "
+                f"({_parameter_labels(diverging)}): they diverge, and the model may not be "
+                "identified by these data. Simplify the structural model.",
+                IdentificationWarning,
+                stacklevel=3,
+            )
 
 
 def _fit_em(
