@@ -566,7 +566,8 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
     memberships of a person stay dependent across the time points)
 - Structural models: `Saturated` (default), `Independent`, `LogLinear`, `HigherOrder` (slopes
   free / equal / fixed). Attribute hierarchies (restricting the permitted patterns) via
-  `Model.with_hierarchy` combine with any of them
+  `Model.with_hierarchy` combine with any of them. Item parameters that only forbidden
+  patterns use are not identified and are left out (they are not counted in `n_params`)
   - `VB` supports `Saturated` only (with or without a hierarchy)
 - Multiple groups: a latent distribution per group with `Model.with_groups`, and group-specific
   item parameters with `free_across_groups` (George & Robitzsch, 2014). EM only. Fit,

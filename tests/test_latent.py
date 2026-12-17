@@ -16,9 +16,10 @@ from flexpydcm import (
     Model,
     _core,
     fit,
+    lr_test,
     simulate,
 )
-from flexpydcm._design import attribute_patterns
+from flexpydcm._design import attribute_patterns, identified_columns, structure_columns
 from flexpydcm._problem import build_problem
 from flexpydcm.datasets import load_ecpe, load_fraction_subtraction
 from flexpydcm.errors import IdentificationWarning, SpecificationError
@@ -65,6 +66,44 @@ def test_hierarchy_restricts_the_patterns(q_matrix):
     assert (vb.class_probs[~permitted.to_numpy()] == 0).all()
     assert np.abs(vb.class_probs - result.class_probs).max() < 0.02
     assert np.isfinite(vb.elbo) and vb.elbo < result.loglik
+
+
+def test_identified_columns_under_a_hierarchy():
+    patterns = attribute_patterns(2)  # 00, 01, 10, 11
+    design = structure_columns(patterns, "saturated")  # intercept, a1, a2, a1:a2
+    assert identified_columns(design).all()
+    # a2 is a prerequisite of a1: 10 is forbidden and the main effect of a1 is the interaction.
+    assert identified_columns(design[[0, 1, 3]]).tolist() == [True, False, True, True]
+    additive = structure_columns(patterns, "additive")
+    assert identified_columns(additive[[0, 1, 3]]).all()
+
+
+def test_hierarchy_leaves_out_unidentified_item_parameters():
+    """Issue #78: ECPE, G-DINA, lexical -> cohesive -> morphosyntactic."""
+    ecpe = load_ecpe()
+    spec = Model.uniform(GDINA(), q_matrix=ecpe.q_matrix)
+    linear = spec.with_hierarchy([("lexical", "cohesive"), ("cohesive", "morphosyntactic")])
+    result = fit(linear, ecpe.responses)
+    # 9 items require two attributes, and pattern 10 of each is forbidden.
+    assert result.n_params == 77 - 9 == 68
+    assert np.isclose(result.loglik, -42751.3149, atol=1e-3)  # the likelihood is unchanged
+    assert np.isclose(result.loglik, numpy_loglik(result, ecpe.responses))
+    probabilities = result.item_probabilities
+    forbidden = probabilities["probability"].isna()
+    assert forbidden.sum() == 9
+    assert set(probabilities.loc[forbidden, "pattern"]) == {"10"}
+    assert probabilities.loc[~forbidden, "probability"].notna().all()
+    e1 = result.parameters.query("item == 'E1'")
+    assert e1["param"].tolist() == ["intercept", "cohesive", "morphosyntactic:cohesive"]
+    assert np.isfinite(result.parameters["se"]).all()
+    unrestricted = fit(spec, ecpe.responses, se=None)
+    assert lr_test(result, unrestricted).loc["full", "df"] == 13
+    # The workaround of fixing the main effect is no longer needed, and says why.
+    with pytest.raises(SpecificationError, match="forbidden by the attribute hierarchy"):
+        fit(linear.fix(item="E1", morphosyntactic=0.0), ecpe.responses)
+    # Wald tests use the permitted patterns 00, 01 and 11: DINA and DINO keep 2 of 3.
+    tests = result.item_model_tests(items=["E1"])
+    assert tests["df"].tolist() == [1, 1, 0, 0, 0]
 
 
 def test_independent_recovers_prevalences_and_is_nested(q_matrix):
