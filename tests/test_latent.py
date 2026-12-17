@@ -1,3 +1,5 @@
+import warnings
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -18,7 +20,8 @@ from flexpydcm import (
 )
 from flexpydcm._design import attribute_patterns
 from flexpydcm._problem import build_problem
-from flexpydcm.errors import SpecificationError
+from flexpydcm.datasets import load_ecpe, load_fraction_subtraction
+from flexpydcm.errors import IdentificationWarning, SpecificationError
 
 from .conftest import numpy_loglik
 
@@ -155,3 +158,26 @@ def test_invalid_latent_specifications(q_matrix):
     data = simulate(base, 100, seed=0).responses
     with pytest.raises(SpecificationError, match="Saturated"):
         fit(base.with_latent(Independent()), data, method=VB())
+
+
+def test_unidentified_and_diverging_structural_parameters_warn():
+    """Issue #82: fraction subtraction with DINA items, eight attributes, 536 persons."""
+    frac = load_fraction_subtraction()
+    spec = Model.uniform(DINA(), q_matrix=frac.q_matrix)
+    with pytest.warns(IdentificationWarning, match="18 of 76 free parameters") as record:
+        result = fit(spec.with_latent(LogLinear(max_order=2)), frac.responses)
+    assert result.latent["se"].isna().sum() == 18
+    assert "convert_whole" in str(record[0].message)
+    with pytest.warns(IdentificationWarning, match="beyond ±20") as record:
+        result = fit(spec.with_latent(HigherOrder(slopes="free")), frac.responses)
+    assert "intercept[subtract_numerators], slope[subtract_numerators]" in str(record[0].message)
+    assert (result.latent["estimate"].abs() > 20).sum() == 2
+
+
+def test_identified_structural_model_does_not_warn():
+    ecpe = load_ecpe()
+    spec = Model.uniform(GDINA(), q_matrix=ecpe.q_matrix)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for latent in (LogLinear(max_order=2), HigherOrder(slopes="free")):
+            fit(spec.with_latent(latent), ecpe.responses)

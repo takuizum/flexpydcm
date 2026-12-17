@@ -10,6 +10,7 @@ __all__ = [
     "ConvergenceWarning",
     "FlexpydcmError",
     "FlexpydcmWarning",
+    "IdentificationWarning",
     "PrecisionError",
     "SpecificationError",
 ]
@@ -41,3 +42,12 @@ class FlexpydcmWarning(UserWarning):
 
 class ConvergenceWarning(FlexpydcmWarning):
     """Estimation stopped without meeting the convergence criterion (``max_iter`` reached)."""
+
+
+class IdentificationWarning(FlexpydcmWarning):
+    """Some parameters of a fit seem not to be identified or diverge.
+
+    Their standard errors cannot be computed (the information matrix is not positive definite,
+    also when an estimate is at the boundary) or the estimates of the structural model are
+    extreme on their logit or log scale.
+    """
