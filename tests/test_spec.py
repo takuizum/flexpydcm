@@ -50,6 +50,14 @@ def test_invalid_specifications(build):
         build()
 
 
+def test_attribute_no_item_requires(q_matrix):
+    q = np.asarray(q_matrix).copy()
+    q[:, 2] = 0
+    q[q.sum(axis=1) == 0, 0] = 1
+    with pytest.raises(SpecificationError, match="no item requires A3"):
+        Model.uniform(GDINA(), q_matrix=q)
+
+
 def test_invalid_data(q_matrix):
     spec = Model.uniform(DINA(), q_matrix=q_matrix)
     with pytest.raises(SpecificationError):

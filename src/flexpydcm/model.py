@@ -107,6 +107,12 @@ class Model:
             raise SpecificationError(
                 f"Every item must require at least one attribute; none for {', '.join(empty)}."
             )
+        unused = [self.attribute_names[k] for k in np.flatnonzero(q.sum(axis=0) == 0)]
+        if unused:
+            raise SpecificationError(
+                f"Every attribute must be required by at least one item; no item requires "
+                f"{', '.join(unused)}, so it is not identified. Drop it from the q_matrix."
+            )
         for name, item_model in self.items:
             if not isinstance(item_model, ItemModel):
                 raise SpecificationError(

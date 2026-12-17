@@ -140,7 +140,7 @@ def test_errors():
     q_matrix = np.array([[1, 1, 1, 1, 1], [1, 0, 0, 0, 0]])
     with pytest.raises(SpecificationError, match="at most 4"):
         compile_design(Model.uniform(GDINA(monotone=True), q_matrix=q_matrix))
-    spec = Model.uniform(DINA(monotone=True), q_matrix=q_matrix[1:].repeat(3, axis=0))
+    spec = Model.uniform(DINA(monotone=True), q_matrix=q_matrix[1:, :1].repeat(3, axis=0))
     with pytest.raises(SpecificationError, match="fixed or equal"):
         compile_design(spec.fix(item="item1", intercept=0.2))
     data = np.random.default_rng(0).integers(0, 2, (50, 3))
