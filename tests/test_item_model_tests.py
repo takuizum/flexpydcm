@@ -17,7 +17,8 @@ from flexpydcm._core import _inverse_link, _link
 from flexpydcm._design import LINK_IDS, attribute_patterns, structure_columns
 from flexpydcm._padjust import adjust_p
 from flexpydcm._wald import restriction_matrix, wald_statistic
-from flexpydcm.errors import SpecificationError
+from flexpydcm.datasets import load_ecpe
+from flexpydcm.errors import FlexpydcmWarning, SpecificationError
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "benchmarks"))
 from compare_item_model_tests import MODELS, wald_at
@@ -149,6 +150,19 @@ def test_lr_keeps_the_latent_model_and_missing_data(q_matrix):
     )
     assert np.isclose(table["x2"].iloc[0], 2 * (result.loglik - reduced.loglik))
     assert table["df"].iloc[0] == 6
+
+
+def test_wald_at_the_bound_is_nan_with_a_warning():
+    """Issue #79: in ECPE, P(E12 | 10) is at the lower bound and LLM and RRUM gave x2 = 0."""
+    ecpe = load_ecpe()
+    result = fit(Model.uniform(GDINA(), q_matrix=ecpe.q_matrix), ecpe.responses)
+    with pytest.warns(FlexpydcmWarning, match="not valid for E12:"):
+        table = result.item_model_tests()
+    invalid = table["x2"].isna()
+    assert set(table.loc[invalid, "item"]) == {"E12"}
+    assert table.loc[invalid, "p"].isna().all()
+    assert table.loc[invalid, "adj_p"].isna().all()
+    assert (table.loc[~invalid, "x2"] >= 0).all()
 
 
 def test_errors(q_matrix):
