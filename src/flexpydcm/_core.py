@@ -33,6 +33,21 @@ __all__ = [
     "score_moments",
 ]
 
+
+def _report(
+    on_iteration: Callable[..., None] | None, it: Array, value: Array, change: Array
+) -> None:
+    """Report iteration ``it`` (1-based) from inside a jitted loop through a host callback.
+
+    ``value`` is the log-likelihood (EM) or the evidence lower bound (variational Bayes) of the
+    parameters entering the iteration. ``on_iteration`` is static under ``jax.jit`` and a
+    module-level function, so that it hashes equally between calls; without one nothing is
+    compiled in.
+    """
+    if on_iteration is not None:
+        jax.debug.callback(on_iteration, it, value, change, ordered=True)
+
+
 N_LINE_SEARCH_STEPS = 12
 """Step sizes ``1, 1/2, 1/4, ...`` tried by the Newton line searches."""
 EMPTY_GROUP_COUNT = 1e-10
@@ -586,6 +601,7 @@ def em(
     complete: bool = False,
     constrained: bool = False,
     monotone: bool = False,
+    on_iteration: Callable[..., None] | None = None,
 ) -> EMOutput:
     r"""Marginal maximum likelihood by EM.
 
@@ -598,7 +614,9 @@ def em(
     joint M-step of items with fixed or equal parameters (:func:`_m_step_constrained`);
     ``delta0`` must then satisfy the constraints. ``monotone`` (static) projects the group
     proportions of monotone items on their order in the closed-form M-step
-    (:func:`isotonic_regression`), the exact M-step under the order.
+    (:func:`isotonic_regression`), the exact M-step under the order. ``on_iteration`` (static; a
+    module-level function) receives ``(iteration, loglik, max change)`` of every iteration
+    through ``jax.debug.callback``.
 
     ``latent_params0`` has one row per group (a single row for one population). Each group's
     latent M-step uses the mean posterior of its persons,
@@ -624,7 +642,7 @@ def em(
 
     def iterate(state: tuple[Array, Array, Array, Array]) -> tuple[Array, Array, Array, Array]:
         delta, latent_params, n_iter, _ = state
-        P, log_class_probs, posterior, _ = e_step(delta, latent_params)
+        P, log_class_probs, posterior, loglik = e_step(delta, latent_params)
         R, N = expected_counts(posterior, X, W, complete=complete)
         delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained, monotone)
         group_means = (membership.T @ posterior) / group_sizes[:, None]
@@ -637,6 +655,7 @@ def em(
             jnp.max(jnp.abs(P_new - P)),
             jnp.max(jnp.abs(jnp.exp(log_class_probs_new) - jnp.exp(log_class_probs))),
         )
+        _report(on_iteration, n_iter + 1, loglik, change)
         return delta_new, latent_params_new, n_iter + 1, change
 
     def not_converged(state: tuple[Array, Array, Array, Array]) -> Array:
@@ -701,6 +720,7 @@ def cavi(
     tol: float | Array,
     max_iter: int | Array,
     complete: bool = False,
+    on_iteration: Callable[..., None] | None = None,
 ) -> CAVIOutput:
     r"""Mean-field variational Bayes by coordinate ascent (Yamaguchi & Okada, 2020).
 
@@ -718,7 +738,9 @@ def cavi(
     and :math:`r_{ic}` from :func:`class_posterior` with expected log probabilities. The
     evidence lower bound is the summed log normaliser of :math:`q(Z)` minus the KL divergences
     of :math:`q(\theta)` and :math:`q(\pi)` from their priors. ``complete`` (static under
-    ``jax.jit``) selects the faster path for data without missing responses.
+    ``jax.jit``) selects the faster path for data without missing responses. ``on_iteration``
+    (static; a module-level function) receives ``(iteration, ELBO, max change)`` of every
+    iteration through ``jax.debug.callback``.
 
     ``prior_a`` and ``prior_b`` are scalars or arrays of shape (J, G). With the rows of a
     multiple-choice item, i.e. the steps :math:`s_{jgh} = P(X_j \ge h \mid X_j \ge h - 1)`
@@ -750,7 +772,7 @@ def cavi(
 
     def iterate(state: _CAVIState) -> _CAVIState:
         beta_a, beta_b, dirichlet, n_iter, _ = state
-        posterior, _ = update_classes(beta_a, beta_b, dirichlet)
+        posterior, elbo = update_classes(beta_a, beta_b, dirichlet)
         R, N = expected_counts(posterior, X, W, complete=complete)
         R_group = jnp.einsum("jl,jlg->jg", R, H)
         N_group = jnp.einsum("jl,jlg->jg", N, H)
@@ -761,6 +783,7 @@ def cavi(
             jnp.max(jnp.abs(beta_a_new / (beta_a_new + beta_b_new) - beta_a / (beta_a + beta_b))),
             jnp.max(jnp.abs(dirichlet_new / dirichlet_new.sum() - dirichlet / dirichlet.sum())),
         )
+        _report(on_iteration, n_iter + 1, elbo, change)
         return beta_a_new, beta_b_new, dirichlet_new, n_iter + 1, change
 
     def not_converged(state: _CAVIState) -> Array:
@@ -897,6 +920,7 @@ def hmm_em(
     bound: float | Array,
     n_newton: int,
     monotone: bool = False,
+    on_iteration: Callable[..., None] | None = None,
 ) -> HMMOutput:
     r"""Marginal maximum likelihood of a longitudinal (hidden Markov) DCM by EM.
 
@@ -908,7 +932,7 @@ def hmm_em(
     :math:`\hat\tau^{(t)}_{cc'} = \xi^{(t)}_{cc'} / \sum_{c''}\xi^{(t)}_{cc''}`
     (Baum-Welch). ``problem.X`` and ``problem.W`` have shape (N, T, J). ``monotone`` projects
     the group proportions of monotone items on their order, as in :func:`em`; ``n_newton``
-    and ``monotone`` must be static under ``jax.jit``.
+    and ``monotone`` must be static under ``jax.jit``. ``on_iteration`` is as in :func:`em`.
     """
     X, W = problem.X, problem.W
 
@@ -926,7 +950,7 @@ def hmm_em(
         state: tuple[Array, Array, Array, Array, Array],
     ) -> tuple[Array, Array, Array, Array, Array]:
         delta, log_initial, log_transition, n_iter, _ = state
-        P, posterior, transitions, _ = e_step(delta, log_initial, log_transition)
+        P, posterior, transitions, loglik = e_step(delta, log_initial, log_transition)
         R = jnp.einsum("ntj,ntl->jl", W * X, posterior)
         N = jnp.einsum("ntj,ntl->jl", W, posterior)
         delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, monotone=monotone)
@@ -941,6 +965,7 @@ def hmm_em(
                 jnp.max(jnp.abs(jnp.exp(log_transition_new) - jnp.exp(log_transition))),
             ),
         )
+        _report(on_iteration, n_iter + 1, loglik, change)
         return delta_new, log_initial_new, log_transition_new, n_iter + 1, change
 
     def not_converged(state: tuple[Array, Array, Array, Array, Array]) -> Array:
@@ -985,6 +1010,7 @@ def hmm_cavi(
     prior_transition: Array,
     tol: float | Array,
     max_iter: int | Array,
+    on_iteration: Callable[..., None] | None = None,
 ) -> HMMCAVIOutput:
     r"""Variational Bayes for a longitudinal (hidden Markov) DCM by coordinate ascent.
 
@@ -1038,6 +1064,8 @@ def hmm_cavi(
     prior_transition : Array, shape (T - 1, L, L) or (L, L)
     tol, max_iter
         Convergence when the largest change of the posterior means is at most ``tol``.
+    on_iteration
+        As in :func:`cavi` (static; reports the ELBO).
     """
     X, W, H = problem.X, problem.W, problem.H
     every_class = jnp.ones_like(prior_initial, dtype=bool)
@@ -1065,7 +1093,7 @@ def hmm_cavi(
 
     def iterate(state: _HMMCAVIState) -> _HMMCAVIState:
         beta_a, beta_b, initial, transition, n_iter, _ = state
-        posterior, transitions, _ = update_classes(beta_a, beta_b, initial, transition)
+        posterior, transitions, elbo = update_classes(beta_a, beta_b, initial, transition)
         R = jnp.einsum("ntj,ntl->jl", W * X, posterior)
         N = jnp.einsum("ntj,ntl->jl", W, posterior)
         R_group = jnp.einsum("jl,jlg->jg", R, H)
@@ -1085,6 +1113,7 @@ def hmm_cavi(
                 jnp.max(jnp.abs(row_means(transition_new) - row_means(transition))),
             ),
         )
+        _report(on_iteration, n_iter + 1, elbo, change)
         return beta_a_new, beta_b_new, initial_new, transition_new, n_iter + 1, change
 
     def not_converged(state: _HMMCAVIState) -> Array:
