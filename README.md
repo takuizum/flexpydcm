@@ -496,6 +496,9 @@ res.score(df, method="MAP")  # levels
 gdm = Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3)
 res = fit(gdm, df, method=EM(n_starts=20, seed=1))  # several local maxima: try 20 starts
 res.starts  # log-likelihood of every start
+res = fit(gdm, df, method=EM(track=True))  # record every iteration (also VB(track=True))
+res.history.trace  # iter, loglik, max_change
+res.history.parameters  # iter, item, param, estimate
 ```
 
 Multiple groups (an attribute distribution per group; item parameters are shared across groups

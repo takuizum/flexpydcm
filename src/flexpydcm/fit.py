@@ -14,6 +14,7 @@ import pandas as pd
 from flexpydcm import _core, _se
 from flexpydcm._data import prepare_groups, prepare_responses
 from flexpydcm._design import Design, compile_design, starting_delta
+from flexpydcm._history import History, em_history, history_arrays, join_history, vb_history
 from flexpydcm._longitudinal import (
     LongitudinalFitResult,
     LongitudinalVBFitResult,
@@ -42,9 +43,16 @@ __all__ = ["fit"]
 
 _em = jax.jit(
     _core.em,
-    static_argnames=("n_newton", "latent_kind", "complete", "constrained", "monotone"),
+    static_argnames=(
+        "n_newton",
+        "latent_kind",
+        "complete",
+        "constrained",
+        "monotone",
+        "history_size",
+    ),
 )
-_cavi = jax.jit(_core.cavi, static_argnames=("complete",))
+_cavi = jax.jit(_core.cavi, static_argnames=("complete", "history_size"))
 
 
 @overload
@@ -260,20 +268,28 @@ def _fit_em(
             complete=is_complete(problem),
             constrained=design.has_constraints,
             monotone=bool(design.monotone.any()),
+            history_size=max_iter + 1 if method.track else 0,
         )
         return out
 
     starts = None
     if method.n_starts == 1:
         out = run(delta0, latent0, method.max_iter)
+        screen = out
     else:
-        out, starts = multi_start(
+        out, starts, screen = multi_start(
             method,
             lambda start, max_iter: run(start[0], start[1], max_iter),
             (delta0, latent0),
             lambda rng: random_start(design, rng, delta0, latent0, method.probability_bound),
             lambda screen: (screen.delta, screen.latent_params),
         )
+    history = None
+    if method.track:
+        arrays = history_arrays(screen)
+        if screen is not out:
+            arrays = join_history(arrays, history_arrays(out))
+        history = em_history(design, problem, arrays, method.probability_bound, mc=spec.is_mc)
     delta = np.asarray(out.delta)
     latent_params = np.asarray(out.latent_params)  # (n_groups, n_latent)
     log_class_probs = np.asarray(out.log_class_probs)  # (n_groups, L)
@@ -304,6 +320,7 @@ def _fit_em(
         se_method=se,
         free_parameters=parameterization.frame(theta),
         starts=starts,
+        history=history,
         _design=design,
         _parameterization=parameterization,
         _delta=delta,
@@ -438,7 +455,9 @@ def _fit_vb(spec: Model, design: Design, problem: _core.Problem, method: VB) -> 
         tol=method.tol,
         max_iter=method.max_iter,
         complete=is_complete(problem),
+        history_size=method.max_iter + 1 if method.track else 0,
     )
+    history: History | None = vb_history(design, history_arrays(out)) if method.track else None
     beta_a, beta_b = np.asarray(out.beta_a), np.asarray(out.beta_b)
     dirichlet = np.asarray(out.dirichlet)
     expected_logs = _core.expected_logs(
@@ -456,6 +475,7 @@ def _fit_vb(spec: Model, design: Design, problem: _core.Problem, method: VB) -> 
         beta_a=beta_a,
         beta_b=beta_b,
         dirichlet=dirichlet,
+        history=history,
         _design=design,
         _expected_logs=(
             np.asarray(expected_logs[0]),

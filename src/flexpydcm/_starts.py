@@ -116,7 +116,7 @@ def random_start(
 
 def multi_start(
     method: EM, run: Any, first: tuple[Any, ...], draw: Any, restart: Any
-) -> tuple[Any, pd.DataFrame]:
+) -> tuple[Any, pd.DataFrame, Any]:
     """Run EM from ``method.n_starts`` starting points and keep the highest maximum.
 
     Start 0 is the default start ``first``; the others come from ``draw(rng)`` (see
@@ -136,6 +136,13 @@ def multi_start(
         ``draw(rng)`` returns a random starting point.
     restart : callable
         ``restart(out)`` returns the starting point that continues an output.
+
+    Returns
+    -------
+    tuple
+        The output of the selected start, the table of the starts
+        (:attr:`flexpydcm.FitResult.starts`) and the screening output of the selected start,
+        which is the first output itself when the start converged while screening.
     """
     rng = np.random.default_rng(method.seed)
     screened = [run(first, method.screen_iter)]
@@ -168,4 +175,4 @@ def multi_start(
             "selected": np.arange(method.n_starts) == best,
         }
     )
-    return refined[best], starts
+    return refined[best], starts, screened[best]

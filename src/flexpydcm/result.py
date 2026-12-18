@@ -17,6 +17,7 @@ from flexpydcm import _core
 from flexpydcm._classification import ClassificationAccuracy, classification_statistics
 from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
 from flexpydcm._design import Design, pattern_labels
+from flexpydcm._history import History
 from flexpydcm._itemfit import ItemFitTables, item_fit_tables
 from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
 from flexpydcm._params import FreeParameterization
@@ -70,6 +71,9 @@ class _BaseResult:
     """Number of iterations."""
     converged: bool
     """Whether the convergence criterion was met."""
+    history: History | None = field(default=None, kw_only=True)
+    """Log-likelihood (ELBO for VB) and parameters after every iteration, recorded with
+    ``EM(track=True)`` or ``VB(track=True)``; ``None`` otherwise."""
     _design: Design = field(kw_only=True)
     _expected_logs: tuple[np.ndarray, np.ndarray, np.ndarray] = field(kw_only=True)
 
@@ -1017,7 +1021,7 @@ class FitResult(_BaseResult):
                     replace(self.spec, items=items),
                     data,
                     item_names=item_names,
-                    method=self._method,
+                    method=replace(self._method, track=False),
                     se=None,
                 )
                 x2 = 2 * (self.loglik - reduced.loglik)
@@ -1133,7 +1137,7 @@ class FitResult(_BaseResult):
                 data,
                 group=group,
                 item_names=item_names,
-                method=self._method,
+                method=replace(self._method, track=False),
                 se=se,
             )
             if test == "wald":

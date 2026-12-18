@@ -469,6 +469,9 @@ res.score(df, method="MAP")  # 水準
 gdm = Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3)
 res = fit(gdm, df, method=EM(n_starts=20, seed=1))  # 局所最大が複数あるので 20 個の初期値を試す
 res.starts  # 初期値ごとの対数尤度
+res = fit(gdm, df, method=EM(track=True))  # 反復ごとの履歴を記録（VB(track=True) も同様）
+res.history.trace  # iter, loglik, max_change
+res.history.parameters  # iter, item, param, estimate
 ```
 
 多母集団（群ごとに属性の分布を推定。項目パラメタは既定で群の間で共通）:
