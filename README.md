@@ -478,6 +478,12 @@ res.attributes  # time, attribute, prevalence
 res.score(df_long)  # mastery per person; columns (time, attribute)
 vb = fit(long, df_long, method=VB())  # Dirichlet priors on the transition rows
 vb.transitions  # ..., probability (posterior mean), sd
+
+# restricted transitions (EM)
+spec.longitudinal(times=3, no_forgetting=["A1"])  # A1 is never lost once mastered
+spec.longitudinal(times=3, transitions="independent")  # learn / forget per attribute
+spec.longitudinal(times=3, homogeneous=True)  # the same transitions between all time points
+res.attribute_transition_params  # with "independent": learn and forget probabilities, se
 ```
 
 Polytomous attributes (levels `0, ..., M_k - 1`): a Q-matrix entry is the level the item
@@ -547,7 +553,10 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   with Dirichlet priors on the initial proportions and on every transition row
   (`VB(transition_prior=...)`; Yamaguchi & Martinez, 2024; `GDINA`, `DINA` and `DINO` items);
   item parameters invariant across time or per time point; persons may miss time points.
-  Not yet with multiple groups, attribute hierarchies, fixed or equal parameters, or the
+  The transitions can be restricted (EM only): no forgetting of chosen attributes (structural
+  zeros), attributes that change independently (a learning and a forgetting probability per
+  attribute) and time-homogeneous transitions, in any combination, all with closed-form
+  M-steps and standard errors. Not yet with multiple groups, attribute hierarchies, fixed or equal parameters, or the
   cross-sectional diagnostics
 - Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the
   isotonic regression of the success proportions on the order of the attribute patterns, the
@@ -759,6 +768,18 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   gradient at the estimate; two time points without invariance reproduce the G-DINA model
   over 2K attributes, standard errors included, and with monotone items the monotone G-DINA
   model over 2K attributes (`tests/test_longitudinal.py`)
+- `benchmarks/compare_transitions.py`: restricted transitions. No forgetting (two time points,
+  G-DINA per time point; A1 or both attributes) against R CDM `gdina` with TDCM's skill space
+  without the forgotten patterns (as `tdcm(..., forget.att =)` builds it): started from
+  flexpydcm's estimates CDM stays there (log-likelihood 2e-11, joint class proportions 2e-11,
+  item probabilities 2e-5 as EM stops early along flat directions; same number of parameters);
+  from its own start it stops 6e-6 below. Independent and homogeneous transitions (three time
+  points, DINA; five combinations with and without forgetting) against the likelihood written
+  out in R (forward algorithm) and maximised by `optim` from flexpydcm's estimates and from a
+  fixed start: log-likelihood within 1e-10, item, initial, transition, learning and forgetting
+  probabilities within 6e-8, and their standard errors (delta method from `optimHess`) within
+  2e-8. With one attribute independent transitions reproduce the unrestricted fit, and with two
+  time points homogeneous transitions do (`tests/test_transitions.py`)
 - `benchmarks/compare_polytomous.py`: polytomous attributes on simulated data. pG-DINA (the
   G-DINA and DINA models; 2 attributes with 3 levels, and 3 attributes with 3, 2 and 4 levels
   and 5% missing responses) against R GDINA `GDINA`: the log-likelihood agrees to 5e-11, the

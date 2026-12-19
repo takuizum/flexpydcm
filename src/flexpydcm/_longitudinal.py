@@ -27,6 +27,7 @@ from flexpydcm._report import run_reported, stage
 from flexpydcm._se import SEMethod
 from flexpydcm._starts import multi_start, random_start
 from flexpydcm._tables import parameter_frame
+from flexpydcm.errors import SpecificationError
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
 
@@ -70,57 +71,223 @@ def build_problem(
     return problem._replace(X=jnp.asarray(X), W=jnp.asarray(W))
 
 
+@dataclass(frozen=True, eq=False)
+class TransitionStructure:
+    """Restrictions of the transition matrices (see :meth:`flexpydcm.Model.longitudinal`).
+
+    Attributes
+    ----------
+    patterns : ndarray, shape (L, K)
+    n_pairs : int
+        Number of pairs of consecutive time points, ``T - 1``.
+    kind : {"unrestricted", "independent"}
+    homogeneous : bool
+    can_forget : ndarray of bool, shape (K,)
+    """
+
+    patterns: np.ndarray
+    n_pairs: int
+    kind: str
+    homogeneous: bool
+    can_forget: np.ndarray
+
+    @classmethod
+    def of(cls, spec: Model, design: Design) -> TransitionStructure:
+        return cls(
+            patterns=np.asarray(design.patterns),
+            n_pairs=len(spec.times) - 1,
+            kind=spec.transition_kind,
+            homogeneous=spec.homogeneous,
+            can_forget=np.array([name not in spec.no_forgetting for name in spec.attribute_names]),
+        )
+
+    @property
+    def allowed(self) -> np.ndarray:
+        """Transitions that are not structural zeros, shape (L, L)."""
+        lost = (self.patterns[:, None, :] == 1) & (self.patterns[None, :, :] == 0)
+        allowed: np.ndarray = ~(lost & ~self.can_forget).any(axis=2)
+        return allowed
+
+    @property
+    def restricted(self) -> bool:
+        return self.kind != "unrestricted" or self.homogeneous or not self.can_forget.all()
+
+    @property
+    def n_blocks(self) -> int:
+        """Number of distinct transition matrices."""
+        return 1 if self.homogeneous else self.n_pairs
+
+    def kernel_options(self) -> dict[str, Any]:
+        """Keyword arguments of :func:`flexpydcm._core.hmm_em`."""
+        return {
+            "allowed": jnp.asarray(self.allowed),
+            "can_forget": jnp.asarray(self.can_forget),
+            "transition_kind": self.kind,
+            "homogeneous": self.homogeneous,
+        }
+
+    def from_attribute_probs(self, learn: Any, forget: Any) -> Any:
+        """Log transition matrices (T - 1, L, L) from per-attribute probabilities (T', K)."""
+        log_transition = _core.attribute_transition_log_probs(
+            jnp.log(learn),
+            jnp.log1p(-learn),
+            jnp.log(forget),
+            jnp.log1p(-forget),
+            jnp.asarray(self.patterns),
+        )
+        return jnp.broadcast_to(log_transition, (self.n_pairs, *log_transition.shape[1:]))
+
+    def from_attribute_logits(self, learn: Any, forget: Any) -> Any:
+        """Log transition matrices (T - 1, L, L) from logits of learning and forgetting (T', K).
+
+        The forgetting logits of attributes that cannot be forgotten are ignored, so that the
+        derivatives stay finite (no logarithm of 0).
+        """
+        can_forget = jnp.asarray(self.can_forget)
+        log_transition = _core.attribute_transition_log_probs(
+            jax.nn.log_sigmoid(learn),
+            jax.nn.log_sigmoid(-learn),
+            jnp.where(can_forget, jax.nn.log_sigmoid(forget), -jnp.inf),
+            jnp.where(can_forget, jax.nn.log_sigmoid(-forget), 0.0),
+            jnp.asarray(self.patterns),
+        )
+        return jnp.broadcast_to(log_transition, (self.n_pairs, *log_transition.shape[1:]))
+
+    def attribute_probs(self, log_transition: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Learning and forgetting probabilities (T', K) of independent transitions.
+
+        Read from the rows of the classes mastering no attribute and every attribute.
+        """
+        tau = np.exp(np.asarray(log_transition)[: self.n_blocks])
+        none = int(np.flatnonzero(self.patterns.sum(axis=1) == 0)[0])
+        every = int(np.flatnonzero(self.patterns.sum(axis=1) == self.patterns.shape[1])[0])
+        learn = tau[:, none] @ self.patterns
+        forget = tau[:, every] @ (1 - self.patterns)
+        return learn, forget
+
+    def default_start(self) -> np.ndarray:
+        """Uniform transitions over the allowed destinations, shape (T - 1, L, L)."""
+        if self.kind == "independent":
+            K = self.patterns.shape[1]
+            learn = np.full((self.n_blocks, K), 0.5)
+            forget = np.where(self.can_forget, 0.5, 0.0) * np.ones((self.n_blocks, 1))
+            return np.asarray(self.from_attribute_probs(jnp.asarray(learn), jnp.asarray(forget)))
+        allowed = self.allowed
+        rows = np.where(allowed, 1.0, 0.0) / allowed.sum(axis=1, keepdims=True)
+        with np.errstate(divide="ignore"):
+            return np.broadcast_to(np.log(rows), (self.n_pairs, *rows.shape)).copy()
+
+    def random_start(self, rng: np.random.Generator) -> np.ndarray:
+        """Random transitions: Dirichlet(1) rows, or uniform attribute probabilities."""
+        K = self.patterns.shape[1]
+        if self.kind == "independent":
+            learn = rng.uniform(0.05, 0.95, (self.n_blocks, K))
+            forget = np.where(self.can_forget, rng.uniform(0.05, 0.95, (self.n_blocks, K)), 0.0)
+            return np.asarray(self.from_attribute_probs(jnp.asarray(learn), jnp.asarray(forget)))
+        allowed = self.allowed
+        L = len(allowed)
+        rows = np.zeros((self.n_blocks, L, L))
+        for t in range(self.n_blocks):
+            for c in range(L):
+                rows[t, c, allowed[c]] = rng.dirichlet(np.ones(int(allowed[c].sum())))
+        with np.errstate(divide="ignore"):
+            log_rows = np.log(rows)
+        return np.broadcast_to(log_rows, (self.n_pairs, L, L)).copy()
+
+
 @dataclass(frozen=True)
 class _Parameterization:
     r"""Free parameters of a longitudinal model.
 
     :math:`\theta` holds the item parameters not removed by padding, the log-odds of the
-    initial classes against the largest one and, for every pair of time points and origin
-    class, the log-odds of the destination classes against the most likely one.
+    initial classes against the largest one and the transition parameters: for unrestricted
+    transitions, per distinct transition matrix and origin class, the log-odds of the allowed
+    destination classes against the most likely one; for independent transitions, per distinct
+    matrix and attribute, the logits of learning and (if it can be forgotten) forgetting.
     """
 
     mask: np.ndarray
     initial_reference: int
-    transition_reference: np.ndarray  # (T - 1, L)
+    transition_reference: np.ndarray  # (T', L); unused for independent transitions
+    structure: TransitionStructure
+
+    @classmethod
+    def from_estimates(
+        cls, design: Design, structure: TransitionStructure, log_initial: Any, log_transition: Any
+    ) -> _Parameterization:
+        return cls(
+            mask=design.mask,
+            initial_reference=int(np.argmax(log_initial)),
+            transition_reference=np.argmax(
+                np.asarray(log_transition)[: structure.n_blocks], axis=2
+            ),
+            structure=structure,
+        )
 
     @property
     def n_item_params(self) -> int:
         return int(self.mask.sum())
 
+    def _destinations(self, t: int, c: int) -> np.ndarray:
+        allowed = np.flatnonzero(self.structure.allowed[c])
+        destinations: np.ndarray = allowed[allowed != self.transition_reference[t, c]]
+        return destinations
+
     def pack(self, delta: np.ndarray, log_initial: np.ndarray, log_transition: np.ndarray) -> Any:
-        L = log_initial.shape[0]
         initial = np.delete(
             log_initial - log_initial[self.initial_reference], self.initial_reference
         )
-        rows = []
-        for t, references in enumerate(self.transition_reference):
-            for c in range(L):
-                row = log_transition[t, c] - log_transition[t, c, references[c]]
-                rows.append(np.delete(row, references[c]))
-        return np.concatenate([delta[self.mask], initial, np.concatenate(rows)])
+        structure = self.structure
+        if structure.kind == "independent":
+            learn, forget = structure.attribute_probs(log_transition)
+            rows = []
+            for t in range(structure.n_blocks):
+                rows.append(np.log(learn[t]) - np.log1p(-learn[t]))
+                kept = structure.can_forget
+                rows.append(np.log(forget[t, kept]) - np.log1p(-forget[t, kept]))
+            transition = np.concatenate(rows)
+        else:
+            rows = []
+            for t in range(structure.n_blocks):
+                for c in range(len(structure.allowed)):
+                    reference = self.transition_reference[t, c]
+                    rows.append(
+                        log_transition[t, c, self._destinations(t, c)]
+                        - log_transition[t, c, reference]
+                    )
+            transition = np.concatenate(rows)
+        return np.concatenate([delta[self.mask], initial, transition])
 
     def unpack(self, theta: jax.Array) -> tuple[jax.Array, jax.Array, jax.Array]:
         n_items = self.n_item_params
-        T1, L = self.transition_reference.shape
+        structure = self.structure
+        L = len(structure.allowed)
         delta = jnp.zeros(self.mask.shape).at[np.nonzero(self.mask)].set(theta[:n_items])
         initial = jnp.insert(theta[n_items : n_items + L - 1], self.initial_reference, 0.0)
-        transition = theta[n_items + L - 1 :].reshape(T1, L, L - 1)
-        transition = jnp.stack(
-            [
-                jnp.stack(
-                    [
-                        jnp.insert(transition[t, c], int(self.transition_reference[t, c]), 0.0)
-                        for c in range(L)
-                    ]
-                )
-                for t in range(T1)
-            ]
-        )
-        return (
-            delta,
-            jax.nn.log_softmax(initial),
-            jax.nn.log_softmax(transition, axis=2),
-        )
+        values = theta[n_items + L - 1 :]
+        if structure.kind == "independent":
+            K = structure.patterns.shape[1]
+            kept = np.flatnonzero(structure.can_forget)
+            learn, forget, offset = [], [], 0
+            for _ in range(structure.n_blocks):
+                learn.append(values[offset : offset + K])
+                offset += K
+                forget.append(jnp.zeros(K).at[kept].set(values[offset : offset + len(kept)]))
+                offset += len(kept)
+            log_transition = structure.from_attribute_logits(jnp.stack(learn), jnp.stack(forget))
+        else:
+            blocks, offset = [], 0
+            for t in range(structure.n_blocks):
+                block = []
+                for c in range(L):
+                    destinations = self._destinations(t, c)
+                    row = jnp.full(L, -jnp.inf).at[int(self.transition_reference[t, c])].set(0.0)
+                    row = row.at[destinations].set(values[offset : offset + len(destinations)])
+                    offset += len(destinations)
+                    block.append(jax.nn.log_softmax(row))
+                blocks.append(jnp.stack(block))
+            log_transition = jnp.broadcast_to(jnp.stack(blocks), (structure.n_pairs, L, L))
+        return delta, jax.nn.log_softmax(initial), log_transition
 
 
 def covariance(
@@ -146,7 +313,10 @@ def covariance(
     )
 
 
-@partial(jax.jit, static_argnames=("n_newton", "monotone", "on_iteration"))
+@partial(
+    jax.jit,
+    static_argnames=("n_newton", "monotone", "transition_kind", "homogeneous", "on_iteration"),
+)
 def _hmm_em(
     problem: _core.Problem, *args: Any, n_newton: int, monotone: bool, **kwargs: Any
 ) -> _core.HMMOutput:
@@ -171,10 +341,10 @@ def fit_longitudinal(
     design = compile_design(spec.measurement_model())
     problem = build_problem(spec, design, responses, observed)
     L = design.patterns.shape[0]
-    n_times = len(spec.times)
+    structure = TransitionStructure.of(spec, design)
     delta0 = starting_delta(design)
     initial0 = np.full(L, -np.log(L))
-    transition0 = np.full((n_times - 1, L, L), -np.log(L))
+    transition0 = structure.default_start()
 
     def run(
         start: tuple[Any, Any, Any], max_iter: int, on_iteration: Any = None
@@ -187,16 +357,17 @@ def fit_longitudinal(
             bound=method.probability_bound,
             n_newton=method.m_step_newton_steps,
             monotone=bool(design.monotone.any()),
+            **structure.kernel_options(),
             on_iteration=on_iteration,
         )
         return out
 
     def draw(rng: np.random.Generator) -> tuple[Any, Any, Any]:
         # The item parameters and the initial proportions as for a cross-sectional model
-        # (see flexpydcm._starts.random_start); every transition row is Dirichlet(1).
+        # (see flexpydcm._starts.random_start); the transitions by
+        # TransitionStructure.random_start.
         delta, initial = random_start(design, rng, delta0, initial0[None], method.probability_bound)
-        transition = np.log(rng.dirichlet(np.ones(L), size=(n_times - 1, L)))
-        return delta, initial[0], transition
+        return delta, initial[0], structure.random_start(rng)
 
     starts = None
     if method.n_starts == 1:
@@ -223,10 +394,8 @@ def fit_longitudinal(
     delta = np.asarray(out.delta)
     log_initial = np.asarray(out.log_initial)
     log_transition = np.asarray(out.log_transition)
-    parameterization = _Parameterization(
-        mask=design.mask,
-        initial_reference=int(np.argmax(log_initial)),
-        transition_reference=np.argmax(log_transition, axis=2),
+    parameterization = _Parameterization.from_estimates(
+        design, structure, log_initial, log_transition
     )
     theta = parameterization.pack(delta, log_initial, log_transition)
     if se is None:
@@ -238,6 +407,11 @@ def fit_longitudinal(
     if vcov is not None:
         variance = np.diag(vcov)[: parameterization.n_item_params]
         delta_se[design.mask] = np.sqrt(np.where(variance > 0, variance, np.nan))
+    attribute_params = (
+        _attribute_transition_frame(spec, structure, parameterization, log_transition, vcov)
+        if structure.kind == "independent"
+        else None
+    )
     return LongitudinalFitResult(
         spec=spec,
         parameters=parameter_frame(design, {"estimate": delta, "se": delta_se}),
@@ -253,7 +427,42 @@ def fit_longitudinal(
         vcov=vcov,
         se_method=se,
         starts=starts,
+        attribute_transition_params=attribute_params,
         _design=design,
+    )
+
+
+def _attribute_transition_frame(
+    spec: Model,
+    structure: TransitionStructure,
+    parameterization: _Parameterization,
+    log_transition: np.ndarray,
+    vcov: np.ndarray | None,
+) -> pd.DataFrame:
+    r"""Learning and forgetting probabilities of independent transitions, with delta-method SEs.
+
+    :math:`\operatorname{se}(p) = p(1 - p)\operatorname{se}(\operatorname{logit} p)`.
+    """
+    learn, forget = structure.attribute_probs(log_transition)
+    sd = np.sqrt(np.where(np.diag(vcov) > 0, np.diag(vcov), np.nan)) if vcov is not None else None
+    offset = parameterization.n_item_params + len(structure.patterns) - 1
+    times = spec.times
+    rows = []
+    for t in range(structure.n_blocks):
+        pair = ("*", "*") if structure.homogeneous else (times[t], times[t + 1])
+        for kind, probs, kept in (
+            ("learn", learn[t], np.ones_like(structure.can_forget)),
+            ("forget", forget[t], structure.can_forget),
+        ):
+            for k, name in enumerate(spec.attribute_names):
+                se = np.nan
+                if kept[k]:
+                    if sd is not None:
+                        se = probs[k] * (1 - probs[k]) * sd[offset]
+                    offset += 1
+                rows.append((*pair, name, kind, probs[k] if kept[k] else 0.0, se))
+    return pd.DataFrame(
+        rows, columns=["from_time", "to_time", "attribute", "param", "estimate", "se"]
     )
 
 
@@ -428,6 +637,12 @@ class LongitudinalFitResult(_LongitudinalTables):
     starts: pd.DataFrame | None = field(default=None, kw_only=True)
     """Every starting point of a multi-start fit (``EM(n_starts > 1)``), or ``None``; see
     :attr:`flexpydcm.FitResult.starts`."""
+    attribute_transition_params: pd.DataFrame | None = field(default=None, kw_only=True)
+    """For ``transitions="independent"``: the learning (``param`` ``"learn"``,
+    :math:`P_k(0 \to 1)`) and forgetting (``"forget"``, :math:`P_k(1 \to 0)`) probability of
+    every attribute, with columns ``from_time``, ``to_time`` (``"*"`` when homogeneous),
+    ``attribute``, ``param``, ``estimate`` and ``se`` (delta method; NaN for a forgetting
+    probability fixed at 0). ``None`` otherwise."""
     _design: Design = field(kw_only=True)
 
     @property
@@ -487,6 +702,8 @@ def fit_longitudinal_vb(
     priors plus the persons spread evenly over the classes and over the transitions.
     """
     check_x64()
+    if spec.no_forgetting or spec.transition_kind != "unrestricted" or spec.homogeneous:
+        raise SpecificationError("VB does not support restricted transitions yet; use EM.")
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
     design = compile_design(spec.measurement_model())
     check_conjugate(spec.measurement_model().items, design, "GDINA, DINA and DINO items")

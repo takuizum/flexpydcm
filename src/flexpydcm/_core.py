@@ -909,6 +909,79 @@ def hmm_person_logliks(
     return forward_backward(emission, log_initial, log_transition)[2]
 
 
+def attribute_transition_log_probs(
+    log_learn: Array, log_stay: Array, log_forget: Array, log_keep: Array, patterns: Array
+) -> Array:
+    r"""Log transition matrices of attributes that change independently, (T', L, L).
+
+    .. math::
+
+        \log\tau_{cc'} = \sum_k \log P_k(\alpha_{c'k} \mid \alpha_{ck})
+
+    from the log probabilities of every attribute, each of shape (T', K): learning
+    :math:`P_k(0 \to 1)`, staying unmastered :math:`P_k(0 \to 0)`, forgetting
+    :math:`P_k(1 \to 0)` and keeping :math:`P_k(1 \to 1)`.
+    """
+    a = patterns[None, :, None, :]  # origin
+    b = patterns[None, None, :, :]  # destination
+    terms = jnp.where(
+        a == 0,
+        jnp.where(b == 1, log_learn[:, None, None, :], log_stay[:, None, None, :]),
+        jnp.where(b == 0, log_forget[:, None, None, :], log_keep[:, None, None, :]),
+    )
+    return terms.sum(axis=3)
+
+
+def transition_m_step(
+    transitions: Array,
+    allowed: Array,
+    can_forget: Array,
+    patterns: Array,
+    *,
+    kind: str,
+    homogeneous: bool,
+) -> Array:
+    r"""Closed-form M-step of the transition matrices, log probabilities (T - 1, L, L).
+
+    ``transitions`` are the expected transition counts :math:`\xi^{(t)}_{cc'}`. With
+    ``homogeneous`` they are summed over :math:`t` first. Unrestricted transitions (``kind``
+    ``"unrestricted"``) are the rows of :math:`\xi` normalised over the ``allowed``
+    destinations (structural zeros elsewhere). For attributes that change independently
+    (``"independent"``) the expected complete-data log-likelihood separates by attribute,
+
+    .. math::
+
+        \hat P_k(a \to b) = \frac{n_k(a, b)}{n_k(a, 0) + n_k(a, 1)}, \qquad
+        n_k(a, b) = \sum_{c, c'} \xi_{cc'} [\alpha_{ck} = a][\alpha_{c'k} = b],
+
+    and :math:`P_k(1 \to 0) = 0` for an attribute that cannot be forgotten (``can_forget``
+    false). Probabilities are kept at least ``MIN_CLASS_PROBABILITY`` where allowed.
+    ``kind`` and ``homogeneous`` must be static under ``jax.jit``.
+    """
+    n_pairs = transitions.shape[0]
+    if homogeneous:
+        transitions = transitions.sum(axis=0, keepdims=True)
+    if kind == "unrestricted":
+        rows = transitions / jnp.maximum(transitions.sum(axis=2, keepdims=True), 1e-300)
+        log_transition = jnp.where(
+            allowed, jnp.log(jnp.maximum(rows, MIN_CLASS_PROBABILITY)), -jnp.inf
+        )
+    else:
+        origin = jnp.stack([1 - patterns, patterns], axis=2)  # (L, K, 2)
+        counts = jnp.einsum("tcd,cka,dkb->tkab", transitions, origin, origin)
+        probs = counts / jnp.maximum(counts.sum(axis=3, keepdims=True), 1e-300)
+        learn = jnp.clip(probs[:, :, 0, 1], MIN_CLASS_PROBABILITY, 1 - MIN_CLASS_PROBABILITY)
+        forget = jnp.where(
+            can_forget,
+            jnp.clip(probs[:, :, 1, 0], MIN_CLASS_PROBABILITY, 1 - MIN_CLASS_PROBABILITY),
+            0.0,
+        )
+        log_transition = attribute_transition_log_probs(
+            jnp.log(learn), jnp.log1p(-learn), jnp.log(forget), jnp.log1p(-forget), patterns
+        )
+    return jnp.broadcast_to(log_transition, (n_pairs, *log_transition.shape[1:]))
+
+
 def hmm_em(
     problem: Problem,
     delta0: Array,
@@ -920,6 +993,10 @@ def hmm_em(
     bound: float | Array,
     n_newton: int,
     monotone: bool = False,
+    allowed: Array | None = None,
+    can_forget: Array | None = None,
+    transition_kind: str = "unrestricted",
+    homogeneous: bool = False,
     on_iteration: Callable[..., None] | None = None,
 ) -> HMMOutput:
     r"""Marginal maximum likelihood of a longitudinal (hidden Markov) DCM by EM.
@@ -930,7 +1007,9 @@ def hmm_em(
     :math:`N_{jc} = \sum_{i,t} w_{ijt} r_{itc}`; the latent M-step is closed form,
     :math:`\hat\pi_c = N^{-1}\sum_i r_{i1c}` and
     :math:`\hat\tau^{(t)}_{cc'} = \xi^{(t)}_{cc'} / \sum_{c''}\xi^{(t)}_{cc''}`
-    (Baum-Welch). ``problem.X`` and ``problem.W`` have shape (N, T, J). ``monotone`` projects
+    (Baum-Welch), or with restricted transitions :func:`transition_m_step` (``allowed``
+    destinations, ``can_forget`` attributes, ``transition_kind`` and ``homogeneous``, the
+    last two static). ``problem.X`` and ``problem.W`` have shape (N, T, J). ``monotone`` projects
     the group proportions of monotone items on their order, as in :func:`em`; ``n_newton``
     and ``monotone`` must be static under ``jax.jit``. ``on_iteration`` is as in :func:`em`.
     """
@@ -955,8 +1034,14 @@ def hmm_em(
         N = jnp.einsum("ntj,ntl->jl", W, posterior)
         delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, monotone=monotone)
         log_initial_new = jnp.log(jnp.maximum(posterior[:, 0].mean(axis=0), MIN_CLASS_PROBABILITY))
-        rows = transitions / jnp.maximum(transitions.sum(axis=2, keepdims=True), 1e-300)
-        log_transition_new = jnp.log(jnp.maximum(rows, MIN_CLASS_PROBABILITY))
+        log_transition_new = transition_m_step(
+            transitions,
+            jnp.ones(transitions.shape[1:], dtype=bool) if allowed is None else allowed,
+            jnp.ones(problem.patterns.shape[1], dtype=bool) if can_forget is None else can_forget,
+            problem.patterns,
+            kind=transition_kind,
+            homogeneous=homogeneous,
+        )
         P_new = item_probabilities(delta_new, problem.M, problem.link_id, bound)
         change = jnp.maximum(
             jnp.max(jnp.abs(P_new - P)),
