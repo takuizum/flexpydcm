@@ -482,17 +482,20 @@ vb.transitions  # ..., probability (posterior mean), sd
 
 Polytomous attributes (levels `0, ..., M_k - 1`): a Q-matrix entry is the level the item
 requires. The G-DINA family uses the indicators "level >= required level" (pG-DINA; Chen & de
-la Torre, 2013); `GDM` (von Davier, 2008) uses the levels themselves on the logit scale:
+la Torre, 2013); `SPCDM`, the saturated polytomous-attribute CDM (de la Torre, Qiu & Santos,
+2025), gives every level of the required attributes its own effect; `GDM` (von Davier, 2008)
+uses the levels themselves on the logit scale:
 
 ```python
 import numpy as np
-from flexpydcm import EM, GDM
+from flexpydcm import EM, GDM, SPCDM
 
 q_levels = np.array([[1, 0], [2, 0], [0, 1], [2, 1], [1, 2]])
 res = fit(Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3), df)
 res.attributes  # attribute, level, proportion
 res.score(df)  # P(level) per person; columns (attribute, level)
 res.score(df, method="MAP")  # levels
+sp = fit(Model.uniform(SPCDM(), q_matrix=q_levels, attribute_levels=3), df)  # prod M_k per item
 gdm = Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3)
 res = fit(gdm, df, method=EM(n_starts=20, seed=1))  # several local maxima: try 20 starts
 res.starts  # log-likelihood of every start
@@ -515,10 +518,13 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
 ## Features
 
 - Item models: `GDINA` (identity / logit / log link), `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`,
-  `GDM`
+  `GDM`, `SPCDM` (identity / logit / log link)
 - Polytomous attributes (`attribute_levels`): pG-DINA for the G-DINA family (the indicators of
-  the required levels), and `GDM`, the 2PL-type general diagnostic model with equally spaced
-  levels. EM with the saturated attribute distribution only; not yet with VB, other latent
+  the required levels), `SPCDM`, the saturated polytomous-attribute CDM (sp-CDM; an effect for
+  every level and every combination of levels of the required attributes; on binary
+  attributes the G-DINA model), and `GDM`, the 2PL-type general diagnostic model with equally
+  spaced levels. On data that identify the classes poorly (few items per attribute and level)
+  the sp-CDM's likelihood can have several maxima; try several starts (`EM(n_starts=...)`). EM with the saturated attribute distribution only; not yet with VB, other latent
   distributions, attribute hierarchies, multiple groups, fixed or equal parameters, monotone
   items, polytomous or longitudinal responses, or the diagnostics (`item_fit`, `m2`,
   `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`, `validate_q_matrix`)
@@ -759,6 +765,16 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   gradient at the estimate; two time points without invariance reproduce the G-DINA model
   over 2K attributes, standard errors included, and with monotone items the monotone G-DINA
   model over 2K attributes (`tests/test_longitudinal.py`)
+- `tests/test_spcdm.py`: the sp-CDM, which R does not offer, checked without a reference
+  implementation (the data of the paper's example are not public). On binary attributes it
+  reproduces the G-DINA model (log-likelihood to 1e-8, estimates and standard errors to 1e-6).
+  On simulated data (2 attributes with 3 levels, 18 items, 3000 persons) the three links and
+  the G-DINA model over the dummy attributes `1{A >= m}` with a linear
+  hierarchy (the same model, through the code of attribute hierarchies) reach the same
+  maximum to 1e-6 with the same number of parameters; the log-likelihood recomputed from the
+  reported parameters by the paper's Eq. 1 over all classes agrees to 1e-6, the gradient at
+  the estimate is below 1e-4, and the pG-DINA (a special case) stays below. With 20000
+  persons the item probabilities come back within 0.05 and the class proportions within 0.02
 - `benchmarks/compare_polytomous.py`: polytomous attributes on simulated data. pG-DINA (the
   G-DINA and DINA models; 2 attributes with 3 levels, and 3 attributes with 3, 2 and 4 levels
   and 5% missing responses) against R GDINA `GDINA`: the log-likelihood agrees to 5e-11, the

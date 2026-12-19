@@ -14,7 +14,7 @@ from flexpydcm.dimensionality import (
     parallel_analysis,
 )
 from flexpydcm.fit import fit
-from flexpydcm.items import ACDM, DINA, DINO, GDINA, GDM, LLM, RRUM, ItemModel
+from flexpydcm.items import ACDM, DINA, DINO, GDINA, GDM, LLM, RRUM, SPCDM, ItemModel
 from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Saturated
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
@@ -67,6 +67,7 @@ __all__ = [
     "MCNPC",
     "NPC",
     "RRUM",
+    "SPCDM",
     "VB",
     "AttributeNumberComparison",
     "BetaPrior",

@@ -19,7 +19,18 @@ from typing import ClassVar, Literal, get_args
 
 from flexpydcm.errors import SpecificationError
 
-__all__ = ["ACDM", "DINA", "DINO", "GDINA", "LLM", "RRUM", "ItemModel", "Link", "Structure"]
+__all__ = [
+    "ACDM",
+    "DINA",
+    "DINO",
+    "GDINA",
+    "LLM",
+    "RRUM",
+    "SPCDM",
+    "ItemModel",
+    "Link",
+    "Structure",
+]
 
 Link = Literal["identity", "logit", "log"]
 Structure = Literal["saturated", "conjunctive", "disjunctive", "additive", "grouped"]
@@ -36,6 +47,7 @@ class ItemModel:
     structure: ClassVar[Structure]
     link: ClassVar[Link]
     uses_levels: ClassVar[bool] = False
+    level_effects: ClassVar[bool] = False
     monotone: bool = field(default=False, kw_only=True)
     r"""Constrain the success probability not to decrease when more of the required attributes
     are mastered: :math:`\alpha^*_j \preceq \alpha'^*_j \Rightarrow P_j(\alpha^*_j) \le
@@ -66,6 +78,48 @@ class GDINA(ItemModel):
     """
 
     structure: ClassVar[Structure] = "saturated"
+    link: Link = "identity"  # type: ignore[misc]
+
+    def __post_init__(self) -> None:
+        """Validate the link and the monotonicity flag."""
+        super().__post_init__()
+        if self.link not in get_args(Link):
+            raise SpecificationError(
+                f"Unknown link {self.link!r}; use one of {', '.join(get_args(Link))}."
+            )
+
+
+@dataclass(frozen=True)
+class SPCDM(ItemModel):
+    r"""Saturated polytomous-attribute CDM (sp-CDM): an effect for every level of the attributes.
+
+    .. math::
+
+        g\bigl(P(X_j = 1 \mid \alpha)\bigr) = \delta_{j0}
+            + \sum_{k}\sum_{m=1}^{M_k-1}\delta_{jkm}\,I[\alpha_k = m]
+            + \sum_{k<k'}\sum_{m=1}^{M_k-1}\sum_{m'=1}^{M_{k'}-1}
+              \delta_{jkmk'm'}\,I[\alpha_k = m]\,I[\alpha_{k'} = m'] + \dots
+            + \sum_{m_1, \dots, m_{K^*_j}}\delta_{j1m_1\dots K^*_jm_{K^*_j}}
+              \prod_{k} I[\alpha_k = m_k]
+
+    over the attributes :math:`k` the item requires, with levels :math:`\alpha_k \in \{0,
+    \dots, M_k - 1\}` and level 0 as the baseline (de la Torre, Qiu & Santos, 2025, Eqs. 1-3).
+    An item has :math:`\prod_k M_k` parameters, one per combination of the levels of its
+    required attributes: unlike the pG-DINA (:class:`GDINA` on polytomous attributes), every
+    level may change the success probability. The level a Q-matrix entry asks for does not
+    matter: an entry above 0 includes the attribute. On binary attributes the sp-CDM is the
+    :class:`GDINA` model.
+
+    Parameters
+    ----------
+    link : {"identity", "logit", "log"}
+        Link function :math:`g`. The three links give the same fit and differ only in the scale
+        of the reported parameters.
+    """
+
+    structure: ClassVar[Structure] = "saturated"
+    uses_levels: ClassVar[bool] = True
+    level_effects: ClassVar[bool] = True
     link: Link = "identity"  # type: ignore[misc]
 
     def __post_init__(self) -> None:

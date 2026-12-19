@@ -95,10 +95,12 @@ def random_start(
         elif structure == "saturated":
             n_params = int(design.mask[j].sum())
             rows, inverse = np.unique(design.M[j, :, :n_params], axis=0, return_inverse=True)
+            inverse = inverse.ravel()
             draws = rng.uniform(lower, upper, len(rows))
-            draws[rows[:, 1:].sum(axis=1) == 0] = lower
-            draws[rows.sum(axis=1) == n_params] = upper
-            eta = draws[inverse.ravel()]
+            # The rows of no and of all required attributes (their lowest and highest levels).
+            draws[inverse[np.argmin(design.reduced[j])]] = lower
+            draws[inverse[np.argmax(design.reduced[j])]] = upper
+            eta = draws[inverse]
             delta[j] = design.M_pinv[j] @ eta
     if design.has_constraints:
         try:

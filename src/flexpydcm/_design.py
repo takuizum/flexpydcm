@@ -86,7 +86,8 @@ class Design:
         Index of the reduced pattern (over the required attributes only) of each class.
     reduced_labels : tuple of tuple of str
         Labels of the reduced patterns of every item: the indicators :math:`1\{\alpha_k \ge
-        q_{jk}\}` of the required attributes (their levels for :class:`GDM` items).
+        q_{jk}\}` of the required attributes (their levels for :class:`GDM` and
+        :class:`SPCDM` items).
     n_required : ndarray of int, shape (J,)
         Number of required attributes per item.
     param_names : tuple of tuple of str
@@ -138,6 +139,8 @@ class Design:
         Items with a fixed parameter or a parameter equal to another item's.
     monotone : ndarray of bool, shape (J,)
         Items whose success probabilities are constrained to be monotone.
+    level_effects : ndarray of bool, shape (J,)
+        Items with an effect for every level of the required attributes (:class:`SPCDM`).
     lower_sets, upper_sets : ndarray, shape (J, S, G)
         Indicators of the lower and upper sets of the partial order of every monotone item's
         groups (one row per set; rows of zeros pad). A group :math:`g` is below :math:`h`
@@ -179,6 +182,7 @@ class Design:
     monotone: np.ndarray
     lower_sets: np.ndarray
     upper_sets: np.ndarray
+    level_effects: np.ndarray
 
     @property
     def n_free_item_params(self) -> int:
@@ -261,6 +265,42 @@ def structure_columns(alpha: np.ndarray, structure: str) -> np.ndarray:
     return np.column_stack([np.ones(n_rows), alpha])
 
 
+def level_columns(levels: np.ndarray, radix: list[int]) -> tuple[np.ndarray, list[tuple[int, ...]]]:
+    r"""Return the design matrix of the sp-CDM over the levels of the required attributes.
+
+    The columns are :math:`\prod_{k \in S} I[\alpha_k = m_k]` for every subset :math:`S` of
+    the required attributes (by size, then lexicographically) and every combination of the
+    levels :math:`m_k \in \{1, \dots, M_k - 1\}` (the last attribute changes fastest); the
+    empty subset is the intercept (de la Torre, Qiu & Santos, 2025, Eq. 1).
+
+    Parameters
+    ----------
+    levels : ndarray, shape (n_rows, K*)
+        Levels of the required attributes.
+    radix : list of int
+        Number of levels :math:`M_k` of every required attribute.
+
+    Returns
+    -------
+    design : ndarray, shape (n_rows, prod M_k)
+    effects : list of tuple of int
+        Levels of every column, 0 for the attributes outside its subset.
+    """
+    n_rows, n_required = levels.shape
+    columns: list[np.ndarray] = []
+    effects: list[tuple[int, ...]] = []
+    for subset in _subsets(n_required):
+        for chosen in itertools.product(*(range(1, radix[k]) for k in subset)):
+            column = np.ones(n_rows)
+            effect = [0] * n_required
+            for k, m in zip(subset, chosen, strict=True):
+                column = column * (levels[:, k] == m)
+                effect[k] = m
+            columns.append(column)
+            effects.append(tuple(effect))
+    return np.stack(columns, axis=1), effects
+
+
 def compile_design(spec: Model) -> Design:
     """Build the design arrays of a model specification."""
     free = set(spec.free_items)
@@ -289,6 +329,7 @@ def compile_design(spec: Model) -> Design:
     reduced_labels: list[tuple[str, ...]] = []
     param_names: list[tuple[str, ...]] = []
     structures: list[str] = []
+    level_effects: list[bool] = []
     for j, item_model in enumerate(item_models):
         required = np.flatnonzero(Q[j])
         n_required = len(required)
@@ -304,6 +345,7 @@ def compile_design(spec: Model) -> Design:
             else spec.attribute_names[k]
             for k in required
         ]
+        level_effects.append(item_model.level_effects)
         place = np.cumprod([1, *radix[:0:-1]])[::-1]
         reduced_index = (alpha @ place).astype(int) if n_required else np.zeros(L, dtype=int)
         reduced_labels.append(tuple(pattern_labels(attribute_patterns(tuple(radix)))))
@@ -321,7 +363,18 @@ def compile_design(spec: Model) -> Design:
         two_groups = n_required == 1 and max(radix) == 2
         structure = "saturated" if n_required == 0 or two_groups else item_model.structure
         design = structure_columns(alpha, structure)
-        if structure == "saturated":
+        if item_model.level_effects:  # sp-CDM: an effect for every level
+            design, effects = level_columns(alpha, radix)
+            labels = ["intercept"] + [
+                ":".join(
+                    names[k] if radix[k] == 2 else f"{names[k]}={m}"
+                    for k, m in enumerate(effect)
+                    if m
+                )
+                for effect in effects[1:]
+            ]
+            group = reduced_index
+        elif structure == "saturated":
             subsets = _subsets(n_required)
             labels = ["intercept"] + [":".join(names[i] for i in s) for s in subsets[1:]]
             group = reduced_index
@@ -391,6 +444,7 @@ def compile_design(spec: Model) -> Design:
         group_names=spec.group_names,
         **constraints,
         **monotone,
+        level_effects=np.array(level_effects, dtype=bool),
     )
 
 
@@ -641,11 +695,13 @@ def apply_link(probability: float, link: str) -> float:
 
 
 def starting_delta(design: Design, *, low: Any = 0.2, high: Any = 0.8) -> np.ndarray:
-    """Return item parameters interpolating between two success probabilities.
+    r"""Return item parameters interpolating between two success probabilities.
 
     Examinees mastering none / all of the required attributes succeed with probability
-    ``low`` / ``high``; partial mastery is interpolated additively on the link scale. Used for
-    EM starting values and for simulation from guessing and slip values.
+    ``low`` / ``high``; partial mastery is interpolated additively on the link scale (for an
+    :class:`SPCDM` item, in proportion to the mean of :math:`\alpha_k / (M_k - 1)` over the
+    required attributes). Used for EM starting values and for simulation from guessing and
+    slip values.
 
     Parameters
     ----------
@@ -670,6 +726,12 @@ def starting_delta(design: Design, *, low: Any = 0.2, high: Any = 0.8) -> np.nda
                 design.option_sets[j], int(design.item_step[j]), design.n_options(j)
             )
             continue
+        if design.level_effects[j]:
+            eta = lower + (upper - lower) * level_shares(design.reduced_labels[j])
+            delta[j, : int(design.mask[j].sum())] = (
+                design.M_pinv[j, : int(design.mask[j].sum())] @ eta[design.reduced[j]]
+            )
+            continue
         delta[j, 0] = lower
         if design.structures[j] in ("conjunctive", "disjunctive"):
             delta[j, 1] = upper - lower
@@ -680,6 +742,28 @@ def starting_delta(design: Design, *, low: Any = 0.2, high: Any = 0.8) -> np.nda
             reach = float(design.M[j, :, 1 : n_required + 1].sum(axis=1).max())
             delta[j, 1 : n_required + 1] = (upper - lower) / max(reach, 1.0)
     return delta
+
+
+def level_shares(labels: tuple[str, ...]) -> np.ndarray:
+    r"""Return the mean of :math:`\alpha_k / (M_k - 1)` over the attributes of reduced patterns.
+
+    Parameters
+    ----------
+    labels : tuple of str
+        Reduced patterns in counting order, one digit per required attribute (``"00"``,
+        ``"01"``, ...).
+
+    Returns
+    -------
+    ndarray, shape (len(labels),)
+        0 for the lowest levels of all required attributes and 1 for the highest.
+    """
+    levels = np.array([[int(digit) for digit in label] for label in labels], dtype=float)
+    if levels.shape[1] == 0:
+        return np.zeros(len(labels))
+    top = np.maximum(levels.max(axis=0), 1.0)
+    shares: np.ndarray = (levels / top).mean(axis=1)
+    return shares
 
 
 def option_step_probs(
