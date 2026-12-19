@@ -81,6 +81,32 @@ uv sync --all-extras --dev
 uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
 ```
 
+### Tests
+
+Tests run in parallel (pytest-xdist, `-n auto`, one module per worker); pass `-n 0` to run
+serially. As in flexpyirt they come in two tiers:
+
+| Tier | What | Where it runs |
+|---|---|---|
+| fast | `-m "not slow"`, split into 3 shards per Python | every PR, every push to `develop`/`main` |
+| full | everything, split into 2 shards per Python | nightly on `develop`, release PRs (`develop` → `main`), manual runs (*Run workflow*) |
+
+- Mark a test `@pytest.mark.slow` when it takes more than 5 s, counting a module-scoped fixture's
+  fit in the first test that uses it. The fast-tier summary lists unmarked tests over 5 s ("tests
+  over 5 s not marked slow"). Keep `slow` tests few, and the agreement tests against the R
+  reference values in the fast tier where possible.
+- A module runs on one worker, so a fit that takes long goes in a module of its own (e.g.
+  `tests/test_longitudinal_cdm.py`, `tests/test_polytomous_gdm.py`).
+- CI keeps a persistent JAX compilation cache between runs (`JAX_COMPILATION_CACHE_DIR`).
+- Full-tier shards are balanced by the seconds per module in `tests/durations.json`, fast-tier
+  shards by those in `tests/durations-fast.json` (`--durations-file`). After adding or splitting
+  heavy modules, refresh them: `uv run pytest -n 0 --write-durations tests/durations.json` and
+  `uv run pytest -n 0 -m "not slow" --write-durations tests/durations-fast.json` (or merge the
+  `durations-*` artifacts of a CI run). A module missing from a file counts as its number of
+  tests times the mean seconds per test of the other modules.
+- CI stops a test after 30 minutes (pytest-timeout, `TEST_TIMEOUT` in
+  `.github/workflows/ci.yml`) and a job after 60 minutes (fast) or 90 minutes (full).
+
 ### Agreement with reference implementations
 
 Reference values from R are committed under `tests/reference/`; CI does not run R.

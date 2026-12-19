@@ -35,6 +35,7 @@ def reference_item(model, item):
     return REFERENCE[model]["items"][int(item.removeprefix("item")) - 1]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("model", ["DINA", "GDINA"])
 def test_matches_gdina(model):
     r = REFERENCE[model]
