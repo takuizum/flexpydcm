@@ -85,7 +85,15 @@ def random_start(
             continue
         lower, upper = apply_link(low[j], link), apply_link(high[j], link)
         effects = design.M[j, :, 1 : n_required + 1]
-        if structure == "additive":
+        if structure == "additive" and design.level_effects[j]:
+            # Levels: Dirichlet(1) weights of the attributes times their relative levels.
+            shares = design.level_shares[j][:, design.level_shares[j].any(axis=0)]
+            weights = rng.dirichlet(np.ones(shares.shape[1]))
+            stretch = rng.uniform(1.0, 2.5) if link == "logit" else 1.0
+            eta = lower + stretch * (upper - lower) * (shares @ weights)
+            n_params = int(design.mask[j].sum())
+            delta[j, :n_params] = design.M_pinv[j, :n_params] @ eta
+        elif structure == "additive":
             weights = rng.dirichlet(np.ones(n_required))
             reach = float((effects.max(axis=0) * weights).sum())
             # Steeper logits than the default reach the probabilities near 0 and 1 below

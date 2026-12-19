@@ -293,7 +293,8 @@ class Model:
             (default 2: binary). With polytomous attributes, the G-DINA family uses the
             indicators :math:`1\{\alpha_k \ge q_{jk}\}` of the required attributes
             (pG-DINA; Chen & de la Torre, 2013), :class:`SPCDM` an effect for every level
-            (sp-CDM; de la Torre, Qiu & Santos, 2025), and :class:`GDM` the levels themselves.
+            (sp-CDM; de la Torre, Qiu & Santos, 2025), :class:`FAM` its main effects, and
+            :class:`GDM` the levels themselves.
 
         Returns
         -------

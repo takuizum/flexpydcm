@@ -22,7 +22,7 @@ import pytest
 
 from flexpydcm import DINA, EM, GDINA, SPCDM, VB, Model, fit, simulate
 from flexpydcm._data import prepare_groups, prepare_responses
-from flexpydcm._design import compile_design, level_columns
+from flexpydcm._design import compile_design, level_columns, level_sets
 from flexpydcm.errors import SpecificationError
 
 # Every attribute alone at both levels (they identify the classes), then pairs.
@@ -53,7 +53,9 @@ def result(data):
 def test_design_follows_eq1():
     """Columns are products of the level indicators I[alpha_k = m]; M^{K*} of them."""
     levels = np.array([[a, b] for a in range(3) for b in range(4)], dtype=float)
-    design, effects = level_columns(levels, [3, 4])
+    design, effects = level_columns(
+        levels, [level_sets(3, 1, "ignore"), level_sets(4, 1, "ignore")]
+    )
     assert design.shape == (12, 12)
     assert np.linalg.matrix_rank(design) == 12
     for column, effect in zip(design.T, effects, strict=True):

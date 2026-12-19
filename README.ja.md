@@ -460,7 +460,7 @@ vb.transitions  # ..., probability（事後平均）, sd
 
 ```python
 import numpy as np
-from flexpydcm import EM, GDM, SPCDM
+from flexpydcm import EM, FAM, GDM, SPCDM
 
 q_levels = np.array([[1, 0], [2, 0], [0, 1], [2, 1], [1, 2]])
 res = fit(Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3), df)
@@ -468,6 +468,7 @@ res.attributes  # attribute, level, proportion
 res.score(df)  # 受検者ごとの各水準の確率。列は (attribute, level)
 res.score(df, method="MAP")  # 水準
 sp = fit(Model.uniform(SPCDM(), q_matrix=q_levels, attribute_levels=3), df)  # prod M_k 個
+fam = Model.uniform(FAM(required_level="maximum"), q_matrix=q_levels, attribute_levels=3)
 gdm = Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3)
 res = fit(gdm, df, method=EM(n_starts=20, seed=1))  # 局所最大が複数あるので 20 個の初期値を試す
 res.starts  # 初期値ごとの対数尤度
@@ -489,9 +490,11 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 ## 現在の機能
 
 - 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`, `GDM`,
-  `SPCDM`（リンク関数 identity / logit / log）
+  `SPCDM` と `FAM`（リンク関数 identity / logit / log）
 - 多値属性（`attribute_levels`）。G-DINA 系のモデルは pG-DINA（求める水準に達したかの指示変数）、`SPCDM` は飽和した多値属性
-  CDM（sp-CDM。必要な属性の水準とその組み合わせごとに効果を持つ。2 値属性では G-DINA モデル）、`GDM` は水準を等間隔とした
+  CDM（sp-CDM。必要な属性の水準とその組み合わせごとに効果を持つ。2 値属性では G-DINA モデル）、`FAM` はその主効果だけのモデル
+  （identity リンクで fA-M、logit リンクで交互作用なしの logit sp-CDM、log リンクで RUM-PA。2 値属性では ACDM・LLM・RRUM）で、
+  求める水準を上限（`required_level="maximum"`、max-fA-M）や下限（`"minimum"`、min-fA-M）にもできる。`GDM` は水準を等間隔とした
   2PL 型の一般診断モデル。クラスをよく識別しないデータ（属性・水準ごとの項目が少ない）では sp-CDM の尤度に極大が複数
   あることがあるので、複数の初期値（`EM(n_starts=...)`）を試す。EM と飽和した属性の分布のみ。VB、ほかの属性の分布、属性の階層、多母集団、固定・等値のパラメタ、
   単調な項目、多値反応・縦断データ、診断（`item_fit`, `m2`, `person_fit`, `classification_accuracy`,
@@ -667,6 +670,13 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   コードを通る同じモデル）が同じパラメタ数で同じ最大値に 1e-6 で達する。報告したパラメタから論文の式 (1) で全クラスに
   ついて計算し直した対数尤度は 1e-6 で一致し、推定値での勾配は 1e-4 未満で、特殊型の pG-DINA はそれを下回る。20000 人では
   項目の確率が 0.05、クラスの割合が 0.02 の範囲で真値に戻る
+- `tests/test_fam.py`: R にない sp-CDM の主効果の特殊型（`FAM`）を、参照実装なしで確かめる。2 値属性ではどの変種も
+  ACDM・LLM・RRUM を再現する（対数尤度は 1e-8）。シミュレーションデータ（3 水準の 2 属性、18 項目、3000 人。各変種から生成）
+  で、identity と logit の変種は、使うダミー属性 `1{A >= m}` に線形の階層を課した加法モデルの最大値に、同じパラメタ数で
+  1e-6 で達する。対数尤度は pA-CDM（多値属性の ACDM）<= max- / min-fA-M <= fA-M <= sp-CDM の順になり、報告したパラメタから
+  全クラスについて計算し直した対数尤度は 1e-6 で一致する。推定値が確率の境界にあるときは、ダミーの経路のほうが低く
+  止まることがある（禁止されたダミーのパターンの確率も境界の内側に保つため）。min-fA-M のパラメタ数は `sum(M - q) + 1`
+  で、論文の数より属性ごとに 1 少ない。読み方は `FAM` の docstring に書いた
 - `benchmarks/compare_polytomous.py`: 多値属性をシミュレーションデータで照合。pG-DINA（G-DINA と DINA。3 水準の 2 属性と、
   水準数 3・2・4 の 3 属性で欠測 5%）を R の GDINA `GDINA` と比較し、対数尤度は 5e-11、項目の確率は 7e-9、クラスの割合は
   2e-9、水準ごとの事後確率は 2e-8 まで一致。GDM（3 水準の 2 属性と 3 属性。GDM から生成）は R の CDM

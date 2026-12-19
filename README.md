@@ -488,7 +488,7 @@ uses the levels themselves on the logit scale:
 
 ```python
 import numpy as np
-from flexpydcm import EM, GDM, SPCDM
+from flexpydcm import EM, FAM, GDM, SPCDM
 
 q_levels = np.array([[1, 0], [2, 0], [0, 1], [2, 1], [1, 2]])
 res = fit(Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3), df)
@@ -496,6 +496,7 @@ res.attributes  # attribute, level, proportion
 res.score(df)  # P(level) per person; columns (attribute, level)
 res.score(df, method="MAP")  # levels
 sp = fit(Model.uniform(SPCDM(), q_matrix=q_levels, attribute_levels=3), df)  # prod M_k per item
+fam = Model.uniform(FAM(required_level="maximum"), q_matrix=q_levels, attribute_levels=3)
 gdm = Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3)
 res = fit(gdm, df, method=EM(n_starts=20, seed=1))  # several local maxima: try 20 starts
 res.starts  # log-likelihood of every start
@@ -518,12 +519,15 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
 ## Features
 
 - Item models: `GDINA` (identity / logit / log link), `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`,
-  `GDM`, `SPCDM` (identity / logit / log link)
+  `GDM`, `SPCDM` and `FAM` (identity / logit / log link)
 - Polytomous attributes (`attribute_levels`): pG-DINA for the G-DINA family (the indicators of
   the required levels), `SPCDM`, the saturated polytomous-attribute CDM (sp-CDM; an effect for
   every level and every combination of levels of the required attributes; on binary
-  attributes the G-DINA model), and `GDM`, the 2PL-type general diagnostic model with equally
-  spaced levels. On data that identify the classes poorly (few items per attribute and level)
+  attributes the G-DINA model), `FAM`, its main effects only (the fA-M with the identity
+  link, the logit sp-CDM without interactions with the logit link, the RUM-PA with the log
+  link; on binary attributes the ACDM, LLM and RRUM), optionally with the required level as a
+  maximum (`required_level="maximum"`, max-fA-M) or a minimum (`"minimum"`, min-fA-M), and
+  `GDM`, the 2PL-type general diagnostic model with equally spaced levels. On data that identify the classes poorly (few items per attribute and level)
   the sp-CDM's likelihood can have several maxima; try several starts (`EM(n_starts=...)`). EM with the saturated attribute distribution only; not yet with VB, other latent
   distributions, attribute hierarchies, multiple groups, fixed or equal parameters, monotone
   items, polytomous or longitudinal responses, or the diagnostics (`item_fit`, `m2`,
@@ -775,6 +779,18 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   reported parameters by the paper's Eq. 1 over all classes agrees to 1e-6, the gradient at
   the estimate is below 1e-4, and the pG-DINA (a special case) stays below. With 20000
   persons the item probabilities come back within 0.05 and the class proportions within 0.02
+- `tests/test_fam.py`: the main-effects special cases of the sp-CDM (`FAM`), which R does not
+  offer, checked without a reference implementation. On binary attributes every variant
+  reproduces the ACDM, LLM and RRUM (log-likelihood to 1e-8). On simulated data (2 attributes
+  with 3 levels, 18 items, 3000 persons, data from each variant) the identity and logit
+  variants reach the maximum of the additive model over the dummy attributes `1{A >= m}` they
+  use with a linear hierarchy to 1e-6, with the same number of parameters; the log-likelihoods
+  are ordered pA-CDM (the ACDM on polytomous attributes) <= max- / min-fA-M <= fA-M <= sp-CDM;
+  and the log-likelihood recomputed from the reported parameters over all classes agrees to
+  1e-6. Where an estimate is at a probability bound, the dummy route can stop lower, since it
+  also keeps the probabilities of the forbidden dummy patterns within the bounds. The
+  min-fA-M has `sum(M - q) + 1` parameters, one fewer per attribute than the paper's count;
+  the docstring of `FAM` gives the reading
 - `benchmarks/compare_polytomous.py`: polytomous attributes on simulated data. pG-DINA (the
   G-DINA and DINA models; 2 attributes with 3 levels, and 3 attributes with 3, 2 and 4 levels
   and 5% missing responses) against R GDINA `GDINA`: the log-likelihood agrees to 5e-11, the
