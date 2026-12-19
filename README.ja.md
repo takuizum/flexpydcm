@@ -440,6 +440,20 @@ vb = fit(Model.mc_dina(q_matrix=q_mc), df_mc, method=VB())  # 選択肢の確率
 vb.parameters  # item, group, option, mean, sd
 ```
 
+同じ Q 行列で MC-rDINA モデル（DeCarlo, 2025）も使える。項目パラメタは logit 尺度で、錯乱肢ごとに正答に対する効用
+`b + d *（正答の属性を持つか）+ d' *（その錯乱肢の属性を持つか）` を持ち、選択肢は stick-breaking で選ばれる
+（既定は正答が先）。VB だけで推定し、パラメタの事後分布は正規分布になる:
+
+```python
+from flexpydcm import NormalPrior
+
+spec_r = Model.mc_rdina(q_matrix=q_mc)  # distractor_discrimination="free", order="key_first"
+vb_r = fit(spec_r, df_mc, method=VB(discrimination_prior=NormalPrior(0, 2)))
+vb_r.parameters  # item, param (intercept, discrimination, coded), option, mean, sd
+vb_r.monotonicity  # 属性を持つ人のほうが正答を選ぶか（強制はしない）
+Model.mc_rdina(q_matrix=q_mc, distractor_discrimination="equal")  # 属性は正答の選択にだけ効く
+```
+
 縦断データは隠れマルコフ DCM で扱う。時点の間で属性パターンが 1 次マルコフ連鎖に従う（2 時点なら遷移 DCM と同じ）。
 データは項目と時点ごとに 1 列で、列名は `f"{item}_{time}"`:
 
@@ -503,6 +517,12 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   グループごとに選択肢の確率を持つ。選択肢の確率を逐次的な形に書き直して推定する。EM（選択肢の確率の標準誤差は
   デルタ法）と、グループごとの選択肢の確率に Dirichlet 事前分布を置く VB（`VB(option_prior=...)`;
   Yamaguchi, 2020）。固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断とはまだ併用できない
+- 選択肢の効用で書いた MC-rDINA モデル（`Model.mc_rdina`; DeCarlo, 2025）。MC-DINA モデルを、正答を参照の選択肢と
+  する多項ロジットとして書き直したもの。錯乱肢ごとに切片 `b`、正答の属性の効果 `d`（錯乱肢ごとに自由か、すべて
+  等しい）、属性に対応づけた錯乱肢ではその属性の効果 `d'` を持つ。多項分布を stick-breaking（正答が先か提示順）で
+  書き、Pólya-Gamma 拡張で更新を閉形式にして、パラメタの事後分布を正規分布で求める（VB のみ）。効果が自由で
+  属性に対応づけた錯乱肢がなければ、MC-DINA モデルと同じ尤度になる。単調性は報告するだけで強制しない
+  （`monotonicity`）。多母集団、構造化した属性の分布、`simulate`、2 値反応を前提にした診断とはまだ併用できない
 - 縦断データの隠れマルコフ DCM（`Model.longitudinal`）。最初の時点のクラスの割合と、隣り合う時点の組ごとの遷移行列を、
   前向き・後ろ向きアルゴリズムの EM（項目パラメタの標準誤差つき）か、最初の時点の割合と遷移行列の各行に Dirichlet
   事前分布を置く VB（`VB(transition_prior=...)`; Yamaguchi & Martinez, 2024。項目は `GDINA`, `DINA`, `DINO`）で
@@ -517,7 +537,8 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
     短い EM を回し、よいものだけ収束まで続けて最も高い最大値を採る（`res.starts`）。縦断モデルでは遷移行列の各行も
     ランダムに引く
   - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO`、MC-DINA モデル、
-    縦断モデル（受検者の時点間のクラスの依存は近似に残す）に対応
+    縦断モデル（受検者の時点間のクラスの依存は近似に残す）に対応。MC-rDINA モデルでは効用に正規事前分布を置き、stick-breaking と
+    Pólya-Gamma 拡張で推定する
   - 長い推定の監視: `fit(..., progress=True)` は `stderr` に 1 行（反復・対数尤度または ELBO・最大変化量）を上書き表示する
     （端末以外では要約行のみ。`FLEXPYDCM_PROGRESS=0` で無効化）。`fit(..., verbose=1)` は段階ごとに、`verbose=2` は反復・初期値ごとに
     `flexpydcm` ロガーへ記録を出す。どちらも推定値は変わらない
@@ -756,6 +777,13 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   `tests/test_vb_mcdina.py` で、各反復と ELBO が、選択肢の確率に Dirichlet の事後分布を置いて直接書いた
   NumPy の実装と一致すること（1e-8。欠測あり・別の事前分布でも）、選択肢が 2 つの項目だけなら DINA の VB と
   一致すること、ELBO が単調に増えること、シミュレーションで選択肢の確率が回復することを確かめている
+- `tests/test_mc_rdina.py`: MC-rDINA モデルの VB。このモデルを推定するほかのパッケージはないので、参照実装なしで
+  確かめる: 各反復と ELBO が、モデルの定義から潜在クラスごとに直接書いた NumPy の実装と一致する（1e-9。欠測あり・
+  別の事前分布でも）。ELBO は減らず、収束点で変分パラメタについての勾配が消える（自動微分で 1e-6 未満）。効果が
+  自由で属性に対応づけた錯乱肢がなく、事前分布が弱い（sd 30）とき、選択肢の確率とクラスの割合は MC-DINA の EM の
+  推定値と 0.0065 以内で一致する（シミュレーション、6000 人、10 項目）。正答が先の順序と提示順の順序の選択肢の確率は
+  0.002 以内で一致する。"equal" の制約では錯乱肢どうしの確率の比がクラスによらない（1e-12）。属性に対応づけた錯乱肢の
+  効果を含むシミュレーションのパラメタが回復し（相関 0.95 超）、属性パターンは真のパラメタとほぼ同じ精度で分類される
 - `benchmarks/compare_vb_hmdcm.py`: 縦断モデルの VB を R の variationalDCM `hm_dcm` と比較（シミュレーション、
   400 人、時点ごとに 8 項目、項目パラメタは時点ごと。variationalDCM の既定の事前分布を flexpydcm のカーネルに渡す）。
   variationalDCM は遷移行列が全時点で共通なので、同じモデルになるのは 2 時点のときだけ。2 時点（飽和モデルと
