@@ -5,6 +5,7 @@ from __future__ import annotations
 from importlib.metadata import PackageNotFoundError, version
 
 from flexpydcm import datasets, errors
+from flexpydcm._history import History
 from flexpydcm._identifiability import QMatrixIdentifiability, check_identifiability
 from flexpydcm._longitudinal import LongitudinalFitResult, LongitudinalVBFitResult
 from flexpydcm.dimensionality import (
@@ -77,6 +78,7 @@ __all__ = [
     "FitResult",
     "GNPCResult",
     "HigherOrder",
+    "History",
     "Independent",
     "ItemModel",
     "LatentSpec",
