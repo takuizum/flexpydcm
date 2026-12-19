@@ -207,12 +207,12 @@ class Model:
                 or self.equal_items
                 or self.prerequisites
                 or self.times
-                or not isinstance(self.latent, Saturated)
+                or not isinstance(self.latent, Saturated | HigherOrder)
             ):
                 raise SpecificationError(
                     "Polytomous attributes are available for single-population models of binary "
-                    "items with the saturated attribute distribution and no hierarchy, fixed or "
-                    "equal parameters yet."
+                    "items with the saturated or higher-order attribute distribution and no "
+                    "hierarchy, fixed or equal parameters yet."
                 )
             monotone = [name for name, model in self.items if model.monotone]
             if monotone:

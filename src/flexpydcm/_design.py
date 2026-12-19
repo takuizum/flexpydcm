@@ -98,8 +98,9 @@ class Design:
     latent_kind : str
         Kernel of the latent distribution: ``"saturated"``, ``"log_linear"`` or
         ``"higher_order_free"`` / ``"_equal"`` / ``"_fixed"``.
-    latent_design : ndarray, shape (L, n_latent_params)
-        Design matrix of the log-linear model (no columns for other kinds).
+    latent_design : ndarray, shape (L, n_columns)
+        Design matrix of the log-linear model; for the higher-order model the indicators
+        :math:`1\{\alpha_{ck} \ge m\}` of its steps (no columns for the saturated kind).
     latent_param_names : tuple of str
         Names of the latent parameters (empty for the saturated distribution).
     latent_start : ndarray, shape (n_latent_params,)
@@ -608,14 +609,21 @@ def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
         start = np.zeros(len(subsets))
     elif isinstance(latent, HigherOrder):
         kind = f"higher_order_{latent.slopes}"
-        intercepts = tuple(f"intercept[{name}]" for name in names)
+        # One step d_km per attribute and level m >= 1 (the intercept of a binary attribute);
+        # column (k, m) of the design is 1 for the classes with alpha_k >= m.
+        steps = [(k, m) for k in range(K) for m in range(1, int(patterns[:, k].max()) + 1)]
+        latent_design = np.stack([patterns[:, k] >= m for k, m in steps], axis=1).astype(float)
+        intercepts = tuple(
+            f"intercept[{names[k]}]" if patterns[:, k].max() == 1 else f"intercept[{names[k]}={m}]"
+            for k, m in steps
+        )
         slopes: tuple[str, ...] = {
             "free": tuple(f"slope[{name}]" for name in names),
             "equal": ("slope",),
             "fixed": (),
         }[latent.slopes]
         param_names = intercepts + slopes
-        start = np.concatenate([np.zeros(K), np.ones(len(slopes))])
+        start = np.concatenate([np.zeros(len(steps)), np.ones(len(slopes))])
         nodes = np.linspace(*HIGHER_ORDER_BOUNDS, latent.n_points)
         log_density = -0.5 * nodes**2
         log_weights = log_density - np.log(np.exp(log_density).sum())

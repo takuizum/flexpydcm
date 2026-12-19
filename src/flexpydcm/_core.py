@@ -138,10 +138,22 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
 
     - ``"saturated"``: ``params`` are the log proportions themselves.
     - ``"log_linear"``: :math:`\log\pi_c = D_c\lambda - \log Z` (Xu & von Davier, 2008).
-    - ``"higher_order_free"`` / ``"_equal"`` / ``"_fixed"``:
-      :math:`\pi_c = \int \prod_k \sigma(a_k\theta + d_k)^{\alpha_{ck}}
-      (1 - \sigma(a_k\theta + d_k))^{1 - \alpha_{ck}}\,\phi(\theta)\,d\theta` on a quadrature
-      grid (de la Torre & Douglas, 2004); ``params`` holds the K intercepts, then the slopes.
+    - ``"higher_order_free"`` / ``"_equal"`` / ``"_fixed"``: the attributes are independent
+      given :math:`\theta`, each with adjacent-category logits (de la Torre & Douglas, 2004;
+      for polytomous attributes Zhan, Wang & Li, 2020),
+
+      .. math::
+
+          P(\alpha_k = m \mid \theta) \propto \exp\Bigl(m a_k\theta + \sum_{h=1}^{m} d_{kh}\Bigr),
+          \qquad \pi_c = \int \prod_k P(\alpha_k = \alpha_{ck} \mid \theta)\,\phi(\theta)\,
+          d\theta,
+
+      on a quadrature grid; with two levels :math:`P(\alpha_k = 1 \mid \theta) =
+      \sigma(a_k\theta + d_{k1})`. ``params`` holds the steps :math:`d_{kh}` (attribute-major),
+      then the slopes; ``problem.latent_design`` maps the steps to
+      :math:`\sum_k \sum_{h \le \alpha_{ck}} d_{kh}`. Since the classes are all combinations
+      of the levels, the product of the normalising constants of the attributes is the sum
+      over the classes.
 
     Classes excluded by ``problem.class_mask`` get ``-inf`` and the rest is renormalised.
     """
@@ -151,15 +163,15 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
         unnormalised = problem.latent_design @ params
     else:
         K = problem.patterns.shape[1]
-        intercepts = params[:K]
-        slopes = {"free": params[K:], "equal": params[K:], "fixed": jnp.ones(1)}[
+        n_steps = problem.latent_design.shape[1]
+        slopes = {"free": params[n_steps:], "equal": params[n_steps:], "fixed": jnp.ones(1)}[
             kind.removeprefix("higher_order_")
         ]
-        eta = problem.nodes[:, None] * slopes + intercepts
-        log_joint = (
-            jax.nn.log_sigmoid(eta) @ problem.patterns.T
-            + jax.nn.log_sigmoid(-eta) @ (1 - problem.patterns).T
-        )
+        eta = (
+            problem.nodes[:, None] * (problem.patterns @ jnp.broadcast_to(slopes, (K,)))
+            + problem.latent_design @ params[:n_steps]
+        )  # (n_points, L)
+        log_joint = eta - logsumexp(eta, axis=1, keepdims=True)
         unnormalised = logsumexp(log_joint + problem.log_weights[:, None], axis=0)
     unnormalised = jnp.where(problem.class_mask, unnormalised, -jnp.inf)
     return unnormalised - logsumexp(unnormalised)

@@ -71,6 +71,18 @@ class HigherOrder(LatentSpec):
     with the attributes independent given :math:`\theta`, which is integrated out on an
     equally spaced grid on :math:`[-6, 6]`.
 
+    A polytomous attribute with levels :math:`0, \dots, M_k - 1` (``attribute_levels``) has
+    adjacent-category logits, as in the partial-mastery higher-order model of Zhan, Wang & Li
+    (2020),
+
+    .. math::
+
+        \log\frac{P(\alpha_k = m \mid \theta)}{P(\alpha_k = m - 1 \mid \theta)}
+        = a_k\theta + d_{km}, \qquad m = 1, \dots, M_k - 1,
+
+    with one intercept :math:`d_{km}` per level above 0 (reported as ``intercept[A=m]``) and
+    the same slope for all its levels; with two levels this is the binary model above.
+
     Parameters
     ----------
     slopes : {"free", "equal", "fixed"}
