@@ -492,6 +492,8 @@ res = fit(regressed, df, covariates=df_person)
 res.latent  # DataFrame: param, covariate, estimate, se（属性ごとのロジスティック回帰）
 res.prior_class_probs(df_person)  # 受検者ごとのクラスの割合
 res.score(df, covariates=df_person)  # 受検者ごとの事前分布で推定
+# HigherOrder: 能力を共変量に回帰する（theta ~ N(x'gamma, 1)）
+fit(spec.with_latent(HigherOrder()).with_covariates(["grade"]), df, covariates=df_person)
 ```
 
 ## 現在の機能
@@ -538,8 +540,9 @@ res.score(df, covariates=df_person)  # 受検者ごとの事前分布で推定
 - 構造モデルの共変量: `Model.with_covariates` と `fit(..., covariates=DataFrame)` で、受検者ごとのクラスの割合を
   数値の共変量で表す（Dayton & Macready, 1988; Bandeen-Roche et al., 1997）。`Saturated` では属性をひとつも
   習得していないパターンを基準とする多項ロジット、`Independent`・`LogLinear` では主効果を共変量の線形関数とし、
-  交互作用には共変量を入れない。EM で、標準誤差（`hessian`・`opg`・`sandwich`）つき。`score()` と
-  `prior_class_probs()` は共変量を受け取る。`HigherOrder`（潜在回帰）、多母集団、属性の階層、多値属性、縦断モデル、
+  交互作用には共変量を入れない。`HigherOrder` では能力を共変量に回帰する潜在回帰（θ_i ~ N(x_i'γ, 1)。切片なし。
+  求積点を受検者ごとの平均にずらす。共変量が属性に逆向きに効くと、傾きが 0 に、γ が無限大に向かい、`fit` が警告する）。EM で、標準誤差（`hessian`・`opg`・`sandwich`）つき。`score()` と
+  `prior_class_probs()` は共変量を受け取る。多母集団、属性の階層、多値属性、縦断モデル、
   `VB` とはまだ併用できない。全員に共通のクラスの割合を前提にする診断（適合度、分類精度、項目モデルの検定、
   個人適合度、Q 行列の検証）はエラーになる。共変量は標準化せず、カテゴリ変数は数値に直して渡す
 - 多母集団: `Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ
@@ -629,6 +632,12 @@ res.score(df, covariates=df_person)  # 受検者ごとの事前分布で推定
   その標準誤差）に、群の指示変数を共変量にすると `with_groups` の 2 群のモデル（`Saturated` と `Independent`。
   対数尤度、事後確率、群ごとのクラスの割合。`Independent` では係数と、多母集団の共分散からデルタ法で求めた
   その標準誤差）に一致する。推定値で周辺尤度のスコアが 0 になり、シミュレーションのロジスティック回帰が回復する
+- `benchmarks/compare_covariates.py` は高次モデルの潜在回帰（共変量つきの `HigherOrder`。傾きは free と fixed）の
+  構造の M ステップも、同じ目的関数を R の `optim`（BFGS）と `optimHess` で解いたものと比べる。能力についての積分は
+  R 側で 801 点の台形公式で別に計算する（flexpydcm は 41 点）。推定値は 5e-8、標準誤差は 7e-7 まで一致する。
+  共変量つきの高次モデル全体は別の実装と比べておらず、帰着（定数だけなら `HigherOrder` に一致し、能力の平均を
+  ずらすことは切片をずらすことに等しい。群の指示変数の帰着にあたる）、推定値でスコアが 0 になること、
+  シミュレーションの潜在回帰の回復で確かめる
 - `benchmarks/compare_dif.py`: DIF の Wald 検定が R の GDINA `dif(SE.type = 3)` と一致し（GDINA と同じく群の間の
   共分散を除いた場合。flexpydcm の既定はそれを含めるので値が大きくなる）、尤度比検定が CDM で項目を群別にして
   推定し直した対数尤度の差と一致する（`tests/test_dif.py`）

@@ -521,6 +521,8 @@ res = fit(regressed, df, covariates=df_person)
 res.latent  # DataFrame: param, covariate, estimate, se (a logistic regression per attribute)
 res.prior_class_probs(df_person)  # class proportions of every person
 res.score(df, covariates=df_person)  # the persons' own priors
+# HigherOrder: the ability is regressed on the covariates, theta ~ N(x'gamma, 1)
+fit(spec.with_latent(HigherOrder()).with_covariates(["grade"]), df, covariates=df_person)
 ```
 
 ## Features
@@ -589,9 +591,12 @@ res.score(df, covariates=df_person)  # the persons' own priors
   `fit(..., covariates=DataFrame)`: every person's class proportions depend on numeric
   covariates (Dayton & Macready, 1988; Bandeen-Roche et al., 1997). With `Saturated` a
   multinomial logit against the pattern of no mastered attribute; with `Independent` /
-  `LogLinear` the main effects are linear in the covariates and the interactions are not. EM
+  `LogLinear` the main effects are linear in the covariates and the interactions are not; with
+  `HigherOrder` a latent regression of the ability, θ_i ~ N(x_i'γ, 1), without intercept, the
+  quadrature grid moving to every person's mean (when the covariates act on the attributes
+  in opposite directions, the slopes go to 0 and γ diverges, and `fit` warns). EM
   with standard errors (`hessian` / `opg` / `sandwich`); `score()` and `prior_class_probs()`
-  take the covariates. Not yet with `HigherOrder` (latent regression), groups, attribute
+  take the covariates. Not yet with groups, attribute
   hierarchies, polytomous attributes, longitudinal models or `VB`; the fit, classification
   accuracy, item-model, person-fit and Q-matrix diagnostics, which assume proportions shared
   by all persons, raise an error. Covariates are not standardised, and categorical ones must be
@@ -719,6 +724,15 @@ res.score(df, covariates=df_person)  # the persons' own priors
   coefficients and their standard errors from the multiple-group covariance by the delta
   method); the score of the marginal likelihood is 0 at the estimates, and simulated logistic
   regressions are recovered
+- `benchmarks/compare_covariates.py` also checks the structural M-step of the higher-order
+  latent regression (`HigherOrder` with covariates, slopes free and fixed) against R `optim`
+  (BFGS) and `optimHess` on the same objective, with the integral over the ability computed
+  independently by a trapezoid rule of 801 points (flexpydcm: 41 points): estimates agree to
+  5e-8 and standard errors to 7e-7. The whole higher-order model with covariates is not
+  compared with another implementation; it is checked by reductions (with the constant only
+  it is `HigherOrder`; a shift of the ability is a shift of the intercepts, the reduction of a
+  group indicator), by the score being 0 at the estimates and by the recovery of a simulated
+  latent regression
 - `benchmarks/compare_dif.py`: the DIF Wald test agrees with R GDINA `dif(SE.type = 3)` (when the
   covariance between groups is left out as in GDINA; flexpydcm includes it by default, which
   gives larger values), and the likelihood ratio test agrees with the log-likelihood difference
