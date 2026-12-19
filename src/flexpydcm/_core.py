@@ -669,6 +669,179 @@ def em(
     )
 
 
+class MultilevelOutput(NamedTuple):
+    """Result of :func:`em_multilevel`."""
+
+    delta: Array
+    latent_params: Array
+    log_class_probs: Array
+    log_omega: Array
+    n_iter: Array
+    converged: Array
+    loglik: Array
+    posterior: Array
+    cluster_posterior: Array
+    item_class_probs: Array
+
+
+def multilevel_e_step(
+    log_p: Array,
+    log_1mp: Array,
+    log_class_probs: Array,
+    log_omega: Array,
+    X: Array,
+    W: Array,
+    cluster: Array,
+    n_clusters: int,
+    *,
+    complete: bool = False,
+) -> tuple[Array, Array, Array, Array]:
+    r"""E-step of the multilevel latent class model (Vermunt, 2003).
+
+    Cluster :math:`s` belongs to cluster class :math:`w` with probability :math:`\omega_w`,
+    and its persons' patterns follow :math:`\pi_{c \mid w}`:
+
+    .. math::
+
+        L_s = \sum_w \omega_w \prod_{i \in s} \ell_{iw}, \qquad
+        \ell_{iw} = \sum_c \pi_{c \mid w} \prod_j P_{jc}^{x_{ij}}(1 - P_{jc})^{1 - x_{ij}}.
+
+    The posterior of the cluster class is :math:`q_{sw} \propto \omega_w \prod_{i \in s}
+    \ell_{iw}` (upward pass), and the joint posterior of a person's class and the cluster class
+    :math:`r_{icw} = q_{s(i)w}\,\pi_{c \mid w} f_{ic} / \ell_{iw}` (downward pass).
+
+    Parameters
+    ----------
+    log_p, log_1mp : Array, shape (J, L)
+    log_class_probs : Array, shape (n_cluster_classes, L)
+        :math:`\log\pi_{c \mid w}`.
+    log_omega : Array, shape (n_cluster_classes,)
+    X, W : Array, shape (N, J)
+    cluster : Array of int, shape (N,)
+        Cluster index of every person, ``0, ..., n_clusters - 1``.
+    n_clusters : int
+        Number of clusters (static under ``jax.jit``).
+
+    Returns
+    -------
+    posterior : Array, shape (N, n_cluster_classes, L)
+        :math:`r_{icw}`.
+    cluster_posterior : Array, shape (n_clusters, n_cluster_classes)
+        :math:`q_{sw}`.
+    cluster_logliks : Array, shape (n_clusters,)
+        :math:`\log L_s`; their sum is the marginal log-likelihood.
+    person_class_logliks : Array, shape (N, n_cluster_classes)
+        :math:`\log\ell_{iw}`.
+    """
+    base = _joint_log_probs(log_p, log_1mp, jnp.zeros(log_p.shape[1]), X, W, complete=complete)
+    joint = base[:, None, :] + log_class_probs[None, :, :]
+    person = logsumexp(joint, axis=2)
+    by_cluster = jax.ops.segment_sum(person, cluster, num_segments=n_clusters)
+    cluster_joint = log_omega + by_cluster
+    cluster_logliks = logsumexp(cluster_joint, axis=1)
+    cluster_posterior = jnp.exp(cluster_joint - cluster_logliks[:, None])
+    posterior = cluster_posterior[cluster][:, :, None] * jnp.exp(joint - person[:, :, None])
+    return posterior, cluster_posterior, cluster_logliks, person
+
+
+def em_multilevel(
+    problem: Problem,
+    delta0: Array,
+    latent_params0: Array,
+    log_omega0: Array,
+    cluster: Array,
+    *,
+    n_clusters: int,
+    tol: float | Array,
+    max_iter: int | Array,
+    bound: float | Array,
+    n_newton: int,
+    latent_kind: str,
+    complete: bool = False,
+    constrained: bool = False,
+    monotone: bool = False,
+    on_iteration: Callable[..., None] | None = None,
+) -> MultilevelOutput:
+    r"""Marginal maximum likelihood of the multilevel model by EM (Vermunt, 2003).
+
+    The E-step is :func:`multilevel_e_step`. The item M-step is that of :func:`em` with the
+    person posteriors :math:`r_{ic} = \sum_w r_{icw}`; the latent M-step of cluster class
+    :math:`w` uses :math:`\bar r^{(w)}_c = \sum_i r_{icw} / \sum_i q_{s(i)w}`, and
+    :math:`\hat\omega_w = S^{-1}\sum_s q_{sw}`. ``latent_params0`` has one row per cluster
+    class. ``n_clusters``, ``n_newton``, ``latent_kind``, ``complete``, ``constrained`` and
+    ``monotone`` must be static under ``jax.jit``.
+    """
+    X, W = problem.X, problem.W
+
+    def e_step(
+        delta: Array, latent_params: Array, log_omega: Array
+    ) -> tuple[Array, Array, Array, Array, Array]:
+        P = item_probabilities(delta, problem.M, problem.link_id, bound)
+        log_class_probs = group_latent_log_probs(latent_kind, latent_params, problem)
+        posterior, cluster_posterior, cluster_logliks, _ = multilevel_e_step(
+            jnp.log(P),
+            jnp.log1p(-P),
+            log_class_probs,
+            log_omega,
+            X,
+            W,
+            cluster,
+            n_clusters,
+            complete=complete,
+        )
+        return P, log_class_probs, posterior, cluster_posterior, cluster_logliks.sum()
+
+    State = tuple[Array, Array, Array, Array, Array]
+
+    def iterate(state: State) -> State:
+        delta, latent_params, log_omega, n_iter, _ = state
+        P, log_class_probs, posterior, cluster_posterior, loglik = e_step(
+            delta, latent_params, log_omega
+        )
+        R, N = expected_counts(posterior.sum(axis=1), X, W, complete=complete)
+        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained, monotone)
+        weights = jnp.maximum(cluster_posterior[cluster].sum(axis=0), MIN_CLASS_PROBABILITY)
+        means = posterior.sum(axis=0) / weights[:, None]
+        latent_params_new = jax.vmap(
+            lambda params, m: _m_step_latent(latent_kind, params, m, problem, n_newton)
+        )(latent_params, means)
+        log_omega_new = jnp.log(cluster_posterior.mean(axis=0))
+        P_new = item_probabilities(delta_new, problem.M, problem.link_id, bound)
+        log_class_probs_new = group_latent_log_probs(latent_kind, latent_params_new, problem)
+        change = jnp.maximum(
+            jnp.max(jnp.abs(P_new - P)),
+            jnp.maximum(
+                jnp.max(jnp.abs(jnp.exp(log_class_probs_new) - jnp.exp(log_class_probs))),
+                jnp.max(jnp.abs(jnp.exp(log_omega_new) - jnp.exp(log_omega))),
+            ),
+        )
+        _report(on_iteration, n_iter + 1, loglik, change)
+        return delta_new, latent_params_new, log_omega_new, n_iter + 1, change
+
+    def not_converged(state: State) -> Array:
+        return (state[3] < max_iter) & (state[4] > tol)
+
+    initial: State = (delta0, latent_params0, log_omega0, jnp.asarray(0), jnp.asarray(jnp.inf))
+    delta, latent_params, log_omega, n_iter, change = jax.lax.while_loop(
+        not_converged, iterate, initial
+    )
+    P, log_class_probs, posterior, cluster_posterior, loglik = e_step(
+        delta, latent_params, log_omega
+    )
+    return MultilevelOutput(
+        delta,
+        latent_params,
+        log_class_probs,
+        log_omega,
+        n_iter,
+        change <= tol,
+        loglik,
+        posterior,
+        cluster_posterior,
+        P,
+    )
+
+
 def _kl_beta(a: Array, b: Array, a0: float | Array, b0: float | Array) -> Array:
     r""":math:`\mathrm{KL}(\mathrm{Beta}(a, b)\,\|\,\mathrm{Beta}(a_0, b_0))`, elementwise."""
 

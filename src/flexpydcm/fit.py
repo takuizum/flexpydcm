@@ -20,6 +20,7 @@ from flexpydcm._longitudinal import (
     fit_longitudinal,
     fit_longitudinal_vb,
 )
+from flexpydcm._multilevel import fit_multilevel
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import (
@@ -61,6 +62,7 @@ def fit(
     data: Any,
     *,
     group: Any = ...,
+    cluster: Any = ...,
     item_names: Sequence[str] | None = ...,
     method: EM | None = ...,
     se: SEMethod | None = ...,
@@ -73,6 +75,7 @@ def fit(
     data: Any,
     *,
     group: Any = ...,
+    cluster: Any = ...,
     item_names: Sequence[str] | None = ...,
     method: VB,
     se: SEMethod | None = ...,
@@ -85,6 +88,7 @@ def fit(
     data: Any,
     *,
     group: Any = None,
+    cluster: Any = None,
     item_names: Sequence[str] | None = None,
     method: EM | VB | None = None,
     se: SEMethod | None = "hessian",
@@ -107,6 +111,9 @@ def fit(
     group : array-like of shape (n_persons,), optional
         Group of every person, for a model with :meth:`Model.with_groups` (required there and
         not allowed otherwise).
+    cluster : array-like of shape (n_persons,), optional
+        Cluster (school, class) of every person, for a multilevel model
+        (:meth:`Model.with_clusters`; required there and not allowed otherwise).
     item_names : sequence of str, optional
         Column names when ``data`` is an array (default: the model's item order).
     method : EM or VB, optional
@@ -138,7 +145,8 @@ def fit(
     FitResult or VBFitResult
         :class:`FitResult` for :class:`EM`, :class:`VBFitResult` for :class:`VB`; a
         :class:`LongitudinalFitResult` or :class:`LongitudinalVBFitResult` for a longitudinal
-        model (:meth:`Model.longitudinal`).
+        model (:meth:`Model.longitudinal`); a :class:`MultilevelFitResult` for a multilevel
+        model (:meth:`Model.with_clusters`).
 
     Raises
     ------
@@ -189,6 +197,31 @@ def fit(
                 stacklevel=3,
             )
         return longitudinal  # type: ignore[return-value]
+    if spec.cluster_classes:
+        if isinstance(method, VB):
+            raise SpecificationError("VB does not support multilevel models yet; use EM.")
+        if group is not None:
+            raise SpecificationError("group is given, but the model has no groups.")
+        multilevel = fit_multilevel(
+            spec,
+            data,
+            cluster=cluster,
+            method=method,
+            se=se,
+            item_names=item_names,
+            progress=progress,
+        )
+        if not multilevel.converged:
+            warnings.warn(
+                f"EM did not converge in {method.max_iter} iterations (tol={method.tol}).",
+                ConvergenceWarning,
+                stacklevel=3,
+            )
+        return multilevel  # type: ignore[return-value]
+    if cluster is not None:
+        raise SpecificationError(
+            "cluster is given, but the model is not multilevel; use with_clusters()."
+        )
     if isinstance(method, VB) and spec.groups is not None:
         raise SpecificationError("VB does not support multiple-group models; use EM.")
     if isinstance(method, VB) and spec.constrained_items:
