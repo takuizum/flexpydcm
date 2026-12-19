@@ -700,12 +700,19 @@ res.score(df, covariates=df_person)  # the persons' own priors
   (`tests/test_multigroup.py`)
 - `benchmarks/compare_covariates.py`: covariates in the structural model. No R package
   estimates a DCM with covariates by a deterministic method (CDM `gdm()` / `gdina()` and GDINA
-  handle groups only), so only the structural part is compared with R: with the posterior
+  handle groups only), so the structural part is compared with R on its own: with the posterior
   class probabilities held fixed, the M-step is a multinomial logit with fractional responses,
   and its estimates and standard errors agree with `nnet::multinom` (`Saturated`; 1.3e-7, the
   tolerance of its optimiser) and with a Poisson `glm` with one intercept per person
-  (`Independent`, `LogLinear(2)`; 1e-9) (`tests/test_covariates.py`). The whole model is
-  checked by reductions, not against another implementation: with the constant only it gives
+  (`Independent`, `LogLinear(2)`; 1e-9) (`tests/test_covariates.py`).
+  `benchmarks/compare_covariates_polca.py` compares a whole model in the one case that another
+  implementation covers: G-DINA items (identity link) that require every attribute make the
+  unrestricted latent class model, and with `Saturated` and covariates it agrees with R poLCA
+  1.6.0.2 `poLCA(cbind(...) ~ x1 + x2, nclass = 4)` started from flexpydcm's estimates
+  (log-likelihood within 1e-8, item probabilities 2.3e-7, coefficients 6.9e-7, `se="opg"`
+  standard errors a relative 1.3e-7). Models with restricted items (DINA, ...) and the
+  log-linear forms with covariates are not compared with another implementation as a whole;
+  they are checked by reductions: with the constant only it gives
   the model without covariates (log-likelihood, item parameters and their standard errors),
   with a group indicator the two-group model of `with_groups` (`Saturated` and `Independent`:
   log-likelihood, posteriors, class proportions per group, and for `Independent` the

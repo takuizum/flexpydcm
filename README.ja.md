@@ -617,11 +617,15 @@ res.score(df, covariates=df_person)  # 受検者ごとの事前分布で推定
   R の CDM `gdina(group =, invariance =)`（全項目共通は GDINA `GDINA(group =)` とも）と対数尤度・パラメタ数・
   項目確率・群ごとのクラス割合で一致する（`tests/test_multigroup.py`）
 - `benchmarks/compare_covariates.py`: 構造モデルの共変量。DCM と共変量を決定論的な方法で一緒に推定する R の
-  パッケージはない（CDM の `gdm()`・`gdina()` と GDINA は群だけを扱う）ので、R と比べるのは構造の部分だけである。
+  パッケージはない（CDM の `gdm()`・`gdina()` と GDINA は群だけを扱う）ので、構造の部分を単独で R と比べる。
   事後のクラス確率を固定すると M ステップは割合を応答とする多項ロジットになり、その推定値と標準誤差が
   `nnet::multinom`（`Saturated`。差は 1.3e-7 で、その最適化の許容誤差）と、受検者ごとに切片を入れた Poisson の
-  `glm`（`Independent`・`LogLinear(2)`。差は 1e-9）と一致する（`tests/test_covariates.py`）。モデル全体は、別の
-  実装との照合ではなく帰着で確かめる: 定数だけを共変量にすると共変量のないモデル（対数尤度、項目パラメタと
+  `glm`（`Independent`・`LogLinear(2)`。差は 1e-9）と一致する（`tests/test_covariates.py`）。
+  `benchmarks/compare_covariates_polca.py` は、別の実装がある唯一の場合でモデル全体を比べる: すべての属性を求める
+  G-DINA（identity リンク）の項目は制約のない潜在クラスモデルになり、`Saturated` と共変量を組み合わせたものが、
+  flexpydcm の推定値から始めた R poLCA 1.6.0.2 の `poLCA(cbind(...) ~ x1 + x2, nclass = 4)` と一致する（対数尤度の
+  差は 1e-8 未満、項目確率 2.3e-7、係数 6.9e-7、`se="opg"` の標準誤差は相対 1.3e-7）。制約のある項目（DINA など）や
+  対数線形の形をモデル全体として別の実装と比べてはおらず、帰着で確かめる: 定数だけを共変量にすると共変量のないモデル（対数尤度、項目パラメタと
   その標準誤差）に、群の指示変数を共変量にすると `with_groups` の 2 群のモデル（`Saturated` と `Independent`。
   対数尤度、事後確率、群ごとのクラスの割合。`Independent` では係数と、多母集団の共分散からデルタ法で求めた
   その標準誤差）に一致する。推定値で周辺尤度のスコアが 0 になり、シミュレーションのロジスティック回帰が回復する

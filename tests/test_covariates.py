@@ -2,7 +2,9 @@
 
 The structural M-step is checked against R nnet 7.3.20 (``multinom``) and ``glm`` (R 4.5.2);
 the reference file is written by ``benchmarks/compare_covariates.py --write-reference``. The
-whole model is checked by its reductions: with only an intercept it is the model without
+unrestricted model (G-DINA items requiring every attribute) is checked against R poLCA 1.6.0.2
+(``benchmarks/compare_covariates_polca.py --write-reference``). The whole model is also
+checked by its reductions: with only an intercept it is the model without
 covariates, and with a group indicator it is the multiple-group model.
 """
 
@@ -327,3 +329,19 @@ def test_summary_names_the_covariates(simulated):
     result = fit(spec, responses, covariates=covariates, se=None)
     assert "covariates: x1, x2" in result.summary()
     assert "attribute prevalence" in result.summary()
+
+
+POLCA = json.loads((Path(__file__).parent / "reference" / "covariates_polca.json").read_text())
+
+
+def test_unrestricted_model_matches_polca():
+    """G-DINA items requiring every attribute with covariates: poLCA's latent class regression."""
+    from compare_covariates_polca import our_fit, simulate_lca
+
+    responses, covariates = simulate_lca()
+    result = our_fit(responses, covariates)
+    assert result.converged
+    assert np.isclose(result.loglik, POLCA["loglik"], rtol=0, atol=1e-6)
+    assert np.allclose(result.item_class_probs, POLCA["item_class_probs"], atol=1e-5)
+    assert np.allclose(result.latent["estimate"], POLCA["coefficients"], atol=1e-5)
+    assert np.allclose(result.latent["se"], POLCA["se"], rtol=1e-5)
