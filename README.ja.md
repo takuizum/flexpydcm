@@ -484,6 +484,16 @@ res.score(df, group=df_group)
 res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, df, p, adj_p
 ```
 
+構造モデルへの個人の共変量（潜在クラス回帰。`df_person` は受検者ごとに 1 行で `df` と同じ順、数値の列）:
+
+```python
+regressed = spec.with_latent(Independent()).with_covariates(["grade", "female"])
+res = fit(regressed, df, covariates=df_person)
+res.latent  # DataFrame: param, covariate, estimate, se（属性ごとのロジスティック回帰）
+res.prior_class_probs(df_person)  # 受検者ごとのクラスの割合
+res.score(df, covariates=df_person)  # 受検者ごとの事前分布で推定
+```
+
 ## 現在の機能
 
 - 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`, `GDM`
@@ -525,6 +535,13 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可。禁止されたパターンでしか
   使われない項目パラメタは識別されないので除く（`n_params` に数えない）
   - `VB` は `Saturated`（属性階層つきも可）のみ
+- 構造モデルの共変量: `Model.with_covariates` と `fit(..., covariates=DataFrame)` で、受検者ごとのクラスの割合を
+  数値の共変量で表す（Dayton & Macready, 1988; Bandeen-Roche et al., 1997）。`Saturated` では属性をひとつも
+  習得していないパターンを基準とする多項ロジット、`Independent`・`LogLinear` では主効果を共変量の線形関数とし、
+  交互作用には共変量を入れない。EM で、標準誤差（`hessian`・`opg`・`sandwich`）つき。`score()` と
+  `prior_class_probs()` は共変量を受け取る。`HigherOrder`（潜在回帰）、多母集団、属性の階層、多値属性、縦断モデル、
+  `VB` とはまだ併用できない。全員に共通のクラスの割合を前提にする診断（適合度、分類精度、項目モデルの検定、
+  個人適合度、Q 行列の検証）はエラーになる。共変量は標準化せず、カテゴリ変数は数値に直して渡す
 - 多母集団: `Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ
   （George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ
 - Q 行列の検証: `validate_q_matrix()` による PVAF（de la Torre & Chiu, 2016）、stepwise Wald
@@ -599,6 +616,15 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
 - `benchmarks/compare_multigroup.py`: 2 群の DINA・G-DINA で、全項目共通・2 項目群別・全項目群別の推定が
   R の CDM `gdina(group =, invariance =)`（全項目共通は GDINA `GDINA(group =)` とも）と対数尤度・パラメタ数・
   項目確率・群ごとのクラス割合で一致する（`tests/test_multigroup.py`）
+- `benchmarks/compare_covariates.py`: 構造モデルの共変量。DCM と共変量を決定論的な方法で一緒に推定する R の
+  パッケージはない（CDM の `gdm()`・`gdina()` と GDINA は群だけを扱う）ので、R と比べるのは構造の部分だけである。
+  事後のクラス確率を固定すると M ステップは割合を応答とする多項ロジットになり、その推定値と標準誤差が
+  `nnet::multinom`（`Saturated`。差は 1.3e-7 で、その最適化の許容誤差）と、受検者ごとに切片を入れた Poisson の
+  `glm`（`Independent`・`LogLinear(2)`。差は 1e-9）と一致する（`tests/test_covariates.py`）。モデル全体は、別の
+  実装との照合ではなく帰着で確かめる: 定数だけを共変量にすると共変量のないモデル（対数尤度、項目パラメタと
+  その標準誤差）に、群の指示変数を共変量にすると `with_groups` の 2 群のモデル（`Saturated` と `Independent`。
+  対数尤度、事後確率、群ごとのクラスの割合。`Independent` では係数と、多母集団の共分散からデルタ法で求めた
+  その標準誤差）に一致する。推定値で周辺尤度のスコアが 0 になり、シミュレーションのロジスティック回帰が回復する
 - `benchmarks/compare_dif.py`: DIF の Wald 検定が R の GDINA `dif(SE.type = 3)` と一致し（GDINA と同じく群の間の
   共分散を除いた場合。flexpydcm の既定はそれを含めるので値が大きくなる）、尤度比検定が CDM で項目を群別にして
   推定し直した対数尤度の差と一致する（`tests/test_dif.py`）

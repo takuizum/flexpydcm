@@ -20,6 +20,7 @@ __all__ = [
     "CAVIOutput",
     "EMOutput",
     "Problem",
+    "Regression",
     "cavi",
     "class_posterior",
     "em",
@@ -30,6 +31,8 @@ __all__ = [
     "marginal_loglik",
     "model_margins",
     "person_logliks",
+    "regression_em",
+    "regression_log_priors",
     "score_moments",
 ]
 
@@ -63,8 +66,23 @@ MIN_CURVATURE = 1e-8
 _CAVIState = tuple[Array, Array, Array, Array, Array]
 
 
+class Regression(NamedTuple):
+    """Person covariates of the structural model (see :func:`regression_log_priors`)."""
+
+    covariates: Array
+    """Covariates with a leading constant column, shape (N, p + 1)."""
+    effects: Array
+    """Effect design :math:`D`, shape (L, E)."""
+    free_index: Array
+    """Indices of the free coefficients in the row-major flattened (E, p + 1) matrix."""
+
+
 class Problem(NamedTuple):
-    """Data and design arrays of one estimation problem (see :class:`flexpydcm._design.Design`)."""
+    """Data and design arrays of one estimation problem (see :class:`flexpydcm._design.Design`).
+
+    ``regression`` holds the person covariates of a structural model with covariates; the
+    class proportions are then those of every person, shape (N, L).
+    """
 
     X: Array
     W: Array
@@ -86,6 +104,7 @@ class Problem(NamedTuple):
     monotone: Array
     lower_sets: Array
     upper_sets: Array
+    regression: Regression | None = None
 
 
 class EMOutput(NamedTuple):
@@ -170,6 +189,40 @@ def person_log_priors(log_class_probs: Array, group: Array) -> Array:
     if log_class_probs.ndim == 2:
         return log_class_probs[group]
     return log_class_probs
+
+
+def regression_log_priors(free: Array, regression: Regression, class_mask: Array) -> Array:
+    r"""Log class proportions of every person in a latent class regression, shape (N, L).
+
+    .. math::
+
+        \log\pi_{ic} = D_c B z_i - \log\sum_{c'} \exp(D_{c'} B z_i)
+
+    with the covariates :math:`z_i = (1, x_i)`, the effect design :math:`D` and the
+    coefficients :math:`B`, whose free entries are ``free`` and the others 0. With :math:`D = I`
+    and the row of a reference class fixed at 0 this is the multinomial logit of the latent
+    class regression (Dayton & Macready, 1988; Bandeen-Roche, Miglioretti, Zeger & Rathouz,
+    1997); with the log-linear design of :func:`latent_log_probs` and covariates on its main
+    effects only, the log-linear model with covariates. Classes excluded by ``class_mask`` get
+    ``-inf``.
+    """
+    n_effects, n_columns = regression.effects.shape[1], regression.covariates.shape[1]
+    coefficients = (
+        jnp.zeros(n_effects * n_columns, dtype=free.dtype)
+        .at[regression.free_index]
+        .set(free)
+        .reshape(n_effects, n_columns)
+    )
+    eta = (regression.covariates @ coefficients.T) @ regression.effects.T
+    eta = jnp.where(class_mask, eta, -jnp.inf)
+    return eta - logsumexp(eta, axis=1, keepdims=True)
+
+
+def _prior_rows(log_class_probs: Array, problem: Problem) -> Array:
+    """Log class proportions of every person: per person with covariates, else by group."""
+    if problem.regression is not None:
+        return log_class_probs
+    return person_log_priors(log_class_probs, problem.group)
 
 
 def group_latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
@@ -260,7 +313,7 @@ def person_logliks(
     joint = _joint_log_probs(
         jnp.log(P),
         jnp.log1p(-P),
-        person_log_priors(log_class_probs, problem.group),
+        _prior_rows(log_class_probs, problem),
         problem.X,
         problem.W,
         complete=complete,
@@ -330,13 +383,14 @@ def marginal_loglik(
 ) -> Array:
     """Marginal log-likelihood of the item parameters and class proportions.
 
-    ``log_class_probs`` has shape (L,), or (n_groups, L) in a multiple-group model.
+    ``log_class_probs`` has shape (L,), (n_groups, L) in a multiple-group model, or (N, L) with
+    covariates (``problem.regression``).
     """
     P = item_probabilities(delta, problem.M, problem.link_id, bound)
     return class_posterior(
         jnp.log(P),
         jnp.log1p(-P),
-        person_log_priors(log_class_probs, problem.group),
+        _prior_rows(log_class_probs, problem),
         problem.X,
         problem.W,
         complete=complete,
@@ -667,6 +721,87 @@ def em(
     return EMOutput(
         delta, latent_params, log_class_probs, n_iter, change <= tol, loglik, posterior, P
     )
+
+
+def _m_step_regression(free: Array, posterior: Array, problem: Problem, n_newton: int) -> Array:
+    r"""Maximise :math:`\sum_i\sum_c r_{ic}\log\pi_{ic}(B)` over the free coefficients.
+
+    The objective is the log-likelihood of a multinomial logit with fractional responses
+    :math:`r_{ic}`, concave in :math:`B` because :math:`\log\pi_{ic}` is linear in :math:`B`
+    minus a log-sum-exp; ``n_newton`` safeguarded Newton steps (:func:`_ascent_step`) are taken.
+    """
+    regression = problem.regression
+    assert regression is not None
+
+    def expected_loglik(candidate: Array) -> Array:
+        log_priors = regression_log_priors(candidate, regression, problem.class_mask)
+        return jnp.sum(jnp.where(problem.class_mask, posterior * log_priors, 0.0))
+
+    for _ in range(n_newton):
+        free = _ascent_step(expected_loglik, free)
+    return free
+
+
+def regression_em(
+    problem: Problem,
+    delta0: Array,
+    free0: Array,
+    *,
+    tol: float | Array,
+    max_iter: int | Array,
+    bound: float | Array,
+    n_newton: int,
+    complete: bool = False,
+    constrained: bool = False,
+    monotone: bool = False,
+    on_iteration: Callable[..., None] | None = None,
+) -> EMOutput:
+    r"""Marginal maximum likelihood of a DCM with covariates in the structural model, by EM.
+
+    Person :math:`i` has the class proportions :math:`\pi_{ic}(B)` of
+    :func:`regression_log_priors`, so the E-step gives
+    :math:`r_{ic} \propto \pi_{ic}\prod_j P_{jc}^{x_{ij}}(1 - P_{jc})^{1 - x_{ij}}`. The
+    expected complete-data log-likelihood separates into the item part, maximised as in
+    :func:`em`, and :math:`\sum_i\sum_c r_{ic}\log\pi_{ic}(B)`, maximised by
+    :func:`_m_step_regression` (the EM of the latent class regression; Bandeen-Roche et al.,
+    1997, use the same split). ``problem.regression`` must be set; the static arguments are those
+    of :func:`em`. The returned ``latent_params`` are the free coefficients and
+    ``log_class_probs`` the log class proportions of every person, shape (N, L).
+    """
+    X, W = problem.X, problem.W
+    regression = problem.regression
+    assert regression is not None
+
+    def e_step(delta: Array, free: Array) -> tuple[Array, Array, Array, Array]:
+        P = item_probabilities(delta, problem.M, problem.link_id, bound)
+        log_priors = regression_log_priors(free, regression, problem.class_mask)
+        posterior, loglik = class_posterior(
+            jnp.log(P), jnp.log1p(-P), log_priors, X, W, complete=complete
+        )
+        return P, log_priors, posterior, loglik
+
+    def iterate(state: tuple[Array, Array, Array, Array]) -> tuple[Array, Array, Array, Array]:
+        delta, free, n_iter, _ = state
+        P, log_priors, posterior, loglik = e_step(delta, free)
+        R, N = expected_counts(posterior, X, W, complete=complete)
+        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained, monotone)
+        free_new = _m_step_regression(free, posterior, problem, n_newton)
+        P_new = item_probabilities(delta_new, problem.M, problem.link_id, bound)
+        log_priors_new = regression_log_priors(free_new, regression, problem.class_mask)
+        change = jnp.maximum(
+            jnp.max(jnp.abs(P_new - P)),
+            jnp.max(jnp.abs(jnp.exp(log_priors_new) - jnp.exp(log_priors))),
+        )
+        _report(on_iteration, n_iter + 1, loglik, change)
+        return delta_new, free_new, n_iter + 1, change
+
+    def not_converged(state: tuple[Array, Array, Array, Array]) -> Array:
+        return (state[2] < max_iter) & (state[3] > tol)
+
+    initial = (delta0, free0, jnp.asarray(0), jnp.asarray(jnp.inf))
+    delta, free, n_iter, change = jax.lax.while_loop(not_converged, iterate, initial)
+    P, log_priors, posterior, loglik = e_step(delta, free)
+    return EMOutput(delta, free, log_priors, n_iter, change <= tol, loglik, posterior, P)
 
 
 def _kl_beta(a: Array, b: Array, a0: float | Array, b0: float | Array) -> Array:
