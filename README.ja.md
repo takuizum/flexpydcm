@@ -378,12 +378,14 @@ refined.modified  # 変更した要素: item, attribute, initial, refined
 構造モデル（属性パターンの分布）と属性階層:
 
 ```python
-from flexpydcm import HigherOrder, Independent, LogLinear
+from flexpydcm import BayesNet, HigherOrder, Independent, LogLinear
 
 res = fit(spec.with_latent(HigherOrder(slopes="equal")), df)  # 高次モデル
 res.latent  # DataFrame: param, estimate, se（切片・傾き）
 fit(spec.with_latent(Independent()), df)  # 属性が独立
 fit(spec.with_latent(LogLinear(max_order=2)), df)  # 対数線形（2次の交互作用まで）
+# ベイジアンネットワーク（ソフトな階層）: P(習得 | 親)、行は A2|A1=0, A2|A1=1, ...
+fit(spec.with_latent(BayesNet(edges=[("A1", "A2"), ("A2", "A3")])), df)
 
 # 属性階層: A1 を習得していないと A2 は習得できない、…
 fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
@@ -521,7 +523,9 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   - 長い推定の監視: `fit(..., progress=True)` は `stderr` に 1 行（反復・対数尤度または ELBO・最大変化量）を上書き表示する
     （端末以外では要約行のみ。`FLEXPYDCM_PROGRESS=0` で無効化）。`fit(..., verbose=1)` は段階ごとに、`verbose=2` は反復・初期値ごとに
     `flexpydcm` ロガーへ記録を出す。どちらも推定値は変わらない
-- 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed）。
+- 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed）,
+  `BayesNet`（属性の DAG と制約のない条件付き確率表。ソフトな階層。M ステップは閉形式。属性階層と併用するときは、
+  前提の属性を親にする）。
   `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可。禁止されたパターンでしか
   使われない項目パラメタは識別されないので除く（`n_params` に数えない）
   - `VB` は `Saturated`（属性階層つきも可）のみ
@@ -666,6 +670,12 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   11 低い点で止まるが、20 個の初期値（`EM(n_starts=20)`）では CDM より 6.4 高い最大値（CDM の推定値から始めた EM も
   到達する点）に達する。50 個の初期値（`--multi-start`）では、2 属性のケースは既定の初期値と同じ最大値のままで、3 属性の
   ケースは 0.10 高い最大値に達する（ほぼ空のクラスを持つ最大値が 0.2 の範囲に複数ある）。2 値属性の GDM は LLM を再現する
+- `benchmarks/compare_bayes_net.py`: `BayesNet` を R で周辺尤度を直接最大化した値と比較。最尤推定する R のパッケージは
+  ない（CDM の `reduced.skillspace` は対数線形の係数を重みつき最小二乗で推定する）。そこで R の側で、辺から DINA と
+  ネットワークの尤度を書き、`optim`（BFGS、解析的な勾配）で最大化した。鎖、v 構造、ハードな階層つき、4 属性の木の
+  どれでも、対数尤度は 1e-10、項目と条件付き確率は 1e-7、SE（数値ヘッセ行列の逆行列とデルタ法）は 4e-9 まで一致する。
+  辺のないモデルは `Independent` を、完全な DAG は `Saturated` を（属性階層の有無によらず）再現する
+  （`tests/test_bayes_net.py`）
 - `benchmarks/compare_monotone.py`: 単調な項目を R の GDINA `mono.constraint = TRUE` と比較（ECPE の G-DINA、属性が
   4 つまでの G-DINA 項目を含み一部は制約なしのシミュレーション、逆転した項目を 2 つ含む DINA）。対数尤度は 5e-11 と
   5e-8、項目とクラスの確率は 3e-7 で一致する（`tests/test_monotone.py`）。逆転項目のケースでは GDINA の最適化が

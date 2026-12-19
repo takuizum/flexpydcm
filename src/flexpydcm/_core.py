@@ -54,6 +54,8 @@ EMPTY_GROUP_COUNT = 1e-10
 """Pseudo-count that sets the success probability of a group without examinees to 0.5."""
 MIN_CLASS_PROBABILITY = 1e-300
 """Floor of the class proportions before taking logarithms."""
+CPT_BOUND = 1e-10
+"""Bound of the conditional probabilities of a Bayesian network, keeping their logits finite."""
 N_CONSTRAINED_LINE_SEARCH_STEPS = 48
 """Step halvings of the joint M-step of constrained items, down to steps of about 1e-14, so
 that a probability close to 0 or 1 does not block the other parameters."""
@@ -142,6 +144,10 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
       :math:`\pi_c = \int \prod_k \sigma(a_k\theta + d_k)^{\alpha_{ck}}
       (1 - \sigma(a_k\theta + d_k))^{1 - \alpha_{ck}}\,\phi(\theta)\,d\theta` on a quadrature
       grid (de la Torre & Douglas, 2004); ``params`` holds the K intercepts, then the slopes.
+    - ``"bayes_net"``: :math:`\log\pi_c = \sum_e |D_{ce}|\log\sigma(D_{ce}\beta_e)` with the
+      logits :math:`\beta_e` of the conditional probabilities of a Bayesian network and its
+      signed design :math:`D` (``problem.latent_design``); the product over the attributes sums
+      to 1 over the permitted classes, so the renormalisation changes nothing.
 
     Classes excluded by ``problem.class_mask`` get ``-inf`` and the rest is renormalised.
     """
@@ -149,6 +155,11 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
         return params
     if kind == "log_linear":
         unnormalised = problem.latent_design @ params
+    elif kind == "bayes_net":
+        signs = problem.latent_design
+        unnormalised = jnp.sum(
+            jnp.where(signs != 0, jax.nn.log_sigmoid(signs * params), 0.0), axis=1
+        )
     else:
         K = problem.patterns.shape[1]
         intercepts = params[:K]
@@ -578,6 +589,17 @@ def _m_step_latent(
             jnp.log(jnp.maximum(class_probs, MIN_CLASS_PROBABILITY)),
             -jnp.inf,
         )
+
+    if kind == "bayes_net":
+        # Closed form: the share of the expected count with a parent pattern that masters k.
+        weights = jnp.where(problem.class_mask, class_probs, 0.0)
+        signs = problem.latent_design
+        mastered = weights @ (signs > 0)
+        total = weights @ (signs != 0)
+        current = jax.nn.sigmoid(params)
+        probability = jnp.where(total > 0, mastered / jnp.where(total > 0, total, 1.0), current)
+        probability = jnp.clip(probability, CPT_BOUND, 1 - CPT_BOUND)
+        return jnp.log(probability) - jnp.log1p(-probability)
 
     def expected_loglik(candidate: Array) -> Array:
         log_probs = latent_log_probs(kind, candidate, problem)
