@@ -8,13 +8,14 @@ multiple-group model; the latent distribution then has one row per population.
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
-from jax.scipy.special import digamma, gammaln, logsumexp
+from jax.scipy.special import digamma, gammaln, log_ndtr, logsumexp, ndtr
 
 __all__ = [
     "CAVIOutput",
@@ -131,6 +132,146 @@ def item_probabilities(delta: Array, M: Array, link_id: Array, bound: float | Ar
     return jnp.clip(_inverse_link(eta, link_id[:, None]), bound, 1 - bound)
 
 
+TINY_CORRELATION = 1e-12
+"""Below this absolute correlation a Plackett term uses the limit of its substitution."""
+
+
+def correlation_matrix(chol_params: Array, K: int) -> Array:
+    r"""Correlation matrix :math:`R = LL^\top` from the free entries of :math:`L`.
+
+    ``chol_params`` holds the entries below the diagonal of a lower triangular matrix with
+    ones on the diagonal, in the order of the pairs ``(0, 1), (0, 2), ..., (K - 2, K - 1)``
+    (entry ``(j, i)`` for pair ``(i, j)``); its rows are normalised to unit length, so that
+    :math:`R` is a correlation matrix for any values and the identity at zero.
+    """
+    rows, cols = zip(*[(j, i) for i, j in itertools.combinations(range(K), 2)], strict=True)
+    lower: Array = jnp.eye(K).at[jnp.array(rows), jnp.array(cols)].set(chol_params)
+    lower = lower / jnp.linalg.norm(lower, axis=1, keepdims=True)
+    return lower @ lower.T
+
+
+def mvn_cdf(b: Array, R: Array, nodes: Array, weights: Array) -> Array:
+    r"""Return the normal orthant probability :math:`\Phi_K(b; R) = P(Z \le b)`, Z ~ N(0, R).
+
+    By Plackett's (1954) identity, :math:`\partial\Phi_K / \partial\rho_{ij} =
+    \phi_2(b_i, b_j; \rho_{ij})\,\Phi_{K-2}(\cdot)` with the conditional distribution of the
+    other variables given :math:`Z_i = b_i, Z_j = b_j`. Integrating along
+    :math:`R(t) = I + t(R - I)` from the independent case,
+
+    .. math::
+
+        \Phi_K(b; R) = \prod_k \Phi(b_k) + \sum_{i<j} \int_0^{\arcsin\rho_{ij}}
+        \frac{1}{2\pi} \exp\Bigl(-\frac{b_i^2 + b_j^2 - 2 b_i b_j \sin\vartheta}
+        {2\cos^2\vartheta}\Bigr)\,\Phi_{K-2}\bigl(\cdot; R(t)\bigr)\,d\vartheta,
+        \qquad t = \sin\vartheta / \rho_{ij},
+
+    where the substitution :math:`t\rho_{ij} = \sin\vartheta` removes the singularity of
+    :math:`\phi_2` at :math:`|\rho| \to 1` (Genz, 2004). Every integral uses the
+    Gauss-Legendre rule ``nodes``, ``weights`` on (0, 1); the integrals nest :math:`K / 2` deep.
+
+    Parameters
+    ----------
+    b : Array, shape (..., K)
+    R : Array, shape (..., K, K)
+        Correlation matrices.
+    nodes, weights : Array, shape (n,)
+
+    Returns
+    -------
+    Array, shape (...)
+    """
+    K = b.shape[-1]
+    if K == 0:
+        return jnp.ones(b.shape[:-1])
+    if K == 1:
+        return ndtr(b[..., 0])
+    total = jnp.prod(ndtr(b), axis=-1)
+    for i, j in itertools.combinations(range(K), 2):
+        rho = R[..., i, j]
+        tiny = jnp.abs(rho) < TINY_CORRELATION
+        safe_rho = jnp.where(tiny, 1.0, rho)
+        top = jnp.arcsin(jnp.clip(rho, -1.0, 1.0))
+        angle = top[..., None] * nodes  # (..., n)
+        t = jnp.where(tiny[..., None], nodes, jnp.sin(angle) / safe_rho[..., None])
+        bi, bj = b[..., i, None], b[..., j, None]
+        density = (
+            top[..., None]
+            * jnp.exp(-(bi**2 + bj**2 - 2 * bi * bj * jnp.sin(angle)) / (2 * jnp.cos(angle) ** 2))
+            / (2 * jnp.pi)
+        )
+        if K == 2:
+            inner = jnp.ones_like(density)
+        else:
+            rest = [k for k in range(K) if k not in (i, j)]
+            identity = jnp.eye(K)
+            Rt = identity + t[..., None, None] * (R[..., None, :, :] - identity)  # (..., n, K, K)
+            pair = Rt[..., [i, j], :][..., :, [i, j]]
+            cross = Rt[..., rest, :][..., :, [i, j]]
+            det = pair[..., 0, 0] * pair[..., 1, 1] - pair[..., 0, 1] ** 2
+            inverse = (
+                jnp.stack(
+                    [
+                        jnp.stack([pair[..., 1, 1], -pair[..., 0, 1]], axis=-1),
+                        jnp.stack([-pair[..., 1, 0], pair[..., 0, 0]], axis=-1),
+                    ],
+                    axis=-2,
+                )
+                / det[..., None, None]
+            )
+            gain = cross @ inverse  # (..., n, K - 2, 2)
+            b_pair = jnp.stack([bi, bj], axis=-1)  # (..., 1, 2)
+            mean = jnp.einsum("...rp,...p->...r", gain, b_pair)
+            cov = Rt[..., rest, :][..., :, rest] - gain @ jnp.swapaxes(cross, -1, -2)
+            sd = jnp.sqrt(jnp.diagonal(cov, axis1=-2, axis2=-1))
+            inner = mvn_cdf(
+                (b[..., None, rest] - mean) / sd,
+                cov / (sd[..., :, None] * sd[..., None, :]),
+                nodes,
+                weights,
+            )
+        total = total + jnp.sum(weights * density * inner, axis=-1)
+    return total
+
+
+def _tetrachoric_log_probs(kind: str, params: Array, problem: Problem) -> Array:
+    """Unnormalised log class proportions of the tetrachoric models, shape (L,)."""
+    K = problem.patterns.shape[1]
+    if kind == "tetrachoric_unstructured":
+        R = correlation_matrix(params[K:], K)
+        signs = 1 - 2 * problem.patterns  # +1: z_k <= kappa_k, -1: z_k > kappa_k
+        probs = mvn_cdf(
+            signs * params[:K],
+            signs[:, :, None] * R * signs[:, None, :],
+            problem.nodes,
+            jnp.exp(problem.log_weights),
+        )
+        return jnp.log(jnp.maximum(probs, MIN_CLASS_PROBABILITY))
+    # One factor: the higher-order model with a probit link.
+    eta = problem.nodes[:, None] * params[K:] + params[:K]
+    log_joint = log_ndtr(eta) @ problem.patterns.T + log_ndtr(-eta) @ (1 - problem.patterns).T
+    return logsumexp(log_joint + problem.log_weights[:, None], axis=0)
+
+
+def latent_report(kind: str, params: Array, K: int) -> Array:
+    r"""Parameters reported for a latent distribution (``Design.latent_report_names``).
+
+    The tetrachoric models report the thresholds :math:`\kappa_k` and the correlations
+    :math:`\rho_{kl}` (``"tetrachoric_unstructured"``) or the loadings :math:`\lambda_k`. The
+    one-factor model is estimated as :math:`P(\alpha_k = 1 \mid \theta) = \Phi(a_k\theta +
+    d_k)`, so :math:`\lambda_k = a_k / \sqrt{1 + a_k^2}` and :math:`\kappa_k = -d_k /
+    \sqrt{1 + a_k^2}`. Other kinds report their parameters as they are.
+    """
+    if kind == "tetrachoric_unstructured":
+        R = correlation_matrix(params[K:], K)
+        upper = jnp.array(list(itertools.combinations(range(K), 2))).T
+        return jnp.concatenate([params[:K], R[upper[0], upper[1]]])
+    if kind.startswith("tetrachoric_one_factor"):
+        slopes = params[K:]
+        scale = jnp.sqrt(1 + slopes**2)
+        return jnp.concatenate([-params[:K] / jnp.broadcast_to(scale, (K,)), slopes / scale])
+    return params
+
+
 def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
     r"""Log class proportions :math:`\log\pi_c` of a latent distribution, shape (L,).
 
@@ -142,6 +283,12 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
       :math:`\pi_c = \int \prod_k \sigma(a_k\theta + d_k)^{\alpha_{ck}}
       (1 - \sigma(a_k\theta + d_k))^{1 - \alpha_{ck}}\,\phi(\theta)\,d\theta` on a quadrature
       grid (de la Torre & Douglas, 2004); ``params`` holds the K intercepts, then the slopes.
+    - ``"tetrachoric_unstructured"`` / ``"tetrachoric_one_factor_free"`` / ``"_equal"``:
+      orthant probabilities of :math:`z \sim N_K(0, R)` with :math:`\alpha_k = 1\{z_k >
+      \kappa_k\}`; ``params`` holds the thresholds and the free entries of the Cholesky factor
+      of :math:`R` (see :func:`mvn_cdf`, :func:`correlation_matrix`), or the intercepts and
+      slopes of the probit higher-order form of the one-factor model (see
+      :func:`latent_report`).
 
     Classes excluded by ``problem.class_mask`` get ``-inf`` and the rest is renormalised.
     """
@@ -149,6 +296,8 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
         return params
     if kind == "log_linear":
         unnormalised = problem.latent_design @ params
+    elif kind.startswith("tetrachoric"):
+        unnormalised = _tetrachoric_log_probs(kind, params, problem)
     else:
         K = problem.patterns.shape[1]
         intercepts = params[:K]
