@@ -26,7 +26,8 @@ The workflow is the same as in [flexpyirt](https://github.com/takuizum/flexpyirt
   (`test (3.12/3.13)`) and `pr-rules` must pass before merging.
 - The repository owner reviews and merges PRs (no auto-merge).
 - Numerical changes must pass the agreement tests against a reference implementation (R GDINA,
-  CDM, variationalDCM).
+  CDM, variationalDCM). Features without a reference implementation must pass tests that meet
+  "Verifying features without a reference implementation" below.
 
 ## Releases
 
@@ -90,6 +91,31 @@ uv run python benchmarks/compare_r.py                            # EM log-likeli
 uv run python benchmarks/compare_variationaldcm.py               # variational Bayes vs R variationalDCM
 uv run python benchmarks/compare_variationaldcm.py --write-reference  # regenerate the reference values
 ```
+
+### Verifying features without a reference implementation
+
+A feature that no deterministic R implementation offers may still be implemented from the
+equations of its paper. Test it with every check below that applies; one alone is not enough.
+
+1. **Reduction to special cases**: where constraints turn the model into an already-verified one,
+   the likelihood, probabilities and number of parameters agree (e.g. pG-DINA as a special case
+   of the sp-CDM agrees with the R GDINA reference values).
+2. **Reproducing the paper**: where the paper reports data with estimates or fit statistics,
+   reproduce them to the digits of its tables. If the data are not public, say so in the README
+   and in the test's docstring.
+3. **The authors' code**: where the authors publish deterministic code (supplementary material,
+   OSF, GitHub), use its output as reference values under `tests/reference/`, whatever its
+   language. MCMC output is not a reference.
+4. **Independent computation**: recompute the log-likelihood and the like by a plain
+   implementation apart from the kernel (NumPy loops, enumerating all patterns) and check the
+   agreement; at the estimate the gradient vanishes (automatic differentiation) and the
+   constraints hold.
+5. **Recovery in simulation**: on data generated from known parameters (fixed seed), the
+   estimates return close to the truth. This is not enough on its own; combine it with one of
+   1–4.
+
+The README does not call such a feature "verified against R"; it says which of these checks it
+passed (section "Validation"). Add agreement tests if a reference implementation turns up later.
 
 ## Naming
 
