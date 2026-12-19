@@ -567,6 +567,11 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
     and `DINO`, for the MC-DINA model and for longitudinal models (where the class
     memberships of a person stay dependent across the time points)
+  - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`
+    (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal,
+    and `FLEXPYDCM_PROGRESS=0` silences it). `fit(..., verbose=1)` logs one record per stage
+    and `verbose=2` one per iteration and per start, through the `flexpydcm` logger. Neither
+    changes the estimates
 - Structural models: `Saturated` (default), `Independent`, `LogLinear`, `HigherOrder` (slopes
   free / equal / fixed). Attribute hierarchies (restricting the permitted patterns) via
   `Model.with_hierarchy` combine with any of them. Item parameters that only forbidden

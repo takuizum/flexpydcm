@@ -169,3 +169,15 @@ def test_longitudinal(longitudinal, method):
         _same(_at(history.items, last), result.item_probabilities)
         stopped = _quiet_fit(spec, data, method=VB(max_iter=3))
         assert trace["elbo"].iloc[3] == pytest.approx(stopped.elbo, rel=1e-12)
+
+
+@pytest.mark.parametrize("method", [EM(track=True), VB(track=True)])
+def test_with_progress(saturated, method, capsys):
+    """The progress callback and the history are compiled into the same loop."""
+    spec, data = saturated
+    kwargs = {"se": None} if isinstance(method, EM) else {}
+    quiet = fit(spec, data, method=method, **kwargs)
+    shown = fit(spec, data, method=method, progress=True, **kwargs)
+    assert capsys.readouterr().err
+    pd.testing.assert_frame_equal(shown.history.trace, quiet.history.trace)
+    pd.testing.assert_frame_equal(shown.history.items, quiet.history.items)

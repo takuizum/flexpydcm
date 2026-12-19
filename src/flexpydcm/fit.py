@@ -11,7 +11,7 @@ import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 
-from flexpydcm import _core, _se
+from flexpydcm import _core, _progress, _se, _verbose
 from flexpydcm._data import prepare_groups, prepare_responses
 from flexpydcm._design import Design, compile_design, starting_delta
 from flexpydcm._history import History, em_history, history_arrays, join_history, vb_history
@@ -30,6 +30,7 @@ from flexpydcm._problem import (
     vb_item_priors,
     vb_item_start,
 )
+from flexpydcm._report import run_reported, stage
 from flexpydcm._se import SEMethod
 from flexpydcm._starts import constrained_start, multi_start, random_start
 from flexpydcm._tables import option_parameter_frame, parameter_frame
@@ -49,10 +50,11 @@ _em = jax.jit(
         "complete",
         "constrained",
         "monotone",
+        "on_iteration",
         "history_size",
     ),
 )
-_cavi = jax.jit(_core.cavi, static_argnames=("complete", "history_size"))
+_cavi = jax.jit(_core.cavi, static_argnames=("complete", "on_iteration", "history_size"))
 
 
 @overload
@@ -64,6 +66,8 @@ def fit(
     item_names: Sequence[str] | None = ...,
     method: EM | None = ...,
     se: SEMethod | None = ...,
+    progress: bool = ...,
+    verbose: bool | int = ...,
 ) -> FitResult: ...
 @overload
 def fit(
@@ -74,7 +78,10 @@ def fit(
     item_names: Sequence[str] | None = ...,
     method: VB,
     se: SEMethod | None = ...,
+    progress: bool = ...,
+    verbose: bool | int = ...,
 ) -> VBFitResult: ...
+@_verbose.reports
 def fit(
     spec: Model,
     data: Any,
@@ -83,6 +90,8 @@ def fit(
     item_names: Sequence[str] | None = None,
     method: EM | VB | None = None,
     se: SEMethod | None = "hessian",
+    progress: bool = False,
+    verbose: bool | int = False,
 ) -> FitResult | VBFitResult:
     r"""Estimate a diagnostic classification model.
 
@@ -111,6 +120,20 @@ def fit(
         per-person scores (R GDINA's default for Wald tests) and ``"sandwich"`` combines both,
         robust to misspecification; all by automatic differentiation of the marginal
         log-likelihood. Ignored for :class:`VB`, which reports posterior standard deviations.
+    progress : bool, default False
+        If ``True``, show the iteration, the log-likelihood (the evidence lower bound for
+        :class:`VB`) and the largest parameter change on ``sys.stderr`` while fitting (one line,
+        rewritten in place), then a summary line, and a line while the standard errors are
+        computed. With ``n_starts > 1`` the line shows the start that is running. Off a
+        terminal only the summary lines are written; setting the environment variable
+        ``FLEXPYDCM_PROGRESS`` to ``0`` turns the output off. The estimates are the same either
+        way.
+    verbose : bool or int, default False
+        ``True`` or ``1`` logs one record per stage (the problem size, every run's convergence,
+        the starts, the standard errors) and ``2`` one record per iteration and per start, to
+        the ``flexpydcm`` logger. Without a handler configured for the logger the records go
+        to ``sys.stderr`` for the duration of the call; with one they go there, at any
+        level. ``False`` or ``0`` reports nothing. Independent of ``progress``.
 
     Returns
     -------
@@ -139,6 +162,7 @@ def fit(
         ``converged`` only says that the EM stopped.
     """
     check_x64()
+    _progress.check_progress(progress)
     if se is not None and se not in get_args(SEMethod):
         raise SpecificationError(f"Unknown se={se!r}; use 'hessian', 'opg', 'sandwich' or None.")
     method = EM() if method is None else method
@@ -152,15 +176,19 @@ def fit(
             raise SpecificationError("group is given, but the model has no groups.")
         longitudinal: LongitudinalFitResult | LongitudinalVBFitResult
         if isinstance(method, VB):
-            longitudinal = fit_longitudinal_vb(spec, data, method=method, item_names=item_names)
+            longitudinal = fit_longitudinal_vb(
+                spec, data, method=method, item_names=item_names, progress=progress
+            )
         else:
-            longitudinal = fit_longitudinal(spec, data, method=method, se=se, item_names=item_names)
+            longitudinal = fit_longitudinal(
+                spec, data, method=method, se=se, item_names=item_names, progress=progress
+            )
         if not longitudinal.converged:
             warnings.warn(
                 f"{type(method).__name__} did not converge in {method.max_iter} iterations "
                 f"(tol={method.tol}).",
                 ConvergenceWarning,
-                stacklevel=2,
+                stacklevel=3,
             )
         return longitudinal  # type: ignore[return-value]
     if isinstance(method, VB) and spec.groups is not None:
@@ -177,17 +205,23 @@ def fit(
     if not design.class_mask.any():
         raise SpecificationError("The attribute hierarchy permits no attribute pattern.")
     problem = build_problem(design, responses, observed, group_index)
+    if _verbose.enabled(_verbose.INFO):
+        _verbose.info(
+            f"fit: {responses.shape[0]} persons, {len(spec.items)} items, "
+            f"{len(spec.attribute_names)} attributes, {int(design.class_mask.sum())} classes, "
+            f"{type(method).__name__}" + (f", se={se}" if isinstance(method, EM) else "")
+        )
     result = (
-        _fit_em(spec, design, problem, method, se)
+        _fit_em(spec, design, problem, method, se, progress=progress)
         if isinstance(method, EM)
-        else _fit_vb(spec, design, problem, method)
+        else _fit_vb(spec, design, problem, method, progress=progress)
     )
     if not result.converged:
         warnings.warn(
             f"{type(method).__name__} did not converge in {method.max_iter} iterations "
             f"(tol={method.tol}).",
             ConvergenceWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
     if isinstance(result, FitResult):
         _warn_identification(result)
@@ -226,7 +260,7 @@ def _warn_identification(result: FitResult) -> None:
                 "estimate is at the boundary (a probability at the bound, a class proportion "
                 "near 0); see FitResult.parameters, latent and classes.",
                 IdentificationWarning,
-                stacklevel=3,
+                stacklevel=4,
             )
     kind = result._design.latent_kind
     if kind == "log_linear" or kind.startswith("higher_order"):
@@ -238,12 +272,18 @@ def _warn_identification(result: FitResult) -> None:
                 f"({_parameter_labels(diverging)}): they diverge, and the model may not be "
                 "identified by these data. Simplify the structural model.",
                 IdentificationWarning,
-                stacklevel=3,
+                stacklevel=4,
             )
 
 
 def _fit_em(
-    spec: Model, design: Design, problem: _core.Problem, method: EM, se: SEMethod | None
+    spec: Model,
+    design: Design,
+    problem: _core.Problem,
+    method: EM,
+    se: SEMethod | None,
+    *,
+    progress: bool = False,
 ) -> FitResult:
     if design.latent_kind == "saturated":
         with np.errstate(divide="ignore"):
@@ -255,7 +295,9 @@ def _fit_em(
     if design.has_constraints:
         delta0 = constrained_start(design, delta0, method.probability_bound)
 
-    def run(delta: Any, latent_params: Any, max_iter: int) -> _core.EMOutput:
+    def run(
+        delta: Any, latent_params: Any, max_iter: int, on_iteration: Any = None
+    ) -> _core.EMOutput:
         out: _core.EMOutput = _em(
             problem,
             jnp.asarray(delta),
@@ -268,13 +310,22 @@ def _fit_em(
             complete=is_complete(problem),
             constrained=design.has_constraints,
             monotone=bool(design.monotone.any()),
+            on_iteration=on_iteration,
             history_size=max_iter + 1 if method.track else 0,
         )
         return out
 
     starts = None
     if method.n_starts == 1:
-        out = run(delta0, latent0, method.max_iter)
+        out = run_reported(
+            "EM",
+            lambda on_iteration: run(delta0, latent0, method.max_iter, on_iteration),
+            objective="log-lik",
+            value_of=lambda out: out.loglik,
+            max_iter=method.max_iter,
+            tol=method.tol,
+            progress=progress,
+        )
         screen = out
     else:
         out, starts, screen = multi_start(
@@ -283,6 +334,7 @@ def _fit_em(
             (delta0, latent0),
             lambda rng: random_start(design, rng, delta0, latent0, method.probability_bound),
             lambda screen: (screen.delta, screen.latent_params),
+            progress=progress,
         )
     history = None
     if method.track:
@@ -296,7 +348,11 @@ def _fit_em(
     item_class_probs = np.asarray(out.item_class_probs)
     parameterization = FreeParameterization.from_estimates(design, latent_params)
     theta = parameterization.pack(delta, latent_params)
-    vcov = None if se is None else covariance(parameterization, problem, theta, se)
+    if se is None:
+        vcov = None
+    else:
+        with stage(f"Standard errors ({se})", progress=progress):
+            vcov = covariance(parameterization, problem, theta, se)
     delta_se, latent_se = _standard_errors(parameterization, vcov)
     latent = _latent_frame(design, latent_params, latent_se)
     if not design.group_names:
@@ -433,7 +489,9 @@ def _standard_errors(
     return delta_se, latent_se
 
 
-def _fit_vb(spec: Model, design: Design, problem: _core.Problem, method: VB) -> VBFitResult:
+def _fit_vb(
+    spec: Model, design: Design, problem: _core.Problem, method: VB, *, progress: bool = False
+) -> VBFitResult:
     check_conjugate(spec.items, design, "GDINA, DINA and DINO items and MC-DINA models")
     if not isinstance(spec.latent, Saturated):
         raise SpecificationError(
@@ -444,18 +502,27 @@ def _fit_vb(spec: Model, design: Design, problem: _core.Problem, method: VB) -> 
     prior_dirichlet = np.where(class_mask, float(method.class_prior.concentration), 0.0)
     prior_a, prior_b = vb_item_priors(design, method)
     beta_a0, beta_b0 = vb_item_start(design, problem)
-    out = _cavi(
-        problem,
-        jnp.asarray(beta_a0),
-        jnp.asarray(beta_b0),
-        jnp.asarray(prior_dirichlet + class_mask * n_persons / class_mask.sum()),
-        prior_a=jnp.asarray(prior_a),
-        prior_b=jnp.asarray(prior_b),
-        prior_dirichlet=jnp.asarray(prior_dirichlet),
-        tol=method.tol,
+    out = run_reported(
+        "VB",
+        lambda on_iteration: _cavi(
+            problem,
+            jnp.asarray(beta_a0),
+            jnp.asarray(beta_b0),
+            jnp.asarray(prior_dirichlet + class_mask * n_persons / class_mask.sum()),
+            prior_a=jnp.asarray(prior_a),
+            prior_b=jnp.asarray(prior_b),
+            prior_dirichlet=jnp.asarray(prior_dirichlet),
+            tol=method.tol,
+            max_iter=method.max_iter,
+            complete=is_complete(problem),
+            on_iteration=on_iteration,
+            history_size=method.max_iter + 1 if method.track else 0,
+        ),
+        objective="ELBO",
+        value_of=lambda out: out.elbo,
         max_iter=method.max_iter,
-        complete=is_complete(problem),
-        history_size=method.max_iter + 1 if method.track else 0,
+        tol=method.tol,
+        progress=progress,
     )
     history: History | None = vb_history(design, history_arrays(out)) if method.track else None
     beta_a, beta_b = np.asarray(out.beta_a), np.asarray(out.beta_b)

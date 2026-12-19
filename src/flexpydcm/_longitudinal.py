@@ -30,6 +30,7 @@ from flexpydcm._history import (
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem as cross_sectional_problem
 from flexpydcm._problem import check_conjugate, vb_item_priors, vb_item_start
+from flexpydcm._report import run_reported, stage
 from flexpydcm._se import SEMethod
 from flexpydcm._starts import multi_start, random_start
 from flexpydcm._tables import parameter_frame
@@ -152,7 +153,7 @@ def covariance(
     )
 
 
-@partial(jax.jit, static_argnames=("n_newton", "monotone", "history_size"))
+@partial(jax.jit, static_argnames=("n_newton", "monotone", "on_iteration", "history_size"))
 def _hmm_em(
     problem: _core.Problem,
     *args: Any,
@@ -170,7 +171,13 @@ _forward_backward = jax.jit(_core.forward_backward)
 
 
 def fit_longitudinal(
-    spec: Model, data: Any, *, method: EM, se: SEMethod | None, item_names: Any = None
+    spec: Model,
+    data: Any,
+    *,
+    method: EM,
+    se: SEMethod | None,
+    item_names: Any = None,
+    progress: bool = False,
 ) -> LongitudinalFitResult:
     """Fit a longitudinal model by EM (see :meth:`flexpydcm.Model.longitudinal`)."""
     check_x64()
@@ -183,7 +190,9 @@ def fit_longitudinal(
     initial0 = np.full(L, -np.log(L))
     transition0 = np.full((n_times - 1, L, L), -np.log(L))
 
-    def run(start: tuple[Any, Any, Any], max_iter: int) -> _core.HMMOutput:
+    def run(
+        start: tuple[Any, Any, Any], max_iter: int, on_iteration: Any = None
+    ) -> _core.HMMOutput:
         out: _core.HMMOutput = _hmm_em(
             problem,
             *(jnp.asarray(values) for values in start),
@@ -192,6 +201,7 @@ def fit_longitudinal(
             bound=method.probability_bound,
             n_newton=method.m_step_newton_steps,
             monotone=bool(design.monotone.any()),
+            on_iteration=on_iteration,
             history_size=max_iter + 1 if method.track else 0,
         )
         return out
@@ -205,7 +215,17 @@ def fit_longitudinal(
 
     starts = None
     if method.n_starts == 1:
-        out = run((delta0, initial0, transition0), method.max_iter)
+        out = run_reported(
+            "EM",
+            lambda on_iteration: run(
+                (delta0, initial0, transition0), method.max_iter, on_iteration
+            ),
+            objective="log-lik",
+            value_of=lambda out: out.loglik,
+            max_iter=method.max_iter,
+            tol=method.tol,
+            progress=progress,
+        )
         screen = out
     else:
         out, starts, screen = multi_start(
@@ -214,6 +234,7 @@ def fit_longitudinal(
             (delta0, initial0, transition0),
             draw,
             lambda screen: (screen.delta, screen.log_initial, screen.log_transition),
+            progress=progress,
         )
     history = None
     if method.track:
@@ -230,7 +251,11 @@ def fit_longitudinal(
         transition_reference=np.argmax(log_transition, axis=2),
     )
     theta = parameterization.pack(delta, log_initial, log_transition)
-    vcov = None if se is None else covariance(parameterization, problem, theta, se)
+    if se is None:
+        vcov = None
+    else:
+        with stage(f"Standard errors ({se})", progress=progress):
+            vcov = covariance(parameterization, problem, theta, se)
     delta_se = np.full(delta.shape, np.nan)
     if vcov is not None:
         variance = np.diag(vcov)[: parameterization.n_item_params]
@@ -475,11 +500,11 @@ class LongitudinalFitResult(_LongitudinalTables):
         return self.summary()
 
 
-_hmm_cavi = jax.jit(_core.hmm_cavi, static_argnames=("history_size",))
+_hmm_cavi = jax.jit(_core.hmm_cavi, static_argnames=("on_iteration", "history_size"))
 
 
 def fit_longitudinal_vb(
-    spec: Model, data: Any, *, method: VB, item_names: Any = None
+    spec: Model, data: Any, *, method: VB, item_names: Any = None, progress: bool = False
 ) -> LongitudinalVBFitResult:
     """Fit a longitudinal model by variational Bayes (see :func:`flexpydcm._core.hmm_cavi`).
 
@@ -499,19 +524,28 @@ def fit_longitudinal_vb(
     prior_initial = np.full(L, float(method.class_prior.concentration))
     prior_transition = np.full((n_times - 1, L, L), float(method.transition_prior.concentration))
     beta_a0, beta_b0 = vb_item_start(design, problem)
-    out = _hmm_cavi(
-        problem,
-        jnp.asarray(beta_a0),
-        jnp.asarray(beta_b0),
-        jnp.asarray(prior_initial + n_persons / L),
-        jnp.asarray(prior_transition + n_persons / L**2),
-        prior_a=jnp.asarray(prior_a),
-        prior_b=jnp.asarray(prior_b),
-        prior_initial=jnp.asarray(prior_initial),
-        prior_transition=jnp.asarray(prior_transition),
-        tol=method.tol,
+    out = run_reported(
+        "VB",
+        lambda on_iteration: _hmm_cavi(
+            problem,
+            jnp.asarray(beta_a0),
+            jnp.asarray(beta_b0),
+            jnp.asarray(prior_initial + n_persons / L),
+            jnp.asarray(prior_transition + n_persons / L**2),
+            prior_a=jnp.asarray(prior_a),
+            prior_b=jnp.asarray(prior_b),
+            prior_initial=jnp.asarray(prior_initial),
+            prior_transition=jnp.asarray(prior_transition),
+            tol=method.tol,
+            max_iter=method.max_iter,
+            on_iteration=on_iteration,
+            history_size=method.max_iter + 1 if method.track else 0,
+        ),
+        objective="ELBO",
+        value_of=lambda out: out.elbo,
         max_iter=method.max_iter,
-        history_size=method.max_iter + 1 if method.track else 0,
+        tol=method.tol,
+        progress=progress,
     )
     history = hmm_vb_history(design, spec.times, history_arrays(out)) if method.track else None
     beta_a, beta_b = np.asarray(out.beta_a), np.asarray(out.beta_b)
