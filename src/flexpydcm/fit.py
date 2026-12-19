@@ -12,6 +12,13 @@ import numpy as np
 import pandas as pd
 
 from flexpydcm import _core, _progress, _se, _verbose
+from flexpydcm._covariates import (
+    INTERCEPT,
+    CovariateDesign,
+    covariate_design,
+    covariate_frame,
+    prepare_covariates,
+)
 from flexpydcm._data import prepare_groups, prepare_responses
 from flexpydcm._design import Design, compile_design, starting_delta
 from flexpydcm._longitudinal import (
@@ -52,6 +59,10 @@ _em = jax.jit(
         "on_iteration",
     ),
 )
+_regression_em = jax.jit(
+    _core.regression_em,
+    static_argnames=("n_newton", "complete", "constrained", "monotone", "on_iteration"),
+)
 _cavi = jax.jit(_core.cavi, static_argnames=("complete", "on_iteration"))
 
 
@@ -61,6 +72,7 @@ def fit(
     data: Any,
     *,
     group: Any = ...,
+    covariates: Any = ...,
     item_names: Sequence[str] | None = ...,
     method: EM | None = ...,
     se: SEMethod | None = ...,
@@ -73,6 +85,7 @@ def fit(
     data: Any,
     *,
     group: Any = ...,
+    covariates: Any = ...,
     item_names: Sequence[str] | None = ...,
     method: VB,
     se: SEMethod | None = ...,
@@ -85,6 +98,7 @@ def fit(
     data: Any,
     *,
     group: Any = None,
+    covariates: Any = None,
     item_names: Sequence[str] | None = None,
     method: EM | VB | None = None,
     se: SEMethod | None = "hessian",
@@ -107,6 +121,11 @@ def fit(
     group : array-like of shape (n_persons,), optional
         Group of every person, for a model with :meth:`Model.with_groups` (required there and
         not allowed otherwise).
+    covariates : DataFrame, optional
+        Person covariates of a model with :meth:`Model.with_covariates` (required there and
+        not allowed otherwise): one row per person, in the order of ``data`` (with the same
+        index when ``data`` is a DataFrame), and a numeric column for every covariate of the
+        model. Their coefficients are in :attr:`FitResult.latent`.
     item_names : sequence of str, optional
         Column names when ``data`` is an array (default: the model's item order).
     method : EM or VB, optional
@@ -169,6 +188,8 @@ def fit(
 
     if isinstance(method, VB) and any(model.monotone for _, model in spec.items):
         raise SpecificationError("VB does not support monotone=True yet; use EM.")
+    if spec.has_covariates and isinstance(method, VB):
+        raise SpecificationError("VB does not support covariates yet; use EM.")
     if spec.is_longitudinal:
         if group is not None:
             raise SpecificationError("group is given, but the model has no groups.")
@@ -197,12 +218,25 @@ def fit(
         raise SpecificationError(f"VB does not support {spec.polytomous_kind} yet; use EM.")
     if isinstance(method, VB) and spec.has_polytomous_attributes:
         raise SpecificationError("VB does not support polytomous attributes yet; use EM.")
-    responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
+    responses, observed, index = prepare_responses(spec, data, item_names=item_names)
     group_index = prepare_groups(spec, group, responses.shape[0])
+    covariate_matrix = prepare_covariates(
+        spec,
+        covariates,
+        responses.shape[0],
+        index=index if isinstance(data, pd.DataFrame) else None,
+    )
     design = compile_design(spec)
     if not design.class_mask.any():
         raise SpecificationError("The attribute hierarchy permits no attribute pattern.")
-    problem = build_problem(design, responses, observed, group_index)
+    covariate = covariate_design(spec, design) if spec.has_covariates else None
+    problem = build_problem(
+        design,
+        responses,
+        observed,
+        group_index,
+        regression=None if covariate is None else covariate.regression(covariate_matrix),
+    )
     if _verbose.enabled(_verbose.INFO):
         _verbose.info(
             f"fit: {responses.shape[0]} persons, {len(spec.items)} items, "
@@ -210,7 +244,7 @@ def fit(
             f"{type(method).__name__}" + (f", se={se}" if isinstance(method, EM) else "")
         )
     result = (
-        _fit_em(spec, design, problem, method, se, progress=progress)
+        _fit_em(spec, design, problem, method, se, progress=progress, covariate=covariate)
         if isinstance(method, EM)
         else _fit_vb(spec, design, problem, method, progress=progress)
     )
@@ -263,6 +297,8 @@ def _warn_identification(result: FitResult) -> None:
     kind = result._design.latent_kind
     if kind == "log_linear" or kind.startswith("higher_order"):
         latent = free[free["block"] == "latent"]
+        if result.spec.has_covariates:  # the slopes are on the scale of their covariates
+            latent = latent[latent["param"].str.endswith(f" ~ {INTERCEPT}")]
         diverging = latent[latent["estimate"].abs() > DIVERGENCE_LIMIT]
         if len(diverging):
             warnings.warn(
@@ -282,6 +318,7 @@ def _fit_em(
     se: SEMethod | None,
     *,
     progress: bool = False,
+    covariate: CovariateDesign | None = None,
 ) -> FitResult:
     if design.latent_kind == "saturated":
         with np.errstate(divide="ignore"):
@@ -296,21 +333,39 @@ def _fit_em(
     def run(
         delta: Any, latent_params: Any, max_iter: int, on_iteration: Any = None
     ) -> _core.EMOutput:
-        out: _core.EMOutput = _em(
-            problem,
-            jnp.asarray(delta),
-            jnp.asarray(latent_params),
-            tol=method.tol,
-            max_iter=max_iter,
-            bound=method.probability_bound,
-            n_newton=method.m_step_newton_steps,
-            latent_kind=design.latent_kind,
-            complete=is_complete(problem),
-            constrained=design.has_constraints,
-            monotone=bool(design.monotone.any()),
-            on_iteration=on_iteration,
-        )
+        settings: dict[str, Any] = {
+            "tol": method.tol,
+            "max_iter": max_iter,
+            "bound": method.probability_bound,
+            "n_newton": method.m_step_newton_steps,
+            "complete": is_complete(problem),
+            "constrained": design.has_constraints,
+            "monotone": bool(design.monotone.any()),
+            "on_iteration": on_iteration,
+        }
+        out: _core.EMOutput
+        if covariate is not None:
+            out = _regression_em(
+                problem, jnp.asarray(delta), jnp.asarray(latent_params), **settings
+            )
+        else:
+            out = _em(
+                problem,
+                jnp.asarray(delta),
+                jnp.asarray(latent_params),
+                latent_kind=design.latent_kind,
+                **settings,
+            )
         return out
+
+    group_latent0 = latent0
+
+    def draw(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+        delta, latent = random_start(design, rng, delta0, group_latent0, method.probability_bound)
+        return (delta, latent) if covariate is None else (delta, covariate.start(latent[0]))
+
+    if covariate is not None:
+        latent0 = covariate.start(latent0[0])
 
     starts = None
     if method.n_starts == 1:
@@ -328,7 +383,7 @@ def _fit_em(
             method,
             lambda start, max_iter: run(start[0], start[1], max_iter),
             (delta0, latent0),
-            lambda rng: random_start(design, rng, delta0, latent0, method.probability_bound),
+            draw,
             lambda screen: (screen.delta, screen.latent_params),
             progress=progress,
         )
@@ -336,7 +391,11 @@ def _fit_em(
     latent_params = np.asarray(out.latent_params)  # (n_groups, n_latent)
     log_class_probs = np.asarray(out.log_class_probs)  # (n_groups, L)
     item_class_probs = np.asarray(out.item_class_probs)
-    parameterization = FreeParameterization.from_estimates(design, latent_params)
+    parameterization = (
+        FreeParameterization.from_estimates(design, latent_params)
+        if covariate is None
+        else FreeParameterization.with_covariates(design, covariate)
+    )
     theta = parameterization.pack(delta, latent_params)
     if se is None:
         vcov = None
@@ -344,9 +403,15 @@ def _fit_em(
         with stage(f"Standard errors ({se})", progress=progress):
             vcov = covariance(parameterization, problem, theta, se)
     delta_se, latent_se = _standard_errors(parameterization, vcov)
-    latent = _latent_frame(design, latent_params, latent_se)
-    if not design.group_names:
-        latent_params, log_class_probs = latent_params[0], log_class_probs[0]
+    if covariate is not None:
+        latent = covariate_frame(covariate, latent_params, latent_se[0])
+        # The class proportions of the sample: the mean of the persons' proportions.
+        with np.errstate(divide="ignore"):
+            log_class_probs = np.log(np.exp(log_class_probs).mean(axis=0))
+    else:
+        latent = _latent_frame(design, latent_params, latent_se)
+        if not design.group_names:
+            latent_params, log_class_probs = latent_params[0], log_class_probs[0]
     return FitResult(
         spec=spec,
         item_class_probs=item_class_probs,
@@ -370,6 +435,7 @@ def _fit_em(
         _parameterization=parameterization,
         _delta=delta,
         _latent_params=latent_params,
+        _covariates=covariate,
         _method=method,
         _refit=fit,
         _expected_logs=(np.log(item_class_probs), np.log1p(-item_class_probs), log_class_probs),
