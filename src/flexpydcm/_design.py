@@ -389,6 +389,11 @@ def compile_design(spec: Model) -> Design:
     for j, item_model in enumerate(item_models):
         required = np.flatnonzero(Q[j])
         n_required = len(required)
+        capped = (
+            item_model.uses_levels
+            and not item_model.level_effects
+            and getattr(item_model, "required_level", "ignore") == "maximum"
+        )
         if item_model.uses_levels:
             alpha = patterns[:, required]
             radix = [spec.levels[k] for k in required]
@@ -398,6 +403,8 @@ def compile_design(spec: Model) -> Design:
         names = [
             f"{spec.attribute_names[k]}>={int(Q[j, k])}"
             if spec.levels[k] > 2 and not item_model.uses_levels
+            else f"min({spec.attribute_names[k]},{int(Q[j, k])})"
+            if capped and Q[j, k] < spec.levels[k] - 1
             else spec.attribute_names[k]
             for k in required
         ]
@@ -418,7 +425,9 @@ def compile_design(spec: Model) -> Design:
         # form of the saturated structure needs one parameter per group).
         two_groups = n_required == 1 and max(radix) == 2
         structure = "saturated" if n_required == 0 or two_groups else item_model.structure
-        design = structure_columns(alpha, structure)
+        # GDM-PA: the levels above the required one count as the required one.
+        effective = np.minimum(alpha, Q[j, required]) if capped else alpha
+        design = structure_columns(effective, structure)
         if item_model.level_effects:  # sp-CDM and fA-M: effects of the levels
             rule = getattr(item_model, "required_level", "ignore")
             sets = [level_sets(radix[i], int(Q[j, k]), rule) for i, k in enumerate(required)]

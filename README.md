@@ -527,7 +527,9 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   link, the logit sp-CDM without interactions with the logit link, the RUM-PA with the log
   link; on binary attributes the ACDM, LLM and RRUM), optionally with the required level as a
   maximum (`required_level="maximum"`, max-fA-M) or a minimum (`"minimum"`, min-fA-M), and
-  `GDM`, the 2PL-type general diagnostic model with equally spaced levels. On data that identify the classes poorly (few items per attribute and level)
+  `GDM`, the 2PL-type general diagnostic model with equally spaced levels, optionally capped
+  at the required level (`GDM(required_level="maximum")`, the GDM-PA: logit P = delta_0 +
+  sum_k delta_k min(q_jk, alpha_k)). On data that identify the classes poorly (few items per attribute and level)
   the sp-CDM's likelihood can have several maxima; try several starts (`EM(n_starts=...)`). EM with the saturated attribute distribution only; not yet with VB, other latent
   distributions, attribute hierarchies, multiple groups, fixed or equal parameters, monotone
   items, polytomous or longitudinal responses, or the diagnostics (`item_fit`, `m2`,
@@ -791,6 +793,14 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   also keeps the probabilities of the forbidden dummy patterns within the bounds. The
   min-fA-M has `sum(M - q) + 1` parameters, one fewer per attribute than the paper's count;
   the docstring of `FAM` gives the reading
+- `tests/test_gdm_pa.py`: the GDM-PA (`GDM(required_level="maximum")`), checked without a
+  reference implementation (R CDM's `gdm` multiplies the levels by the Q-matrix entries
+  instead of capping them). With every required level at the highest level it reproduces the
+  GDM (log-likelihood to 1e-8), and with every required level 1 the LLM of the indicators
+  `1{A >= 1}` and the max-fA-M with the logit link (1e-6). On simulated data (2 attributes
+  with 4 levels, 18 items, 4000 persons) it stays below the max-fA-M with the logit link, the
+  log-likelihood recomputed from the reported parameters over all classes agrees to 1e-6,
+  and the gradient at the estimate is below 1e-4
 - `benchmarks/compare_polytomous.py`: polytomous attributes on simulated data. pG-DINA (the
   G-DINA and DINA models; 2 attributes with 3 levels, and 3 attributes with 3, 2 and 4 levels
   and 5% missing responses) against R GDINA `GDINA`: the log-likelihood agrees to 5e-11, the

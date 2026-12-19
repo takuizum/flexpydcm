@@ -237,13 +237,42 @@ class GDM(ItemModel):
 
     with the levels :math:`\alpha_k \in \{0, \dots, M_k - 1\}` of the required attributes
     (von Davier, 2008). The 2PL-type GDM with equally spaced levels; on binary attributes it is
-    the :class:`LLM`. Unlike the G-DINA family, the level a Q-matrix entry asks for does not
-    matter: an entry above 0 includes the attribute.
+    the :class:`LLM`.
+
+    ``required_level`` uses the level :math:`q_{jk}` the Q-matrix asks for:
+
+    * ``"ignore"`` (default): an entry above 0 only includes the attribute, as above.
+    * ``"maximum"``: the levels above :math:`q_{jk}` count as :math:`q_{jk}`, the GDM for
+      polytomous attributes (GDM-PA; de la Torre, Qiu & Santos, 2025, Eqs. 12-14):
+
+      .. math::
+
+          \operatorname{logit} P(X_j = 1 \mid \alpha) = \delta_{j0}
+              + \sum_{k : q_{jk} > 0} \delta_{jk}\,\min(q_{jk}, \alpha_k).
+
+      With :math:`q_{jk} = M_k - 1` it is the GDM above. (The paper's Table 2 also calls the
+      logit sp-CDM without interactions GDM-PA; that model is :class:`FAM` with the logit
+      link.)
+
+    Parameters
+    ----------
+    required_level : {"ignore", "maximum"}
+        How the required level :math:`q_{jk}` enters (see above).
     """
 
     structure: ClassVar[Structure] = "additive"
     link: ClassVar[Link] = "logit"
     uses_levels: ClassVar[bool] = True
+    required_level: Literal["ignore", "maximum"] = "ignore"
+
+    def __post_init__(self) -> None:
+        """Validate the use of the required level."""
+        super().__post_init__()
+        if self.required_level not in ("ignore", "maximum"):
+            raise SpecificationError(
+                f"Unknown required_level {self.required_level!r} for GDM; use 'ignore' or "
+                "'maximum'."
+            )
 
 
 @dataclass(frozen=True)

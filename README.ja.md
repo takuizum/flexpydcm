@@ -495,7 +495,8 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   CDM（sp-CDM。必要な属性の水準とその組み合わせごとに効果を持つ。2 値属性では G-DINA モデル）、`FAM` はその主効果だけのモデル
   （identity リンクで fA-M、logit リンクで交互作用なしの logit sp-CDM、log リンクで RUM-PA。2 値属性では ACDM・LLM・RRUM）で、
   求める水準を上限（`required_level="maximum"`、max-fA-M）や下限（`"minimum"`、min-fA-M）にもできる。`GDM` は水準を等間隔とした
-  2PL 型の一般診断モデル。クラスをよく識別しないデータ（属性・水準ごとの項目が少ない）では sp-CDM の尤度に極大が複数
+  2PL 型の一般診断モデルで、求める水準で上限を切ることもできる（`GDM(required_level="maximum")`。GDM-PA:
+  logit P = delta_0 + sum_k delta_k min(q_jk, alpha_k)）。クラスをよく識別しないデータ（属性・水準ごとの項目が少ない）では sp-CDM の尤度に極大が複数
   あることがあるので、複数の初期値（`EM(n_starts=...)`）を試す。EM と飽和した属性の分布のみ。VB、ほかの属性の分布、属性の階層、多母集団、固定・等値のパラメタ、
   単調な項目、多値反応・縦断データ、診断（`item_fit`, `m2`, `person_fit`, `classification_accuracy`,
   `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
@@ -677,6 +678,11 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   全クラスについて計算し直した対数尤度は 1e-6 で一致する。推定値が確率の境界にあるときは、ダミーの経路のほうが低く
   止まることがある（禁止されたダミーのパターンの確率も境界の内側に保つため）。min-fA-M のパラメタ数は `sum(M - q) + 1`
   で、論文の数より属性ごとに 1 少ない。読み方は `FAM` の docstring に書いた
+- `tests/test_gdm_pa.py`: GDM-PA（`GDM(required_level="maximum")`）を、参照実装なしで確かめる（R の CDM の `gdm` は水準に
+  Q 行列の要素を掛けるだけで、上限を切らない）。求める水準がすべて最高水準なら GDM を再現し（対数尤度は 1e-8）、すべて 1 なら
+  指示変数 `1{A >= 1}` の LLM と logit リンクの max-fA-M を再現する（1e-6）。シミュレーションデータ（4 水準の 2 属性、18 項目、
+  4000 人）で、logit リンクの max-fA-M を下回り、報告したパラメタから全クラスについて計算し直した対数尤度は 1e-6 で一致し、
+  推定値での勾配は 1e-4 未満
 - `benchmarks/compare_polytomous.py`: 多値属性をシミュレーションデータで照合。pG-DINA（G-DINA と DINA。3 水準の 2 属性と、
   水準数 3・2・4 の 3 属性で欠測 5%）を R の GDINA `GDINA` と比較し、対数尤度は 5e-11、項目の確率は 7e-9、クラスの割合は
   2e-9、水準ごとの事後確率は 2e-8 まで一致。GDM（3 水準の 2 属性と 3 属性。GDM から生成）は R の CDM
