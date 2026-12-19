@@ -18,6 +18,7 @@ from flexpydcm._classification import ClassificationAccuracy, classification_sta
 from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
 from flexpydcm._design import Design, pattern_labels
 from flexpydcm._itemfit import ItemFitTables, item_fit_tables
+from flexpydcm._mixture import component_sums, pattern_sums
 from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
 from flexpydcm._params import FreeParameterization
 from flexpydcm._personfit import appropriateness, lz_statistic
@@ -81,6 +82,58 @@ class _BaseResult:
     def _single_group(self, feature: str) -> None:
         if self.groups:
             raise SpecificationError(f"{feature} is not available for multiple-group models yet.")
+        if self.spec.components:
+            raise SpecificationError(f"{feature} is not available for mixture models yet.")
+
+    @property
+    def mixture_probs(self) -> pd.DataFrame:
+        r"""Mixing proportions :math:`\omega_g` of a mixture model.
+
+        Columns ``component`` and ``proportion``.
+
+        Raises
+        ------
+        SpecificationError
+            If the model is not a mixture model (:meth:`Model.with_mixture`).
+        """
+        if not self.spec.components:
+            raise SpecificationError("mixture_probs needs a mixture model (with_mixture()).")
+        return pd.DataFrame(
+            {
+                "component": list(self.spec.components),
+                "proportion": component_sums(self._design, np.asarray(self.class_probs)),
+            }
+        )
+
+    def component_membership(
+        self, data: Any, *, item_names: Sequence[str] | None = None
+    ) -> pd.DataFrame:
+        """Posterior probabilities of the mixture components, one row per person.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            Responses coded 0/1; NaN is missing.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+
+        Returns
+        -------
+        DataFrame
+            One column per component.
+        """
+        if not self.spec.components:
+            raise SpecificationError(
+                "component_membership() needs a mixture model (with_mixture())."
+            )
+        check_x64()
+        responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
+        posterior = self._posterior(responses, observed, uniform_prior=False)
+        return pd.DataFrame(
+            component_sums(self._design, posterior),
+            index=index,
+            columns=list(self.spec.components),
+        )
 
     def _binary(self, feature: str) -> None:
         if self.spec.is_sequential:
@@ -208,11 +261,21 @@ class _BaseResult:
 
     @property
     def classes(self) -> pd.DataFrame:
-        """Latent class proportions: columns ``pattern`` and ``proportion``.
+        r"""Latent class proportions: columns ``pattern`` and ``proportion``.
 
-        A multiple-group model has a leading ``group`` column.
+        A multiple-group model has a leading ``group`` column; a mixture model a leading
+        ``component`` column (the proportions are :math:`\omega_g\pi_{c \mid g}` and sum
+        to 1 over all rows).
         """
         labels = pattern_labels(self._design.patterns)
+        if self.spec.components:
+            return pd.DataFrame(
+                {
+                    "component": np.repeat(self.spec.components, self._design.n_patterns),
+                    "pattern": labels,
+                    "proportion": self.class_probs,
+                }
+            )
         n_groups = len(self.groups) or 1
         return self._by_group(
             labels,
@@ -285,6 +348,9 @@ class _BaseResult:
             responses, observed, uniform_prior=method == "MLE", group_index=group_index
         )
         patterns = self._design.patterns
+        if self.spec.components:  # the posterior of the patterns, summed over the components
+            posterior = pattern_sums(self._design, posterior)
+            patterns = patterns[: self._design.n_patterns]
         if method == "EAP" and self.spec.has_polytomous_attributes:
             keys, indicator = self._levels()
             return pd.DataFrame(

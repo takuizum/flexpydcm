@@ -61,6 +61,7 @@ def build_problem(
         monotone=jnp.asarray(design.monotone),
         lower_sets=jnp.asarray(design.lower_sets),
         upper_sets=jnp.asarray(design.upper_sets),
+        relevance=jnp.asarray(design.item_relevance),
     )
 
 

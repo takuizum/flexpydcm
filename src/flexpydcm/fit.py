@@ -20,6 +20,7 @@ from flexpydcm._longitudinal import (
     fit_longitudinal,
     fit_longitudinal_vb,
 )
+from flexpydcm._mixture import order_components
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import (
@@ -189,6 +190,8 @@ def fit(
                 stacklevel=3,
             )
         return longitudinal  # type: ignore[return-value]
+    if isinstance(method, VB) and spec.components:
+        raise SpecificationError("VB does not support mixture models yet; use EM.")
     if isinstance(method, VB) and spec.groups is not None:
         raise SpecificationError("VB does not support multiple-group models; use EM.")
     if isinstance(method, VB) and spec.constrained_items:
@@ -283,7 +286,7 @@ def _fit_em(
     *,
     progress: bool = False,
 ) -> FitResult:
-    if design.latent_kind == "saturated":
+    if design.latent_kind == "saturated" and not design.component_names:
         with np.errstate(divide="ignore"):
             latent_start = np.log(design.class_mask / design.class_mask.sum())
     else:
@@ -332,10 +335,22 @@ def _fit_em(
             lambda screen: (screen.delta, screen.latent_params),
             progress=progress,
         )
+    if design.component_names:
+        ordered = run(
+            *order_components(
+                design,
+                np.asarray(out.delta),
+                np.asarray(out.latent_params),
+                np.asarray(out.log_class_probs)[0],
+            ),
+            0,
+        )
+        out = ordered._replace(n_iter=out.n_iter, converged=out.converged)
     delta = np.asarray(out.delta)
     latent_params = np.asarray(out.latent_params)  # (n_groups, n_latent)
     log_class_probs = np.asarray(out.log_class_probs)  # (n_groups, L)
     item_class_probs = np.asarray(out.item_class_probs)
+    log_p, log_1mp = _core.log_item_probs(jnp.asarray(item_class_probs), problem)
     parameterization = FreeParameterization.from_estimates(design, latent_params)
     theta = parameterization.pack(delta, latent_params)
     if se is None:
@@ -372,7 +387,7 @@ def _fit_em(
         _latent_params=latent_params,
         _method=method,
         _refit=fit,
-        _expected_logs=(np.log(item_class_probs), np.log1p(-item_class_probs), log_class_probs),
+        _expected_logs=(np.asarray(log_p), np.asarray(log_1mp), log_class_probs),
     )
 
 

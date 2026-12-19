@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -56,6 +56,8 @@ class Model:
     times : tuple of str
         Time points of a longitudinal (hidden Markov) model (see :meth:`longitudinal`); empty
         for a single time point.
+    components : tuple of str
+        Latent groups of a mixture model (see :meth:`with_mixture`); empty otherwise.
     invariant : bool
         Whether the item parameters of a longitudinal model are the same at every time point.
     attribute_levels : tuple of int
@@ -78,6 +80,7 @@ class Model:
     times: tuple[str, ...] = ()
     invariant: bool = True
     attribute_levels: tuple[int, ...] = ()
+    components: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the specification."""
@@ -145,6 +148,8 @@ class Model:
             if prerequisite == attribute:
                 raise SpecificationError(f"{attribute!r} cannot be its own prerequisite.")
         self._validate_groups()
+        if self.components:
+            self._validate_mixture()
         if self.times:
             self._validate_times()
         constrained = self.constrained_items
@@ -239,10 +244,31 @@ class Model:
                 "saturated attribute distribution and no hierarchy, fixed or equal parameters."
             )
 
+    def _validate_mixture(self) -> None:
+        if len(self.components) < 2 or len(set(self.components)) != len(self.components):
+            raise SpecificationError("with_mixture() needs at least two distinct components.")
+        unsupported = [
+            feature
+            for feature, used in [
+                ("observed groups (with_groups)", self.groups is not None),
+                ("longitudinal models", bool(self.times)),
+                ("polytomous attributes", bool(self.attribute_levels)),
+                (f"{self.polytomous_kind}", bool(self.steps)),
+            ]
+            if used
+        ]
+        if unsupported:
+            raise SpecificationError(
+                f"Mixture models are not available with {', '.join(unsupported)} yet."
+            )
+
     def _validate_groups(self) -> None:
         if self.groups is None:
-            if self.free_items:
-                raise SpecificationError("free_across_groups() needs groups; use with_groups().")
+            if self.free_items and not self.components:
+                raise SpecificationError(
+                    "free_across_groups() needs groups or mixture components; use "
+                    "with_groups() or with_mixture()."
+                )
             return
         names = [name for name, _ in self.groups]
         if len(names) < 2:
@@ -606,6 +632,52 @@ class Model:
         if self.groups is not None:
             raise SpecificationError("This model has groups; set latents with with_groups().")
         return replace(self, latent=dist)
+
+    def with_mixture(self, n_components: int, *, names: Sequence[str] | None = None) -> Model:
+        r"""Return a mixture model: persons belong to unobserved groups (components).
+
+        Person :math:`i` belongs to component :math:`z_i = g` with probability
+        :math:`\omega_g`; within a component the model holds with its own distribution of the
+        attribute patterns and, for the items freed with :meth:`free_across_groups`, its own
+        item parameters:
+
+        .. math::
+
+            L_i = \sum_{g=1}^G \omega_g \sum_c \pi_{c \mid g} \prod_j
+            \bigl(P^{(g)}_{jc}\bigr)^{x_{ij}}\bigl(1 - P^{(g)}_{jc}\bigr)^{1 - x_{ij}},
+
+        with :math:`P^{(g)}_{jc} = P_{jc}` for shared items (the mixture DCM of von Davier,
+        2007, 2010). It is a model of :math:`G \times L` latent classes :math:`(g, c)`, so EM,
+        the closed-form M-steps and the standard errors are those of a single population.
+        The components can be relabelled without changing the likelihood: fit several starts
+        (``EM(n_starts=...)``); ``fit`` orders the components by decreasing :math:`\omega_g`.
+
+        Parameters
+        ----------
+        n_components : int
+            Number of components :math:`G \ge 2`.
+        names : sequence of str, optional
+            Component names (default ``"c1"``, ``"c2"``, ...).
+
+        Returns
+        -------
+        Model
+        """
+        if not isinstance(n_components, int) or n_components < 2:
+            raise SpecificationError("n_components must be an integer >= 2.")
+        labels = (
+            tuple(f"c{g + 1}" for g in range(n_components))
+            if names is None
+            else tuple(str(name) for name in names)
+        )
+        if len(labels) != n_components:
+            raise SpecificationError(f"names must give {n_components} component names.")
+        return replace(self, components=labels)
+
+    @property
+    def free_group_names(self) -> tuple[str, ...]:
+        """Groups or mixture components that items freed across groups are estimated in."""
+        return self.components or self.group_names
 
     def with_groups(self, **latents: LatentSpec) -> Model:
         r"""Return a multiple-group model; the keyword order defines the groups.
