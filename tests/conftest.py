@@ -12,8 +12,9 @@ Scheduling (CONTRIBUTING.md, "Tests"; the same scheme as flexpyirt):
   loaded shard; ``--durations-file`` for another file). A module missing from the file counts as
   its number of tests times the mean seconds per test of the modules it has.
 - ``--write-durations PATH`` writes the measured seconds per module, the input for that file.
-- The terminal summary lists tests that are not marked ``slow`` but took longer than
-  ``SLOW_SECONDS``.
+- A serial run (``-n 0``) ends with a list of the tests that are not marked ``slow`` but took
+  longer than ``SLOW_SECONDS``. Parallel runs leave it out: workers that share the cores make
+  every test look several times slower than it is.
 """
 
 from __future__ import annotations
@@ -182,7 +183,8 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
 
 
 def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
-    if not _unmarked_slow:
+    # The threshold is for serial runs; with xdist workers competing for the cores it is not.
+    if getattr(terminalreporter.config.option, "numprocesses", None) or not _unmarked_slow:
         return
     terminalreporter.section(f"tests over {SLOW_SECONDS:g} s not marked slow")
     for nodeid, seconds in sorted(_unmarked_slow.items(), key=lambda kv: -kv[1]):

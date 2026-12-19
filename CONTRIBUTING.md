@@ -92,8 +92,10 @@ serially. As in flexpyirt they come in two tiers:
 | full | everything, split into 2 shards per Python | nightly on `develop`, release PRs (`develop` → `main`), manual runs (*Run workflow*) |
 
 - Mark a test `@pytest.mark.slow` when it takes more than 5 s, counting a module-scoped fixture's
-  fit in the first test that uses it. The fast-tier summary lists unmarked tests over 5 s ("tests
-  over 5 s not marked slow"). Keep `slow` tests few, and the agreement tests against the R
+  fit in the first test that uses it, measured serially. A serial run
+  (`uv run pytest -n 0 -m "not slow"`) ends with the unmarked tests over 5 s ("tests over 5 s
+  not marked slow"); parallel runs, CI's included, leave this list out, since workers sharing the
+  cores make every test look several times slower. Keep `slow` tests few, and the agreement tests against the R
   reference values in the fast tier where possible.
 - A module runs on one worker, so a fit that takes long goes in a module of its own (e.g.
   `tests/test_longitudinal_cdm.py`, `tests/test_polytomous_gdm.py`).

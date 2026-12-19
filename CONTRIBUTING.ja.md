@@ -86,7 +86,9 @@ flexpyirt と同じく 2 段に分ける。
 | full | すべて。Python ごとに 2 シャード | `develop` で毎晩、リリース PR（`develop` → `main`）、手動実行（*Run workflow*） |
 
 - 5 秒を超えるテストには `@pytest.mark.slow` を付ける。モジュール単位の fixture の当てはめは、最初に使うテストの
-  時間に入る。fast の段の最後に、`slow` が付いていない 5 秒超のテストの一覧が出る（"tests over 5 s not marked slow"）。
+  時間に入る。時間は直列で測る。直列で走らせると（`uv run pytest -n 0 -m "not slow"`）、最後に `slow` が付いていない
+  5 秒超のテストの一覧が出る（"tests over 5 s not marked slow"）。並列の実行（CI を含む）ではこの一覧を出さない。
+  worker がコアを分け合うので、どのテストも実際より数倍遅く見えるため。
   `slow` は少数にとどめ、R の参照値との照合はなるべく fast の段に残す。
 - モジュールは 1 つの worker で走る。時間のかかる当てはめは別のモジュールに分ける（例:
   `tests/test_longitudinal_cdm.py`、`tests/test_polytomous_gdm.py`）。
