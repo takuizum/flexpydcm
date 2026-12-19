@@ -21,7 +21,7 @@ import pytest
 from scipy.special import logsumexp
 
 from flexpydcm import DINA, EM, GDINA, VB, Model, _core, fit
-from flexpydcm._longitudinal import _Parameterization, build_problem
+from flexpydcm._longitudinal import TransitionStructure, _Parameterization, build_problem
 from flexpydcm.errors import SpecificationError
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "benchmarks"))
@@ -146,10 +146,8 @@ def test_stationary_point(three_times):
     problem = build_problem(spec, design, responses, observed)
     log_initial = np.log(result.initial_probs)
     log_transition = np.log(np.maximum(result.transition_probs, 1e-300))
-    parameterization = _Parameterization(
-        mask=design.mask,
-        initial_reference=int(np.argmax(log_initial)),
-        transition_reference=np.argmax(log_transition, axis=2),
+    parameterization = _Parameterization.from_estimates(
+        design, TransitionStructure.of(spec, design), log_initial, log_transition
     )
     delta = result.parameters["estimate"].to_numpy()
     padded = np.zeros(design.mask.shape)
