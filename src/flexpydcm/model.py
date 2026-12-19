@@ -5,13 +5,13 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
 
 from flexpydcm.errors import SpecificationError
-from flexpydcm.items import ItemModel, OptionGroups
+from flexpydcm.items import ItemModel, OptionGroups, OptionUtilities
 from flexpydcm.latent import HigherOrder, LatentSpec, LogLinear, Saturated
 
 __all__ = ["Model"]
@@ -468,39 +468,9 @@ class Model:
         ... )
         >>> spec = Model.mc_dina(q_matrix=q)  # doctest: +SKIP
         """
-        if not isinstance(q_matrix, pd.DataFrame) or q_matrix.index.nlevels != 2:
-            raise SpecificationError(
-                "q_matrix of an MC-DINA model must be a DataFrame indexed by (item, option)."
-            )
-        names = [str(item) for item in q_matrix.index.get_level_values(0)]
-        try:
-            codes = [int(option) for option in q_matrix.index.get_level_values(1)]
-        except (TypeError, ValueError) as error:
-            raise SpecificationError(
-                "The options in the q_matrix index must be integers."
-            ) from error
-        q, _, attributes = _resolve_q_matrix(
-            q_matrix.reset_index(drop=True), names, attribute_names
-        )
         rows, models, q_rows, steps, options = [], [], [], [], []
-        for item in dict.fromkeys(names):
-            chosen = sorted(
-                (code, i)
-                for i, (name, code) in enumerate(zip(names, codes, strict=True))
-                if name == item
-            )
-            item_codes = tuple(code for code, _ in chosen)
-            if len(set(item_codes)) != len(item_codes) or len(item_codes) < 2:
-                raise SpecificationError(
-                    f"Item {item!r} needs at least two options, each listed once."
-                )
-            vectors = q[[i for _, i in chosen]]
-            key = vectors.max(axis=0)
-            if not key.any() or not (vectors == key).all(axis=1).any():
-                raise SpecificationError(
-                    f"One option of item {item!r} (the key) must have a non-zero q-vector that "
-                    "contains the q-vectors of all its other options."
-                )
+        mc_items, attributes = _multiple_choice_items(q_matrix, attribute_names, "MC-DINA")
+        for item, item_codes, vectors, key in mc_items:
             model = _option_groups(vectors[:, key == 1], item_codes)
             n_steps = len(item_codes) - 1
             rows += [item] * n_steps
@@ -508,6 +478,167 @@ class Model:
             q_rows += [key] * n_steps
             steps += list(range(1, n_steps + 1))
             options.append(item_codes)
+        return cls(
+            tuple(zip(rows, models, strict=True)),
+            np.array(q_rows, dtype=int),
+            attributes,
+            steps=tuple(steps),
+            options=tuple(options),
+        )
+
+    @classmethod
+    def mc_rdina(
+        cls,
+        *,
+        q_matrix: pd.DataFrame,
+        attribute_names: Iterable[Any] | None = None,
+        order: Literal["key_first", "presentation"] = "key_first",
+        distractor_discrimination: Literal["free", "equal"]
+        | Mapping[Any, Literal["free", "equal"] | Iterable[Iterable[int]]] = "free",
+    ) -> Model:
+        r"""Model multiple-choice responses by the MC-rDINA model with option utilities.
+
+        A stick-breaking counterpart of the MC-rDINA model of DeCarlo (2025), the MC-DINA
+        model (de la Torre, 2009) with item parameters on the logit scale. The q-vectors of
+        the options are
+        given as for :meth:`mc_dina`: the key :math:`h^\star_j` has the item's required
+        attributes, and a *coded* distractor :math:`h` a non-zero q-vector
+        :math:`q_{jh} \preceq q_{jh^\star}`. With the indicators
+        :math:`\xi_j(\alpha) = \prod_k \alpha_k^{q_{jh^\star k}}` and
+        :math:`\xi_{jh}(\alpha) = \prod_k \alpha_k^{q_{jhk}}`, every option has the utility
+
+        .. math::
+
+            u_{jh}(\alpha) = b_{jh} + d_{jh}\,\xi_j(\alpha) + d'_{jh}\,\xi_{jh}(\alpha),
+            \qquad u_{jh^\star} \equiv 0,
+
+        relative to the key (the reference option); :math:`d'_{jh}` exists for coded
+        distractors only (DeCarlo, 2025, eq. 9). The options are taken in the order
+        :math:`o_{j1}, \dots, o_{jH_j}`, and option :math:`o_{jt}` is chosen with
+        probability :math:`\sigma(\psi_{jt})` by a person who has not chosen the options
+        before it:
+
+        .. math::
+
+            \psi_{jt}(\alpha) = u_{j o_{jt}}(\alpha) - u_{j o_{j,t+1}}(\alpha) + c_t,
+            \qquad c_t = -\log(H_j - t),
+
+            P(X_j = o_{js} \mid \alpha) = \sigma(\psi_{js}) \prod_{t < s}
+            \bigl(1 - \sigma(\psi_{jt})\bigr), \qquad \sigma(\psi_{jH_j}) \equiv 1.
+
+        The offsets :math:`c_t` make the options equally likely when all utilities are 0.
+        DeCarlo (2025) takes the option probabilities as the softmax of the utilities; here
+        the utilities enter the branches of stick-breaking (Linderman, Johnson & Adams, 2015)
+        as differences of consecutive options, which keeps their posterior normal under
+        Pólya-Gamma augmentation. The two give the same option probabilities with free or
+        equal effects :math:`d_{jh}` and no coded distractors (then both are the MC-DINA
+        model, or its "affects correct" restriction); with coded distractors or partial
+        constraints on the :math:`d_{jh}` they are different restrictions. For example, with
+        ``order="key_first"`` the key's probability depends on the utility of option
+        :math:`o_{j2}` only, so the effect :math:`d'_{jh}` of a coded distractor placed later
+        does not change it.
+        Masters of the key's attributes choose the key more often than non-masters when
+        :math:`d_{jh} < 0`: with ``order="key_first"`` the key is chosen with probability
+        :math:`\sigma(c_1 - u_{j o_{j2}})`, so monotonicity holds exactly when
+        :math:`d_{j o_{j2}} \le 0`. It is not enforced (see :attr:`UtilityVBFitResult
+        .monotonicity`). With ``distractor_discrimination="free"`` and no coded distractors
+        the model has the likelihood of the MC-DINA model; the stick-breaking form makes the
+        utilities' posterior normal under Pólya-Gamma augmentation, and the model is
+        estimated by :class:`~flexpydcm.VB` only.
+
+        Parameters
+        ----------
+        q_matrix : DataFrame, shape (n_options, n_attributes)
+            Binary Q-matrix with one row for every option of every item and a two-level index
+            (item, option), as for :meth:`mc_dina`. The option codes are integers in the
+            order the options are presented.
+        attribute_names : iterable of str, optional
+            Attribute names; default: the Q-matrix columns.
+        order : {"key_first", "presentation"}
+            Stick-breaking order: the key first and the distractors in presentation order, or
+            all options in presentation order (ascending option codes).
+        distractor_discrimination : {"free", "equal"} or mapping
+            ``"free"``: every distractor has its own :math:`d_{jh}`. ``"equal"``: all
+            distractors share one :math:`d_j`, so that the key's attributes change the
+            choice of the key but not the relative choice of the distractors (the "affects
+            correct" model of DeCarlo, 2025, and the multiple-choice signal detection model of
+            DeCarlo, 2021). A mapping sets this per item: an item maps to ``"free"``,
+            ``"equal"`` or a list of groups of distractor codes, the distractors of every
+            group sharing one effect (e.g. ``{"q1": [[2, 3]]}``: options 2 and 3 of item
+            ``"q1"`` share one :math:`d`, option 4 keeps its own). Distractors in no group,
+            and items not in the mapping, are free. In the stick-breaking form, equal effects
+            of two consecutive options :math:`o_{jt}, o_{j,t+1}` make branch :math:`t`
+            independent of the key's attributes; unlike in the softmax form, the ratio of
+            their probabilities may still change with them when a later option has its own
+            effect, and what a group restricts depends on ``order``. This is the linear constraint
+            :math:`\theta_j = A_j\phi_j` on the item's parameters with free :math:`\phi_j`:
+            the branch design becomes :math:`A_j^\top x_{jt}`, so the posterior of
+            :math:`\phi_j` stays normal.
+
+        Returns
+        -------
+        Model
+            :attr:`options` lists the option codes of every item in stick-breaking order.
+
+        References
+        ----------
+        DeCarlo, L. T. (2021). A signal detection model for multiple-choice exams. *Applied
+        Psychological Measurement*, 45(6), 423-440.
+
+        DeCarlo, L. T. (2025). On a reparameterization of the MC-DINA model. *Applied
+        Psychological Measurement*. https://doi.org/10.1177/01466216251324938
+
+        de la Torre, J. (2009). A cognitive diagnosis model for cognitively based
+        multiple-choice options. *Applied Psychological Measurement*, 33(3), 163-183.
+
+        Linderman, S. W., Johnson, M. J., & Adams, R. P. (2015). Dependent multinomial models
+        made easy: Stick-breaking with the Pólya-gamma augmentation. *Advances in Neural
+        Information Processing Systems*, 28.
+        """
+        if order not in ("key_first", "presentation"):
+            raise SpecificationError(f"Unknown order={order!r}; use 'key_first' or 'presentation'.")
+        rows, models, q_rows, steps, options = [], [], [], [], []
+        mc_items, attributes = _multiple_choice_items(q_matrix, attribute_names, "MC-rDINA")
+        if isinstance(distractor_discrimination, Mapping):
+            unknown = set(distractor_discrimination) - {item for item, *_ in mc_items}
+            if unknown:
+                raise SpecificationError(
+                    f"distractor_discrimination names items that are not in the Q-matrix: "
+                    f"{sorted(map(str, unknown))}."
+                )
+            per_item = dict(distractor_discrimination)
+        elif isinstance(distractor_discrimination, str):
+            per_item = {item: distractor_discrimination for item, *_ in mc_items}
+        else:
+            raise SpecificationError(
+                "distractor_discrimination must be 'free', 'equal' or a mapping from items to "
+                f"'free', 'equal' or groups of distractor codes; got {distractor_discrimination!r}."
+            )
+        for item, item_codes, vectors, key in mc_items:
+            keys = [h for h in range(len(item_codes)) if (vectors[h] == key).all()]
+            if len(keys) != 1:
+                raise SpecificationError(
+                    f"Exactly one option of item {item!r} (the key) must have the item's "
+                    f"required attributes in an MC-rDINA model; {len(keys)} options have them."
+                )
+            key_position = keys[0]
+            positions = list(range(len(item_codes)))
+            if order == "key_first":
+                positions = [key_position] + [h for h in positions if h != key_position]
+            ordered = tuple(item_codes[h] for h in positions)
+            model = _option_utilities(
+                vectors[positions][:, key == 1],
+                ordered,
+                _discrimination_groups(
+                    item, ordered, positions.index(key_position), per_item.get(item, "free")
+                ),
+            )
+            n_steps = len(item_codes) - 1
+            rows += [item] * n_steps
+            models += [model] * n_steps
+            q_rows += [key] * n_steps
+            steps += list(range(1, n_steps + 1))
+            options.append(tuple(item_codes[h] for h in positions))
         return cls(
             tuple(zip(rows, models, strict=True)),
             np.array(q_rows, dtype=int),
@@ -759,13 +890,23 @@ class Model:
 
     @property
     def polytomous_kind(self) -> str:
-        """``"MC-DINA models"`` or ``"sequential models"`` (for error messages)."""
+        """Name the kind of polytomous model, for error messages.
+
+        ``"MC-DINA models"``, ``"MC-rDINA models"`` or ``"sequential models"``.
+        """
+        if self.is_mc_rdina:
+            return "MC-rDINA models"
         return "MC-DINA models" if self.options else "sequential models"
 
     @property
     def is_mc(self) -> bool:
-        """Whether the model is an MC-DINA model (see :meth:`mc_dina`)."""
+        """Whether the model is an MC-DINA or MC-rDINA model (see :meth:`mc_dina`)."""
         return bool(self.options)
+
+    @property
+    def is_mc_rdina(self) -> bool:
+        """Whether the model is an MC-rDINA model (see :meth:`mc_rdina`)."""
+        return any(isinstance(model, OptionUtilities) for _, model in self.items)
 
     @property
     def constrained_items(self) -> set[str]:
@@ -868,6 +1009,142 @@ def _resolve_q_matrix(
     else:
         attributes = tuple(f"A{k + 1}" for k in range(q.shape[1]))
     return q.astype(int), item_names, attributes
+
+
+def _multiple_choice_items(
+    q_matrix: Any, attribute_names: Iterable[Any] | None, model_name: str
+) -> tuple[list[tuple[str, tuple[int, ...], np.ndarray, np.ndarray]], tuple[str, ...]]:
+    """Validate the Q-matrix of a multiple-choice model and split it by item.
+
+    Returns, for every item in order of appearance, its name, its option codes (ascending),
+    the q-vectors of its options in that order and the key's q-vector; and the attribute
+    names.
+    """
+    if not isinstance(q_matrix, pd.DataFrame) or q_matrix.index.nlevels != 2:
+        raise SpecificationError(
+            f"q_matrix of an {model_name} model must be a DataFrame indexed by (item, option)."
+        )
+    names = [str(item) for item in q_matrix.index.get_level_values(0)]
+    try:
+        codes = [int(option) for option in q_matrix.index.get_level_values(1)]
+    except (TypeError, ValueError) as error:
+        raise SpecificationError("The options in the q_matrix index must be integers.") from error
+    q, _, attributes = _resolve_q_matrix(q_matrix.reset_index(drop=True), names, attribute_names)
+    items = []
+    for item in dict.fromkeys(names):
+        chosen = sorted(
+            (code, i)
+            for i, (name, code) in enumerate(zip(names, codes, strict=True))
+            if name == item
+        )
+        item_codes = tuple(code for code, _ in chosen)
+        if len(set(item_codes)) != len(item_codes) or len(item_codes) < 2:
+            raise SpecificationError(f"Item {item!r} needs at least two options, each listed once.")
+        vectors = q[[i for _, i in chosen]]
+        key = vectors.max(axis=0)
+        if not key.any() or not (vectors == key).all(axis=1).any():
+            raise SpecificationError(
+                f"One option of item {item!r} (the key) must have a non-zero q-vector that "
+                "contains the q-vectors of all its other options."
+            )
+        items.append((item, item_codes, vectors, key))
+    return items, attributes
+
+
+def _discrimination_groups(
+    item: Any, codes: tuple[int, ...], key: int, setting: Any
+) -> tuple[tuple[int, ...], ...]:
+    """Return the distractors sharing an effect of the key's indicator, as positions.
+
+    Parameters
+    ----------
+    item : str
+        Item name, for error messages.
+    codes : tuple of int
+        Response codes of the options, in stick-breaking order.
+    key : int
+        Position of the key in ``codes``.
+    setting : {"free", "equal"} or iterable of iterable of int
+        The item's entry of ``distractor_discrimination`` (see :meth:`Model.mc_rdina`).
+    """
+    distractors = [h for h in range(len(codes)) if h != key]
+    if isinstance(setting, str):
+        if setting == "free":
+            return tuple((h,) for h in distractors)
+        if setting == "equal":
+            return (tuple(distractors),)
+        raise SpecificationError(
+            f"Unknown distractor_discrimination {setting!r} for item {item!r}; use 'free', "
+            "'equal' or groups of distractor codes."
+        )
+    try:
+        groups = [[int(code) for code in group] for group in setting]
+    except (TypeError, ValueError) as error:
+        raise SpecificationError(
+            f"distractor_discrimination of item {item!r} must be 'free', 'equal' or a list of "
+            f"groups of distractor codes, e.g. [[2, 3]]; got {setting!r}."
+        ) from error
+    listed = [code for group in groups for code in group]
+    if len(listed) != len(set(listed)):
+        raise SpecificationError(
+            f"A distractor of item {item!r} is in more than one group of distractor_discrimination."
+        )
+    distractor_codes = [codes[h] for h in distractors]
+    wrong = [code for code in listed if code not in distractor_codes]
+    if wrong:
+        raise SpecificationError(
+            f"distractor_discrimination of item {item!r} lists {wrong}, which are not its "
+            f"distractors {sorted(distractor_codes)}."
+        )
+    position = {code: h for h, code in enumerate(codes)}
+    grouped = [sorted(position[code] for code in group) for group in groups if group]
+    grouped += [[h] for h in distractors if codes[h] not in listed]
+    return tuple(tuple(group) for group in sorted(grouped))
+
+
+def _option_utilities(
+    vectors: np.ndarray,
+    codes: tuple[int, ...],
+    discrimination_groups: tuple[tuple[int, ...], ...],
+) -> OptionUtilities:
+    """Return the groups of the reduced patterns of an MC-rDINA item.
+
+    Parameters
+    ----------
+    vectors : ndarray, shape (n_options, K*)
+        q-vectors of the options over the key's attributes, in stick-breaking order.
+    codes : tuple of int
+        Response codes of the options, in stick-breaking order.
+    discrimination_groups : tuple of tuple of int
+        Distractors (positions) sharing one effect of the key's indicator.
+    """
+    n_required = vectors.shape[1]
+    patterns = np.array(
+        [[(g >> (n_required - 1 - k)) & 1 for k in range(n_required)] for g in range(2**n_required)]
+    )
+    key = int(np.flatnonzero(vectors.all(axis=1))[0])
+    coded = tuple(int(h) for h in np.flatnonzero(vectors.any(axis=1)) if h != key)
+    indicators = [
+        tuple(int((vectors[h] <= alpha).all()) for h in (key, *coded)) for alpha in patterns
+    ]
+    unique = sorted(set(indicators))
+    return OptionUtilities(
+        assignment=tuple(unique.index(features) for features in indicators),
+        labels=tuple(
+            ",".join(str(codes[h]) for h, on in zip((key, *coded), features, strict=True) if on)
+            or "none"
+            for features in unique
+        ),
+        option_sets=tuple(
+            tuple(h for h, on in zip((key, *coded), features, strict=True) if on)
+            for features in unique
+        ),
+        n_options=len(codes),
+        key=key,
+        coded=coded,
+        features=tuple(unique),
+        discrimination_groups=discrimination_groups,
+    )
 
 
 def _option_groups(vectors: np.ndarray, codes: tuple[int, ...]) -> OptionGroups:

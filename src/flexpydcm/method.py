@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from flexpydcm.errors import SpecificationError
-from flexpydcm.priors import BetaPrior, DirichletPrior
+from flexpydcm.priors import BetaPrior, DirichletPrior, NormalPrior
 
 __all__ = ["EM", "VB"]
 
@@ -81,7 +81,9 @@ class VB:
     The posterior is approximated by :math:`q(Z)\,q(\theta)\,q(\pi)` with conjugate priors, so
     every update is closed form and the algorithm is deterministic (Yamaguchi & Okada, 2020).
     Supported item models: ``GDINA``, ``DINA`` and ``DINO``, and the MC-DINA model of
-    :meth:`Model.mc_dina` (Yamaguchi, 2020). For a longitudinal model
+    :meth:`Model.mc_dina` (Yamaguchi, 2020). For the MC-rDINA model of :meth:`Model.mc_rdina`
+    the option utilities get normal posteriors through stick-breaking and Pólya-Gamma
+    augmentation (see :func:`flexpydcm._core.utility_cavi`). For a longitudinal model
     (:meth:`Model.longitudinal`) the class memberships of a person at the time points stay
     dependent in :math:`q(Z)` and the rows of the transition matrices get Dirichlet posteriors
     (Yamaguchi & Martinez, 2024).
@@ -104,6 +106,12 @@ class VB:
     transition_prior : DirichletPrior
         Prior on every row of every transition matrix of a longitudinal model; not used by
         other models.
+    intercept_prior : NormalPrior
+        Prior on the baseline utility :math:`b_{jh}` of every distractor of an MC-rDINA model
+        (:meth:`Model.mc_rdina`); not used by other models.
+    discrimination_prior : NormalPrior
+        Prior on the effects :math:`d_{jh}` and :math:`d'_{jh}` of the attributes on the
+        utilities of the distractors of an MC-rDINA model; not used by other models.
     """
 
     tol: float = 1e-5
@@ -112,10 +120,15 @@ class VB:
     class_prior: DirichletPrior = field(default_factory=DirichletPrior)
     option_prior: DirichletPrior = field(default_factory=DirichletPrior)
     transition_prior: DirichletPrior = field(default_factory=DirichletPrior)
+    intercept_prior: NormalPrior = field(default_factory=NormalPrior)
+    discrimination_prior: NormalPrior = field(default_factory=NormalPrior)
 
     def __post_init__(self) -> None:
         """Validate settings."""
         _check_iteration_settings(self.tol, self.max_iter)
+        for name in ("intercept_prior", "discrimination_prior"):
+            if not isinstance(getattr(self, name), NormalPrior):
+                raise SpecificationError(f"{name} must be a NormalPrior.")
         if not isinstance(self.item_prior, BetaPrior):
             raise SpecificationError("item_prior must be a BetaPrior.")
         if not isinstance(self.class_prior, DirichletPrior):

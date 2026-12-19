@@ -20,6 +20,7 @@ from flexpydcm._longitudinal import (
     fit_longitudinal,
     fit_longitudinal_vb,
 )
+from flexpydcm._mc_rdina import fit_mc_rdina
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import (
@@ -96,7 +97,8 @@ def fit(
     With :class:`EM` (the default) the item parameters and the latent distribution are
     estimated by marginal maximum likelihood. With :class:`VB` their posterior is approximated
     by mean-field variational Bayes (``GDINA``, ``DINA`` and ``DINO`` items or an MC-DINA
-    model, with the saturated attribute distribution, or a longitudinal model).
+    model, with the saturated attribute distribution, or a longitudinal model). The MC-rDINA
+    model (:meth:`Model.mc_rdina`) is estimated by :class:`VB` only.
 
     Parameters
     ----------
@@ -138,7 +140,8 @@ def fit(
     FitResult or VBFitResult
         :class:`FitResult` for :class:`EM`, :class:`VBFitResult` for :class:`VB`; a
         :class:`LongitudinalFitResult` or :class:`LongitudinalVBFitResult` for a longitudinal
-        model (:meth:`Model.longitudinal`).
+        model (:meth:`Model.longitudinal`); a :class:`UtilityVBFitResult` for an MC-rDINA
+        model.
 
     Raises
     ------
@@ -189,6 +192,19 @@ def fit(
                 stacklevel=3,
             )
         return longitudinal  # type: ignore[return-value]
+    if spec.is_mc_rdina:
+        if not isinstance(method, VB):
+            raise SpecificationError("The MC-rDINA model is estimated by VB only; use method=VB().")
+        if group is not None:
+            raise SpecificationError("group is given, but the model has no groups.")
+        utility = fit_mc_rdina(spec, data, method=method, item_names=item_names, progress=progress)
+        if not utility.converged:
+            warnings.warn(
+                f"VB did not converge in {method.max_iter} iterations (tol={method.tol}).",
+                ConvergenceWarning,
+                stacklevel=3,
+            )
+        return utility  # type: ignore[return-value]
     if isinstance(method, VB) and spec.groups is not None:
         raise SpecificationError("VB does not support multiple-group models; use EM.")
     if isinstance(method, VB) and spec.constrained_items:
