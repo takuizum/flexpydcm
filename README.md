@@ -12,9 +12,11 @@ built on JAX. Item models of the G-DINA family are estimated by marginal maximum
 or variational Bayes, with attribute mastery scoring, model fit, model comparison, Q-matrix
 validation and DIF tests.
 
-- **Checked numerically against R**: every feature is compared with the R packages GDINA, CDM
-  and variationalDCM (see
-  [comparison with R](https://github.com/takuizum/flexpydcm#comparison-with-r)).
+- **Checked numerically against R**: every feature that R offers is compared with the R
+  packages GDINA, CDM and variationalDCM (see
+  [comparison with R](https://github.com/takuizum/flexpydcm#comparison-with-r)). Features that
+  R does not offer are implemented from the equations of their papers, and the section
+  "Validation" says how each was checked.
 - **Standard errors from automatic differentiation**: information matrices and scores are exact
   JAX derivatives. Estimation is compiled with JAX and also runs on GPUs.
 - **DataFrames in and out**: responses and Q-matrices are pandas DataFrames, and so are the
