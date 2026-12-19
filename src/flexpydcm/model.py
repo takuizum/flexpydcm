@@ -12,7 +12,7 @@ import pandas as pd
 
 from flexpydcm.errors import SpecificationError
 from flexpydcm.items import ItemModel, OptionGroups
-from flexpydcm.latent import HigherOrder, LatentSpec, LogLinear, Saturated
+from flexpydcm.latent import BayesNet, HigherOrder, LatentSpec, LogLinear, Saturated
 
 __all__ = ["Model"]
 
@@ -144,6 +144,8 @@ class Model:
                 )
             if prerequisite == attribute:
                 raise SpecificationError(f"{attribute!r} cannot be its own prerequisite.")
+        if isinstance(self.latent, BayesNet):
+            self._validate_bayes_net(self.latent)
         self._validate_groups()
         if self.times:
             self._validate_times()
@@ -238,6 +240,16 @@ class Model:
                 "A longitudinal model needs a single-population model of binary items with the "
                 "saturated attribute distribution and no hierarchy, fixed or equal parameters."
             )
+
+    def _validate_bayes_net(self, latent: BayesNet) -> None:
+        parents = latent.parents(self.attribute_names)
+        index = {name: k for k, name in enumerate(self.attribute_names)}
+        for prerequisite, attribute in self.prerequisites:
+            if index[prerequisite] not in parents[index[attribute]]:
+                raise SpecificationError(
+                    f"With BayesNet, every prerequisite must be a parent of its attribute: add "
+                    f"the edge ({prerequisite!r}, {attribute!r})."
+                )
 
     def _validate_groups(self) -> None:
         if self.groups is None:

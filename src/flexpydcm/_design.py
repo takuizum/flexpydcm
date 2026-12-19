@@ -22,7 +22,7 @@ import numpy as np
 
 from flexpydcm.errors import SpecificationError
 from flexpydcm.items import OptionGroups
-from flexpydcm.latent import HigherOrder, Independent, LogLinear
+from flexpydcm.latent import BayesNet, HigherOrder, Independent, LogLinear
 from flexpydcm.model import Model
 
 __all__ = [
@@ -96,8 +96,8 @@ class Design:
     class_mask : ndarray of bool, shape (L,)
         ``True`` for patterns permitted by the attribute hierarchy.
     latent_kind : str
-        Kernel of the latent distribution: ``"saturated"``, ``"log_linear"`` or
-        ``"higher_order_free"`` / ``"_equal"`` / ``"_fixed"``.
+        Kernel of the latent distribution: ``"saturated"``, ``"log_linear"``,
+        ``"higher_order_free"`` / ``"_equal"`` / ``"_fixed"`` or ``"bayes_net"``.
     latent_design : ndarray, shape (L, n_latent_params)
         Design matrix of the log-linear model (no columns for other kinds).
     latent_param_names : tuple of str
@@ -582,6 +582,38 @@ HIGHER_ORDER_BOUNDS = (-6.0, 6.0)
 """Range of the quadrature grid of the higher-order ability."""
 
 
+def _bayes_net_design(
+    spec: Model, latent: BayesNet, patterns: np.ndarray, class_mask: np.ndarray
+) -> tuple[np.ndarray, tuple[str, ...]]:
+    r"""Return the signed design of the conditional probabilities of a Bayesian network.
+
+    Column ``e`` is the probability :math:`p_{k,u}` of mastering attribute :math:`k` given the
+    pattern :math:`u` of its parents; entry ``(c, e)`` is +1 if class :math:`c` has that parent
+    pattern and masters :math:`k`, -1 if it has the pattern and does not, and 0 otherwise, so
+    that :math:`\log\pi_c = \sum_e |D_{ce}|\log\sigma(D_{ce}\,\mathrm{logit}\,p_e)`.
+    Probabilities given a pattern that lacks a prerequisite of :math:`k` (``with_hierarchy``)
+    are fixed at 0 and get no column; classes that would use them are not permitted. So do the
+    probabilities given a parent pattern that no permitted class has (they are not identified).
+    """
+    names = spec.attribute_names
+    parents = latent.parents(names)
+    prerequisites = {
+        (names.index(first), names.index(second)) for first, second in spec.prerequisites
+    }
+    columns, labels = [], []
+    for k, pa in enumerate(parents):
+        for u in itertools.product((0, 1), repeat=len(pa)):
+            if any(value == 0 and (p, k) in prerequisites for p, value in zip(pa, u, strict=True)):
+                continue
+            has_pattern = np.all(patterns[:, list(pa)] == np.array(u, dtype=int), axis=1)
+            if not (has_pattern & class_mask).any():
+                continue
+            columns.append(np.where(has_pattern, 2 * patterns[:, k] - 1, 0))
+            condition = ",".join(f"{names[p]}={value}" for p, value in zip(pa, u, strict=True))
+            labels.append(f"{names[k]}|{condition}" if pa else names[k])
+    return np.stack(columns, axis=1).astype(float), tuple(labels)
+
+
 def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
     """Build the arrays of the latent distribution and the attribute hierarchy."""
     L, K = patterns.shape
@@ -619,6 +651,10 @@ def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
         nodes = np.linspace(*HIGHER_ORDER_BOUNDS, latent.n_points)
         log_density = -0.5 * nodes**2
         log_weights = log_density - np.log(np.exp(log_density).sum())
+    elif isinstance(latent, BayesNet):
+        kind = "bayes_net"
+        latent_design, param_names = _bayes_net_design(spec, latent, patterns, class_mask)
+        start = np.zeros(len(param_names))
     else:
         kind = "saturated"
     return {

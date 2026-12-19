@@ -400,12 +400,14 @@ refined.modified  # changed entries: item, attribute, initial, refined
 Structural models (the distribution of attribute patterns) and attribute hierarchies:
 
 ```python
-from flexpydcm import HigherOrder, Independent, LogLinear
+from flexpydcm import BayesNet, HigherOrder, Independent, LogLinear
 
 res = fit(spec.with_latent(HigherOrder(slopes="equal")), df)  # higher-order model
 res.latent  # DataFrame: param, estimate, se (intercepts and slopes)
 fit(spec.with_latent(Independent()), df)  # independent attributes
 fit(spec.with_latent(LogLinear(max_order=2)), df)  # log-linear, up to two-way interactions
+# Bayesian network (soft hierarchy): P(mastery | parents), rows A2|A1=0, A2|A1=1, ...
+fit(spec.with_latent(BayesNet(edges=[("A1", "A2"), ("A2", "A3")])), df)
 
 # attribute hierarchy: A2 cannot be mastered without A1, ...
 fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
@@ -570,7 +572,9 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
     and `verbose=2` one per iteration and per start, through the `flexpydcm` logger. Neither
     changes the estimates
 - Structural models: `Saturated` (default), `Independent`, `LogLinear`, `HigherOrder` (slopes
-  free / equal / fixed). Attribute hierarchies (restricting the permitted patterns) via
+  free / equal / fixed), `BayesNet` (a DAG of the attributes with unrestricted conditional
+  probability tables, a soft hierarchy; closed-form M-step; combined with a hierarchy, every
+  prerequisite must be a parent). Attribute hierarchies (restricting the permitted patterns) via
   `Model.with_hierarchy` combine with any of them. Item parameters that only forbidden
   patterns use are not identified and are left out (they are not counted in `n_params`)
   - `VB` supports `Saturated` only (with or without a hierarchy)
@@ -774,6 +778,15 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   reaches. With 50 starts (`--multi-start`) the 2-attribute case keeps the default start's
   maximum, and the 3-attribute case reaches one 0.10 higher (several maxima within 0.2, with
   near-empty classes). GDM on binary attributes reproduces the LLM
+- `benchmarks/compare_bayes_net.py`: `BayesNet` against a direct maximum of the marginal
+  likelihood in R. No R package fits it by maximum likelihood (CDM's `reduced.skillspace` fits
+  log-linear coefficients by weighted least squares), so R writes the likelihood of a DINA model
+  with the network from the edges and maximises it with `optim` (BFGS, analytic gradient). On a
+  chain, a v-structure, a network with a hard hierarchy and a 4-attribute tree, the
+  log-likelihood agrees to 1e-10, the item and conditional probabilities to 1e-7 and the
+  standard errors (inverse numerical Hessian, delta method) to 4e-9. The model with no edges
+  reproduces `Independent` and a complete DAG `Saturated` (with or without a hierarchy)
+  (`tests/test_bayes_net.py`)
 - `benchmarks/compare_monotone.py`: monotone items against R GDINA `mono.constraint = TRUE`
   (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free;
   DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and

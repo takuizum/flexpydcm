@@ -431,7 +431,10 @@ def _scores(
 
 
 def _latent_frame(design: Design, latent_params: np.ndarray, latent_se: np.ndarray) -> pd.DataFrame:
-    """Table of the latent parameters (one row per group and parameter; empty if saturated)."""
+    """Table of the latent parameters (one row per group and parameter; empty if saturated).
+
+    A Bayesian network reports its conditional probabilities rather than their logits.
+    """
     columns: dict[str, Any] = {}
     if design.group_names:
         columns["group"] = pd.Series(dtype=str)
@@ -439,6 +442,10 @@ def _latent_frame(design: Design, latent_params: np.ndarray, latent_se: np.ndarr
         return pd.DataFrame(
             {**columns, "param": pd.Series(dtype=str), "estimate": [], "se": []}
         ).astype({"estimate": float, "se": float})
+    if design.latent_kind == "bayes_net":
+        # Report the conditional probabilities; the delta method scales the logit SEs.
+        latent_params = 1 / (1 + np.exp(-latent_params))
+        latent_se = latent_params * (1 - latent_params) * latent_se
     n_params = len(design.latent_param_names)
     if design.group_names:
         columns["group"] = np.repeat(design.group_names, n_params)
