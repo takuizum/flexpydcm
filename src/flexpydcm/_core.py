@@ -86,6 +86,17 @@ class Problem(NamedTuple):
     monotone: Array
     lower_sets: Array
     upper_sets: Array
+    relevance: Array
+
+
+def log_item_probs(P: Array, problem: Problem) -> tuple[Array, Array]:
+    r"""Return :math:`\log P_{jc}` and :math:`\log(1 - P_{jc})`, 0 where a row does not apply.
+
+    In a mixture model a virtual item of component :math:`g` does not apply to the classes of
+    the other components (``problem.relevance``); it then contributes a factor 1.
+    """
+    applies = problem.relevance > 0
+    return jnp.where(applies, jnp.log(P), 0.0), jnp.where(applies, jnp.log1p(-P), 0.0)
 
 
 class EMOutput(NamedTuple):
@@ -147,6 +158,8 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
     """
     if kind == "saturated":
         return params
+    if kind.startswith("mixture_"):
+        return _mixture_log_probs(kind.removeprefix("mixture_"), params, problem)
     if kind == "log_linear":
         unnormalised = problem.latent_design @ params
     else:
@@ -163,6 +176,29 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
         unnormalised = logsumexp(log_joint + problem.log_weights[:, None], axis=0)
     unnormalised = jnp.where(problem.class_mask, unnormalised, -jnp.inf)
     return unnormalised - logsumexp(unnormalised)
+
+
+def _mixture_log_probs(kind: str, params: Array, problem: Problem) -> Array:
+    r""":math:`\log\omega_g + \log\pi_{c \mid g}` of the classes (g, c) of a mixture model.
+
+    ``params`` holds the log-odds :math:`\log(\omega_g / \omega_1)`, :math:`g \ge 2`, then the
+    parameters of the distribution ``kind`` of every component. The classes are
+    component-major, so component :math:`g` has the classes :math:`gL, \dots, (g + 1)L - 1`;
+    :math:`\pi_{\cdot \mid g}` is ``kind`` restricted to them.
+    """
+    n_classes = problem.class_mask.shape[0]
+    L = 2 ** problem.patterns.shape[1]  # binary attributes: 2^K patterns per component
+    G = n_classes // L
+    log_omega = jax.nn.log_softmax(jnp.concatenate([jnp.zeros(1), params[: G - 1]]))
+    inner = params[G - 1 :].reshape(G, -1)
+    component = jnp.arange(n_classes) // L
+    total = jnp.full(n_classes, -jnp.inf)
+    for g in range(G):
+        restricted = problem._replace(class_mask=problem.class_mask & (component == g))
+        total = jnp.where(
+            component == g, log_omega[g] + latent_log_probs(kind, inner[g], restricted), total
+        )
+    return total
 
 
 def person_log_priors(log_class_probs: Array, group: Array) -> Array:
@@ -257,9 +293,10 @@ def person_logliks(
     outer-product-of-gradients standard errors and limited-information fit statistics.
     """
     P = item_probabilities(delta, problem.M, problem.link_id, bound)
+    log_p, log_1mp = log_item_probs(P, problem)
     joint = _joint_log_probs(
-        jnp.log(P),
-        jnp.log1p(-P),
+        log_p,
+        log_1mp,
         person_log_priors(log_class_probs, problem.group),
         problem.X,
         problem.W,
@@ -333,9 +370,10 @@ def marginal_loglik(
     ``log_class_probs`` has shape (L,), or (n_groups, L) in a multiple-group model.
     """
     P = item_probabilities(delta, problem.M, problem.link_id, bound)
+    log_p, log_1mp = log_item_probs(P, problem)
     return class_posterior(
-        jnp.log(P),
-        jnp.log1p(-P),
+        log_p,
+        log_1mp,
         person_log_priors(log_class_probs, problem.group),
         problem.X,
         problem.W,
@@ -630,9 +668,10 @@ def em(
     def e_step(delta: Array, latent_params: Array) -> tuple[Array, Array, Array, Array]:
         P = item_probabilities(delta, problem.M, problem.link_id, bound)
         log_class_probs = group_latent_log_probs(latent_kind, latent_params, problem)
+        log_p, log_1mp = log_item_probs(P, problem)
         posterior, loglik = class_posterior(
-            jnp.log(P),
-            jnp.log1p(-P),
+            log_p,
+            log_1mp,
             log_class_probs[problem.group],
             X,
             W,
@@ -644,6 +683,7 @@ def em(
         delta, latent_params, n_iter, _ = state
         P, log_class_probs, posterior, loglik = e_step(delta, latent_params)
         R, N = expected_counts(posterior, X, W, complete=complete)
+        R, N = R * problem.relevance, N * problem.relevance
         delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained, monotone)
         group_means = (membership.T @ posterior) / group_sizes[:, None]
         latent_params_new = jax.vmap(
@@ -652,7 +692,7 @@ def em(
         P_new = item_probabilities(delta_new, problem.M, problem.link_id, bound)
         log_class_probs_new = group_latent_log_probs(latent_kind, latent_params_new, problem)
         change = jnp.maximum(
-            jnp.max(jnp.abs(P_new - P)),
+            jnp.max(jnp.abs(P_new - P) * problem.relevance),
             jnp.max(jnp.abs(jnp.exp(log_class_probs_new) - jnp.exp(log_class_probs))),
         )
         _report(on_iteration, n_iter + 1, loglik, change)

@@ -15,7 +15,7 @@ over items.
 from __future__ import annotations
 
 import itertools
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -138,6 +138,15 @@ class Design:
         Items with a fixed parameter or a parameter equal to another item's.
     monotone : ndarray of bool, shape (J,)
         Items whose success probabilities are constrained to be monotone.
+    component_names : tuple of str
+        Components of a mixture model (see :meth:`Model.with_mixture`); empty otherwise. The
+        latent classes are then the pairs (component, pattern), component-major: ``patterns``,
+        ``class_mask`` and the class axes of ``M``, ``H`` and ``reduced`` repeat the arrays
+        of one population for every component, and the rows of an item freed across groups
+        are its virtual items in every component.
+    relevance : ndarray of float, shape (J, L), optional
+        For a mixture model, 1 where a design row applies to a class: a virtual item only in
+        the classes of its component, a shared item in all. ``None`` (all 1) otherwise.
     lower_sets, upper_sets : ndarray, shape (J, S, G)
         Indicators of the lower and upper sets of the partial order of every monotone item's
         groups (one row per set; rows of zeros pad). A group :math:`g` is below :math:`h`
@@ -179,6 +188,25 @@ class Design:
     monotone: np.ndarray
     lower_sets: np.ndarray
     upper_sets: np.ndarray
+    component_names: tuple[str, ...] = ()
+    relevance: np.ndarray | None = None
+
+    @property
+    def n_components(self) -> int:
+        """Number of mixture components (1 without a mixture)."""
+        return max(1, len(self.component_names))
+
+    @property
+    def n_patterns(self) -> int:
+        """Number of attribute patterns (classes per mixture component)."""
+        return int(self.patterns.shape[0]) // self.n_components
+
+    @property
+    def item_relevance(self) -> np.ndarray:
+        """Return :attr:`relevance`, or ones of shape (J, L) without a mixture."""
+        if self.relevance is None:
+            return np.ones(self.M.shape[:2])
+        return self.relevance
 
     @property
     def n_free_item_params(self) -> int:
@@ -269,9 +297,9 @@ def compile_design(spec: Model) -> Design:
     item_group: list[int] = []
     for j, name in enumerate(spec.item_names):
         if name in free:
-            rows += [(name, group) for group in spec.group_names]
-            source += [j] * len(spec.group_names)
-            item_group += list(range(len(spec.group_names)))
+            rows += [(name, group) for group in spec.free_group_names]
+            source += [j] * len(spec.free_group_names)
+            item_group += list(range(len(spec.free_group_names)))
         else:
             rows.append((name, None))
             source.append(j)
@@ -365,7 +393,7 @@ def compile_design(spec: Model) -> Design:
     links = tuple(item_model.link for item_model in item_models)
     constraints = _compile_constraints(spec, rows, tuple(param_names), mask)
     monotone = _compile_monotone(item_models, rows, structures, Q, G, constraints["constrained"])
-    return Design(
+    compiled = Design(
         patterns=patterns,
         M=M,
         M_pinv=M_pinv,
@@ -392,6 +420,79 @@ def compile_design(spec: Model) -> Design:
         **constraints,
         **monotone,
     )
+    return _expand_mixture(compiled, spec.components) if spec.components else compiled
+
+
+MIXTURE_START_TILT = 1.0
+"""Spread of the log-odds of mastery between the components at the default start."""
+
+
+def _expand_mixture(design: Design, components: tuple[str, ...]) -> Design:
+    r"""Turn a single-population design into the design of a mixture of ``components``.
+
+    The classes become the pairs (component :math:`g`, pattern :math:`c`), component-major.
+    The class axes of the item arrays repeat for every component (the pseudo-inverse of
+    :math:`G` stacked copies of :math:`M_j` is :math:`G^{-1}` times the copies of its
+    pseudo-inverse); a virtual item of component :math:`g` applies only to the classes of
+    :math:`g` (``relevance``). The saturated distribution over the pairs is
+    :math:`\omega_g\pi_{c \mid g}`; another distribution becomes the kind
+    ``"mixture_<kind>"``, whose parameters are the log-odds :math:`\log(\omega_g / \omega_1)`
+    followed by the parameters of every component (see :func:`flexpydcm._core.latent_log_probs`).
+
+    The default start tilts the components apart, since EM cannot separate components that
+    start equal: component :math:`g` has the log-odds of mastery shifted by
+    :math:`t_g`, evenly spaced in :math:`[-1, 1]` times :data:`MIXTURE_START_TILT`.
+    """
+    G = len(components)
+    L = design.patterns.shape[0]
+    component = np.repeat(np.arange(G), L)
+    relevance = np.where(
+        design.item_group[:, None] < 0, 1.0, (design.item_group[:, None] == component).astype(float)
+    )
+    tilts = MIXTURE_START_TILT * np.linspace(-1, 1, G)
+    kind = design.latent_kind
+    if kind == "saturated":
+        mastery = design.patterns.sum(axis=1)
+        start = np.concatenate(
+            [_log_proportions(design.class_mask, t * mastery) - np.log(G) for t in tilts]
+        )
+        latent: dict[str, Any] = {
+            "latent_kind": kind,
+            "latent_param_names": (),
+            "latent_start": start,
+        }
+    else:
+        latent = {
+            "latent_kind": f"mixture_{kind}",
+            "latent_param_names": tuple(
+                f"log(omega[{c}]/omega[{components[0]}])" for c in components[1:]
+            )
+            + tuple(f"{name}[{c}]" for c in components for name in design.latent_param_names),
+            "latent_start": np.concatenate(
+                [np.zeros(G - 1)] + [design.latent_start + 0.5 * t for t in tilts]
+            ),
+        }
+    return replace(
+        design,
+        patterns=np.tile(design.patterns, (G, 1)),
+        M=np.tile(design.M, (1, G, 1)),
+        M_pinv=np.tile(design.M_pinv, (1, 1, G)) / G,
+        H=np.tile(design.H, (1, G, 1)),
+        reduced=np.tile(design.reduced, (1, G)),
+        class_mask=np.tile(design.class_mask, G),
+        latent_design=np.tile(design.latent_design, (G, 1)),
+        component_names=components,
+        relevance=relevance,
+        **latent,
+    )
+
+
+def _log_proportions(class_mask: np.ndarray, log_weights: np.ndarray) -> np.ndarray:
+    """Log of ``exp(log_weights)`` normalised over the permitted classes (-inf elsewhere)."""
+    weights = np.where(class_mask, np.exp(log_weights - log_weights.max()), 0.0)
+    with np.errstate(divide="ignore"):
+        log_probs: np.ndarray = np.log(weights / weights.sum())
+    return log_probs
 
 
 def _scatter(values: np.ndarray, columns: np.ndarray) -> np.ndarray:
