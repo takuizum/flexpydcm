@@ -181,11 +181,13 @@ class OptionUtilities(OptionGroups):
         Positions of the distractors with a non-zero q-vector, in stick-breaking order.
     features : tuple of tuple of int
         Indicators of every group: the key's, then those of ``coded``.
-    equal_discrimination : bool
-        Whether all distractors share one effect of the key's indicator.
+    discrimination_groups : tuple of tuple of int
+        Distractors (positions in stick-breaking order) that share one effect of the key's
+        indicator, one tuple per effect, ordered by their first distractor; every distractor
+        is in exactly one.
     """
 
     key: int = 0
     coded: tuple[int, ...] = ()
     features: tuple[tuple[int, ...], ...] = ()
-    equal_discrimination: bool = False
+    discrimination_groups: tuple[tuple[int, ...], ...] = ()

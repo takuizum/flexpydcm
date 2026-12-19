@@ -90,7 +90,8 @@ def utilities_by_class(spec, q_matrix, item, labels):
     """Coefficients e_h(class) of every option (stick-breaking order), shape (H, L, P).
 
     Written from the definition u_h = b_h + d_h xi_key + d'_h xi_h with the parameter labels
-    of the result, independently of the package's groups.
+    (parameter, distractor codes), independently of the package's groups: a parameter shared
+    by several distractors (theta = A phi) enters the utility of every one of them.
     """
     codes, vectors = option_vectors(q_matrix, item)
     key_vector = vectors.max(axis=0)
@@ -106,27 +107,13 @@ def utilities_by_class(spec, q_matrix, item, labels):
         if code == key_code:
             continue
         for p, (param, option) in enumerate(labels):
-            if param == "intercept" and option == code:
+            if param == "intercept" and code in option:
                 table[h, :, p] = 1.0
-            elif param == "discrimination" and option in (code, None):
+            elif param == "discrimination" and code in option:  # shared by the listed codes
                 table[h, :, p] = xi[key_code]
-            elif param == "coded" and option == code:
+            elif param == "coded" and code in option:
                 table[h, :, p] = xi[code]
     return table
-
-
-def item_labels(result):
-    frame = result.parameters
-    return {
-        item: list(
-            zip(
-                rows["param"],
-                [None if pd.isna(o) else int(o) for o in rows["option"]],
-                strict=True,
-            )
-        )
-        for item, rows in frame.groupby("item", sort=False)
-    }
 
 
 def branch_logit_design(spec, q_matrix, labels):
@@ -293,16 +280,27 @@ def coded_spec():
     return Model.mc_rdina(q_matrix=Q_CODED)
 
 
-@pytest.fixture(scope="module")
-def coded_labels(coded_spec):
+GROUPS = {"i1": [[2, 4]], "i4": "equal", "i5": [[3, 2]]}
+"""Partial equality constraints on the distractors' effects of the key's attributes."""
+
+
+def labels_of(spec):
     return {
         item: list(labels)
         for item, labels in zip(
-            coded_spec.response_items,
-            utility_design(coded_spec, compile_design(coded_spec)).labels,
-            strict=True,
+            spec.response_items, utility_design(spec, compile_design(spec)).labels, strict=True
         )
     }
+
+
+@pytest.fixture(scope="module")
+def coded_labels(coded_spec):
+    return labels_of(coded_spec)
+
+
+@pytest.fixture(scope="module")
+def grouped_spec():
+    return Model.mc_rdina(q_matrix=Q_CODED, distractor_discrimination=GROUPS)
 
 
 def true_values(labels, rng):
@@ -329,9 +327,14 @@ def coded_data(coded_spec, coded_labels):
 # -- every step and the bound against NumPy ------------------------------------------------
 
 
+@pytest.mark.parametrize("constraints", ["free", "grouped"])
 @pytest.mark.parametrize("missing", [False, True])
 @pytest.mark.parametrize(("sd", "concentration"), [(2.0, 1.0), (0.7, 2.5)])
-def test_iteration_matches_numpy(coded_spec, coded_labels, coded_data, missing, sd, concentration):
+def test_iteration_matches_numpy(
+    coded_spec, grouped_spec, coded_data, constraints, missing, sd, concentration
+):
+    coded_spec = coded_spec if constraints == "free" else grouped_spec
+    coded_labels = labels_of(coded_spec)
     data = coded_data[0].iloc[:300]
     if missing:
         data = data.mask(np.random.default_rng(0).random(data.shape) < 0.15)
@@ -498,6 +501,78 @@ def test_equal_discrimination_keeps_the_distractor_ratios(uncoded_fits):
         assert options[0] == int(Q_UNCODED.loc[item].sum(axis=1).idxmax())
 
 
+# -- partial equality constraints ----------------------------------------------------------
+
+
+def test_groups_give_the_documented_parameters(grouped_spec):
+    labels = labels_of(grouped_spec)
+    shared = {item: [o for p, o in labels[item] if p == "discrimination"] for item in labels}
+    assert shared["i1"] == [(2, 4), (3,)]
+    assert shared["i4"] == [(2, 3, 4)]
+    assert shared["i5"] == [(2, 3), (4,)]
+    assert shared["i2"] == [(1,), (2,)]  # not in the mapping: free
+
+
+def test_groups_reduce_to_free_and_equal(coded_spec, coded_data):
+    data = coded_data[0].iloc[:800]
+    method = VB(tol=1e-9, max_iter=20000)
+    singletons = {
+        item: [[code] for code in codes[1:]]
+        for item, codes in zip(coded_spec.response_items, coded_spec.options, strict=True)
+    }
+    everything = {
+        item: [list(codes[1:])]
+        for item, codes in zip(coded_spec.response_items, coded_spec.options, strict=True)
+    }
+    for groups, setting in [(singletons, "free"), (everything, "equal")]:
+        grouped = fit(
+            Model.mc_rdina(q_matrix=Q_CODED, distractor_discrimination=groups), data, method=method
+        )
+        plain = fit(
+            Model.mc_rdina(q_matrix=Q_CODED, distractor_discrimination=setting), data, method=method
+        )
+        assert grouped.elbo == pytest.approx(plain.elbo, rel=1e-12)
+        np.testing.assert_allclose(grouped.mean, plain.mean, atol=1e-8)
+        assert list(grouped.parameters["option"]) == list(plain.parameters["option"])
+
+
+def test_grouped_distractors_remove_the_branch_slope(uncoded_fits):
+    """Equal effects of adjacent options in stick-breaking order make the branch between them
+    independent of the key's attributes; the ratio of their probabilities is not (the model
+    is not the softmax of the utilities)."""
+    _, data, free, _, _ = uncoded_fits
+    spec = Model.mc_rdina(q_matrix=Q_UNCODED, distractor_discrimination={"i1": [[2, 3]]})
+    result = fit(spec, data, method=VB(tol=1e-8, max_iter=20000))
+    table = result.category_probs.loc["i1"]  # key 1 first, then 2, 3, 4
+    assert list(table.index) == [1, 2, 3, 4]
+    branch = (table.loc[2] / table.loc[[2, 3, 4]].sum()).to_numpy()  # P(2 | not the key)
+    np.testing.assert_allclose(branch, branch[0], rtol=1e-12)
+    last = (table.loc[3] / table.loc[[3, 4]].sum()).to_numpy()  # P(3 | neither 1 nor 2)
+    assert np.ptp(last) > 0.05  # option 4 keeps its own effect
+    parameters = result.parameters.query("item == 'i1' and param == 'discrimination'")
+    assert list(parameters["option"]) == ["2,3", "4"]
+    # the other items are free and fit as without the constraint
+    np.testing.assert_allclose(
+        result.category_probs.drop(index="i1", level="item").to_numpy(),
+        free.category_probs.drop(index="i1", level="item").to_numpy(),
+        atol=0.01,
+    )
+
+
+def test_recovers_grouped_effects(grouped_spec):
+    labels = labels_of(grouped_spec)
+    values = true_values(labels, np.random.default_rng(12))
+    data, _ = simulate_utilities(grouped_spec, Q_CODED, labels, values, 20000, seed=13)
+    result = fit(grouped_spec, data, method=VB(tol=1e-8, max_iter=20000))
+    assert result.converged
+    truth = np.concatenate([values[item] for item in grouped_spec.response_items])
+    estimates = result.parameters
+    assert np.corrcoef(estimates["mean"], truth)[0, 1] > 0.99
+    shared = estimates["option"].str.contains(",").to_numpy()
+    assert shared.sum() == 3
+    assert np.abs(estimates["mean"].to_numpy() - truth)[shared].max() < 0.35
+
+
 # -- recovery ------------------------------------------------------------------------------
 
 
@@ -560,6 +635,16 @@ def test_specification_errors(coded_spec, coded_data):
         Model.mc_rdina(q_matrix=Q_CODED, order="random")
     with pytest.raises(SpecificationError, match="distractor_discrimination"):
         Model.mc_rdina(q_matrix=Q_CODED, distractor_discrimination="common")
+    for groups, message in [
+        ({"i9": "equal"}, "not in the Q-matrix"),
+        ({"i1": [[1, 2]]}, "not its distractors"),  # 1 is the key
+        ({"i1": [[2, 3], [3, 4]]}, "more than one group"),
+        ({"i1": "same"}, "Unknown distractor_discrimination"),
+        ({"i1": [["a"]]}, "groups of distractor codes"),
+        (["free"], "must be 'free', 'equal' or a mapping"),
+    ]:
+        with pytest.raises(SpecificationError, match=message):
+            Model.mc_rdina(q_matrix=Q_CODED, distractor_discrimination=groups)
     two_keys = Q_CODED.copy()
     two_keys.loc[("i5", 2)] = [1, 0, 0]
     with pytest.raises(SpecificationError, match="Exactly one option"):

@@ -53,9 +53,9 @@ class UtilityDesign:
         Centring offsets :math:`c_t = -\log(H - t)` of the branches.
     row_item : ndarray of int, shape (J,)
         Item of every design row, in :attr:`Model.response_items` order.
-    labels : tuple of tuple of (str, int or None)
-        (parameter, distractor code) of every parameter of every item; the code is ``None``
-        for a discrimination shared by all distractors.
+    labels : tuple of tuple of (str, tuple of int)
+        (parameter, distractor codes) of every parameter of every item; a parameter shared by
+        several distractors lists them all.
     kinds : ndarray of int, shape (n_items, P)
         0 for an intercept, 1 for an attribute effect, -1 for padding.
     """
@@ -63,37 +63,39 @@ class UtilityDesign:
     branch_design: np.ndarray
     offsets: np.ndarray
     row_item: np.ndarray
-    labels: tuple[tuple[tuple[str, int | None], ...], ...]
+    labels: tuple[tuple[tuple[str, tuple[int, ...]], ...], ...]
     kinds: np.ndarray
 
 
 def _item_parameters(
     model: OptionUtilities, codes: tuple[int, ...]
-) -> tuple[np.ndarray, list[tuple[str, int | None]], list[int]]:
-    """Return the utilities' design of an item, shape (H, G, P), its labels and kinds.
+) -> tuple[np.ndarray, list[tuple[str, tuple[int, ...]]], list[int]]:
+    r"""Return the utilities' design of an item, shape (H, G, P), its labels and kinds.
 
     Row ``h`` (option position in stick-breaking order) and group ``g`` hold the
-    coefficients of :math:`u_{jh}(g)` in the item's parameters: :math:`b_{jh}`, then the
-    effects :math:`d_{jh}` (or a shared :math:`d_j`) of the key's indicator, then the effects
-    :math:`d'_{jh}` of the coded distractors' indicators. The key's row is zero.
+    coefficients of :math:`u_{jh}(g)` in the item's free parameters :math:`\phi_j`: the
+    intercepts :math:`b_{jh}`, then one effect of the key's indicator per group of
+    distractors that share it (:math:`d_{jh} = d_{jh'}` within a group), then the effects
+    :math:`d'_{jh}` of the coded distractors' indicators. Sharing a parameter adds the
+    columns of :math:`\theta_j` it stands for (:math:`A_j^\top` applied to the design). The
+    key's row is zero. A label is (parameter, distractor codes).
     """
     n_options = len(codes)
     distractors = [h for h in range(n_options) if h != model.key]
-    labels: list[tuple[str, int | None]] = [("intercept", codes[h]) for h in distractors]
-    if model.equal_discrimination:
-        labels.append(("discrimination", None))
-    else:
-        labels += [("discrimination", codes[h]) for h in distractors]
-    labels += [("coded", codes[h]) for h in model.coded]
+    groups = model.discrimination_groups
+    labels: list[tuple[str, tuple[int, ...]]] = [("intercept", (codes[h],)) for h in distractors]
+    labels += [("discrimination", tuple(codes[h] for h in group)) for group in groups]
+    labels += [("coded", (codes[h],)) for h in model.coded]
     kinds = [0] * len(distractors) + [1] * (len(labels) - len(distractors))
     features = np.asarray(model.features, dtype=float)  # (G, 1 + n_coded)
     utilities = np.zeros((n_options, len(features), len(labels)))
     n_b = len(distractors)
     for p, h in enumerate(distractors):
         utilities[h, :, p] = 1.0
-        d = n_b if model.equal_discrimination else n_b + p
-        utilities[h, :, d] = features[:, 0]
-    first_coded = n_b + (1 if model.equal_discrimination else n_b)
+    for g, group in enumerate(groups):
+        for h in group:
+            utilities[h, :, n_b + g] = features[:, 0]
+    first_coded = n_b + len(groups)
     for c, h in enumerate(model.coded):
         utilities[h, :, first_coded + c] = features[:, 1 + c]
     return utilities, labels, kinds
@@ -272,8 +274,9 @@ class UtilityVBFitResult(_BaseResult):
         r"""Posterior of the item parameters.
 
         Columns ``item``, ``param`` (``"intercept"`` :math:`b_{jh}`, ``"discrimination"``
-        :math:`d_{jh}` and ``"coded"`` :math:`d'_{jh}`), ``option`` (the distractor; missing
-        for a discrimination shared by all distractors), ``mean`` and ``sd``. The utilities
+        :math:`d_{jh}` and ``"coded"`` :math:`d'_{jh}`), ``option`` (the distractor's code,
+        or the codes separated by commas for a discrimination that distractors share, e.g.
+        ``"2,3"``), ``mean`` and ``sd``. The utilities
         are relative to the key, so that :math:`d_{jh} < 0` means that masters of the key's
         attributes prefer the key to distractor :math:`h` more than non-masters do.
         """
@@ -281,11 +284,10 @@ class UtilityVBFitResult(_BaseResult):
         for j, (item, labels) in enumerate(
             zip(self.spec.response_items, self._utilities.labels, strict=True)
         ):
-            for p, (param, option) in enumerate(labels):
+            for p, (param, options) in enumerate(labels):
+                option = ",".join(map(str, options))
                 rows.append((item, param, option, self.mean[j, p], np.sqrt(self.cov[j, p, p])))
-        return pd.DataFrame(rows, columns=["item", "param", "option", "mean", "sd"]).astype(
-            {"option": "Int64"}
-        )
+        return pd.DataFrame(rows, columns=["item", "param", "option", "mean", "sd"])
 
     @property
     def monotonicity(self) -> pd.DataFrame:

@@ -465,11 +465,12 @@ vb = fit(Model.mc_dina(q_matrix=q_mc), df_mc, method=VB())  # Dirichlet priors o
 vb.parameters  # item, group, option, mean, sd
 ```
 
-The same Q-matrix gives the MC-rDINA model (DeCarlo, 2025), with the item parameters on the
-logit scale: every distractor has a utility relative to the key,
-`b + d * (masters of the key's attributes) + d' * (masters of its own attributes)`, and the
-options are chosen by stick-breaking (key first by default). Estimated by VB only, with normal
-posteriors on the parameters:
+The same Q-matrix gives a stick-breaking counterpart of the MC-rDINA model (DeCarlo, 2025),
+with the item parameters on the logit scale: every distractor has a utility relative to the
+key, `b + d * (masters of the key's attributes) + d' * (masters of its own attributes)`, and
+the options are chosen by stick-breaking (key first by default) on the differences of the
+utilities of consecutive options. Estimated by VB only, with normal posteriors on the
+parameters:
 
 ```python
 from flexpydcm import NormalPrior
@@ -478,7 +479,12 @@ spec_r = Model.mc_rdina(q_matrix=q_mc)  # distractor_discrimination="free", orde
 vb_r = fit(spec_r, df_mc, method=VB(discrimination_prior=NormalPrior(0, 2)))
 vb_r.parameters  # item, param (intercept, discrimination, coded), option, mean, sd
 vb_r.monotonicity  # do masters choose the key more often? (not enforced)
-Model.mc_rdina(q_matrix=q_mc, distractor_discrimination="equal")  # the attributes change only the key's choice
+Model.mc_rdina(
+    q_matrix=q_mc, distractor_discrimination="equal"
+)  # the attributes change only the key's choice
+Model.mc_rdina(
+    q_matrix=q_mc, distractor_discrimination={"q1": [[1, 2]]}
+)  # per item: options 1 and 2 of q1 share d
 ```
 
 Longitudinal data with the hidden Markov DCM: the attribute patterns follow a first-order
@@ -557,14 +563,19 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   Dirichlet prior on the option probabilities of every group (`VB(option_prior=...)`;
   Yamaguchi, 2020). Not yet with fixed or equal parameters, items freed across groups, or the binary-response
   diagnostics
-- The MC-rDINA model with option utilities (`Model.mc_rdina`; DeCarlo, 2025): the MC-DINA
-  model as a multinomial logit model with the key as reference option, every distractor with
-  an intercept `b`, an effect `d` of the key's attributes (free per distractor or equal for
-  all) and, for a coded distractor, an effect `d'` of its own attributes. The multinomial is
-  written by stick-breaking (key first or in presentation order) so that Pólya-Gamma
-  augmentation gives closed-form updates and normal posteriors of the parameters (VB only).
-  With free effects and no coded distractors it has the likelihood of the MC-DINA model.
-  Monotonicity is reported (`monotonicity`), not enforced. Not yet with multiple groups,
+- A stick-breaking counterpart of the MC-rDINA model (`Model.mc_rdina`; DeCarlo, 2025): the
+  key is the reference option, and every distractor has an intercept `b`, an effect `d` of
+  the key's attributes (free per distractor, equal for all, or equal within groups of
+  distractors per item: `distractor_discrimination={"q1": [[2, 3]]}`) and, for a coded
+  distractor, an effect `d'` of its own attributes. The options are chosen by stick-breaking
+  (key first or in presentation order) on the differences of the utilities of consecutive
+  options, so that Pólya-Gamma augmentation gives closed-form updates and normal posteriors
+  of the parameters (VB only). With free or equal effects and no coded distractors it has
+  the option probabilities of DeCarlo's model (with free effects, the likelihood of the
+  MC-DINA model); with coded distractors or groups of effects it is a different restriction
+  than DeCarlo's softmax form (with the key first, for example, only the second option's
+  utility changes the key's probability). Monotonicity is reported (`monotonicity`), not
+  enforced. Not yet with multiple groups,
   structured attribute distributions, `simulate` or the binary-response diagnostics
 - Longitudinal data with the hidden Markov DCM (`Model.longitudinal`): initial class
   proportions and a transition matrix per pair of consecutive time points, estimated by EM
@@ -933,9 +944,13 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   probabilities and class proportions are within 0.0065 of the MC-DINA EM estimates (simulated
   data, 6000 persons, 10 items), and the key-first and presentation orders give option
   probabilities within 0.002 of each other; the "equal" restriction keeps the ratios of the
-  distractor probabilities across the classes (1e-12); simulated parameters, including the
-  coded distractors' effects, are recovered (correlation above 0.95), and the attribute
-  patterns are classified about as well as with the true parameters
+  distractor probabilities across the classes (1e-12); groups of effects are checked by the
+  same NumPy implementation, give the free and "equal" fits when every group has one or all
+  distractors (1e-12), make the branch between two grouped consecutive options independent
+  of the class (1e-12), and are recovered from simulated data (20000 persons, correlation
+  above 0.99); simulated parameters, including the coded distractors' effects, are recovered
+  (correlation above 0.95), and the attribute patterns are classified about as well as with
+  the true parameters
 - `benchmarks/compare_vb_hmdcm.py`: VB for longitudinal models against R variationalDCM
   `hm_dcm` (simulated data, 400 persons, 8 items per time point, item parameters per time
   point, variationalDCM's default priors given to flexpydcm's kernel). variationalDCM has one
