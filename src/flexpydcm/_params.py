@@ -197,9 +197,7 @@ class FreeParameterization:
         if self.covariates is not None:
             if problem.regression is None:
                 raise ValueError("The problem has no covariates.")
-            return delta, _core.regression_log_priors(
-                theta[n_items:], problem.regression, problem.class_mask
-            )
+            return delta, _core.covariate_log_priors(self.covariates.kind, theta[n_items:], problem)
         latent = theta[n_items:].reshape(n_groups, -1)
         if self.saturated:
             rows = jnp.arange(n_groups)[:, None]
@@ -241,11 +239,7 @@ class FreeParameterization:
         item_index, param_index = self.free
         design = self.design
         if self.covariates is not None:
-            effects, covariates = self.covariates.labels
-            latent_names = [
-                f"{effect} ~ {covariate}"
-                for effect, covariate in zip(effects, covariates, strict=True)
-            ]
+            latent_names = self.covariates.parameter_names
         elif self.saturated:
             labels = pattern_labels(design.patterns)
             latent_names = [

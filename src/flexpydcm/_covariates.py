@@ -13,11 +13,16 @@ with an effect design :math:`D` of shape (L, E): the identity for the saturated 
 :math:`B` that are not free are 0: the row of the reference class of the multinomial logit, and
 the covariate columns of the interactions of the log-linear model. See
 :func:`flexpydcm._core.regression_log_priors`.
+
+The higher-order model instead regresses its continuous ability on the covariates,
+:math:`\theta_i \sim N(x_i^\top\gamma, 1)`
+(:func:`flexpydcm._core.higher_order_regression_log_priors`); its free parameters are those of
+``HigherOrder`` followed by :math:`\gamma`.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import jax.numpy as jnp
@@ -58,6 +63,14 @@ class CovariateDesign:
     reference : int or None
         Reference class of the multinomial logit (saturated distribution); ``None`` for the
         log-linear model.
+    kind : str
+        ``"linear"`` for the forms above, or the higher-order kind of the latent regression
+        (``"higher_order_free"``, ...), for which ``effects`` and ``free`` are empty.
+    structural_names : tuple of str
+        Higher-order model: the names of its intercepts and slopes, which do not depend on the
+        covariates.
+    nodes, log_weights, patterns : ndarray
+        Higher-order model: the quadrature of the ability and the attribute patterns.
     """
 
     covariate_names: tuple[str, ...]
@@ -65,6 +78,16 @@ class CovariateDesign:
     effect_names: tuple[str, ...]
     free: np.ndarray
     reference: int | None
+    kind: str = "linear"
+    structural_names: tuple[str, ...] = ()
+    nodes: np.ndarray = field(default_factory=lambda: np.zeros(1))
+    log_weights: np.ndarray = field(default_factory=lambda: np.zeros(1))
+    patterns: np.ndarray = field(default_factory=lambda: np.zeros((1, 1)))
+
+    @property
+    def higher_order(self) -> bool:
+        """Whether the ability of the higher-order model is regressed on the covariates."""
+        return self.kind.startswith("higher_order")
 
     @property
     def free_index(self) -> np.ndarray:
@@ -74,14 +97,37 @@ class CovariateDesign:
     @property
     def n_free(self) -> int:
         """Number of free coefficients."""
+        if self.higher_order:
+            return len(self.structural_names) + len(self.covariate_names)
         return int(self.free.sum())
 
     @property
-    def labels(self) -> tuple[list[str], list[str]]:
-        """Effect and covariate name of every free coefficient, in the order of the vector."""
+    def labels(self) -> tuple[list[str], list[str | None]]:
+        """Effect and covariate name of every free coefficient, in the order of the vector.
+
+        The intercepts and slopes of the higher-order model have no covariate (``None``); its
+        regression coefficients are the effects ``"theta"`` of the covariates.
+        """
+        if self.higher_order:
+            return (
+                [*self.structural_names, *(["theta"] * len(self.covariate_names))],
+                [*([None] * len(self.structural_names)), *self.covariate_names],
+            )
         rows, columns = np.nonzero(self.free)
         covariates = (INTERCEPT, *self.covariate_names)
         return [self.effect_names[r] for r in rows], [covariates[c] for c in columns]
+
+    @property
+    def parameter_names(self) -> list[str]:
+        """Names of the free coefficients in ``FitResult.free_parameters``.
+
+        ``"<effect> ~ <covariate>"``, or the bare name of a higher-order intercept or slope.
+        """
+        effects, covariates = self.labels
+        return [
+            effect if covariate is None else f"{effect} ~ {covariate}"
+            for effect, covariate in zip(effects, covariates, strict=True)
+        ]
 
     def coefficients(self, free: np.ndarray) -> np.ndarray:
         """Return the full coefficient matrix :math:`B` of the free coefficients."""
@@ -99,6 +145,18 @@ class CovariateDesign:
 
     def log_priors(self, free: np.ndarray, covariates: np.ndarray, class_mask: np.ndarray) -> Any:
         r"""Return :math:`\log\pi_{ic}` of persons with ``covariates``, shape (N, L)."""
+        if self.higher_order:
+            return np.asarray(
+                _core.higher_order_regression_log_priors(
+                    self.kind,
+                    jnp.asarray(free),
+                    jnp.asarray(covariates),
+                    jnp.asarray(self.nodes),
+                    jnp.asarray(self.log_weights),
+                    jnp.asarray(self.patterns),
+                    jnp.asarray(class_mask),
+                )
+            )
         return np.asarray(
             _core.regression_log_priors(
                 jnp.asarray(free), self.regression(covariates), jnp.asarray(class_mask)
@@ -109,8 +167,13 @@ class CovariateDesign:
         """Return starting coefficients: intercepts from a model without covariates, slopes 0.
 
         ``latent_params`` are the latent parameters of the model without covariates (log class
-        proportions for the saturated distribution).
+        proportions for the saturated distribution). The higher-order model keeps them and
+        starts its regression coefficients at 0.
         """
+        if self.higher_order:
+            return np.concatenate(
+                [np.asarray(latent_params, dtype=float), np.zeros(len(self.covariate_names))]
+            )
         intercepts = np.asarray(latent_params, dtype=float)
         if self.reference is not None:
             intercepts = intercepts - intercepts[self.reference]
@@ -136,10 +199,24 @@ def covariate_design(spec: Model, design: Design) -> CovariateDesign:
             free=free,
             reference=reference,
         )
+    if design.latent_kind.startswith("higher_order"):
+        L = len(design.class_mask)
+        return CovariateDesign(
+            covariate_names=spec.covariate_names,
+            effects=np.zeros((L, 0)),
+            effect_names=(),
+            free=np.zeros((0, n_columns), dtype=bool),
+            reference=None,
+            kind=design.latent_kind,
+            structural_names=design.latent_param_names,
+            nodes=design.nodes,
+            log_weights=design.log_weights,
+            patterns=design.patterns,
+        )
     if design.latent_kind != "log_linear":
         raise SpecificationError(
-            "Covariates are available for the Saturated, Independent and LogLinear latent "
-            "distributions yet."
+            "Covariates are available for the Saturated, Independent, LogLinear and "
+            "HigherOrder latent distributions."
         )
     effects = design.latent_design
     free = np.zeros((effects.shape[1], n_columns), dtype=bool)
