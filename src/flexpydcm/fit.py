@@ -261,7 +261,7 @@ def _warn_identification(result: FitResult) -> None:
                 stacklevel=4,
             )
     kind = result._design.latent_kind
-    if kind == "log_linear" or kind.startswith("higher_order"):
+    if kind != "saturated":
         latent = free[free["block"] == "latent"]
         diverging = latent[latent["estimate"].abs() > DIVERGENCE_LIMIT]
         if len(diverging):
@@ -344,7 +344,9 @@ def _fit_em(
         with stage(f"Standard errors ({se})", progress=progress):
             vcov = covariance(parameterization, problem, theta, se)
     delta_se, latent_se = _standard_errors(parameterization, vcov)
-    latent = _latent_frame(design, latent_params, latent_se)
+    latent = _latent_frame(
+        design, *_reported_latent(design, latent_params, latent_se, vcov, parameterization)
+    )
     if not design.group_names:
         latent_params, log_class_probs = latent_params[0], log_class_probs[0]
     return FitResult(
@@ -430,6 +432,44 @@ def _scores(
     )
 
 
+def _reported_latent(
+    design: Design,
+    latent_params: np.ndarray,
+    latent_se: np.ndarray,
+    vcov: np.ndarray | None,
+    parameterization: FreeParameterization,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the reported latent estimates and standard errors, one row per group.
+
+    The tetrachoric models report thresholds and correlations or loadings
+    (:func:`flexpydcm._core.latent_report`), with standard errors by the delta method; other
+    kinds report their parameters as they are.
+    """
+    kind = design.latent_kind
+    if not kind.startswith("tetrachoric"):
+        return latent_params, latent_se
+    K = design.patterns.shape[1]
+    n_latent = latent_params.shape[1]
+    offset = parameterization.n_item_params
+
+    def report(params: Any) -> Any:
+        return _core.latent_report(kind, params, K)
+
+    estimates = np.stack([np.asarray(report(jnp.asarray(row))) for row in latent_params])
+    se = np.full(estimates.shape, np.nan)
+    if vcov is not None:
+        for g, row in enumerate(latent_params):
+            block = vcov[
+                offset + g * n_latent : offset + (g + 1) * n_latent,
+                offset + g * n_latent : offset + (g + 1) * n_latent,
+            ]
+            if np.isfinite(latent_se[g]).all():
+                jacobian = np.asarray(jax.jacfwd(report)(jnp.asarray(row)))
+                variance = np.diag(jacobian @ block @ jacobian.T)
+                se[g] = np.sqrt(np.where(variance > 0, variance, np.nan))
+    return estimates, se
+
+
 def _latent_frame(design: Design, latent_params: np.ndarray, latent_se: np.ndarray) -> pd.DataFrame:
     """Table of the latent parameters (one row per group and parameter; empty if saturated)."""
     columns: dict[str, Any] = {}
@@ -439,13 +479,13 @@ def _latent_frame(design: Design, latent_params: np.ndarray, latent_se: np.ndarr
         return pd.DataFrame(
             {**columns, "param": pd.Series(dtype=str), "estimate": [], "se": []}
         ).astype({"estimate": float, "se": float})
-    n_params = len(design.latent_param_names)
+    n_params = len(design.latent_report_names)
     if design.group_names:
         columns["group"] = np.repeat(design.group_names, n_params)
     return pd.DataFrame(
         {
             **columns,
-            "param": list(design.latent_param_names) * design.n_groups,
+            "param": list(design.latent_report_names) * design.n_groups,
             "estimate": np.ravel(latent_params),
             "se": np.ravel(latent_se),
         }

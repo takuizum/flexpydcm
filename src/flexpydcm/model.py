@@ -12,7 +12,14 @@ import pandas as pd
 
 from flexpydcm.errors import SpecificationError
 from flexpydcm.items import ItemModel, OptionGroups
-from flexpydcm.latent import HigherOrder, LatentSpec, LogLinear, Saturated
+from flexpydcm.latent import (
+    MAX_TETRACHORIC_ATTRIBUTES,
+    HigherOrder,
+    LatentSpec,
+    LogLinear,
+    Saturated,
+    Tetrachoric,
+)
 
 __all__ = ["Model"]
 
@@ -136,6 +143,8 @@ class Model:
                 "HigherOrder(slopes='free') needs at least three attributes; "
                 "use slopes='equal' or 'fixed'."
             )
+        if isinstance(self.latent, Tetrachoric):
+            self._validate_tetrachoric(self.latent)
         for prerequisite, attribute in self.prerequisites:
             unknown = {prerequisite, attribute} - set(self.attribute_names)
             if unknown:
@@ -156,6 +165,19 @@ class Model:
             raise SpecificationError(
                 f"Items freed across groups cannot have fixed or equal parameters yet: "
                 f"{', '.join(both)}."
+            )
+
+    def _validate_tetrachoric(self, latent: Tetrachoric) -> None:
+        K = self.n_attributes
+        if latent.structure == "unstructured" and not 2 <= K <= MAX_TETRACHORIC_ATTRIBUTES:
+            raise SpecificationError(
+                f"Tetrachoric(structure='unstructured') needs 2 to "
+                f"{MAX_TETRACHORIC_ATTRIBUTES} attributes, got {K}; use structure='one_factor'."
+            )
+        if latent.structure == "one_factor" and latent.loadings == "free" and K < 3:
+            raise SpecificationError(
+                "Tetrachoric(structure='one_factor', loadings='free') needs at least three "
+                "attributes; use loadings='equal' or structure='unstructured'."
             )
 
     def _validate_steps(self) -> None:
@@ -590,8 +612,8 @@ class Model:
         Parameters
         ----------
         dist : LatentSpec
-            ``Saturated()``, ``Independent()``, ``LogLinear(max_order=...)`` or
-            ``HigherOrder(slopes=...)``.
+            ``Saturated()``, ``Independent()``, ``LogLinear(max_order=...)``,
+            ``HigherOrder(slopes=...)`` or ``Tetrachoric(structure=...)``.
 
         Returns
         -------
