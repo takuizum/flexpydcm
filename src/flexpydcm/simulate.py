@@ -107,6 +107,10 @@ n_classes), optional
             "simulate() does not support multiple-group models; simulate each group and "
             "concatenate."
         )
+    if spec.components:
+        raise SpecificationError(
+            "simulate() does not support mixture models; simulate each component and concatenate."
+        )
     if transition_probs is not None and not spec.is_longitudinal:
         raise SpecificationError("transition_probs is only for longitudinal models.")
     guessing = np.asarray(guessing, dtype=float)

@@ -496,6 +496,16 @@ res.score(df, group=df_group)
 res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, df, p, adj_p
 ```
 
+混合モデル（観測されない群。成分のラベルが入れ替わりうるので多重スタートで推定する）:
+
+```python
+mix = spec.with_mixture(2).free_across_groups(items=["q3", "q7"])  # q3, q7 は成分ごとに推定
+res = fit(mix, df, method=EM(n_starts=20, seed=1))
+res.mixture_probs  # DataFrame: component, proportion（大きい順）
+res.component_membership(df)  # 受検者ごとの成分の事後確率
+res.classes  # DataFrame: component, pattern, proportion
+```
+
 構造モデルへの個人の共変量（潜在クラス回帰。`df_person` は受検者ごとに 1 行で `df` と同じ順、数値の列）:
 
 ```python
@@ -577,6 +587,10 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   個人適合度、Q 行列の検証）はエラーになる。共変量は標準化せず、カテゴリ変数は数値に直して渡す
 - 多母集団: `Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ
   （George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ
+- 混合モデル（`Model.with_mixture`）: 観測されない成分ごとに属性の分布（`Saturated`・`Independent`・`LogLinear`・`HigherOrder`）と、`free_across_groups` で
+  指定した項目のパラメタを推定する（von Davier, 2007, 2010）。（成分, パターン）をクラスとするモデルとして推定するので、
+  閉形式の M ステップと SE はそのまま使える。EM のみ。観測された群、マルチレベルモデル、共変量、縦断データ、多値属性・多値反応、適合度などの診断とは
+  まだ併用できない
 - マルチレベルモデル（`Model.with_clusters`）: 受検者はクラスタに属し、各クラスタは W 個の潜在的なクラスタクラスの
   どれかに属して、クラスごとに属性の分布（どの構造モデルでも可）を持つ。項目パラメタは共通（Vermunt, 2003）。
   2 段階の E ステップの EM で推定し、SE はクラスタを独立な単位として計算する。EM のみ。群、縦断データ、多値属性・多値反応、
@@ -777,6 +791,13 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   どれでも、対数尤度は 1e-10、項目と条件付き確率は 1e-7、SE（数値ヘッセ行列の逆行列とデルタ法）は 4e-9 まで一致する。
   辺のないモデルは `Independent` を、完全な DAG は `Saturated` を（属性階層の有無によらず）再現する
   （`tests/test_bayes_net.py`）
+- `benchmarks/compare_mixture.py`: 2 成分の混合を、成分を 1 つ多い属性とみなした DCM として R CDM の `gdina` と比較
+  （飽和した分布。成分ごとの G-DINA 項目はその属性も求める。成分ごとの DINA 項目は `Mj` で計画 `1, Z, eta, eta*Z` を与え、
+  `method = "ML"`）。flexpydcm の推定値から始めた CDM はそこにとどまる。対数尤度は 1e-11、クラスと成分の割合は 1e-10、
+  項目の確率は 2e-5（EM が平らな方向で早めに止まるため）まで一致し、パラメタ数も同じ。CDM の既定の初期値からは、DINA の
+  混合では同じ最大値に達し、G-DINA の混合では 4.9 低い最大値に止まる。すべての項目を成分ごとにした G-DINA の混合は、
+  flexpydcm で属性を 1 つ増やした当てはめとも一致する（`tests/test_mixture.py`）。ほかの構造モデルの混合は、M ステップの
+  停留性とシミュレーションで確かめただけ
 - `benchmarks/compare_monotone.py`: 単調な項目を R の GDINA `mono.constraint = TRUE` と比較（ECPE の G-DINA、属性が
   4 つまでの G-DINA 項目を含み一部は制約なしのシミュレーション、逆転した項目を 2 つ含む DINA）。対数尤度は 5e-11 と
   5e-8、項目とクラスの確率は 3e-7 で一致する（`tests/test_monotone.py`）。逆転項目のケースでは GDINA の最適化が

@@ -15,10 +15,16 @@ def parameter_frame(design: Design, columns: dict[str, np.ndarray]) -> pd.DataFr
     """Tabulate padded (n_items, n_params) arrays as a long ``item``, ``param``, ... table.
 
     A multiple-group model has a ``group`` column after ``item`` (``None`` for shared items),
+    a mixture model likewise a ``component`` column,
     a sequential model a ``step`` column.
     """
     item_index, param_index = np.nonzero(design.mask)
-    groups = {"group": [design.item_rows[j][1] for j in item_index]} if design.group_names else {}
+    column = "component" if design.component_names else "group"
+    groups = (
+        {column: [design.item_rows[j][1] for j in item_index]}
+        if design.group_names or design.component_names
+        else {}
+    )
     steps = {"step": design.item_step[item_index]} if design.sequential else {}
     return pd.DataFrame(
         {

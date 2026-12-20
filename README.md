@@ -526,6 +526,16 @@ res.score(df, group=df_group)
 res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, adj_p
 ```
 
+Mixture models (unobserved groups; several starts because the components can swap labels):
+
+```python
+mix = spec.with_mixture(2).free_across_groups(items=["q3", "q7"])  # q3, q7 per component
+res = fit(mix, df, method=EM(n_starts=20, seed=1))
+res.mixture_probs  # DataFrame: component, proportion (decreasing)
+res.component_membership(df)  # posterior probability of each component, per person
+res.classes  # DataFrame: component, pattern, proportion
+```
+
 Person covariates in the structural model (latent class regression; `df_person` has one row
 per person, in the order of `df`, with numeric columns):
 
@@ -638,6 +648,13 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
 - Multiple groups: a latent distribution per group with `Model.with_groups`, and group-specific
   item parameters with `free_across_groups` (George & Robitzsch, 2014). EM only. Fit,
   classification accuracy and `item_model_tests` are for a single group only
+- Mixture models (`Model.with_mixture`): unobserved components with their own attribute
+  distribution (`Saturated`, `Independent`, `LogLinear` or
+  `HigherOrder`) and, for the items freed with `free_across_groups`,
+  their own item parameters (von Davier, 2007, 2010). A model of the classes (component,
+  pattern), so the closed-form M-steps and standard errors carry over. EM only; not with
+  observed groups, multilevel models, covariates, longitudinal data, polytomous attributes or responses, nor the fit
+  diagnostics yet
 - Multilevel models (`Model.with_clusters`): persons nested in clusters, every cluster in one
   of W latent cluster classes with its own attribute distribution (any structural model) and
   item parameters shared (Vermunt, 2003). EM with a two-level E-step; standard errors treat the
@@ -931,6 +948,16 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   standard errors (inverse numerical Hessian, delta method) to 4e-9. The model with no edges
   reproduces `Independent` and a complete DAG `Saturated` (with or without a hierarchy)
   (`tests/test_bayes_net.py`)
+- `benchmarks/compare_mixture.py`: two-component mixtures against R CDM's `gdina` on the DCM
+  with the component as one more attribute (saturated distribution; a G-DINA item freed across
+  the components requires that attribute too, a freed DINA item has the design `1, Z, eta,
+  eta*Z` through `Mj`, `method = "ML"`). Started from flexpydcm's estimates, CDM stays at them:
+  log-likelihood within 1e-11, class and mixing proportions 1e-10, item probabilities 2e-5
+  (EM stops early along flat directions), same number of parameters. From its default start
+  CDM reaches the same maximum for the DINA mixture and a lower one (by 4.9) for the G-DINA
+  mixture. The all-free G-DINA mixture also reproduces flexpydcm's own fit with the extra
+  attribute (`tests/test_mixture.py`). Mixtures with other structural models are checked by
+  the stationarity of their M-step and simulation only
 - `benchmarks/compare_monotone.py`: monotone items against R GDINA `mono.constraint = TRUE`
   (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free;
   DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and

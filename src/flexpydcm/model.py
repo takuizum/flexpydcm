@@ -65,6 +65,8 @@ class Model:
     times : tuple of str
         Time points of a longitudinal (hidden Markov) model (see :meth:`longitudinal`); empty
         for a single time point.
+    components : tuple of str
+        Latent groups of a mixture model (see :meth:`with_mixture`); empty otherwise.
     cluster_classes : tuple of str
         Latent classes of the clusters of a multilevel model (see :meth:`with_clusters`);
         empty otherwise.
@@ -93,6 +95,7 @@ class Model:
     times: tuple[str, ...] = ()
     invariant: bool = True
     attribute_levels: tuple[int, ...] = ()
+    components: tuple[str, ...] = ()
     covariate_names: tuple[str, ...] = ()
     cluster_classes: tuple[str, ...] = ()
 
@@ -166,6 +169,8 @@ class Model:
         if isinstance(self.latent, BayesNet):
             self._validate_bayes_net(self.latent)
         self._validate_groups()
+        if self.components:
+            self._validate_mixture()
         if self.cluster_classes:
             self._validate_clusters()
         if self.times:
@@ -277,6 +282,30 @@ class Model:
                 "saturated attribute distribution and no hierarchy, fixed or equal parameters."
             )
 
+    def _validate_mixture(self) -> None:
+        if len(self.components) < 2 or len(set(self.components)) != len(self.components):
+            raise SpecificationError("with_mixture() needs at least two distinct components.")
+        unsupported = [
+            feature
+            for feature, used in [
+                ("observed groups (with_groups)", self.groups is not None),
+                ("multilevel models", bool(self.cluster_classes)),
+                ("covariates", bool(self.covariate_names)),
+                (
+                    f"the {type(self.latent).__name__} structural model",
+                    isinstance(self.latent, Tetrachoric | BayesNet),
+                ),
+                ("longitudinal models", bool(self.times)),
+                ("polytomous attributes", bool(self.attribute_levels)),
+                (f"{self.polytomous_kind}", bool(self.steps)),
+            ]
+            if used
+        ]
+        if unsupported:
+            raise SpecificationError(
+                f"Mixture models are not available with {', '.join(unsupported)} yet."
+            )
+
     def _validate_bayes_net(self, latent: BayesNet) -> None:
         parents = latent.parents(self.attribute_names)
         index = {name: k for k, name in enumerate(self.attribute_names)}
@@ -302,6 +331,7 @@ class Model:
             or self.times
             or self.has_polytomous_attributes
             or self.cluster_classes
+            or self.components
         ):
             raise SpecificationError(
                 "Covariates are available for single-population, single-level, cross-sectional "
@@ -330,8 +360,11 @@ class Model:
 
     def _validate_groups(self) -> None:
         if self.groups is None:
-            if self.free_items:
-                raise SpecificationError("free_across_groups() needs groups; use with_groups().")
+            if self.free_items and not self.components:
+                raise SpecificationError(
+                    "free_across_groups() needs groups or mixture components; use "
+                    "with_groups() or with_mixture()."
+                )
             return
         names = [name for name, _ in self.groups]
         if len(names) < 2:
@@ -697,6 +730,52 @@ class Model:
         if self.groups is not None:
             raise SpecificationError("This model has groups; set latents with with_groups().")
         return replace(self, latent=dist)
+
+    def with_mixture(self, n_components: int, *, names: Sequence[str] | None = None) -> Model:
+        r"""Return a mixture model: persons belong to unobserved groups (components).
+
+        Person :math:`i` belongs to component :math:`z_i = g` with probability
+        :math:`\omega_g`; within a component the model holds with its own distribution of the
+        attribute patterns and, for the items freed with :meth:`free_across_groups`, its own
+        item parameters:
+
+        .. math::
+
+            L_i = \sum_{g=1}^G \omega_g \sum_c \pi_{c \mid g} \prod_j
+            \bigl(P^{(g)}_{jc}\bigr)^{x_{ij}}\bigl(1 - P^{(g)}_{jc}\bigr)^{1 - x_{ij}},
+
+        with :math:`P^{(g)}_{jc} = P_{jc}` for shared items (the mixture DCM of von Davier,
+        2007, 2010). It is a model of :math:`G \times L` latent classes :math:`(g, c)`, so EM,
+        the closed-form M-steps and the standard errors are those of a single population.
+        The components can be relabelled without changing the likelihood: fit several starts
+        (``EM(n_starts=...)``); ``fit`` orders the components by decreasing :math:`\omega_g`.
+
+        Parameters
+        ----------
+        n_components : int
+            Number of components :math:`G \ge 2`.
+        names : sequence of str, optional
+            Component names (default ``"c1"``, ``"c2"``, ...).
+
+        Returns
+        -------
+        Model
+        """
+        if not isinstance(n_components, int) or n_components < 2:
+            raise SpecificationError("n_components must be an integer >= 2.")
+        labels = (
+            tuple(f"c{g + 1}" for g in range(n_components))
+            if names is None
+            else tuple(str(name) for name in names)
+        )
+        if len(labels) != n_components:
+            raise SpecificationError(f"names must give {n_components} component names.")
+        return replace(self, components=labels)
+
+    @property
+    def free_group_names(self) -> tuple[str, ...]:
+        """Groups or mixture components that items freed across groups are estimated in."""
+        return self.components or self.group_names
 
     def with_clusters(self, n_classes: int, *, names: Sequence[str] | None = None) -> Model:
         r"""Return a multilevel model: persons are nested in clusters (schools, classes).
