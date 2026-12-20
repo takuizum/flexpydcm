@@ -190,6 +190,8 @@ def test_cluster_argument_checks():
         fit(spec, data, cluster=cluster)
     with pytest.raises(SpecificationError, match="VB does not support multilevel"):
         fit(model, data, cluster=cluster, method=VB())
+    with pytest.raises(SpecificationError, match="track=True"):
+        fit(model, data, cluster=cluster, method=EM(track=True))
     with pytest.raises(SpecificationError, match="fixed or equal"):
         fit(model.fix(item="item1", intercept=0.2), data, cluster=cluster)
 

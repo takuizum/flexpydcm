@@ -202,6 +202,8 @@ def fit(
     if spec.cluster_classes:
         if isinstance(method, VB):
             raise SpecificationError("VB does not support multilevel models yet; use EM.")
+        if method.track:
+            raise SpecificationError("EM(track=True) does not support multilevel models yet.")
         if group is not None:
             raise SpecificationError("group is given, but the model has no groups.")
         multilevel = fit_multilevel(
