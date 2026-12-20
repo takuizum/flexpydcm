@@ -14,12 +14,14 @@ import pandas as pd
 from flexpydcm import _core, _progress, _se, _verbose
 from flexpydcm._data import prepare_groups, prepare_responses
 from flexpydcm._design import Design, compile_design, starting_delta
+from flexpydcm._history import History, em_history, history_arrays, join_history, vb_history
 from flexpydcm._longitudinal import (
     LongitudinalFitResult,
     LongitudinalVBFitResult,
     fit_longitudinal,
     fit_longitudinal_vb,
 )
+from flexpydcm._multilevel import fit_multilevel
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import (
@@ -50,9 +52,10 @@ _em = jax.jit(
         "constrained",
         "monotone",
         "on_iteration",
+        "history_size",
     ),
 )
-_cavi = jax.jit(_core.cavi, static_argnames=("complete", "on_iteration"))
+_cavi = jax.jit(_core.cavi, static_argnames=("complete", "on_iteration", "history_size"))
 
 
 @overload
@@ -61,6 +64,7 @@ def fit(
     data: Any,
     *,
     group: Any = ...,
+    cluster: Any = ...,
     item_names: Sequence[str] | None = ...,
     method: EM | None = ...,
     se: SEMethod | None = ...,
@@ -73,6 +77,7 @@ def fit(
     data: Any,
     *,
     group: Any = ...,
+    cluster: Any = ...,
     item_names: Sequence[str] | None = ...,
     method: VB,
     se: SEMethod | None = ...,
@@ -85,6 +90,7 @@ def fit(
     data: Any,
     *,
     group: Any = None,
+    cluster: Any = None,
     item_names: Sequence[str] | None = None,
     method: EM | VB | None = None,
     se: SEMethod | None = "hessian",
@@ -107,6 +113,9 @@ def fit(
     group : array-like of shape (n_persons,), optional
         Group of every person, for a model with :meth:`Model.with_groups` (required there and
         not allowed otherwise).
+    cluster : array-like of shape (n_persons,), optional
+        Cluster (school, class) of every person, for a multilevel model
+        (:meth:`Model.with_clusters`; required there and not allowed otherwise).
     item_names : sequence of str, optional
         Column names when ``data`` is an array (default: the model's item order).
     method : EM or VB, optional
@@ -138,7 +147,8 @@ def fit(
     FitResult or VBFitResult
         :class:`FitResult` for :class:`EM`, :class:`VBFitResult` for :class:`VB`; a
         :class:`LongitudinalFitResult` or :class:`LongitudinalVBFitResult` for a longitudinal
-        model (:meth:`Model.longitudinal`).
+        model (:meth:`Model.longitudinal`); a :class:`MultilevelFitResult` for a multilevel
+        model (:meth:`Model.with_clusters`).
 
     Raises
     ------
@@ -189,6 +199,33 @@ def fit(
                 stacklevel=3,
             )
         return longitudinal  # type: ignore[return-value]
+    if spec.cluster_classes:
+        if isinstance(method, VB):
+            raise SpecificationError("VB does not support multilevel models yet; use EM.")
+        if method.track:
+            raise SpecificationError("EM(track=True) does not support multilevel models yet.")
+        if group is not None:
+            raise SpecificationError("group is given, but the model has no groups.")
+        multilevel = fit_multilevel(
+            spec,
+            data,
+            cluster=cluster,
+            method=method,
+            se=se,
+            item_names=item_names,
+            progress=progress,
+        )
+        if not multilevel.converged:
+            warnings.warn(
+                f"EM did not converge in {method.max_iter} iterations (tol={method.tol}).",
+                ConvergenceWarning,
+                stacklevel=3,
+            )
+        return multilevel  # type: ignore[return-value]
+    if cluster is not None:
+        raise SpecificationError(
+            "cluster is given, but the model is not multilevel; use with_clusters()."
+        )
     if isinstance(method, VB) and spec.groups is not None:
         raise SpecificationError("VB does not support multiple-group models; use EM.")
     if isinstance(method, VB) and spec.constrained_items:
@@ -309,6 +346,7 @@ def _fit_em(
             constrained=design.has_constraints,
             monotone=bool(design.monotone.any()),
             on_iteration=on_iteration,
+            history_size=max_iter + 1 if method.track else 0,
         )
         return out
 
@@ -323,8 +361,9 @@ def _fit_em(
             tol=method.tol,
             progress=progress,
         )
+        screen = out
     else:
-        out, starts = multi_start(
+        out, starts, screen = multi_start(
             method,
             lambda start, max_iter: run(start[0], start[1], max_iter),
             (delta0, latent0),
@@ -332,6 +371,12 @@ def _fit_em(
             lambda screen: (screen.delta, screen.latent_params),
             progress=progress,
         )
+    history = None
+    if method.track:
+        arrays = history_arrays(screen)
+        if screen is not out:
+            arrays = join_history(arrays, history_arrays(out))
+        history = em_history(design, problem, arrays, method.probability_bound, mc=spec.is_mc)
     delta = np.asarray(out.delta)
     latent_params = np.asarray(out.latent_params)  # (n_groups, n_latent)
     log_class_probs = np.asarray(out.log_class_probs)  # (n_groups, L)
@@ -368,6 +413,7 @@ def _fit_em(
         se_method=se,
         free_parameters=parameterization.frame(theta),
         starts=starts,
+        history=history,
         _design=design,
         _parameterization=parameterization,
         _delta=delta,
@@ -545,6 +591,7 @@ def _fit_vb(
             max_iter=method.max_iter,
             complete=is_complete(problem),
             on_iteration=on_iteration,
+            history_size=method.max_iter + 1 if method.track else 0,
         ),
         objective="ELBO",
         value_of=lambda out: out.elbo,
@@ -552,6 +599,7 @@ def _fit_vb(
         tol=method.tol,
         progress=progress,
     )
+    history: History | None = vb_history(design, history_arrays(out)) if method.track else None
     beta_a, beta_b = np.asarray(out.beta_a), np.asarray(out.beta_b)
     dirichlet = np.asarray(out.dirichlet)
     expected_logs = _core.expected_logs(
@@ -569,6 +617,7 @@ def _fit_vb(
         beta_a=beta_a,
         beta_b=beta_b,
         dirichlet=dirichlet,
+        history=history,
         _design=design,
         _expected_logs=(
             np.asarray(expected_logs[0]),
