@@ -102,7 +102,8 @@ class Design:
         ``"tetrachoric_unstructured"`` or ``"tetrachoric_one_factor_free"`` / ``"_equal"``.
     latent_design : ndarray, shape (L, n_columns)
         Design matrix of the log-linear model; for the higher-order model the indicators
-        :math:`1\{\alpha_{ck} \ge m\}` of its steps; for the Bayesian network its signed design (no columns for other kinds).
+        :math:`1\{\alpha_{ck} \ge m\}` of its steps; for the Bayesian network its signed
+        design (no columns for other kinds).
     latent_param_names : tuple of str
         Names of the latent parameters (empty for the saturated distribution).
     latent_report_names : tuple of str
