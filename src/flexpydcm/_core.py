@@ -8,18 +8,20 @@ multiple-group model; the latent distribution then has one row per population.
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable
 from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
 from jax import Array
-from jax.scipy.special import digamma, gammaln, logsumexp
+from jax.scipy.special import digamma, gammaln, log_ndtr, logsumexp, ndtr
 
 __all__ = [
     "CAVIOutput",
     "EMOutput",
     "Problem",
+    "Regression",
     "cavi",
     "class_posterior",
     "em",
@@ -30,6 +32,8 @@ __all__ = [
     "marginal_loglik",
     "model_margins",
     "person_logliks",
+    "regression_em",
+    "regression_log_priors",
     "score_moments",
 ]
 
@@ -62,11 +66,66 @@ that a probability close to 0 or 1 does not block the other parameters."""
 MIN_CURVATURE = 1e-8
 """Floor of the absolute Hessian eigenvalues in the latent-distribution Newton step."""
 
-_CAVIState = tuple[Array, Array, Array, Array, Array]
+_History = tuple[Array, ...]
+_CAVIState = tuple[Array, Array, Array, Array, Array, _History]
+
+
+def _empty_history(size: int, *values: Array) -> _History:
+    """Buffers of ``size`` NaN rows: the objective, the convergence criterion and ``values``.
+
+    Row ``t`` holds the state after ``t`` iterations (see :func:`_record`), so that a run of
+    ``max_iter`` iterations needs ``max_iter + 1`` rows; size 0 records nothing.
+    """
+    scalar = jnp.asarray(0.0)
+    return tuple(
+        jnp.full((size, *jnp.shape(value)), jnp.nan, dtype=jnp.result_type(value, float))
+        for value in (scalar, scalar, *values)
+    )
+
+
+def _record(history: _History, n_iter: Array, objective: Array, *values: Array) -> _History:
+    """Record the objective and the parameters after ``n_iter`` iterations.
+
+    Rows beyond the buffers are dropped; buffers of size 0 (``history_size=0``, a static
+    shape) record nothing.
+    """
+    if history[0].shape[0] == 0:
+        return history
+    objective_history, change_history, *value_history = history
+    return (
+        objective_history.at[n_iter].set(objective, mode="drop"),
+        change_history,
+        *(
+            buffer.at[n_iter].set(value, mode="drop")
+            for buffer, value in zip(value_history, values, strict=True)
+        ),
+    )
+
+
+def _record_change(history: _History, n_iter: Array, change: Array) -> _History:
+    """Record the convergence criterion of the iteration that leads to ``n_iter`` iterations."""
+    if history[0].shape[0] == 0:
+        return history
+    return (history[0], history[1].at[n_iter].set(change, mode="drop"), *history[2:])
+
+
+class Regression(NamedTuple):
+    """Person covariates of the structural model (see :func:`regression_log_priors`)."""
+
+    covariates: Array
+    """Covariates with a leading constant column, shape (N, p + 1)."""
+    effects: Array
+    """Effect design :math:`D`, shape (L, E)."""
+    free_index: Array
+    """Indices of the free coefficients in the row-major flattened (E, p + 1) matrix."""
 
 
 class Problem(NamedTuple):
-    """Data and design arrays of one estimation problem (see :class:`flexpydcm._design.Design`)."""
+    """Data and design arrays of one estimation problem (see :class:`flexpydcm._design.Design`).
+
+    ``regression`` holds the person covariates of a structural model with covariates; the
+    class proportions are then those of every person, shape (N, L).
+    """
 
     X: Array
     W: Array
@@ -88,6 +147,7 @@ class Problem(NamedTuple):
     monotone: Array
     lower_sets: Array
     upper_sets: Array
+    regression: Regression | None = None
 
 
 class EMOutput(NamedTuple):
@@ -101,6 +161,9 @@ class EMOutput(NamedTuple):
     loglik: Array
     posterior: Array
     item_class_probs: Array
+    history: _History = ()
+    """Log-likelihood, convergence criterion, ``delta``, ``latent_params`` and
+    ``log_class_probs`` after every iteration (see ``history_size`` of :func:`em`)."""
 
 
 class CAVIOutput(NamedTuple):
@@ -113,6 +176,9 @@ class CAVIOutput(NamedTuple):
     converged: Array
     elbo: Array
     posterior: Array
+    history: _History = ()
+    """ELBO, convergence criterion, ``beta_a``, ``beta_b`` and ``dirichlet`` after every
+    iteration (see ``history_size`` of :func:`cavi`)."""
 
 
 def _inverse_link(eta: Array, link_id: Array) -> Array:
@@ -133,6 +199,146 @@ def item_probabilities(delta: Array, M: Array, link_id: Array, bound: float | Ar
     return jnp.clip(_inverse_link(eta, link_id[:, None]), bound, 1 - bound)
 
 
+TINY_CORRELATION = 1e-12
+"""Below this absolute correlation a Plackett term uses the limit of its substitution."""
+
+
+def correlation_matrix(chol_params: Array, K: int) -> Array:
+    r"""Correlation matrix :math:`R = LL^\top` from the free entries of :math:`L`.
+
+    ``chol_params`` holds the entries below the diagonal of a lower triangular matrix with
+    ones on the diagonal, in the order of the pairs ``(0, 1), (0, 2), ..., (K - 2, K - 1)``
+    (entry ``(j, i)`` for pair ``(i, j)``); its rows are normalised to unit length, so that
+    :math:`R` is a correlation matrix for any values and the identity at zero.
+    """
+    rows, cols = zip(*[(j, i) for i, j in itertools.combinations(range(K), 2)], strict=True)
+    lower: Array = jnp.eye(K).at[jnp.array(rows), jnp.array(cols)].set(chol_params)
+    lower = lower / jnp.linalg.norm(lower, axis=1, keepdims=True)
+    return lower @ lower.T
+
+
+def mvn_cdf(b: Array, R: Array, nodes: Array, weights: Array) -> Array:
+    r"""Return the normal orthant probability :math:`\Phi_K(b; R) = P(Z \le b)`, Z ~ N(0, R).
+
+    By Plackett's (1954) identity, :math:`\partial\Phi_K / \partial\rho_{ij} =
+    \phi_2(b_i, b_j; \rho_{ij})\,\Phi_{K-2}(\cdot)` with the conditional distribution of the
+    other variables given :math:`Z_i = b_i, Z_j = b_j`. Integrating along
+    :math:`R(t) = I + t(R - I)` from the independent case,
+
+    .. math::
+
+        \Phi_K(b; R) = \prod_k \Phi(b_k) + \sum_{i<j} \int_0^{\arcsin\rho_{ij}}
+        \frac{1}{2\pi} \exp\Bigl(-\frac{b_i^2 + b_j^2 - 2 b_i b_j \sin\vartheta}
+        {2\cos^2\vartheta}\Bigr)\,\Phi_{K-2}\bigl(\cdot; R(t)\bigr)\,d\vartheta,
+        \qquad t = \sin\vartheta / \rho_{ij},
+
+    where the substitution :math:`t\rho_{ij} = \sin\vartheta` removes the singularity of
+    :math:`\phi_2` at :math:`|\rho| \to 1` (Genz, 2004). Every integral uses the
+    Gauss-Legendre rule ``nodes``, ``weights`` on (0, 1); the integrals nest :math:`K / 2` deep.
+
+    Parameters
+    ----------
+    b : Array, shape (..., K)
+    R : Array, shape (..., K, K)
+        Correlation matrices.
+    nodes, weights : Array, shape (n,)
+
+    Returns
+    -------
+    Array, shape (...)
+    """
+    K = b.shape[-1]
+    if K == 0:
+        return jnp.ones(b.shape[:-1])
+    if K == 1:
+        return ndtr(b[..., 0])
+    total = jnp.prod(ndtr(b), axis=-1)
+    for i, j in itertools.combinations(range(K), 2):
+        rho = R[..., i, j]
+        tiny = jnp.abs(rho) < TINY_CORRELATION
+        safe_rho = jnp.where(tiny, 1.0, rho)
+        top = jnp.arcsin(jnp.clip(rho, -1.0, 1.0))
+        angle = top[..., None] * nodes  # (..., n)
+        t = jnp.where(tiny[..., None], nodes, jnp.sin(angle) / safe_rho[..., None])
+        bi, bj = b[..., i, None], b[..., j, None]
+        density = (
+            top[..., None]
+            * jnp.exp(-(bi**2 + bj**2 - 2 * bi * bj * jnp.sin(angle)) / (2 * jnp.cos(angle) ** 2))
+            / (2 * jnp.pi)
+        )
+        if K == 2:
+            inner = jnp.ones_like(density)
+        else:
+            rest = [k for k in range(K) if k not in (i, j)]
+            identity = jnp.eye(K)
+            Rt = identity + t[..., None, None] * (R[..., None, :, :] - identity)  # (..., n, K, K)
+            pair = Rt[..., [i, j], :][..., :, [i, j]]
+            cross = Rt[..., rest, :][..., :, [i, j]]
+            det = pair[..., 0, 0] * pair[..., 1, 1] - pair[..., 0, 1] ** 2
+            inverse = (
+                jnp.stack(
+                    [
+                        jnp.stack([pair[..., 1, 1], -pair[..., 0, 1]], axis=-1),
+                        jnp.stack([-pair[..., 1, 0], pair[..., 0, 0]], axis=-1),
+                    ],
+                    axis=-2,
+                )
+                / det[..., None, None]
+            )
+            gain = cross @ inverse  # (..., n, K - 2, 2)
+            b_pair = jnp.stack([bi, bj], axis=-1)  # (..., 1, 2)
+            mean = jnp.einsum("...rp,...p->...r", gain, b_pair)
+            cov = Rt[..., rest, :][..., :, rest] - gain @ jnp.swapaxes(cross, -1, -2)
+            sd = jnp.sqrt(jnp.diagonal(cov, axis1=-2, axis2=-1))
+            inner = mvn_cdf(
+                (b[..., None, rest] - mean) / sd,
+                cov / (sd[..., :, None] * sd[..., None, :]),
+                nodes,
+                weights,
+            )
+        total = total + jnp.sum(weights * density * inner, axis=-1)
+    return total
+
+
+def _tetrachoric_log_probs(kind: str, params: Array, problem: Problem) -> Array:
+    """Unnormalised log class proportions of the tetrachoric models, shape (L,)."""
+    K = problem.patterns.shape[1]
+    if kind == "tetrachoric_unstructured":
+        R = correlation_matrix(params[K:], K)
+        signs = 1 - 2 * problem.patterns  # +1: z_k <= kappa_k, -1: z_k > kappa_k
+        probs = mvn_cdf(
+            signs * params[:K],
+            signs[:, :, None] * R * signs[:, None, :],
+            problem.nodes,
+            jnp.exp(problem.log_weights),
+        )
+        return jnp.log(jnp.maximum(probs, MIN_CLASS_PROBABILITY))
+    # One factor: the higher-order model with a probit link.
+    eta = problem.nodes[:, None] * params[K:] + params[:K]
+    log_joint = log_ndtr(eta) @ problem.patterns.T + log_ndtr(-eta) @ (1 - problem.patterns).T
+    return logsumexp(log_joint + problem.log_weights[:, None], axis=0)
+
+
+def latent_report(kind: str, params: Array, K: int) -> Array:
+    r"""Parameters reported for a latent distribution (``Design.latent_report_names``).
+
+    The tetrachoric models report the thresholds :math:`\kappa_k` and the correlations
+    :math:`\rho_{kl}` (``"tetrachoric_unstructured"``) or the loadings :math:`\lambda_k`. The
+    one-factor model is estimated as :math:`P(\alpha_k = 1 \mid \theta) = \Phi(a_k\theta +
+    d_k)`, so :math:`\lambda_k = a_k / \sqrt{1 + a_k^2}` and :math:`\kappa_k = -d_k /
+    \sqrt{1 + a_k^2}`. Other kinds report their parameters as they are.
+    """
+    if kind == "tetrachoric_unstructured":
+        R = correlation_matrix(params[K:], K)
+        upper = jnp.array(list(itertools.combinations(range(K), 2))).T
+        return jnp.concatenate([params[:K], R[upper[0], upper[1]]])
+    if kind.startswith("tetrachoric_one_factor"):
+        slopes = params[K:]
+        scale = jnp.sqrt(1 + slopes**2)
+        return jnp.concatenate([-params[:K] / jnp.broadcast_to(scale, (K,)), slopes / scale])
+    return params
+
+
 def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
     r"""Log class proportions :math:`\log\pi_c` of a latent distribution, shape (L,).
 
@@ -140,10 +346,28 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
 
     - ``"saturated"``: ``params`` are the log proportions themselves.
     - ``"log_linear"``: :math:`\log\pi_c = D_c\lambda - \log Z` (Xu & von Davier, 2008).
-    - ``"higher_order_free"`` / ``"_equal"`` / ``"_fixed"``:
-      :math:`\pi_c = \int \prod_k \sigma(a_k\theta + d_k)^{\alpha_{ck}}
-      (1 - \sigma(a_k\theta + d_k))^{1 - \alpha_{ck}}\,\phi(\theta)\,d\theta` on a quadrature
-      grid (de la Torre & Douglas, 2004); ``params`` holds the K intercepts, then the slopes.
+    - ``"higher_order_free"`` / ``"_equal"`` / ``"_fixed"``: the attributes are independent
+      given :math:`\theta`, each with adjacent-category logits (de la Torre & Douglas, 2004;
+      for polytomous attributes Zhan, Wang & Li, 2020),
+
+      .. math::
+
+          P(\alpha_k = m \mid \theta) \propto \exp\Bigl(m a_k\theta + \sum_{h=1}^{m} d_{kh}\Bigr),
+          \qquad \pi_c = \int \prod_k P(\alpha_k = \alpha_{ck} \mid \theta)\,\phi(\theta)\,
+          d\theta,
+
+      on a quadrature grid; with two levels :math:`P(\alpha_k = 1 \mid \theta) =
+      \sigma(a_k\theta + d_{k1})`. ``params`` holds the steps :math:`d_{kh}` (attribute-major),
+      then the slopes; ``problem.latent_design`` maps the steps to
+      :math:`\sum_k \sum_{h \le \alpha_{ck}} d_{kh}`. Since the classes are all combinations
+      of the levels, the product of the normalising constants of the attributes is the sum
+      over the classes.
+    - ``"tetrachoric_unstructured"`` / ``"tetrachoric_one_factor_free"`` / ``"_equal"``:
+      orthant probabilities of :math:`z \sim N_K(0, R)` with :math:`\alpha_k = 1\{z_k >
+      \kappa_k\}`; ``params`` holds the thresholds and the free entries of the Cholesky factor
+      of :math:`R` (see :func:`mvn_cdf`, :func:`correlation_matrix`), or the intercepts and
+      slopes of the probit higher-order form of the one-factor model (see
+      :func:`latent_report`).
     - ``"bayes_net"``: :math:`\log\pi_c = \sum_e |D_{ce}|\log\sigma(D_{ce}\beta_e)` with the
       logits :math:`\beta_e` of the conditional probabilities of a Bayesian network and its
       signed design :math:`D` (``problem.latent_design``); the product over the attributes sums
@@ -160,17 +384,19 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
         unnormalised = jnp.sum(
             jnp.where(signs != 0, jax.nn.log_sigmoid(signs * params), 0.0), axis=1
         )
+    elif kind.startswith("tetrachoric"):
+        unnormalised = _tetrachoric_log_probs(kind, params, problem)
     else:
         K = problem.patterns.shape[1]
-        intercepts = params[:K]
-        slopes = {"free": params[K:], "equal": params[K:], "fixed": jnp.ones(1)}[
+        n_steps = problem.latent_design.shape[1]
+        slopes = {"free": params[n_steps:], "equal": params[n_steps:], "fixed": jnp.ones(1)}[
             kind.removeprefix("higher_order_")
         ]
-        eta = problem.nodes[:, None] * slopes + intercepts
-        log_joint = (
-            jax.nn.log_sigmoid(eta) @ problem.patterns.T
-            + jax.nn.log_sigmoid(-eta) @ (1 - problem.patterns).T
-        )
+        eta = (
+            problem.nodes[:, None] * (problem.patterns @ jnp.broadcast_to(slopes, (K,)))
+            + problem.latent_design @ params[:n_steps]
+        )  # (n_points, L)
+        log_joint = eta - logsumexp(eta, axis=1, keepdims=True)
         unnormalised = logsumexp(log_joint + problem.log_weights[:, None], axis=0)
     unnormalised = jnp.where(problem.class_mask, unnormalised, -jnp.inf)
     return unnormalised - logsumexp(unnormalised)
@@ -181,6 +407,40 @@ def person_log_priors(log_class_probs: Array, group: Array) -> Array:
     if log_class_probs.ndim == 2:
         return log_class_probs[group]
     return log_class_probs
+
+
+def regression_log_priors(free: Array, regression: Regression, class_mask: Array) -> Array:
+    r"""Log class proportions of every person in a latent class regression, shape (N, L).
+
+    .. math::
+
+        \log\pi_{ic} = D_c B z_i - \log\sum_{c'} \exp(D_{c'} B z_i)
+
+    with the covariates :math:`z_i = (1, x_i)`, the effect design :math:`D` and the
+    coefficients :math:`B`, whose free entries are ``free`` and the others 0. With :math:`D = I`
+    and the row of a reference class fixed at 0 this is the multinomial logit of the latent
+    class regression (Dayton & Macready, 1988; Bandeen-Roche, Miglioretti, Zeger & Rathouz,
+    1997); with the log-linear design of :func:`latent_log_probs` and covariates on its main
+    effects only, the log-linear model with covariates. Classes excluded by ``class_mask`` get
+    ``-inf``.
+    """
+    n_effects, n_columns = regression.effects.shape[1], regression.covariates.shape[1]
+    coefficients = (
+        jnp.zeros(n_effects * n_columns, dtype=free.dtype)
+        .at[regression.free_index]
+        .set(free)
+        .reshape(n_effects, n_columns)
+    )
+    eta = (regression.covariates @ coefficients.T) @ regression.effects.T
+    eta = jnp.where(class_mask, eta, -jnp.inf)
+    return eta - logsumexp(eta, axis=1, keepdims=True)
+
+
+def _prior_rows(log_class_probs: Array, problem: Problem) -> Array:
+    """Log class proportions of every person: per person with covariates, else by group."""
+    if problem.regression is not None:
+        return log_class_probs
+    return person_log_priors(log_class_probs, problem.group)
 
 
 def group_latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
@@ -271,7 +531,7 @@ def person_logliks(
     joint = _joint_log_probs(
         jnp.log(P),
         jnp.log1p(-P),
-        person_log_priors(log_class_probs, problem.group),
+        _prior_rows(log_class_probs, problem),
         problem.X,
         problem.W,
         complete=complete,
@@ -341,13 +601,14 @@ def marginal_loglik(
 ) -> Array:
     """Marginal log-likelihood of the item parameters and class proportions.
 
-    ``log_class_probs`` has shape (L,), or (n_groups, L) in a multiple-group model.
+    ``log_class_probs`` has shape (L,), (n_groups, L) in a multiple-group model, or (N, L) with
+    covariates (``problem.regression``).
     """
     P = item_probabilities(delta, problem.M, problem.link_id, bound)
     return class_posterior(
         jnp.log(P),
         jnp.log1p(-P),
-        person_log_priors(log_class_probs, problem.group),
+        _prior_rows(log_class_probs, problem),
         problem.X,
         problem.W,
         complete=complete,
@@ -624,6 +885,7 @@ def em(
     constrained: bool = False,
     monotone: bool = False,
     on_iteration: Callable[..., None] | None = None,
+    history_size: int = 0,
 ) -> EMOutput:
     r"""Marginal maximum likelihood by EM.
 
@@ -644,10 +906,17 @@ def em(
     latent M-step uses the mean posterior of its persons,
     :math:`\bar r^{(g)}_c = N_g^{-1}\sum_{i: g(i) = g} r_{ic}`; the returned
     ``log_class_probs`` has shape (n_groups, L).
+
+    ``history_size`` (static) is the number of iterations recorded in ``history`` plus one:
+    row ``t`` holds the log-likelihood, ``delta``, ``latent_params`` and ``log_class_probs``
+    after ``t`` iterations and the convergence criterion of iteration ``t`` (NaN for
+    ``t = 0`` and beyond ``n_iter``). Pass ``max_iter + 1`` to record every iteration, 0 to
+    record none.
     """
     X, W = problem.X, problem.W
     membership = jax.nn.one_hot(problem.group, latent_params0.shape[0], dtype=X.dtype)
     group_sizes = membership.sum(axis=0)
+    log_class_probs0 = group_latent_log_probs(latent_kind, latent_params0, problem)
 
     def e_step(delta: Array, latent_params: Array) -> tuple[Array, Array, Array, Array]:
         P = item_probabilities(delta, problem.M, problem.link_id, bound)
@@ -662,9 +931,12 @@ def em(
         )
         return P, log_class_probs, posterior, loglik
 
-    def iterate(state: tuple[Array, Array, Array, Array]) -> tuple[Array, Array, Array, Array]:
-        delta, latent_params, n_iter, _ = state
+    def iterate(
+        state: tuple[Array, Array, Array, Array, _History],
+    ) -> tuple[Array, Array, Array, Array, _History]:
+        delta, latent_params, n_iter, _, history = state
         P, log_class_probs, posterior, loglik = e_step(delta, latent_params)
+        history = _record(history, n_iter, loglik, delta, latent_params, log_class_probs)
         R, N = expected_counts(posterior, X, W, complete=complete)
         delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained, monotone)
         group_means = (membership.T @ posterior) / group_sizes[:, None]
@@ -677,18 +949,282 @@ def em(
             jnp.max(jnp.abs(P_new - P)),
             jnp.max(jnp.abs(jnp.exp(log_class_probs_new) - jnp.exp(log_class_probs))),
         )
+        history = _record_change(history, n_iter + 1, change)
         _report(on_iteration, n_iter + 1, loglik, change)
-        return delta_new, latent_params_new, n_iter + 1, change
+        return delta_new, latent_params_new, n_iter + 1, change, history
+
+    def not_converged(state: tuple[Array, Array, Array, Array, _History]) -> Array:
+        return (state[2] < max_iter) & (state[3] > tol)
+
+    initial = (
+        delta0,
+        latent_params0,
+        jnp.asarray(0),
+        jnp.asarray(jnp.inf),
+        _empty_history(history_size, delta0, latent_params0, log_class_probs0),
+    )
+    delta, latent_params, n_iter, change, history = jax.lax.while_loop(
+        not_converged, iterate, initial
+    )
+    P, log_class_probs, posterior, loglik = e_step(delta, latent_params)
+    history = _record(history, n_iter, loglik, delta, latent_params, log_class_probs)
+    return EMOutput(
+        delta, latent_params, log_class_probs, n_iter, change <= tol, loglik, posterior, P, history
+    )
+
+
+class MultilevelOutput(NamedTuple):
+    """Result of :func:`em_multilevel`."""
+
+    delta: Array
+    latent_params: Array
+    log_class_probs: Array
+    log_omega: Array
+    n_iter: Array
+    converged: Array
+    loglik: Array
+    posterior: Array
+    cluster_posterior: Array
+    item_class_probs: Array
+
+
+def multilevel_e_step(
+    log_p: Array,
+    log_1mp: Array,
+    log_class_probs: Array,
+    log_omega: Array,
+    X: Array,
+    W: Array,
+    cluster: Array,
+    n_clusters: int,
+    *,
+    complete: bool = False,
+) -> tuple[Array, Array, Array, Array]:
+    r"""E-step of the multilevel latent class model (Vermunt, 2003).
+
+    Cluster :math:`s` belongs to cluster class :math:`w` with probability :math:`\omega_w`,
+    and its persons' patterns follow :math:`\pi_{c \mid w}`:
+
+    .. math::
+
+        L_s = \sum_w \omega_w \prod_{i \in s} \ell_{iw}, \qquad
+        \ell_{iw} = \sum_c \pi_{c \mid w} \prod_j P_{jc}^{x_{ij}}(1 - P_{jc})^{1 - x_{ij}}.
+
+    The posterior of the cluster class is :math:`q_{sw} \propto \omega_w \prod_{i \in s}
+    \ell_{iw}` (upward pass), and the joint posterior of a person's class and the cluster class
+    :math:`r_{icw} = q_{s(i)w}\,\pi_{c \mid w} f_{ic} / \ell_{iw}` (downward pass).
+
+    Parameters
+    ----------
+    log_p, log_1mp : Array, shape (J, L)
+    log_class_probs : Array, shape (n_cluster_classes, L)
+        :math:`\log\pi_{c \mid w}`.
+    log_omega : Array, shape (n_cluster_classes,)
+    X, W : Array, shape (N, J)
+    cluster : Array of int, shape (N,)
+        Cluster index of every person, ``0, ..., n_clusters - 1``.
+    n_clusters : int
+        Number of clusters (static under ``jax.jit``).
+
+    Returns
+    -------
+    posterior : Array, shape (N, n_cluster_classes, L)
+        :math:`r_{icw}`.
+    cluster_posterior : Array, shape (n_clusters, n_cluster_classes)
+        :math:`q_{sw}`.
+    cluster_logliks : Array, shape (n_clusters,)
+        :math:`\log L_s`; their sum is the marginal log-likelihood.
+    person_class_logliks : Array, shape (N, n_cluster_classes)
+        :math:`\log\ell_{iw}`.
+    """
+    base = _joint_log_probs(log_p, log_1mp, jnp.zeros(log_p.shape[1]), X, W, complete=complete)
+    joint = base[:, None, :] + log_class_probs[None, :, :]
+    person = logsumexp(joint, axis=2)
+    by_cluster = jax.ops.segment_sum(person, cluster, num_segments=n_clusters)
+    cluster_joint = log_omega + by_cluster
+    cluster_logliks = logsumexp(cluster_joint, axis=1)
+    cluster_posterior = jnp.exp(cluster_joint - cluster_logliks[:, None])
+    posterior = cluster_posterior[cluster][:, :, None] * jnp.exp(joint - person[:, :, None])
+    return posterior, cluster_posterior, cluster_logliks, person
+
+
+def em_multilevel(
+    problem: Problem,
+    delta0: Array,
+    latent_params0: Array,
+    log_omega0: Array,
+    cluster: Array,
+    *,
+    n_clusters: int,
+    tol: float | Array,
+    max_iter: int | Array,
+    bound: float | Array,
+    n_newton: int,
+    latent_kind: str,
+    complete: bool = False,
+    constrained: bool = False,
+    monotone: bool = False,
+    on_iteration: Callable[..., None] | None = None,
+) -> MultilevelOutput:
+    r"""Marginal maximum likelihood of the multilevel model by EM (Vermunt, 2003).
+
+    The E-step is :func:`multilevel_e_step`. The item M-step is that of :func:`em` with the
+    person posteriors :math:`r_{ic} = \sum_w r_{icw}`; the latent M-step of cluster class
+    :math:`w` uses :math:`\bar r^{(w)}_c = \sum_i r_{icw} / \sum_i q_{s(i)w}`, and
+    :math:`\hat\omega_w = S^{-1}\sum_s q_{sw}`. ``latent_params0`` has one row per cluster
+    class. ``n_clusters``, ``n_newton``, ``latent_kind``, ``complete``, ``constrained`` and
+    ``monotone`` must be static under ``jax.jit``.
+    """
+    X, W = problem.X, problem.W
+
+    def e_step(
+        delta: Array, latent_params: Array, log_omega: Array
+    ) -> tuple[Array, Array, Array, Array, Array]:
+        P = item_probabilities(delta, problem.M, problem.link_id, bound)
+        log_class_probs = group_latent_log_probs(latent_kind, latent_params, problem)
+        posterior, cluster_posterior, cluster_logliks, _ = multilevel_e_step(
+            jnp.log(P),
+            jnp.log1p(-P),
+            log_class_probs,
+            log_omega,
+            X,
+            W,
+            cluster,
+            n_clusters,
+            complete=complete,
+        )
+        return P, log_class_probs, posterior, cluster_posterior, cluster_logliks.sum()
+
+    State = tuple[Array, Array, Array, Array, Array]
+
+    def iterate(state: State) -> State:
+        delta, latent_params, log_omega, n_iter, _ = state
+        P, log_class_probs, posterior, cluster_posterior, loglik = e_step(
+            delta, latent_params, log_omega
+        )
+        R, N = expected_counts(posterior.sum(axis=1), X, W, complete=complete)
+        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained, monotone)
+        weights = jnp.maximum(cluster_posterior[cluster].sum(axis=0), MIN_CLASS_PROBABILITY)
+        means = posterior.sum(axis=0) / weights[:, None]
+        latent_params_new = jax.vmap(
+            lambda params, m: _m_step_latent(latent_kind, params, m, problem, n_newton)
+        )(latent_params, means)
+        log_omega_new = jnp.log(cluster_posterior.mean(axis=0))
+        P_new = item_probabilities(delta_new, problem.M, problem.link_id, bound)
+        log_class_probs_new = group_latent_log_probs(latent_kind, latent_params_new, problem)
+        change = jnp.maximum(
+            jnp.max(jnp.abs(P_new - P)),
+            jnp.maximum(
+                jnp.max(jnp.abs(jnp.exp(log_class_probs_new) - jnp.exp(log_class_probs))),
+                jnp.max(jnp.abs(jnp.exp(log_omega_new) - jnp.exp(log_omega))),
+            ),
+        )
+        _report(on_iteration, n_iter + 1, loglik, change)
+        return delta_new, latent_params_new, log_omega_new, n_iter + 1, change
+
+    def not_converged(state: State) -> Array:
+        return (state[3] < max_iter) & (state[4] > tol)
+
+    initial: State = (delta0, latent_params0, log_omega0, jnp.asarray(0), jnp.asarray(jnp.inf))
+    delta, latent_params, log_omega, n_iter, change = jax.lax.while_loop(
+        not_converged, iterate, initial
+    )
+    P, log_class_probs, posterior, cluster_posterior, loglik = e_step(
+        delta, latent_params, log_omega
+    )
+    return MultilevelOutput(
+        delta,
+        latent_params,
+        log_class_probs,
+        log_omega,
+        n_iter,
+        change <= tol,
+        loglik,
+        posterior,
+        cluster_posterior,
+        P,
+    )
+
+
+def _m_step_regression(free: Array, posterior: Array, problem: Problem, n_newton: int) -> Array:
+    r"""Maximise :math:`\sum_i\sum_c r_{ic}\log\pi_{ic}(B)` over the free coefficients.
+
+    The objective is the log-likelihood of a multinomial logit with fractional responses
+    :math:`r_{ic}`, concave in :math:`B` because :math:`\log\pi_{ic}` is linear in :math:`B`
+    minus a log-sum-exp; ``n_newton`` safeguarded Newton steps (:func:`_ascent_step`) are taken.
+    """
+    regression = problem.regression
+    assert regression is not None
+
+    def expected_loglik(candidate: Array) -> Array:
+        log_priors = regression_log_priors(candidate, regression, problem.class_mask)
+        return jnp.sum(jnp.where(problem.class_mask, posterior * log_priors, 0.0))
+
+    for _ in range(n_newton):
+        free = _ascent_step(expected_loglik, free)
+    return free
+
+
+def regression_em(
+    problem: Problem,
+    delta0: Array,
+    free0: Array,
+    *,
+    tol: float | Array,
+    max_iter: int | Array,
+    bound: float | Array,
+    n_newton: int,
+    complete: bool = False,
+    constrained: bool = False,
+    monotone: bool = False,
+    on_iteration: Callable[..., None] | None = None,
+) -> EMOutput:
+    r"""Marginal maximum likelihood of a DCM with covariates in the structural model, by EM.
+
+    Person :math:`i` has the class proportions :math:`\pi_{ic}(B)` of
+    :func:`regression_log_priors`, so the E-step gives
+    :math:`r_{ic} \propto \pi_{ic}\prod_j P_{jc}^{x_{ij}}(1 - P_{jc})^{1 - x_{ij}}`. The
+    expected complete-data log-likelihood separates into the item part, maximised as in
+    :func:`em`, and :math:`\sum_i\sum_c r_{ic}\log\pi_{ic}(B)`, maximised by
+    :func:`_m_step_regression` (the EM of the latent class regression; Bandeen-Roche et al.,
+    1997, use the same split). ``problem.regression`` must be set; the static arguments are those
+    of :func:`em`. The returned ``latent_params`` are the free coefficients and
+    ``log_class_probs`` the log class proportions of every person, shape (N, L).
+    """
+    X, W = problem.X, problem.W
+    regression = problem.regression
+    assert regression is not None
+
+    def e_step(delta: Array, free: Array) -> tuple[Array, Array, Array, Array]:
+        P = item_probabilities(delta, problem.M, problem.link_id, bound)
+        log_priors = regression_log_priors(free, regression, problem.class_mask)
+        posterior, loglik = class_posterior(
+            jnp.log(P), jnp.log1p(-P), log_priors, X, W, complete=complete
+        )
+        return P, log_priors, posterior, loglik
+
+    def iterate(state: tuple[Array, Array, Array, Array]) -> tuple[Array, Array, Array, Array]:
+        delta, free, n_iter, _ = state
+        P, log_priors, posterior, loglik = e_step(delta, free)
+        R, N = expected_counts(posterior, X, W, complete=complete)
+        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained, monotone)
+        free_new = _m_step_regression(free, posterior, problem, n_newton)
+        P_new = item_probabilities(delta_new, problem.M, problem.link_id, bound)
+        log_priors_new = regression_log_priors(free_new, regression, problem.class_mask)
+        change = jnp.maximum(
+            jnp.max(jnp.abs(P_new - P)),
+            jnp.max(jnp.abs(jnp.exp(log_priors_new) - jnp.exp(log_priors))),
+        )
+        _report(on_iteration, n_iter + 1, loglik, change)
+        return delta_new, free_new, n_iter + 1, change
 
     def not_converged(state: tuple[Array, Array, Array, Array]) -> Array:
         return (state[2] < max_iter) & (state[3] > tol)
 
-    initial = (delta0, latent_params0, jnp.asarray(0), jnp.asarray(jnp.inf))
-    delta, latent_params, n_iter, change = jax.lax.while_loop(not_converged, iterate, initial)
-    P, log_class_probs, posterior, loglik = e_step(delta, latent_params)
-    return EMOutput(
-        delta, latent_params, log_class_probs, n_iter, change <= tol, loglik, posterior, P
-    )
+    initial = (delta0, free0, jnp.asarray(0), jnp.asarray(jnp.inf))
+    delta, free, n_iter, change = jax.lax.while_loop(not_converged, iterate, initial)
+    P, log_priors, posterior, loglik = e_step(delta, free)
+    return EMOutput(delta, free, log_priors, n_iter, change <= tol, loglik, posterior, P)
 
 
 def _kl_beta(a: Array, b: Array, a0: float | Array, b0: float | Array) -> Array:
@@ -743,6 +1279,7 @@ def cavi(
     max_iter: int | Array,
     complete: bool = False,
     on_iteration: Callable[..., None] | None = None,
+    history_size: int = 0,
 ) -> CAVIOutput:
     r"""Mean-field variational Bayes by coordinate ascent (Yamaguchi & Okada, 2020).
 
@@ -775,6 +1312,9 @@ def cavi(
     :math:`\mathrm{Dir}(a^0_{jgh} + \sum_i r_{ig} 1\{x_{ij} = h\})`, the expected log
     probabilities :math:`E[\log p_{jgh}] = E[\log(1 - s_{jg,h+1})] + \sum_{x \le h}
     E[\log s_{jgx}]` and the KL divergences are the same in both forms.
+
+    ``history_size`` (static) records the ELBO, ``beta_a``, ``beta_b`` and ``dirichlet`` after
+    every iteration and the convergence criterion of every iteration, as in :func:`em`.
     """
     X, W, H = problem.X, problem.W, problem.H
 
@@ -793,8 +1333,9 @@ def cavi(
         return posterior, elbo
 
     def iterate(state: _CAVIState) -> _CAVIState:
-        beta_a, beta_b, dirichlet, n_iter, _ = state
+        beta_a, beta_b, dirichlet, n_iter, _, history = state
         posterior, elbo = update_classes(beta_a, beta_b, dirichlet)
+        history = _record(history, n_iter, elbo, beta_a, beta_b, dirichlet)
         R, N = expected_counts(posterior, X, W, complete=complete)
         R_group = jnp.einsum("jl,jlg->jg", R, H)
         N_group = jnp.einsum("jl,jlg->jg", N, H)
@@ -805,16 +1346,27 @@ def cavi(
             jnp.max(jnp.abs(beta_a_new / (beta_a_new + beta_b_new) - beta_a / (beta_a + beta_b))),
             jnp.max(jnp.abs(dirichlet_new / dirichlet_new.sum() - dirichlet / dirichlet.sum())),
         )
+        history = _record_change(history, n_iter + 1, change)
         _report(on_iteration, n_iter + 1, elbo, change)
-        return beta_a_new, beta_b_new, dirichlet_new, n_iter + 1, change
+        return beta_a_new, beta_b_new, dirichlet_new, n_iter + 1, change, history
 
     def not_converged(state: _CAVIState) -> Array:
         return (state[3] < max_iter) & (state[4] > tol)
 
-    initial = (beta_a_init, beta_b_init, dirichlet_init, jnp.asarray(0), jnp.asarray(jnp.inf))
-    beta_a, beta_b, dirichlet, n_iter, change = jax.lax.while_loop(not_converged, iterate, initial)
+    initial = (
+        beta_a_init,
+        beta_b_init,
+        dirichlet_init,
+        jnp.asarray(0),
+        jnp.asarray(jnp.inf),
+        _empty_history(history_size, beta_a_init, beta_b_init, dirichlet_init),
+    )
+    beta_a, beta_b, dirichlet, n_iter, change, history = jax.lax.while_loop(
+        not_converged, iterate, initial
+    )
     posterior, elbo = update_classes(beta_a, beta_b, dirichlet)
-    return CAVIOutput(beta_a, beta_b, dirichlet, n_iter, change <= tol, elbo, posterior)
+    history = _record(history, n_iter, elbo, beta_a, beta_b, dirichlet)
+    return CAVIOutput(beta_a, beta_b, dirichlet, n_iter, change <= tol, elbo, posterior, history)
 
 
 class HMMOutput(NamedTuple):
@@ -828,6 +1380,9 @@ class HMMOutput(NamedTuple):
     loglik: Array
     posterior: Array
     item_class_probs: Array
+    history: _History = ()
+    """Log-likelihood, convergence criterion, ``delta``, ``log_initial`` and
+    ``log_transition`` after every iteration (see ``history_size`` of :func:`hmm_em`)."""
 
 
 def time_log_likelihoods(log_p: Array, log_1mp: Array, X: Array, W: Array) -> Array:
@@ -943,6 +1498,7 @@ def hmm_em(
     n_newton: int,
     monotone: bool = False,
     on_iteration: Callable[..., None] | None = None,
+    history_size: int = 0,
 ) -> HMMOutput:
     r"""Marginal maximum likelihood of a longitudinal (hidden Markov) DCM by EM.
 
@@ -954,7 +1510,10 @@ def hmm_em(
     :math:`\hat\tau^{(t)}_{cc'} = \xi^{(t)}_{cc'} / \sum_{c''}\xi^{(t)}_{cc''}`
     (Baum-Welch). ``problem.X`` and ``problem.W`` have shape (N, T, J). ``monotone`` projects
     the group proportions of monotone items on their order, as in :func:`em`; ``n_newton``
-    and ``monotone`` must be static under ``jax.jit``. ``on_iteration`` is as in :func:`em`.
+    and ``monotone`` must be static under ``jax.jit``, as must ``history_size``, which records
+    the log-likelihood, ``delta``, ``log_initial`` and ``log_transition`` after every iteration
+    and the convergence criterion of every iteration, as in :func:`em`.
+    ``on_iteration`` is as in :func:`em`.
     """
     X, W = problem.X, problem.W
 
@@ -969,10 +1528,11 @@ def hmm_em(
         return P, posterior, transitions, person_logliks.sum()
 
     def iterate(
-        state: tuple[Array, Array, Array, Array, Array],
-    ) -> tuple[Array, Array, Array, Array, Array]:
-        delta, log_initial, log_transition, n_iter, _ = state
+        state: tuple[Array, Array, Array, Array, Array, _History],
+    ) -> tuple[Array, Array, Array, Array, Array, _History]:
+        delta, log_initial, log_transition, n_iter, _, history = state
         P, posterior, transitions, loglik = e_step(delta, log_initial, log_transition)
+        history = _record(history, n_iter, loglik, delta, log_initial, log_transition)
         R = jnp.einsum("ntj,ntl->jl", W * X, posterior)
         N = jnp.einsum("ntj,ntl->jl", W, posterior)
         delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, monotone=monotone)
@@ -987,19 +1547,28 @@ def hmm_em(
                 jnp.max(jnp.abs(jnp.exp(log_transition_new) - jnp.exp(log_transition))),
             ),
         )
+        history = _record_change(history, n_iter + 1, change)
         _report(on_iteration, n_iter + 1, loglik, change)
-        return delta_new, log_initial_new, log_transition_new, n_iter + 1, change
+        return delta_new, log_initial_new, log_transition_new, n_iter + 1, change, history
 
-    def not_converged(state: tuple[Array, Array, Array, Array, Array]) -> Array:
+    def not_converged(state: tuple[Array, Array, Array, Array, Array, _History]) -> Array:
         return (state[3] < max_iter) & (state[4] > tol)
 
-    initial = (delta0, log_initial0, log_transition0, jnp.asarray(0), jnp.asarray(jnp.inf))
-    delta, log_initial, log_transition, n_iter, change = jax.lax.while_loop(
+    initial = (
+        delta0,
+        log_initial0,
+        log_transition0,
+        jnp.asarray(0),
+        jnp.asarray(jnp.inf),
+        _empty_history(history_size, delta0, log_initial0, log_transition0),
+    )
+    delta, log_initial, log_transition, n_iter, change, history = jax.lax.while_loop(
         not_converged, iterate, initial
     )
     P, posterior, _, loglik = e_step(delta, log_initial, log_transition)
+    history = _record(history, n_iter, loglik, delta, log_initial, log_transition)
     return HMMOutput(
-        delta, log_initial, log_transition, n_iter, change <= tol, loglik, posterior, P
+        delta, log_initial, log_transition, n_iter, change <= tol, loglik, posterior, P, history
     )
 
 
@@ -1014,9 +1583,12 @@ class HMMCAVIOutput(NamedTuple):
     converged: Array
     elbo: Array
     posterior: Array
+    history: _History = ()
+    """ELBO, convergence criterion, ``beta_a``, ``beta_b``, ``initial`` and ``transition``
+    after every iteration (see ``history_size`` of :func:`hmm_cavi`)."""
 
 
-_HMMCAVIState = tuple[Array, Array, Array, Array, Array, Array]
+_HMMCAVIState = tuple[Array, Array, Array, Array, Array, Array, _History]
 
 
 def hmm_cavi(
@@ -1033,6 +1605,7 @@ def hmm_cavi(
     tol: float | Array,
     max_iter: int | Array,
     on_iteration: Callable[..., None] | None = None,
+    history_size: int = 0,
 ) -> HMMCAVIOutput:
     r"""Variational Bayes for a longitudinal (hidden Markov) DCM by coordinate ascent.
 
@@ -1088,6 +1661,10 @@ def hmm_cavi(
         Convergence when the largest change of the posterior means is at most ``tol``.
     on_iteration
         As in :func:`cavi` (static; reports the ELBO).
+    history_size : int
+        Static. Records the ELBO, ``beta_a``, ``beta_b``, ``initial`` and ``transition``
+        after every iteration and the convergence criterion of every iteration, as in
+        :func:`em`.
     """
     X, W, H = problem.X, problem.W, problem.H
     every_class = jnp.ones_like(prior_initial, dtype=bool)
@@ -1114,8 +1691,9 @@ def hmm_cavi(
         return posterior, transitions, elbo
 
     def iterate(state: _HMMCAVIState) -> _HMMCAVIState:
-        beta_a, beta_b, initial, transition, n_iter, _ = state
+        beta_a, beta_b, initial, transition, n_iter, _, history = state
         posterior, transitions, elbo = update_classes(beta_a, beta_b, initial, transition)
+        history = _record(history, n_iter, elbo, beta_a, beta_b, initial, transition)
         R = jnp.einsum("ntj,ntl->jl", W * X, posterior)
         N = jnp.einsum("ntj,ntl->jl", W, posterior)
         R_group = jnp.einsum("jl,jlg->jg", R, H)
@@ -1135,8 +1713,9 @@ def hmm_cavi(
                 jnp.max(jnp.abs(row_means(transition_new) - row_means(transition))),
             ),
         )
+        history = _record_change(history, n_iter + 1, change)
         _report(on_iteration, n_iter + 1, elbo, change)
-        return beta_a_new, beta_b_new, initial_new, transition_new, n_iter + 1, change
+        return beta_a_new, beta_b_new, initial_new, transition_new, n_iter + 1, change, history
 
     def not_converged(state: _HMMCAVIState) -> Array:
         return (state[4] < max_iter) & (state[5] > tol)
@@ -1148,11 +1727,13 @@ def hmm_cavi(
         transition_init,
         jnp.asarray(0),
         jnp.asarray(jnp.inf),
+        _empty_history(history_size, beta_a_init, beta_b_init, initial_init, transition_init),
     )
-    beta_a, beta_b, initial, transition, n_iter, change = jax.lax.while_loop(
+    beta_a, beta_b, initial, transition, n_iter, change, history = jax.lax.while_loop(
         not_converged, iterate, start
     )
     posterior, _, elbo = update_classes(beta_a, beta_b, initial, transition)
+    history = _record(history, n_iter, elbo, beta_a, beta_b, initial, transition)
     return HMMCAVIOutput(
-        beta_a, beta_b, initial, transition, n_iter, change <= tol, elbo, posterior
+        beta_a, beta_b, initial, transition, n_iter, change <= tol, elbo, posterior, history
     )

@@ -34,7 +34,7 @@ class SimulatedData:
     """Generating success (step) probabilities, shape (n_rows, n_classes)."""
     class_probs: np.ndarray
     """Generating class proportions (at the first time point of a longitudinal model), shape
-    (n_classes,)."""
+    (n_classes,), or (n_persons, n_classes) when given per person."""
     transition_probs: np.ndarray | None = None
     """Generating transition probabilities of a longitudinal model, shape
     (T - 1, n_classes, n_classes); ``None`` otherwise."""
@@ -82,10 +82,12 @@ def simulate(
         Guessing and slip probabilities per Q-matrix row (item, or step of a sequential
         item; item and time point of a longitudinal model without measurement invariance),
         with ``guessing < 1 - slip``. For an MC-DINA model ``slip`` is per item.
-    class_probs : array-like of shape (n_classes,), optional
+    class_probs : array-like of shape (n_classes,) or (n_persons, n_classes), optional
         Class proportions in counting order of the attribute patterns (default:
         uniform over the patterns permitted by the attribute hierarchy). The latent
-        distribution of ``spec`` is not used.
+        distribution of ``spec`` is not used. One row per person gives every person its own
+        proportions, as in a model with covariates (for example
+        :meth:`FitResult.prior_class_probs`); not for a longitudinal model.
     transition_probs : array-like of shape (n_classes, n_classes) or (T - 1, n_classes, \
 n_classes), optional
         Transition probabilities of a longitudinal model, from the row class to the column
@@ -122,11 +124,18 @@ n_classes), optional
         proportions = design.class_mask / design.class_mask.sum()
     else:
         proportions = np.asarray(class_probs, dtype=float)
-        if proportions.shape != (n_classes,) or (proportions < 0).any() or proportions.sum() <= 0:
+        per_person = proportions.ndim == 2 and not spec.is_longitudinal
+        if (
+            proportions.shape not in ((n_classes,), (n_persons, n_classes))
+            or (proportions.ndim == 2 and not per_person)
+            or (proportions < 0).any()
+            or (proportions.sum(axis=-1) <= 0).any()
+        ):
             raise SpecificationError(
-                f"class_probs must be {n_classes} non-negative values with a positive sum."
+                f"class_probs must be {n_classes} non-negative values with a positive sum, or "
+                f"one such row per person ({n_persons}, not for a longitudinal model)."
             )
-        proportions = proportions / proportions.sum()
+        proportions = proportions / proportions.sum(axis=-1, keepdims=True)
 
     if spec.is_mc:
         delta = _option_delta(spec, design, 1 - slip)
@@ -137,7 +146,12 @@ n_classes), optional
     probs = np.where(link_id == 0, eta, np.where(link_id == 1, 1 / (1 + np.exp(-eta)), np.exp(eta)))
 
     rng = np.random.default_rng(seed)
-    classes = rng.choice(n_classes, size=n_persons, p=proportions)
+    if proportions.ndim == 2:  # inverse-CDF draw of every person's class
+        cumulative = np.cumsum(proportions, axis=1)
+        draws = rng.random((n_persons, 1)) * cumulative[:, -1:]
+        classes = np.minimum((cumulative <= draws).sum(axis=1), n_classes - 1)
+    else:
+        classes = rng.choice(n_classes, size=n_persons, p=proportions)
     if spec.is_longitudinal:
         return _simulate_longitudinal(
             spec, design, delta, probs, proportions, transition_probs, classes, rng

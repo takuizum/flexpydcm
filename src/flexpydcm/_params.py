@@ -17,7 +17,9 @@ log-odds of the permitted classes against a reference class :math:`r` (the large
 class), so that :math:`\pi = \operatorname{softmax}(0, \lambda)` needs no constraint. For the other
 distributions :math:`\lambda` are the parameters reported in ``FitResult.latent``. In a
 multiple-group model :math:`\lambda` holds one such block per group, in group order, and every
-group has its own reference class.
+group has its own reference class. With covariates (:meth:`flexpydcm.Model.with_covariates`)
+:math:`\lambda` are the free structural coefficients of
+:class:`~flexpydcm._covariates.CovariateDesign`, in the rows of ``FitResult.latent``.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ import pandas as pd
 from jax import Array
 
 from flexpydcm import _core
+from flexpydcm._covariates import CovariateDesign
 from flexpydcm._design import Design, pattern_labels
 
 __all__ = ["FreeParameterization"]
@@ -53,11 +56,24 @@ class FreeParameterization:
     others : ndarray of int, shape (n_groups, n_permitted - 1)
         Permitted classes other than the reference of every group, in class order (no columns
         if not saturated).
+    covariates : CovariateDesign or None
+        Structural model with covariates, whose free coefficients are the latent parameters.
     """
 
     design: Design
     references: np.ndarray
     others: np.ndarray
+    covariates: CovariateDesign | None = None
+
+    @classmethod
+    def with_covariates(cls, design: Design, covariates: CovariateDesign) -> FreeParameterization:
+        """Parameterization of a structural model with covariates."""
+        return cls(
+            design=design,
+            references=np.zeros(0, dtype=int),
+            others=np.zeros((1, 0), dtype=int),
+            covariates=covariates,
+        )
 
     @classmethod
     def from_estimates(cls, design: Design, latent_params: np.ndarray) -> FreeParameterization:
@@ -115,8 +131,8 @@ class FreeParameterization:
 
     @property
     def saturated(self) -> bool:
-        """Whether the latent distribution is saturated."""
-        return self.design.latent_kind == "saturated"
+        """Whether the latent distribution is saturated, without covariates."""
+        return self.design.latent_kind == "saturated" and self.covariates is None
 
     @property
     def free(self) -> tuple[np.ndarray, np.ndarray]:
@@ -135,17 +151,22 @@ class FreeParameterization:
     @property
     def n_params(self) -> int:
         """Length of the free-parameter vector."""
+        if self.covariates is not None:
+            return self.n_item_params + self.covariates.n_free
         return self.n_item_params + self.design.n_groups * self.design.n_latent_params
 
     def pack(self, delta: np.ndarray, latent_params: np.ndarray) -> np.ndarray:
         """Return the free-parameter vector of padded item and latent parameters.
 
-        ``latent_params`` has one row per group. Saturated log proportions below
+        ``latent_params`` has one row per group (with covariates: the free coefficients).
+        Saturated log proportions below
         ``log(MIN_CLASS_PROBABILITY)`` are raised to it, so that classes estimated empty keep a
         finite log-odds.
         """
         latent_params = np.atleast_2d(latent_params)
-        if self.saturated:
+        if self.covariates is not None:
+            latent = latent_params
+        elif self.saturated:
             floor = np.log(_core.MIN_CLASS_PROBABILITY)
             rows = np.arange(len(self.references))[:, None]
             latent = (
@@ -165,7 +186,7 @@ class FreeParameterization:
         -------
         delta : Array, shape (n_items, n_params)
         log_class_probs : Array, shape (n_classes,), or (n_groups, n_classes) for a
-            multiple-group model
+            multiple-group model, or (n_persons, n_classes) with covariates
         """
         n_items = self.n_item_params
         design = self.design
@@ -173,6 +194,12 @@ class FreeParameterization:
         delta = _core.constrained_delta(
             theta[:n_items], jnp.asarray(design.item_map), jnp.asarray(design.item_offset)
         )
+        if self.covariates is not None:
+            if problem.regression is None:
+                raise ValueError("The problem has no covariates.")
+            return delta, _core.regression_log_priors(
+                theta[n_items:], problem.regression, problem.class_mask
+            )
         latent = theta[n_items:].reshape(n_groups, -1)
         if self.saturated:
             rows = jnp.arange(n_groups)[:, None]
@@ -213,7 +240,13 @@ class FreeParameterization:
         """
         item_index, param_index = self.free
         design = self.design
-        if self.saturated:
+        if self.covariates is not None:
+            effects, covariates = self.covariates.labels
+            latent_names = [
+                f"{effect} ~ {covariate}"
+                for effect, covariate in zip(effects, covariates, strict=True)
+            ]
+        elif self.saturated:
             labels = pattern_labels(design.patterns)
             latent_names = [
                 f"log({labels[c]}/{labels[reference]})"
