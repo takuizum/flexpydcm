@@ -345,10 +345,10 @@ class Model:
         names = self.covariate_names
         if len(set(names)) != len(names):
             raise SpecificationError("Covariate names must be unique.")
-        if not isinstance(self.latent, Saturated | Independent | LogLinear):
+        if not isinstance(self.latent, Saturated | Independent | LogLinear | HigherOrder):
             raise SpecificationError(
-                f"Covariates are available for the Saturated, Independent and LogLinear latent "
-                f"distributions yet, got {type(self.latent).__name__}."
+                f"Covariates are available for the Saturated, Independent, LogLinear and "
+                f"HigherOrder latent distributions, got {type(self.latent).__name__}."
             )
         if (
             self.groups is not None
@@ -949,10 +949,24 @@ class Model:
               + \sum_{k<k'} \lambda_{kk'}\alpha_{ck}\alpha_{ck'} + \dots - \log Z_i,
 
           so that ``Independent`` is a logistic regression of every attribute on :math:`x_i`.
+        - :class:`~flexpydcm.HigherOrder`: a latent regression of the continuous ability,
+
+          .. math::
+
+              \theta_i \mid x_i \sim N(x_i^\top\gamma, 1), \qquad
+              P(\alpha_{ik} = 1 \mid \theta_i) = \sigma(a_k\theta_i + d_k),
+
+          without intercept (it would be confounded with the :math:`d_k`) and with the
+          residual variance fixed at 1 (confounded with the slopes); :math:`p` parameters
+          more than ``HigherOrder``. The quadrature grid moves to every person's mean. One
+          ability cannot carry covariate effects of opposite signs on different attributes;
+          the likelihood then grows towards slopes 0 and :math:`|\gamma| \to \infty` (the limit
+          is ``Independent`` with covariates), and :func:`~flexpydcm.fit` warns that
+          :math:`\gamma` diverges.
 
         The covariates enter as given (no centring or scaling). Covariates are not available
-        with :class:`~flexpydcm.HigherOrder`, groups, an attribute hierarchy, polytomous
-        attributes, longitudinal models or :class:`~flexpydcm.VB` yet.
+        with groups, an attribute hierarchy, polytomous attributes, longitudinal models or
+        :class:`~flexpydcm.VB` yet.
 
         Parameters
         ----------

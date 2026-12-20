@@ -24,9 +24,11 @@ __all__ = [
     "Regression",
     "cavi",
     "class_posterior",
+    "covariate_log_priors",
     "em",
     "expected_counts",
     "expected_logs",
+    "higher_order_regression_log_priors",
     "item_probabilities",
     "latent_log_probs",
     "marginal_loglik",
@@ -470,6 +472,73 @@ def regression_log_priors(free: Array, regression: Regression, class_mask: Array
     eta = (regression.covariates @ coefficients.T) @ regression.effects.T
     eta = jnp.where(class_mask, eta, -jnp.inf)
     return eta - logsumexp(eta, axis=1, keepdims=True)
+
+
+def higher_order_regression_log_priors(
+    kind: str,
+    free: Array,
+    covariates: Array,
+    nodes: Array,
+    log_weights: Array,
+    patterns: Array,
+    class_mask: Array,
+) -> Array:
+    r"""Log class proportions of every person in a higher-order latent regression, (N, L).
+
+    The ability of person :math:`i` is :math:`\theta_i \mid x_i \sim N(x_i^\top\gamma, 1)`,
+    a latent regression without intercept (it would be confounded with the :math:`d_k`), and
+
+    .. math::
+
+        \pi_{ic} = \int \prod_k \sigma(a_k\theta + d_k)^{\alpha_{ck}}
+        \bigl(1 - \sigma(a_k\theta + d_k)\bigr)^{1 - \alpha_{ck}}\,
+        \phi(\theta - x_i^\top\gamma)\,d\theta
+        \approx \sum_q w_q \prod_k \sigma\bigl(a_k(u_q + x_i^\top\gamma) + d_k\bigr)^{\alpha_{ck}}
+        \bigl(1 - \sigma(\cdot)\bigr)^{1 - \alpha_{ck}},
+
+    the higher-order model of de la Torre & Douglas (2004) with its standard normal quadrature
+    (nodes :math:`u_q`, weights :math:`w_q`) moved to every person's mean, as in the latent
+    regression of item response models (Mislevy, 1985; Adams, Wilson & Wu, 1997). ``kind``
+    (static) is ``"higher_order_free"``, ``"_equal"`` or ``"_fixed"``; ``free`` holds the K
+    intercepts :math:`d_k`, the slopes :math:`a_k` (K, 1 or none) and the p coefficients
+    :math:`\gamma`. ``covariates`` has a leading constant column, which is not used. Classes
+    excluded by ``class_mask`` get ``-inf`` and the rest is renormalised.
+    """
+    K = patterns.shape[1]
+    n_slopes = {"free": K, "equal": 1, "fixed": 0}[kind.removeprefix("higher_order_")]
+    intercepts = free[:K]
+    slopes = free[K : K + n_slopes] if n_slopes else jnp.ones(1, dtype=free.dtype)
+    gamma = free[K + n_slopes :]
+    means = covariates[:, 1:] @ gamma  # (N,)
+    theta = nodes[None, :] + means[:, None]  # (N, Q)
+    eta = theta[:, :, None] * slopes + intercepts  # (N, Q, K)
+    log_joint = jax.nn.log_sigmoid(eta) @ patterns.T + jax.nn.log_sigmoid(-eta) @ (1 - patterns).T
+    unnormalised = logsumexp(log_joint + log_weights[None, :, None], axis=1)
+    unnormalised = jnp.where(class_mask, unnormalised, -jnp.inf)
+    return unnormalised - logsumexp(unnormalised, axis=1, keepdims=True)
+
+
+def covariate_log_priors(kind: str, free: Array, problem: Problem) -> Array:
+    """Log class proportions of every person of a model with covariates, shape (N, L).
+
+    ``kind`` (static) is ``"linear"`` for :func:`regression_log_priors` (saturated and
+    log-linear distributions) or a higher-order kind for
+    :func:`higher_order_regression_log_priors`.
+    """
+    regression = problem.regression
+    if regression is None:
+        raise ValueError("The problem has no covariates.")
+    if kind.startswith("higher_order"):
+        return higher_order_regression_log_priors(
+            kind,
+            free,
+            regression.covariates,
+            problem.nodes,
+            problem.log_weights,
+            problem.patterns,
+            problem.class_mask,
+        )
+    return regression_log_priors(free, regression, problem.class_mask)
 
 
 def _prior_rows(log_class_probs: Array, problem: Problem) -> Array:
@@ -1186,18 +1255,20 @@ def em_multilevel(
     )
 
 
-def _m_step_regression(free: Array, posterior: Array, problem: Problem, n_newton: int) -> Array:
+def _m_step_regression(
+    free: Array, posterior: Array, problem: Problem, n_newton: int, kind: str = "linear"
+) -> Array:
     r"""Maximise :math:`\sum_i\sum_c r_{ic}\log\pi_{ic}(B)` over the free coefficients.
 
-    The objective is the log-likelihood of a multinomial logit with fractional responses
-    :math:`r_{ic}`, concave in :math:`B` because :math:`\log\pi_{ic}` is linear in :math:`B`
-    minus a log-sum-exp; ``n_newton`` safeguarded Newton steps (:func:`_ascent_step`) are taken.
+    For the linear forms (``kind="linear"``) the objective is the log-likelihood of a
+    multinomial logit with fractional responses :math:`r_{ic}`, concave in :math:`B` because
+    :math:`\log\pi_{ic}` is linear in :math:`B` minus a log-sum-exp; for the higher-order
+    latent regression it is not concave. ``n_newton`` safeguarded Newton steps
+    (:func:`_ascent_step`) are taken; ``kind`` is static (see :func:`covariate_log_priors`).
     """
-    regression = problem.regression
-    assert regression is not None
 
     def expected_loglik(candidate: Array) -> Array:
-        log_priors = regression_log_priors(candidate, regression, problem.class_mask)
+        log_priors = covariate_log_priors(kind, candidate, problem)
         return jnp.sum(jnp.where(problem.class_mask, posterior * log_priors, 0.0))
 
     for _ in range(n_newton):
@@ -1214,6 +1285,7 @@ def regression_em(
     max_iter: int | Array,
     bound: float | Array,
     n_newton: int,
+    latent_kind: str = "linear",
     complete: bool = False,
     constrained: bool = False,
     monotone: bool = False,
@@ -1222,7 +1294,7 @@ def regression_em(
     r"""Marginal maximum likelihood of a DCM with covariates in the structural model, by EM.
 
     Person :math:`i` has the class proportions :math:`\pi_{ic}(B)` of
-    :func:`regression_log_priors`, so the E-step gives
+    :func:`covariate_log_priors` (``latent_kind``, static), so the E-step gives
     :math:`r_{ic} \propto \pi_{ic}\prod_j P_{jc}^{x_{ij}}(1 - P_{jc})^{1 - x_{ij}}`. The
     expected complete-data log-likelihood separates into the item part, maximised as in
     :func:`em`, and :math:`\sum_i\sum_c r_{ic}\log\pi_{ic}(B)`, maximised by
@@ -1232,12 +1304,10 @@ def regression_em(
     ``log_class_probs`` the log class proportions of every person, shape (N, L).
     """
     X, W = problem.X, problem.W
-    regression = problem.regression
-    assert regression is not None
 
     def e_step(delta: Array, free: Array) -> tuple[Array, Array, Array, Array]:
         P = item_probabilities(delta, problem.M, problem.link_id, bound)
-        log_priors = regression_log_priors(free, regression, problem.class_mask)
+        log_priors = covariate_log_priors(latent_kind, free, problem)
         posterior, loglik = class_posterior(
             jnp.log(P), jnp.log1p(-P), log_priors, X, W, complete=complete
         )
@@ -1248,9 +1318,9 @@ def regression_em(
         P, log_priors, posterior, loglik = e_step(delta, free)
         R, N = expected_counts(posterior, X, W, complete=complete)
         delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained, monotone)
-        free_new = _m_step_regression(free, posterior, problem, n_newton)
+        free_new = _m_step_regression(free, posterior, problem, n_newton, latent_kind)
         P_new = item_probabilities(delta_new, problem.M, problem.link_id, bound)
-        log_priors_new = regression_log_priors(free_new, regression, problem.class_mask)
+        log_priors_new = covariate_log_priors(latent_kind, free_new, problem)
         change = jnp.maximum(
             jnp.max(jnp.abs(P_new - P)),
             jnp.max(jnp.abs(jnp.exp(log_priors_new) - jnp.exp(log_priors))),

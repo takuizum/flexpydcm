@@ -31,11 +31,11 @@ from flexpydcm import (
     fit,
     simulate,
 )
-from flexpydcm._core import regression_log_priors
+from flexpydcm._core import covariate_log_priors, latent_log_probs
 from flexpydcm._covariates import covariate_design
 from flexpydcm._design import attribute_patterns, compile_design
 from flexpydcm._problem import build_problem
-from flexpydcm.errors import SpecificationError
+from flexpydcm.errors import IdentificationWarning, SpecificationError
 from flexpydcm.fit import _fit_em
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "benchmarks"))
@@ -44,6 +44,7 @@ from compare_covariates import our_m_step
 REFERENCE = json.loads((Path(__file__).parent / "reference" / "covariates.json").read_text())
 Q = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1]] * 2 + [[1, 1, 0], [1, 0, 1], [0, 1, 1]] * 2)
 TIGHT = EM(tol=1e-10, max_iter=20000)
+HIGHER_ORDER_TOLERANCE = 5e-6
 
 
 def simulate_covariates(
@@ -72,17 +73,30 @@ def simulated() -> tuple[pd.DataFrame, pd.DataFrame, np.ndarray]:
     return simulate_covariates()
 
 
-@pytest.mark.parametrize("case", ["saturated", "independent", "loglinear"])
-def test_m_step_matches_r(case):
-    """The structural M-step at fixed posteriors is nnet::multinom / Poisson glm."""
-    x, r = np.array(REFERENCE["x"]), np.array(REFERENCE["r"])
+@pytest.mark.parametrize(
+    ("case", "tolerance"),
+    [
+        ("saturated", 1e-6),
+        ("independent", 1e-6),
+        ("loglinear", 1e-6),
+        # optim with finite differences and an independent quadrature in R
+        ("higher_order_free", HIGHER_ORDER_TOLERANCE),
+        ("higher_order_fixed", HIGHER_ORDER_TOLERANCE),
+    ],
+)
+def test_m_step_matches_r(case, tolerance):
+    """The structural M-step at fixed posteriors is nnet::multinom / Poisson glm / optim."""
+    x = np.array(REFERENCE["x"])
+    r = np.array(REFERENCE["r_higher_order" if case.startswith("higher_order") else "r"])
     ours = our_m_step(case, x, r)
     assert np.abs(ours["gradient"]).max() < 1e-6
-    assert np.allclose(ours["estimate"], REFERENCE[case]["estimate"], rtol=0, atol=1e-6)
-    assert np.allclose(ours["se"], REFERENCE[case]["se"], rtol=0, atol=1e-6)
+    assert np.allclose(ours["estimate"], REFERENCE[case]["estimate"], rtol=0, atol=tolerance)
+    assert np.allclose(ours["se"], REFERENCE[case]["se"], rtol=0, atol=tolerance)
 
 
-@pytest.mark.parametrize("latent", [Saturated(), Independent(), LogLinear(2)])
+@pytest.mark.parametrize(
+    "latent", [Saturated(), Independent(), LogLinear(2), HigherOrder(slopes="equal")]
+)
 def test_intercept_only_is_the_model_without_covariates(latent, simulated):
     """With only the constant as covariate the model is the one without covariates."""
     responses, _, _ = simulated
@@ -166,10 +180,18 @@ def test_group_indicator_is_the_multiple_group_model(latent):
         assert np.allclose(slopes["se"], expected, atol=1e-5)
 
 
-@pytest.mark.parametrize("latent", [Saturated(), Independent(), LogLinear(2)])
+@pytest.mark.parametrize("latent", [Saturated(), Independent(), LogLinear(2), HigherOrder()])
 def test_estimates_are_a_stationary_point(latent, simulated):
-    """The score of the marginal likelihood is 0, and the structural M-step does not move."""
-    responses, covariates, _ = simulated
+    """The score of the marginal likelihood is 0, and the structural M-step does not move.
+
+    The higher-order model is fitted to data from a higher-order latent regression: on the
+    other data its maximum is at infinity (see
+    :func:`test_higher_order_ridge_is_reported`).
+    """
+    if isinstance(latent, HigherOrder):
+        responses, covariates, _ = simulate_higher_order()
+    else:
+        responses, covariates, _ = simulated
     spec = Model.uniform(DINA(), q_matrix=Q).with_latent(latent).with_covariates(["x1", "x2"])
     result = fit(spec, responses, covariates=covariates, method=TIGHT, se=None)
     assert result.converged
@@ -185,7 +207,7 @@ def test_estimates_are_a_stationary_point(latent, simulated):
     posterior = jnp.asarray(result.posterior)
 
     def structural(free: jax.Array) -> jax.Array:
-        return jnp.sum(posterior * regression_log_priors(free, regression, problem.class_mask))
+        return jnp.sum(posterior * covariate_log_priors(covariate.kind, free, problem))
 
     structural_gradient = jax.grad(structural)(jnp.asarray(result._latent_params))
     assert np.abs(np.asarray(structural_gradient)).max() < 1e-4
@@ -263,10 +285,6 @@ def test_specification_errors():
         base.with_covariates([])
     with pytest.raises(SpecificationError, match="unique"):
         base.with_covariates(["x", "x"])
-    with pytest.raises(SpecificationError, match="HigherOrder"):
-        base.with_latent(HigherOrder()).with_covariates(["x"])
-    with pytest.raises(SpecificationError, match="HigherOrder"):
-        base.with_covariates(["x"]).with_latent(HigherOrder())
     with pytest.raises(SpecificationError, match="hierarchy"):
         base.with_hierarchy([("A1", "A2")]).with_covariates(["x"])
     with pytest.raises(SpecificationError, match="single-population"):
@@ -349,3 +367,108 @@ def test_unrestricted_model_matches_polca():
     assert np.allclose(result.item_class_probs, POLCA["item_class_probs"], atol=1e-5)
     assert np.allclose(result.latent["estimate"], POLCA["coefficients"], atol=1e-5)
     assert np.allclose(result.latent["se"], POLCA["se"], rtol=1e-5)
+
+
+def simulate_higher_order(
+    n_persons: int = 3000, seed: int = 5
+) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, np.ndarray]]:
+    """Responses of DINA items whose attributes follow a higher-order latent regression.
+
+    :math:`\theta_i = x_i^\top\\gamma + e_i`, :math:`e_i \\sim N(0, 1)`, and every attribute is
+    mastered with probability :math:`\\sigma(a_k\theta_i + d_k)`; the patterns are drawn
+    directly, without the quadrature of the estimation.
+    """
+    rng = np.random.default_rng(seed)
+    x = pd.DataFrame(
+        {"x1": rng.normal(size=n_persons), "x2": rng.integers(0, 2, n_persons).astype(float)}
+    )
+    truth = {
+        "intercepts": np.array([0.3, -0.2, 0.5]),
+        "slopes": np.array([1.5, 1.0, 2.0]),
+        "gamma": np.array([0.8, -0.5]),
+    }
+    theta = x.to_numpy() @ truth["gamma"] + rng.normal(size=n_persons)
+    logits = theta[:, None] * truth["slopes"] + truth["intercepts"]
+    alpha = (rng.random((n_persons, 3)) < 1 / (1 + np.exp(-logits))).astype(int)
+    classes = alpha @ (2 ** np.arange(2, -1, -1))  # counting order of the patterns
+    data = simulate(
+        Model.uniform(DINA(), q_matrix=Q),
+        n_persons,
+        guessing=0.15,
+        slip=0.15,
+        class_probs=np.eye(8)[classes],
+        seed=seed,
+    )
+    return data.responses, x, truth
+
+
+def test_higher_order_recovers_the_latent_regression():
+    responses, covariates, truth = simulate_higher_order()
+    assert (attribute_patterns(3)[[1, 2, 4]] == np.eye(3)[::-1]).all()  # counting order
+    spec = (
+        Model.uniform(DINA(), q_matrix=Q).with_latent(HigherOrder()).with_covariates(["x1", "x2"])
+    )
+    result = fit(spec, responses, covariates=covariates)
+    assert result.converged
+    table = result.latent
+    assert list(table["param"]) == [
+        "intercept[A1]",
+        "intercept[A2]",
+        "intercept[A3]",
+        "slope[A1]",
+        "slope[A2]",
+        "slope[A3]",
+        "theta",
+        "theta",
+    ]
+    assert table["covariate"].iloc[:6].isna().all()
+    assert list(table["covariate"].iloc[6:]) == ["x1", "x2"]
+    assert list(result.free_parameters["param"].iloc[-2:]) == ["theta ~ x1", "theta ~ x2"]
+    expected = np.concatenate([truth["intercepts"], truth["slopes"], truth["gamma"]])
+    z = (table["estimate"].to_numpy() - expected) / table["se"].to_numpy()
+    assert np.abs(z).max() < 4
+    assert result.n_params == len(table) + len(result.parameters)
+
+
+@pytest.mark.parametrize("slopes", ["free", "equal", "fixed"])
+def test_higher_order_shift_is_a_shift_of_the_intercepts(slopes):
+    """A person with mean :math:`\\mu = x^\top\\gamma` has the higher-order distribution with
+    the intercepts :math:`d_k + a_k\\mu`; with :math:`\\mu = 0` it is ``HigherOrder`` itself.
+
+    This is the reduction of a group indicator: the second group's ability is shifted by
+    :math:`\\gamma`, the slopes are shared.
+    """
+    spec = Model.uniform(DINA(), q_matrix=Q).with_latent(HigherOrder(slopes=slopes))
+    design = compile_design(spec.with_covariates(["group"]))
+    covariate = covariate_design(spec.with_covariates(["group"]), design)
+    K = 3
+    slope_values = {"free": np.array([1.4, 0.7, 2.1]), "equal": np.array([1.3]), "fixed": None}[
+        slopes
+    ]
+    intercepts = np.array([0.4, -0.6, 0.2])
+    gamma = -0.9
+    base = np.concatenate([intercepts, [] if slope_values is None else slope_values])
+    covariates = np.array([[1.0, 0.0], [1.0, 1.0]])
+    priors = covariate.log_priors(np.append(base, gamma), covariates, design.class_mask)
+    problem = build_problem(design, np.zeros((1, len(Q))), np.ones((1, len(Q))))
+    first = np.asarray(latent_log_probs(design.latent_kind, jnp.asarray(base), problem))
+    a = np.ones(K) if slope_values is None else np.broadcast_to(slope_values, (K,))
+    shifted = np.concatenate([intercepts + a * gamma, [] if slope_values is None else slope_values])
+    second = np.asarray(latent_log_probs(design.latent_kind, jnp.asarray(shifted), problem))
+    assert np.allclose(priors[0], first, atol=1e-12)
+    assert np.allclose(priors[1], second, atol=1e-12)
+
+
+def test_higher_order_ridge_is_reported(simulated):
+    """One ability cannot carry covariate effects of opposite signs on the attributes.
+
+    In ``simulated`` x1 raises A1 and A2 and lowers A3. The likelihood then grows towards slopes
+    0 and :math:`\\gamma \to \\infty` with :math:`a_k\\gamma` fixed, whose limit is the
+    independent attributes with covariates; the fit warns that :math:`\\gamma` diverges.
+    """
+    responses, covariates, _ = simulated
+    spec = (
+        Model.uniform(DINA(), q_matrix=Q).with_latent(HigherOrder()).with_covariates(["x1", "x2"])
+    )
+    with pytest.warns(IdentificationWarning, match=r"theta ~ x1.*covariate's SD"):
+        fit(spec, responses, covariates=covariates, method=TIGHT, se=None)

@@ -65,7 +65,14 @@ _em = jax.jit(
 )
 _regression_em = jax.jit(
     _core.regression_em,
-    static_argnames=("n_newton", "complete", "constrained", "monotone", "on_iteration"),
+    static_argnames=(
+        "n_newton",
+        "latent_kind",
+        "complete",
+        "constrained",
+        "monotone",
+        "on_iteration",
+    ),
 )
 _cavi = jax.jit(_core.cavi, static_argnames=("complete", "on_iteration", "history_size"))
 
@@ -300,7 +307,7 @@ def fit(
             stacklevel=3,
         )
     if isinstance(result, FitResult):
-        _warn_identification(result)
+        _warn_identification(result, covariate_matrix.std(axis=0) if spec.has_covariates else None)
     return result
 
 
@@ -323,7 +330,7 @@ def _parameter_labels(table: pd.DataFrame, limit: int = 5) -> str:
     return ", ".join(labels) + (f" and {more} more" if more > 0 else "")
 
 
-def _warn_identification(result: FitResult) -> None:
+def _warn_identification(result: FitResult, covariate_scales: np.ndarray | None = None) -> None:
     """Warn about parameters without standard errors and diverging structural parameters."""
     free = result.free_parameters
     if result.vcov is not None:
@@ -341,14 +348,26 @@ def _warn_identification(result: FitResult) -> None:
     kind = result._design.latent_kind
     if kind != "saturated":
         latent = free[free["block"] == "latent"]
-        if result.spec.has_covariates:  # the slopes are on the scale of their covariates
-            latent = latent[latent["param"].str.endswith(f" ~ {INTERCEPT}")]
-        diverging = latent[latent["estimate"].abs() > DIVERGENCE_LIMIT]
+        scale = np.ones(len(latent))
+        covariate = result._covariates
+        if covariate is not None and covariate_scales is not None:
+            # A coefficient of a covariate moves the logit (or the ability) by its estimate
+            # times the covariate: compare its effect over one standard deviation.
+            _, covariates = covariate.labels
+            names = (INTERCEPT, *covariate.covariate_names)
+            scale = np.array(
+                [
+                    1.0 if name in (None, INTERCEPT) else covariate_scales[names.index(name)]
+                    for name in covariates
+                ]
+            )
+        diverging = latent[(latent["estimate"].abs() * scale) > DIVERGENCE_LIMIT]
+        scaled = "; covariate coefficients times the covariate's SD" if covariate else ""
         if len(diverging):
             warnings.warn(
                 f"{len(diverging)} structural parameters are beyond ±{DIVERGENCE_LIMIT:g} "
-                f"({_parameter_labels(diverging)}): they diverge, and the model may not be "
-                "identified by these data. Simplify the structural model.",
+                f"({_parameter_labels(diverging)}{scaled}): they diverge, and the model may not "
+                "be identified by these data. Simplify the structural model.",
                 IdentificationWarning,
                 stacklevel=4,
             )
@@ -390,7 +409,11 @@ def _fit_em(
         out: _core.EMOutput
         if covariate is not None:
             out = _regression_em(
-                problem, jnp.asarray(delta), jnp.asarray(latent_params), **settings
+                problem,
+                jnp.asarray(delta),
+                jnp.asarray(latent_params),
+                latent_kind=covariate.kind,
+                **settings,
             )
         else:
             out = _em(
@@ -542,7 +565,7 @@ def covariance(
         ),
         theta,
         kind,
-        n_values=problem.X.shape[0] * problem.M.shape[1],
+        n_values=_largest_array(problem),
     )
 
 
@@ -559,8 +582,20 @@ def _scores(
             values, problem, bound, complete=complete
         ),
         theta,
-        n_values=problem.X.shape[0] * problem.M.shape[1],
+        n_values=_largest_array(problem),
     )
+
+
+def _largest_array(problem: _core.Problem) -> int:
+    """Size of the largest intermediate array of the likelihood (see :func:`_se.batch_size`).
+
+    Persons x classes, times the quadrature points when the higher-order ability is regressed
+    on covariates (every person has its own grid).
+    """
+    n_values = int(problem.X.shape[0] * problem.M.shape[1])
+    if problem.regression is not None and problem.regression.effects.shape[1] == 0:
+        n_values *= int(problem.nodes.shape[0])
+    return n_values
 
 
 def _reported_latent(
