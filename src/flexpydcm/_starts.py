@@ -123,7 +123,7 @@ def multi_start(
     restart: Any,
     *,
     progress: bool = False,
-) -> tuple[Any, pd.DataFrame]:
+) -> tuple[Any, pd.DataFrame, Any]:
     """Run EM from ``method.n_starts`` starting points and keep the highest maximum.
 
     Start 0 is the default start ``first``; the others come from ``draw(rng)`` (see
@@ -146,6 +146,13 @@ def multi_start(
     progress : bool, default False
         Show one status line with the start that is running (the iterations of the starts are
         not shown); at verbose level 2 every start is reported as it finishes.
+
+    Returns
+    -------
+    tuple
+        The output of the selected start, the table of the starts
+        (:attr:`flexpydcm.FitResult.starts`) and the screening output of the selected start,
+        which is the first output itself when the start converged while screening.
     """
     rng = np.random.default_rng(method.seed)
     n = method.n_starts
@@ -199,4 +206,4 @@ def multi_start(
     )
     line.close(summary)
     _verbose.info(f"{n} starts: {summary}, {time.perf_counter() - begin:.2f} s")
-    return refined[best], starts
+    return refined[best], starts, screened[best]
