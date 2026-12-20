@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -56,6 +56,9 @@ class Model:
     times : tuple of str
         Time points of a longitudinal (hidden Markov) model (see :meth:`longitudinal`); empty
         for a single time point.
+    cluster_classes : tuple of str
+        Latent classes of the clusters of a multilevel model (see :meth:`with_clusters`);
+        empty otherwise.
     invariant : bool
         Whether the item parameters of a longitudinal model are the same at every time point.
     attribute_levels : tuple of int
@@ -78,6 +81,7 @@ class Model:
     times: tuple[str, ...] = ()
     invariant: bool = True
     attribute_levels: tuple[int, ...] = ()
+    cluster_classes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the specification."""
@@ -145,6 +149,8 @@ class Model:
             if prerequisite == attribute:
                 raise SpecificationError(f"{attribute!r} cannot be its own prerequisite.")
         self._validate_groups()
+        if self.cluster_classes:
+            self._validate_clusters()
         if self.times:
             self._validate_times()
         constrained = self.constrained_items
@@ -237,6 +243,26 @@ class Model:
             raise SpecificationError(
                 "A longitudinal model needs a single-population model of binary items with the "
                 "saturated attribute distribution and no hierarchy, fixed or equal parameters."
+            )
+
+    def _validate_clusters(self) -> None:
+        if len(self.cluster_classes) < 2 or len(set(self.cluster_classes)) != len(
+            self.cluster_classes
+        ):
+            raise SpecificationError("with_clusters() needs at least two distinct classes.")
+        unsupported = [
+            feature
+            for feature, used in [
+                ("observed groups (with_groups)", self.groups is not None),
+                ("longitudinal models", bool(self.times)),
+                ("polytomous attributes", bool(self.attribute_levels)),
+                (f"{self.polytomous_kind}", bool(self.steps)),
+            ]
+            if used
+        ]
+        if unsupported:
+            raise SpecificationError(
+                f"Multilevel models are not available with {', '.join(unsupported)} yet."
             )
 
     def _validate_groups(self) -> None:
@@ -608,6 +634,46 @@ class Model:
         if self.groups is not None:
             raise SpecificationError("This model has groups; set latents with with_groups().")
         return replace(self, latent=dist)
+
+    def with_clusters(self, n_classes: int, *, names: Sequence[str] | None = None) -> Model:
+        r"""Return a multilevel model: persons are nested in clusters (schools, classes).
+
+        Every cluster :math:`s` belongs to one of ``n_classes`` latent cluster classes
+        :math:`w` with probability :math:`\omega_w`, and the attribute patterns of its persons
+        follow the distribution of its class, :math:`\pi_{c \mid w}`; the item parameters are
+        shared (measurement invariance). The likelihood of a cluster is
+
+        .. math::
+
+            L_s = \sum_{w=1}^W \omega_w \prod_{i \in s} \sum_c \pi_{c \mid w}
+            \prod_j P_{jc}^{x_{ij}}(1 - P_{jc})^{1 - x_{ij}},
+
+        the nonparametric random-effects latent class model of Vermunt (2003) with a DCM
+        within the classes. Give every person's cluster with ``fit(..., cluster=...)``. The
+        cluster classes can be relabelled without changing the likelihood: fit several starts
+        (``EM(n_starts=...)``); ``fit`` orders them by decreasing :math:`\omega_w`.
+
+        Parameters
+        ----------
+        n_classes : int
+            Number of cluster classes :math:`W \ge 2`.
+        names : sequence of str, optional
+            Names of the cluster classes (default ``"w1"``, ``"w2"``, ...).
+
+        Returns
+        -------
+        Model
+        """
+        if not isinstance(n_classes, int) or n_classes < 2:
+            raise SpecificationError("n_classes must be an integer >= 2.")
+        labels = (
+            tuple(f"w{k + 1}" for k in range(n_classes))
+            if names is None
+            else tuple(str(name) for name in names)
+        )
+        if len(labels) != n_classes:
+            raise SpecificationError(f"names must give {n_classes} cluster class names.")
+        return replace(self, cluster_classes=labels)
 
     def with_groups(self, **latents: LatentSpec) -> Model:
         r"""Return a multiple-group model; the keyword order defines the groups.

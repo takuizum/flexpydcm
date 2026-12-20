@@ -491,6 +491,16 @@ res.score(df, group=df_group)
 res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, df, p, adj_p
 ```
 
+マルチレベルモデル（学校などのクラスタに受検者が属し、クラスタは潜在的なクラスタクラスごとに属性の分布を持つ）:
+
+```python
+ml = spec.with_clusters(2)
+res = fit(ml, df, cluster=df_school, method=EM(n_starts=10, seed=1))
+res.cluster_classes  # DataFrame: cluster_class, proportion（大きい順）
+res.cluster_membership  # クラスタごとのクラスタクラスの事後確率
+res.classes  # DataFrame: cluster_class, pattern, proportion
+```
+
 ## 現在の機能
 
 - 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`, `GDM`,
@@ -540,6 +550,10 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   - `VB` は `Saturated`（属性階層つきも可）のみ
 - 多母集団: `Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ
   （George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ
+- マルチレベルモデル（`Model.with_clusters`）: 受検者はクラスタに属し、各クラスタは W 個の潜在的なクラスタクラスの
+  どれかに属して、クラスごとに属性の分布（どの構造モデルでも可）を持つ。項目パラメタは共通（Vermunt, 2003）。
+  2 段階の E ステップの EM で推定し、SE はクラスタを独立な単位として計算する。EM のみ。群、縦断データ、多値属性・多値反応、
+  固定・等値の項目パラメタ、適合度などの診断とはまだ併用できない。クラスタクラス内の分布が飽和のモデルは R glca と照合済み
 - Q 行列の検証: `validate_q_matrix()` による PVAF（de la Torre & Chiu, 2016）、stepwise Wald
   （Ma & de la Torre, 2020）、Hull 法（指標は PVAF または McFadden の R2; Nájera et al., 2021。1 回の適用で、
   反復はしない）。単一母集団のみ。sequential モデルでは段階ごとの q ベクトルを PVAF と stepwise Wald で検証する
@@ -697,6 +711,13 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   11 低い点で止まるが、20 個の初期値（`EM(n_starts=20)`）では CDM より 6.4 高い最大値（CDM の推定値から始めた EM も
   到達する点）に達する。50 個の初期値（`--multi-start`）では、2 属性のケースは既定の初期値と同じ最大値のままで、3 属性の
   ケースは 0.10 高い最大値に達する（ほぼ空のクラスを持つ最大値が 0.2 の範囲に複数ある）。2 値属性の GDM は LLM を再現する
+- `benchmarks/compare_multilevel.py`: マルチレベルモデルを R glca 1.4.2 のノンパラメトリックなマルチレベル潜在クラスモデル
+  （`glca(..., group =, nclass =, ncluster =)`, Vermunt, 2003）と比較。すべての項目が K 個の属性をすべて求める G-DINA は、
+  2^K クラスの制約のない潜在クラスモデルなので、ラベルを除いて同じモデルになる。属性 1 個・クラスタクラス 2 個と、属性 2 個・
+  クラスタクラス 3 個（クラスタの大きさは不揃い）。glca の既定の初期値からも flexpydcm の推定値からも、対数尤度、BIC、
+  クラスタクラスの割合、クラスの割合、項目の確率が 1e-10 まで一致し、パラメタ数も同じ。glca で当てはめられない制約つきの項目や
+  クラスタクラス内の `HigherOrder` は、`tests/test_multilevel.py` で、総当たりの対数尤度、EM の推定値の停留性、1 クラスタ
+  1 人での単一レベルの当てはめとの一致、シミュレーションで確かめた。SE は比較していない
 - `benchmarks/compare_monotone.py`: 単調な項目を R の GDINA `mono.constraint = TRUE` と比較（ECPE の G-DINA、属性が
   4 つまでの G-DINA 項目を含み一部は制約なしのシミュレーション、逆転した項目を 2 つ含む DINA）。対数尤度は 5e-11 と
   5e-8、項目とクラスの確率は 3e-7 で一致する（`tests/test_monotone.py`）。逆転項目のケースでは GDINA の最適化が
