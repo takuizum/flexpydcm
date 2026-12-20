@@ -90,6 +90,11 @@ class _BaseResult:
             raise SpecificationError(f"{feature} is not available for multiple-group models yet.")
         if self.spec.components:
             raise SpecificationError(f"{feature} is not available for mixture models yet.")
+        if self.spec.has_covariates:
+            raise SpecificationError(
+                f"{feature} is not available for models with covariates yet: it assumes class "
+                "proportions shared by all persons."
+            )
 
     @property
     def mixture_probs(self) -> pd.DataFrame:
@@ -140,11 +145,6 @@ class _BaseResult:
             index=index,
             columns=list(self.spec.components),
         )
-        if self.spec.has_covariates:
-            raise SpecificationError(
-                f"{feature} is not available for models with covariates yet: it assumes class "
-                "proportions shared by all persons."
-            )
 
     def _covariate_log_priors(self, covariates: Any, n_persons: int, index: pd.Index | None) -> Any:
         """Log class proportions of persons with ``covariates``, (N, L), or ``None``."""
