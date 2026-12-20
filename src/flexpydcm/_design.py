@@ -22,7 +22,7 @@ import numpy as np
 
 from flexpydcm.errors import SpecificationError
 from flexpydcm.items import OptionGroups
-from flexpydcm.latent import HigherOrder, Independent, LogLinear
+from flexpydcm.latent import BayesNet, HigherOrder, Independent, LogLinear, Tetrachoric
 from flexpydcm.model import Model
 
 __all__ = [
@@ -86,7 +86,8 @@ class Design:
         Index of the reduced pattern (over the required attributes only) of each class.
     reduced_labels : tuple of tuple of str
         Labels of the reduced patterns of every item: the indicators :math:`1\{\alpha_k \ge
-        q_{jk}\}` of the required attributes (their levels for :class:`GDM` items).
+        q_{jk}\}` of the required attributes (their levels for :class:`GDM` and
+        :class:`SPCDM` items).
     n_required : ndarray of int, shape (J,)
         Number of required attributes per item.
     param_names : tuple of tuple of str
@@ -96,16 +97,25 @@ class Design:
     class_mask : ndarray of bool, shape (L,)
         ``True`` for patterns permitted by the attribute hierarchy.
     latent_kind : str
-        Kernel of the latent distribution: ``"saturated"``, ``"log_linear"`` or
-        ``"higher_order_free"`` / ``"_equal"`` / ``"_fixed"``.
-    latent_design : ndarray, shape (L, n_latent_params)
-        Design matrix of the log-linear model (no columns for other kinds).
+        Kernel of the latent distribution: ``"saturated"``, ``"log_linear"``,
+        ``"higher_order_free"`` / ``"_equal"`` / ``"_fixed"``, ``"bayes_net"``,
+        ``"tetrachoric_unstructured"`` or ``"tetrachoric_one_factor_free"`` / ``"_equal"``.
+    latent_design : ndarray, shape (L, n_columns)
+        Design matrix of the log-linear model; for the higher-order model the indicators
+        :math:`1\{\alpha_{ck} \ge m\}` of its steps; for the Bayesian network its signed
+        design (no columns for other kinds).
     latent_param_names : tuple of str
         Names of the latent parameters (empty for the saturated distribution).
+    latent_report_names : tuple of str
+        Names of the parameters reported in ``FitResult.latent``: the latent parameters, or
+        for the tetrachoric model the thresholds and the correlations or loadings that they
+        map to (see :func:`flexpydcm._core.latent_report`).
     latent_start : ndarray, shape (n_latent_params,)
         Starting values of the latent parameters.
     nodes, log_weights : ndarray, shape (n_points,)
-        Quadrature grid of the higher-order ability (a single node for other kinds).
+        Quadrature grid of the higher-order ability or of the factor of the one-factor
+        tetrachoric model; Gauss-Legendre points on (0, 1) for the unstructured tetrachoric
+        model (a single node for other kinds).
     item_rows : tuple of (str, str or None)
         Item name and group of every design row. An item freed across groups has one row per
         group (a *virtual item* answered only by that group); a shared item has one row with
@@ -147,6 +157,13 @@ class Design:
     relevance : ndarray of float, shape (J, L), optional
         For a mixture model, 1 where a design row applies to a class: a virtual item only in
         the classes of its component, a shared item in all. ``None`` (all 1) otherwise.
+    level_effects : ndarray of bool, shape (J,)
+        Items with effects of the levels of the required attributes (:class:`SPCDM`,
+        :class:`FAM`).
+    level_shares : ndarray, shape (J, L, K)
+        For those items, the position of every class's level of every required attribute
+        between the baseline (0) and the highest level (1), used for starting values; 0
+        elsewhere.
     lower_sets, upper_sets : ndarray, shape (J, S, G)
         Indicators of the lower and upper sets of the partial order of every monotone item's
         groups (one row per set; rows of zeros pad). A group :math:`g` is below :math:`h`
@@ -171,6 +188,7 @@ class Design:
     latent_kind: str
     latent_design: np.ndarray
     latent_param_names: tuple[str, ...]
+    latent_report_names: tuple[str, ...]
     latent_start: np.ndarray
     nodes: np.ndarray
     log_weights: np.ndarray
@@ -188,6 +206,8 @@ class Design:
     monotone: np.ndarray
     lower_sets: np.ndarray
     upper_sets: np.ndarray
+    level_effects: np.ndarray
+    level_shares: np.ndarray
     component_names: tuple[str, ...] = ()
     relevance: np.ndarray | None = None
 
@@ -289,6 +309,91 @@ def structure_columns(alpha: np.ndarray, structure: str) -> np.ndarray:
     return np.column_stack([np.ones(n_rows), alpha])
 
 
+def level_sets(n_levels: int, required: int, rule: str) -> list[tuple[int, ...]]:
+    r"""Return the sets of levels that share an effect, for one required attribute.
+
+    Level 0 is the baseline. With ``"ignore"`` every level :math:`1, \dots, M - 1` has its own
+    effect (sp-CDM, fA-M). With ``"maximum"`` the levels from :math:`q` up share the effect of
+    level :math:`q` (max-fA-M, de la Torre, Qiu & Santos, 2025, Eq. 10). With ``"minimum"``
+    the levels below :math:`q` share the baseline and every level from :math:`q` up has its own
+    effect (min-fA-M, Eq. 9).
+
+    Parameters
+    ----------
+    n_levels : int
+        Number of levels :math:`M` of the attribute.
+    required : int
+        Required level :math:`q \ge 1`.
+    rule : {"ignore", "minimum", "maximum"}
+
+    Returns
+    -------
+    list of tuple of int
+        The sets, each with an indicator :math:`I[\alpha \in \text{set}]` in the design.
+    """
+    if rule == "maximum":
+        return [(m,) for m in range(1, required)] + [tuple(range(required, n_levels))]
+    if rule == "minimum":
+        return [(m,) for m in range(required, n_levels)]
+    return [(m,) for m in range(1, n_levels)]
+
+
+def level_columns(
+    levels: np.ndarray, sets: list[list[tuple[int, ...]]], *, interactions: bool = True
+) -> tuple[np.ndarray, list[tuple[int, ...]]]:
+    r"""Return the design matrix of level effects over the levels of the required attributes.
+
+    The columns are :math:`\prod_{k \in S} I[\alpha_k \in s_k]` for every subset :math:`S`
+    of the required attributes (by size, then lexicographically; only the subsets of up to one
+    attribute without interactions) and every choice of a set of levels :math:`s_k` of each
+    attribute in :math:`S` (the last attribute changes fastest); the empty subset is the
+    intercept. With every level in a set of its own and the interactions, these are the
+    columns of the sp-CDM (de la Torre, Qiu & Santos, 2025, Eq. 1); without the interactions,
+    of the fA-M (Eq. 8).
+
+    Parameters
+    ----------
+    levels : ndarray, shape (n_rows, K*)
+        Levels of the required attributes.
+    sets : list of list of tuple of int
+        Sets of levels of every required attribute (see :func:`level_sets`).
+    interactions : bool
+        Whether to include the products over two or more attributes.
+
+    Returns
+    -------
+    design : ndarray, shape (n_rows, n_params)
+    effects : list of tuple of int
+        Set of every attribute in the column, counted from 1 (0 for the attributes outside its
+        subset).
+    """
+    n_rows, n_required = levels.shape
+    columns: list[np.ndarray] = []
+    effects: list[tuple[int, ...]] = []
+    subsets = _subsets(n_required)
+    if not interactions:
+        subsets = [subset for subset in subsets if len(subset) <= 1]
+    for subset in subsets:
+        for chosen in itertools.product(*(range(len(sets[k])) for k in subset)):
+            column = np.ones(n_rows)
+            effect = [0] * n_required
+            for k, s in zip(subset, chosen, strict=True):
+                column = column * np.isin(levels[:, k], sets[k][s])
+                effect[k] = s + 1
+            columns.append(column)
+            effects.append(tuple(effect))
+    return np.stack(columns, axis=1), effects
+
+
+def level_label(name: str, n_levels: int, levels: tuple[int, ...]) -> str:
+    """Name of the indicator of a set of levels: ``A``, ``A=1`` or ``A>=2``."""
+    if n_levels == 2:
+        return name
+    if len(levels) == 1:
+        return f"{name}={levels[0]}"
+    return f"{name}>={levels[0]}"
+
+
 def compile_design(spec: Model) -> Design:
     """Build the design arrays of a model specification."""
     free = set(spec.free_items)
@@ -317,9 +422,16 @@ def compile_design(spec: Model) -> Design:
     reduced_labels: list[tuple[str, ...]] = []
     param_names: list[tuple[str, ...]] = []
     structures: list[str] = []
+    level_effects: list[bool] = []
+    shares = np.zeros((J, L, len(spec.attribute_names)))
     for j, item_model in enumerate(item_models):
         required = np.flatnonzero(Q[j])
         n_required = len(required)
+        capped = (
+            item_model.uses_levels
+            and not item_model.level_effects
+            and getattr(item_model, "required_level", "ignore") == "maximum"
+        )
         if item_model.uses_levels:
             alpha = patterns[:, required]
             radix = [spec.levels[k] for k in required]
@@ -329,9 +441,12 @@ def compile_design(spec: Model) -> Design:
         names = [
             f"{spec.attribute_names[k]}>={int(Q[j, k])}"
             if spec.levels[k] > 2 and not item_model.uses_levels
+            else f"min({spec.attribute_names[k]},{int(Q[j, k])})"
+            if capped and Q[j, k] < spec.levels[k] - 1
             else spec.attribute_names[k]
             for k in required
         ]
+        level_effects.append(item_model.level_effects)
         place = np.cumprod([1, *radix[:0:-1]])[::-1]
         reduced_index = (alpha @ place).astype(int) if n_required else np.zeros(L, dtype=int)
         reduced_labels.append(tuple(pattern_labels(attribute_patterns(tuple(radix)))))
@@ -348,8 +463,33 @@ def compile_design(spec: Model) -> Design:
         # form of the saturated structure needs one parameter per group).
         two_groups = n_required == 1 and max(radix) == 2
         structure = "saturated" if n_required == 0 or two_groups else item_model.structure
-        design = structure_columns(alpha, structure)
-        if structure == "saturated":
+        # GDM-PA: the levels above the required one count as the required one.
+        effective = np.minimum(alpha, Q[j, required]) if capped else alpha
+        design = structure_columns(effective, structure)
+        if item_model.level_effects:  # sp-CDM and fA-M: effects of the levels
+            rule = getattr(item_model, "required_level", "ignore")
+            sets = [level_sets(radix[i], int(Q[j, k]), rule) for i, k in enumerate(required)]
+            design, effects = level_columns(
+                alpha, sets, interactions=item_model.structure == "saturated"
+            )
+            labels = ["intercept"] + [
+                ":".join(
+                    level_label(names[i], radix[i], sets[i][s - 1])
+                    for i, s in enumerate(effect)
+                    if s
+                )
+                for effect in effects[1:]
+            ]
+            group = reduced_index
+            # Starting values: the mean over the attributes of the lowest level of the set
+            # an attribute is in, relative to the highest level (0 at the baseline).
+            share = np.zeros((L, len(spec.attribute_names)))
+            for i, k in enumerate(required):
+                for levels_in_set in sets[i]:
+                    inside = np.isin(alpha[:, i], levels_in_set)
+                    share[inside, k] = levels_in_set[0] / (radix[i] - 1)
+            shares[j] = share
+        elif structure == "saturated":
             subsets = _subsets(n_required)
             labels = ["intercept"] + [":".join(names[i] for i in s) for s in subsets[1:]]
             group = reduced_index
@@ -419,6 +559,8 @@ def compile_design(spec: Model) -> Design:
         group_names=spec.group_names,
         **constraints,
         **monotone,
+        level_effects=np.array(level_effects, dtype=bool),
+        level_shares=shares,
     )
     return _expand_mixture(compiled, spec.components) if spec.components else compiled
 
@@ -459,15 +601,17 @@ def _expand_mixture(design: Design, components: tuple[str, ...]) -> Design:
         latent: dict[str, Any] = {
             "latent_kind": kind,
             "latent_param_names": (),
+            "latent_report_names": (),
             "latent_start": start,
         }
     else:
+        names = tuple(f"log(omega[{c}]/omega[{components[0]}])" for c in components[1:]) + tuple(
+            f"{name}[{c}]" for c in components for name in design.latent_param_names
+        )
         latent = {
             "latent_kind": f"mixture_{kind}",
-            "latent_param_names": tuple(
-                f"log(omega[{c}]/omega[{components[0]}])" for c in components[1:]
-            )
-            + tuple(f"{name}[{c}]" for c in components for name in design.latent_param_names),
+            "latent_param_names": names,
+            "latent_report_names": names,
             "latent_start": np.concatenate(
                 [np.zeros(G - 1)] + [design.latent_start + 0.5 * t for t in tilts]
             ),
@@ -683,6 +827,38 @@ HIGHER_ORDER_BOUNDS = (-6.0, 6.0)
 """Range of the quadrature grid of the higher-order ability."""
 
 
+def _bayes_net_design(
+    spec: Model, latent: BayesNet, patterns: np.ndarray, class_mask: np.ndarray
+) -> tuple[np.ndarray, tuple[str, ...]]:
+    r"""Return the signed design of the conditional probabilities of a Bayesian network.
+
+    Column ``e`` is the probability :math:`p_{k,u}` of mastering attribute :math:`k` given the
+    pattern :math:`u` of its parents; entry ``(c, e)`` is +1 if class :math:`c` has that parent
+    pattern and masters :math:`k`, -1 if it has the pattern and does not, and 0 otherwise, so
+    that :math:`\log\pi_c = \sum_e |D_{ce}|\log\sigma(D_{ce}\,\mathrm{logit}\,p_e)`.
+    Probabilities given a pattern that lacks a prerequisite of :math:`k` (``with_hierarchy``)
+    are fixed at 0 and get no column; classes that would use them are not permitted. So do the
+    probabilities given a parent pattern that no permitted class has (they are not identified).
+    """
+    names = spec.attribute_names
+    parents = latent.parents(names)
+    prerequisites = {
+        (names.index(first), names.index(second)) for first, second in spec.prerequisites
+    }
+    columns, labels = [], []
+    for k, pa in enumerate(parents):
+        for u in itertools.product((0, 1), repeat=len(pa)):
+            if any(value == 0 and (p, k) in prerequisites for p, value in zip(pa, u, strict=True)):
+                continue
+            has_pattern = np.all(patterns[:, list(pa)] == np.array(u, dtype=int), axis=1)
+            if not (has_pattern & class_mask).any():
+                continue
+            columns.append(np.where(has_pattern, 2 * patterns[:, k] - 1, 0))
+            condition = ",".join(f"{names[p]}={value}" for p, value in zip(pa, u, strict=True))
+            labels.append(f"{names[k]}|{condition}" if pa else names[k])
+    return np.stack(columns, axis=1).astype(float), tuple(labels)
+
+
 def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
     """Build the arrays of the latent distribution and the attribute hierarchy."""
     L, K = patterns.shape
@@ -694,6 +870,7 @@ def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
     latent = spec.latent
     latent_design = np.zeros((L, 0))
     param_names: tuple[str, ...] = ()
+    report_names: tuple[str, ...] = ()
     start = np.zeros(0)
     nodes, log_weights = np.zeros(1), np.zeros(1)
     if isinstance(latent, Independent | LogLinear):
@@ -709,15 +886,52 @@ def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
         start = np.zeros(len(subsets))
     elif isinstance(latent, HigherOrder):
         kind = f"higher_order_{latent.slopes}"
-        intercepts = tuple(f"intercept[{name}]" for name in names)
+        # One step d_km per attribute and level m >= 1 (the intercept of a binary attribute);
+        # column (k, m) of the design is 1 for the classes with alpha_k >= m.
+        steps = [(k, m) for k in range(K) for m in range(1, int(patterns[:, k].max()) + 1)]
+        latent_design = np.stack([patterns[:, k] >= m for k, m in steps], axis=1).astype(float)
+        intercepts = tuple(
+            f"intercept[{names[k]}]" if patterns[:, k].max() == 1 else f"intercept[{names[k]}={m}]"
+            for k, m in steps
+        )
         slopes: tuple[str, ...] = {
             "free": tuple(f"slope[{name}]" for name in names),
             "equal": ("slope",),
             "fixed": (),
         }[latent.slopes]
         param_names = intercepts + slopes
-        start = np.concatenate([np.zeros(K), np.ones(len(slopes))])
+        start = np.concatenate([np.zeros(len(steps)), np.ones(len(slopes))])
         nodes = np.linspace(*HIGHER_ORDER_BOUNDS, latent.n_points)
+        log_density = -0.5 * nodes**2
+        log_weights = log_density - np.log(np.exp(log_density).sum())
+    elif isinstance(latent, BayesNet):
+        kind = "bayes_net"
+        latent_design, param_names = _bayes_net_design(spec, latent, patterns, class_mask)
+        start = np.zeros(len(param_names))
+    elif isinstance(latent, Tetrachoric) and latent.structure == "unstructured":
+        kind = "tetrachoric_unstructured"
+        pairs = list(itertools.combinations(range(K), 2))
+        # Off-diagonal entries of the lower triangular factor before its rows are normalised.
+        param_names = tuple(f"threshold[{name}]" for name in names) + tuple(
+            f"chol[{names[j]},{names[i]}]" for i, j in pairs
+        )
+        report_names = tuple(f"threshold[{name}]" for name in names) + tuple(
+            f"corr[{names[i]},{names[j]}]" for i, j in pairs
+        )
+        start = np.zeros(len(param_names))
+        x, w = np.polynomial.legendre.leggauss(latent.points)
+        nodes, log_weights = (x + 1) / 2, np.log(w / 2)
+    elif isinstance(latent, Tetrachoric):
+        kind = f"tetrachoric_one_factor_{latent.loadings}"
+        equal = latent.loadings == "equal"
+        param_names = tuple(f"intercept[{name}]" for name in names) + (
+            ("slope",) if equal else tuple(f"slope[{name}]" for name in names)
+        )
+        report_names = tuple(f"threshold[{name}]" for name in names) + (
+            ("loading",) if equal else tuple(f"loading[{name}]" for name in names)
+        )
+        start = np.concatenate([np.zeros(K), np.ones(1 if equal else K)])
+        nodes = np.linspace(*HIGHER_ORDER_BOUNDS, latent.points)
         log_density = -0.5 * nodes**2
         log_weights = log_density - np.log(np.exp(log_density).sum())
     else:
@@ -727,6 +941,7 @@ def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
         "latent_kind": kind,
         "latent_design": latent_design,
         "latent_param_names": param_names,
+        "latent_report_names": report_names if kind.startswith("tetrachoric") else param_names,
         "latent_start": start,
         "nodes": nodes,
         "log_weights": log_weights,
@@ -742,11 +957,13 @@ def apply_link(probability: float, link: str) -> float:
 
 
 def starting_delta(design: Design, *, low: Any = 0.2, high: Any = 0.8) -> np.ndarray:
-    """Return item parameters interpolating between two success probabilities.
+    r"""Return item parameters interpolating between two success probabilities.
 
     Examinees mastering none / all of the required attributes succeed with probability
-    ``low`` / ``high``; partial mastery is interpolated additively on the link scale. Used for
-    EM starting values and for simulation from guessing and slip values.
+    ``low`` / ``high``; partial mastery is interpolated additively on the link scale (for an
+    :class:`SPCDM` or :class:`FAM` item, in proportion to the mean of the levels relative to
+    the highest, see :attr:`Design.level_shares`). Used for EM starting values and for
+    simulation from guessing and slip values.
 
     Parameters
     ----------
@@ -770,6 +987,12 @@ def starting_delta(design: Design, *, low: Any = 0.2, high: Any = 0.8) -> np.nda
             delta[j, : len(design.option_sets[j])] = option_step_probs(
                 design.option_sets[j], int(design.item_step[j]), design.n_options(j)
             )
+            continue
+        if design.level_effects[j]:
+            n_required = max(int(design.n_required[j]), 1)
+            eta = lower + (upper - lower) * design.level_shares[j].sum(axis=1) / n_required
+            n_params = int(design.mask[j].sum())
+            delta[j, :n_params] = design.M_pinv[j, :n_params] @ eta
             continue
         delta[j, 0] = lower
         if design.structures[j] in ("conjunctive", "disjunctive"):

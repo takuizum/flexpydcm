@@ -20,6 +20,13 @@ from scipy.special import digamma
 from flexpydcm import _core, _se
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import Design, compile_design, pattern_labels, starting_delta
+from flexpydcm._history import (
+    History,
+    history_arrays,
+    hmm_em_history,
+    hmm_vb_history,
+    join_history,
+)
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem as cross_sectional_problem
 from flexpydcm._problem import check_conjugate, vb_item_priors, vb_item_start
@@ -146,11 +153,18 @@ def covariance(
     )
 
 
-@partial(jax.jit, static_argnames=("n_newton", "monotone", "on_iteration"))
+@partial(jax.jit, static_argnames=("n_newton", "monotone", "on_iteration", "history_size"))
 def _hmm_em(
-    problem: _core.Problem, *args: Any, n_newton: int, monotone: bool, **kwargs: Any
+    problem: _core.Problem,
+    *args: Any,
+    n_newton: int,
+    monotone: bool,
+    history_size: int,
+    **kwargs: Any,
 ) -> _core.HMMOutput:
-    return _core.hmm_em(problem, *args, n_newton=n_newton, monotone=monotone, **kwargs)
+    return _core.hmm_em(
+        problem, *args, n_newton=n_newton, monotone=monotone, history_size=history_size, **kwargs
+    )
 
 
 _forward_backward = jax.jit(_core.forward_backward)
@@ -188,6 +202,7 @@ def fit_longitudinal(
             n_newton=method.m_step_newton_steps,
             monotone=bool(design.monotone.any()),
             on_iteration=on_iteration,
+            history_size=max_iter + 1 if method.track else 0,
         )
         return out
 
@@ -211,8 +226,9 @@ def fit_longitudinal(
             tol=method.tol,
             progress=progress,
         )
+        screen = out
     else:
-        out, starts = multi_start(
+        out, starts, screen = multi_start(
             method,
             run,
             (delta0, initial0, transition0),
@@ -220,6 +236,12 @@ def fit_longitudinal(
             lambda screen: (screen.delta, screen.log_initial, screen.log_transition),
             progress=progress,
         )
+    history = None
+    if method.track:
+        arrays = history_arrays(screen)
+        if screen is not out:
+            arrays = join_history(arrays, history_arrays(out))
+        history = hmm_em_history(design, problem, spec.times, arrays, method.probability_bound)
     delta = np.asarray(out.delta)
     log_initial = np.asarray(out.log_initial)
     log_transition = np.asarray(out.log_transition)
@@ -253,6 +275,7 @@ def fit_longitudinal(
         vcov=vcov,
         se_method=se,
         starts=starts,
+        history=history,
         _design=design,
     )
 
@@ -428,6 +451,9 @@ class LongitudinalFitResult(_LongitudinalTables):
     starts: pd.DataFrame | None = field(default=None, kw_only=True)
     """Every starting point of a multi-start fit (``EM(n_starts > 1)``), or ``None``; see
     :attr:`flexpydcm.FitResult.starts`."""
+    history: History | None = field(default=None, kw_only=True)
+    """Iteration history, recorded with ``EM(track=True)``, or ``None``; ``items`` has the
+    columns ``item``, ``pattern`` and ``probability``."""
     _design: Design = field(kw_only=True)
 
     @property
@@ -474,7 +500,7 @@ class LongitudinalFitResult(_LongitudinalTables):
         return self.summary()
 
 
-_hmm_cavi = jax.jit(_core.hmm_cavi, static_argnames=("on_iteration",))
+_hmm_cavi = jax.jit(_core.hmm_cavi, static_argnames=("on_iteration", "history_size"))
 
 
 def fit_longitudinal_vb(
@@ -513,6 +539,7 @@ def fit_longitudinal_vb(
             tol=method.tol,
             max_iter=method.max_iter,
             on_iteration=on_iteration,
+            history_size=method.max_iter + 1 if method.track else 0,
         ),
         objective="ELBO",
         value_of=lambda out: out.elbo,
@@ -520,6 +547,7 @@ def fit_longitudinal_vb(
         tol=method.tol,
         progress=progress,
     )
+    history = hmm_vb_history(design, spec.times, history_arrays(out)) if method.track else None
     beta_a, beta_b = np.asarray(out.beta_a), np.asarray(out.beta_b)
     initial, transition = np.asarray(out.initial), np.asarray(out.transition)
     return LongitudinalVBFitResult(
@@ -536,6 +564,7 @@ def fit_longitudinal_vb(
         n_persons=n_persons,
         n_iter=int(out.n_iter),
         converged=bool(out.converged),
+        history=history,
         _design=design,
     )
 
@@ -578,6 +607,9 @@ class LongitudinalVBFitResult(_LongitudinalTables):
     """Number of iterations."""
     converged: bool
     """Whether the convergence criterion was met."""
+    history: History | None = field(default=None, kw_only=True)
+    """Iteration history of the posterior means, recorded with ``VB(track=True)``, or
+    ``None``."""
     _design: Design = field(kw_only=True)
 
     def _log_parameters(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:

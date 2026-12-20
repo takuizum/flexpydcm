@@ -15,7 +15,19 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from flexpydcm import DINA, EM, GDINA, VB, HigherOrder, Model, _core, fit, simulate
+from flexpydcm import (
+    DINA,
+    EM,
+    GDINA,
+    VB,
+    BayesNet,
+    HigherOrder,
+    Model,
+    Tetrachoric,
+    _core,
+    fit,
+    simulate,
+)
 from flexpydcm._design import compile_design
 from flexpydcm._problem import build_problem
 from flexpydcm.errors import SpecificationError
@@ -159,6 +171,10 @@ def test_higher_order_components_m_step_is_stationary():
             lambda s: s.with_groups(a=s.latent, b=s.latent).with_mixture(2),
             "observed groups",
         ),
+        (lambda s: s.with_clusters(2).with_mixture(2), "multilevel"),
+        (lambda s: s.with_covariates(["x"]).with_mixture(2), "covariates"),
+        (lambda s: s.with_latent(Tetrachoric()).with_mixture(2), "Tetrachoric"),
+        (lambda s: s.with_latent(BayesNet()).with_mixture(2), "BayesNet"),
     ],
 )
 def test_invalid_specifications(build, match):
@@ -172,6 +188,8 @@ def test_unsupported_uses():
     mix = spec.with_mixture(2)
     with pytest.raises(SpecificationError, match="VB does not support mixture"):
         fit(mix, data, method=VB())
+    with pytest.raises(SpecificationError, match="track=True"):
+        fit(mix, data, method=EM(track=True))
     with pytest.raises(SpecificationError, match="simulate"):
         simulate(mix, 10)
     result = fit(mix.free_across_groups(items=["item1"]), data, se=None)

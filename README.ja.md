@@ -11,8 +11,9 @@ Python + JAX による診断分類モデル（DCM / 認知診断モデル, CDM�
 周辺最尤法（EM）または変分ベイズで推定し、属性の習得状態の推定、適合度、モデル比較、Q 行列の検証、DIF まで
 扱う。
 
-- **R と数値照合済み**: 各機能は R の GDINA・CDM・variationalDCM と数値で照合している
+- **R と数値照合済み**: R にある機能は R の GDINA・CDM・variationalDCM と数値で照合している
   （[R との数値比較](https://github.com/takuizum/flexpydcm/blob/main/README.ja.md#r-との数値比較)）。
+  R に参照実装がない機能は論文の式から実装し、何で確かめたかを「検証」に書いている。
 - **自動微分による標準誤差**: 情報行列・スコアは JAX の自動微分で厳密に求める。推定は JAX でコンパイルされ、
   GPU でも動く。
 - **DataFrame で入出力**: 応答と Q 行列は pandas の DataFrame で渡し、推定値も DataFrame で返る。
@@ -378,12 +379,17 @@ refined.modified  # 変更した要素: item, attribute, initial, refined
 構造モデル（属性パターンの分布）と属性階層:
 
 ```python
-from flexpydcm import HigherOrder, Independent, LogLinear
+from flexpydcm import BayesNet, HigherOrder, Independent, LogLinear, Tetrachoric
 
 res = fit(spec.with_latent(HigherOrder(slopes="equal")), df)  # 高次モデル
 res.latent  # DataFrame: param, estimate, se（切片・傾き）
 fit(spec.with_latent(Independent()), df)  # 属性が独立
 fit(spec.with_latent(LogLinear(max_order=2)), df)  # 対数線形（2次の交互作用まで）
+# ベイジアンネットワーク（ソフトな階層）: P(習得 | 親)、行は A2|A1=0, A2|A1=1, ...
+fit(spec.with_latent(BayesNet(edges=[("A1", "A2"), ("A2", "A3")])), df)
+# 多変量正規を二値化したモデル: 閾値と相関（corr[A1,A2], ...）
+fit(spec.with_latent(Tetrachoric()), df)
+fit(spec.with_latent(Tetrachoric(structure="one_factor")), df)  # 閾値と負荷量
 
 # 属性階層: A1 を習得していないと A2 は習得できない、…
 fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
@@ -455,20 +461,26 @@ vb.transitions  # ..., probability（事後平均）, sd
 ```
 
 多値属性（水準 `0, ..., M_k - 1`）では、Q 行列の要素は項目が求める水準。G-DINA 系のモデルは「水準が求める水準以上」の
-指示変数を使い（pG-DINA; Chen & de la Torre, 2013）、`GDM`（von Davier, 2008）は水準そのものを logit 尺度で使う:
+指示変数を使い（pG-DINA; Chen & de la Torre, 2013）、`SPCDM`（飽和した多値属性 CDM; de la Torre, Qiu & Santos, 2025）は
+必要な属性の水準ごとに効果を持ち、`GDM`（von Davier, 2008）は水準そのものを logit 尺度で使う:
 
 ```python
 import numpy as np
-from flexpydcm import EM, GDM
+from flexpydcm import EM, FAM, GDM, SPCDM
 
 q_levels = np.array([[1, 0], [2, 0], [0, 1], [2, 1], [1, 2]])
 res = fit(Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3), df)
 res.attributes  # attribute, level, proportion
 res.score(df)  # 受検者ごとの各水準の確率。列は (attribute, level)
 res.score(df, method="MAP")  # 水準
+sp = fit(Model.uniform(SPCDM(), q_matrix=q_levels, attribute_levels=3), df)  # prod M_k 個
+fam = Model.uniform(FAM(required_level="maximum"), q_matrix=q_levels, attribute_levels=3)
 gdm = Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3)
 res = fit(gdm, df, method=EM(n_starts=20, seed=1))  # 局所最大が複数あるので 20 個の初期値を試す
 res.starts  # 初期値ごとの対数尤度
+res = fit(gdm, df, method=EM(track=True))  # 反復ごとの履歴を記録（VB(track=True) も同様）
+res.history.trace  # iter, loglik, max_change
+res.history.parameters  # iter, item, param, estimate
 ```
 
 多母集団（群ごとに属性の分布を推定。項目パラメタは既定で群の間で共通）:
@@ -494,11 +506,38 @@ res.component_membership(df)  # 受検者ごとの成分の事後確率
 res.classes  # DataFrame: component, pattern, proportion
 ```
 
+構造モデルへの個人の共変量（潜在クラス回帰。`df_person` は受検者ごとに 1 行で `df` と同じ順、数値の列）:
+
+```python
+regressed = spec.with_latent(Independent()).with_covariates(["grade", "female"])
+res = fit(regressed, df, covariates=df_person)
+res.latent  # DataFrame: param, covariate, estimate, se（属性ごとのロジスティック回帰）
+res.prior_class_probs(df_person)  # 受検者ごとのクラスの割合
+res.score(df, covariates=df_person)  # 受検者ごとの事前分布で推定
+```
+
+マルチレベルモデル（学校などのクラスタに受検者が属し、クラスタは潜在的なクラスタクラスごとに属性の分布を持つ）:
+
+```python
+ml = spec.with_clusters(2)
+res = fit(ml, df, cluster=df_school, method=EM(n_starts=10, seed=1))
+res.cluster_classes  # DataFrame: cluster_class, proportion（大きい順）
+res.cluster_membership  # クラスタごとのクラスタクラスの事後確率
+res.classes  # DataFrame: cluster_class, pattern, proportion
+```
+
 ## 現在の機能
 
-- 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`, `GDM`
-- 多値属性（`attribute_levels`）。G-DINA 系のモデルは pG-DINA（求める水準に達したかの指示変数）、`GDM` は水準を等間隔とした
-  2PL 型の一般診断モデル。EM と飽和した属性の分布のみ。VB、ほかの属性の分布、属性の階層、多母集団、固定・等値のパラメタ、
+- 項目モデル: `GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`, `GDM`,
+  `SPCDM` と `FAM`（リンク関数 identity / logit / log）
+- 多値属性（`attribute_levels`）。G-DINA 系のモデルは pG-DINA（求める水準に達したかの指示変数）、`SPCDM` は飽和した多値属性
+  CDM（sp-CDM。必要な属性の水準とその組み合わせごとに効果を持つ。2 値属性では G-DINA モデル）、`FAM` はその主効果だけのモデル
+  （identity リンクで fA-M、logit リンクで交互作用なしの logit sp-CDM、log リンクで RUM-PA。2 値属性では ACDM・LLM・RRUM）で、
+  求める水準を上限（`required_level="maximum"`、max-fA-M）や下限（`"minimum"`、min-fA-M）にもできる。`GDM` は水準を等間隔とした
+  2PL 型の一般診断モデルで、求める水準で上限を切ることもできる（`GDM(required_level="maximum")`。GDM-PA:
+  logit P = delta_0 + sum_k delta_k min(q_jk, alpha_k)）。クラスをよく識別しないデータ（属性・水準ごとの項目が少ない）では sp-CDM の尤度に極大が複数
+  あることがあるので、複数の初期値（`EM(n_starts=...)`）を試す。EM のみで、属性の分布は飽和モデルか高次モデル（`HigherOrder`。多値の属性は隣接カテゴリの
+  ロジット。Zhan, Wang & Li, 2020）。VB、ほかの属性の分布、属性の階層、多母集団、固定・等値のパラメタ、
   単調な項目、多値反応・縦断データ、診断（`item_fit`, `m2`, `person_fit`, `classification_accuracy`,
   `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
 - 項目パラメタの固定（`Model.fix`）と項目間の等値（`Model.equal_across_items`）。EM のみで、制約でつながる項目は
@@ -531,16 +570,31 @@ res.classes  # DataFrame: component, pattern, proportion
   - 長い推定の監視: `fit(..., progress=True)` は `stderr` に 1 行（反復・対数尤度または ELBO・最大変化量）を上書き表示する
     （端末以外では要約行のみ。`FLEXPYDCM_PROGRESS=0` で無効化）。`fit(..., verbose=1)` は段階ごとに、`verbose=2` は反復・初期値ごとに
     `flexpydcm` ロガーへ記録を出す。どちらも推定値は変わらない
-- 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed）。
+- 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed。多値属性にも使える）,
+  `Tetrachoric`（属性を多変量正規の二値化とみなす。Hartz, 2002; Templin et al., 2008。属性 2〜5 個の構造なしの相関行列を
+  Plackett の恒等式と Gauss-Legendre 求積で計算するか、1 因子。閾値・相関・負荷量をデルタ法の SE つきで報告）,
+  `BayesNet`（属性の DAG と制約のない条件付き確率表。ソフトな階層。M ステップは閉形式。属性階層と併用するときは、
+  前提の属性を親にする）。
   `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可。禁止されたパターンでしか
   使われない項目パラメタは識別されないので除く（`n_params` に数えない）
   - `VB` は `Saturated`（属性階層つきも可）のみ
+- 構造モデルの共変量: `Model.with_covariates` と `fit(..., covariates=DataFrame)` で、受検者ごとのクラスの割合を
+  数値の共変量で表す（Dayton & Macready, 1988; Bandeen-Roche et al., 1997）。`Saturated` では属性をひとつも
+  習得していないパターンを基準とする多項ロジット、`Independent`・`LogLinear` では主効果を共変量の線形関数とし、
+  交互作用には共変量を入れない。EM で、標準誤差（`hessian`・`opg`・`sandwich`）つき。`score()` と
+  `prior_class_probs()` は共変量を受け取る。`HigherOrder`（潜在回帰）、多母集団、属性の階層、多値属性、縦断モデル、
+  マルチレベルモデル、`VB` とはまだ併用できない。全員に共通のクラスの割合を前提にする診断（適合度、分類精度、項目モデルの検定、
+  個人適合度、Q 行列の検証）はエラーになる。共変量は標準化せず、カテゴリ変数は数値に直して渡す
 - 多母集団: `Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ
   （George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ
-- 混合モデル（`Model.with_mixture`）: 観測されない成分ごとに属性の分布（どの構造モデルでも可）と、`free_across_groups` で
+- 混合モデル（`Model.with_mixture`）: 観測されない成分ごとに属性の分布（`Saturated`・`Independent`・`LogLinear`・`HigherOrder`）と、`free_across_groups` で
   指定した項目のパラメタを推定する（von Davier, 2007, 2010）。（成分, パターン）をクラスとするモデルとして推定するので、
-  閉形式の M ステップと SE はそのまま使える。EM のみ。観測された群、縦断データ、多値属性・多値反応、適合度などの診断とは
+  閉形式の M ステップと SE はそのまま使える。EM のみ。観測された群、マルチレベルモデル、共変量、縦断データ、多値属性・多値反応、適合度などの診断とは
   まだ併用できない
+- マルチレベルモデル（`Model.with_clusters`）: 受検者はクラスタに属し、各クラスタは W 個の潜在的なクラスタクラスの
+  どれかに属して、クラスごとに属性の分布（どの構造モデルでも可）を持つ。項目パラメタは共通（Vermunt, 2003）。
+  2 段階の E ステップの EM で推定し、SE はクラスタを独立な単位として計算する。EM のみ。群、縦断データ、多値属性・多値反応、
+  固定・等値の項目パラメタ、適合度などの診断とはまだ併用できない。クラスタクラス内の分布が飽和のモデルは R glca と照合済み
 - Q 行列の検証: `validate_q_matrix()` による PVAF（de la Torre & Chiu, 2016）、stepwise Wald
   （Ma & de la Torre, 2020）、Hull 法（指標は PVAF または McFadden の R2; Nájera et al., 2021。1 回の適用で、
   反復はしない）。単一母集団のみ。sequential モデルでは段階ごとの q ベクトルを PVAF と stepwise Wald で検証する
@@ -613,6 +667,19 @@ res.classes  # DataFrame: component, pattern, proportion
 - `benchmarks/compare_multigroup.py`: 2 群の DINA・G-DINA で、全項目共通・2 項目群別・全項目群別の推定が
   R の CDM `gdina(group =, invariance =)`（全項目共通は GDINA `GDINA(group =)` とも）と対数尤度・パラメタ数・
   項目確率・群ごとのクラス割合で一致する（`tests/test_multigroup.py`）
+- `benchmarks/compare_covariates.py`: 構造モデルの共変量。DCM と共変量を決定論的な方法で一緒に推定する R の
+  パッケージはない（CDM の `gdm()`・`gdina()` と GDINA は群だけを扱う）ので、構造の部分を単独で R と比べる。
+  事後のクラス確率を固定すると M ステップは割合を応答とする多項ロジットになり、その推定値と標準誤差が
+  `nnet::multinom`（`Saturated`。差は 1.3e-7 で、その最適化の許容誤差）と、受検者ごとに切片を入れた Poisson の
+  `glm`（`Independent`・`LogLinear(2)`。差は 1e-9）と一致する（`tests/test_covariates.py`）。
+  `benchmarks/compare_covariates_polca.py` は、別の実装がある唯一の場合でモデル全体を比べる: すべての属性を求める
+  G-DINA（identity リンク）の項目は制約のない潜在クラスモデルになり、`Saturated` と共変量を組み合わせたものが、
+  flexpydcm の推定値から始めた R poLCA 1.6.0.2 の `poLCA(cbind(...) ~ x1 + x2, nclass = 4)` と一致する（対数尤度の
+  差は 1e-8 未満、項目確率 2.3e-7、係数 6.9e-7、`se="opg"` の標準誤差は相対 1.3e-7）。制約のある項目（DINA など）や
+  対数線形の形をモデル全体として別の実装と比べてはおらず、帰着で確かめる: 定数だけを共変量にすると共変量のないモデル（対数尤度、項目パラメタと
+  その標準誤差）に、群の指示変数を共変量にすると `with_groups` の 2 群のモデル（`Saturated` と `Independent`。
+  対数尤度、事後確率、群ごとのクラスの割合。`Independent` では係数と、多母集団の共分散からデルタ法で求めた
+  その標準誤差）に一致する。推定値で周辺尤度のスコアが 0 になり、シミュレーションのロジスティック回帰が回復する
 - `benchmarks/compare_dif.py`: DIF の Wald 検定が R の GDINA `dif(SE.type = 3)` と一致し（GDINA と同じく群の間の
   共分散を除いた場合。flexpydcm の既定はそれを含めるので値が大きくなる）、尤度比検定が CDM で項目を群別にして
   推定し直した対数尤度の差と一致する（`tests/test_dif.py`）
@@ -670,6 +737,24 @@ res.classes  # DataFrame: component, pattern, proportion
   極大のほうが高く、勾配が 0 になることを確かめる。3 時点は、パターンの全経路の尤度と推定値での勾配で確かめる。
   測定不変性なしの 2 時点は、2K 属性の G-DINA を標準誤差まで再現し、単調な項目では 2K 属性の単調な G-DINA を
   再現する（`tests/test_longitudinal.py`）
+- `tests/test_spcdm.py`: R にない sp-CDM を、参照実装なしで確かめる（論文の例のデータは公開されていない）。2 値属性では
+  G-DINA モデルを再現する（対数尤度は 1e-8、推定値と標準誤差は 1e-6）。シミュレーションデータ（3 水準の 2 属性、18 項目、
+  3000 人）で、3 つのリンクと、ダミー属性 `1{A >= m}` に線形の階層を課した G-DINA モデル（属性の階層の
+  コードを通る同じモデル）が同じパラメタ数で同じ最大値に 1e-6 で達する。報告したパラメタから論文の式 (1) で全クラスに
+  ついて計算し直した対数尤度は 1e-6 で一致し、推定値での勾配は 1e-4 未満で、特殊型の pG-DINA はそれを下回る。20000 人では
+  項目の確率が 0.05、クラスの割合が 0.02 の範囲で真値に戻る
+- `tests/test_fam.py`: R にない sp-CDM の主効果の特殊型（`FAM`）を、参照実装なしで確かめる。2 値属性ではどの変種も
+  ACDM・LLM・RRUM を再現する（対数尤度は 1e-8）。シミュレーションデータ（3 水準の 2 属性、18 項目、3000 人。各変種から生成）
+  で、identity と logit の変種は、使うダミー属性 `1{A >= m}` に線形の階層を課した加法モデルの最大値に、同じパラメタ数で
+  1e-6 で達する。対数尤度は pA-CDM（多値属性の ACDM）<= max- / min-fA-M <= fA-M <= sp-CDM の順になり、報告したパラメタから
+  全クラスについて計算し直した対数尤度は 1e-6 で一致する。推定値が確率の境界にあるときは、ダミーの経路のほうが低く
+  止まることがある（禁止されたダミーのパターンの確率も境界の内側に保つため）。min-fA-M のパラメタ数は `sum(M - q) + 1`
+  で、論文の数より属性ごとに 1 少ない。読み方は `FAM` の docstring に書いた
+- `tests/test_gdm_pa.py`: GDM-PA（`GDM(required_level="maximum")`）を、参照実装なしで確かめる（R の CDM の `gdm` は水準に
+  Q 行列の要素を掛けるだけで、上限を切らない）。求める水準がすべて最高水準なら GDM を再現し（対数尤度は 1e-8）、すべて 1 なら
+  指示変数 `1{A >= 1}` の LLM と logit リンクの max-fA-M を再現する（1e-6）。シミュレーションデータ（4 水準の 2 属性、18 項目、
+  4000 人）で、logit リンクの max-fA-M を下回り、報告したパラメタから全クラスについて計算し直した対数尤度は 1e-6 で一致し、
+  推定値での勾配は 1e-4 未満
 - `benchmarks/compare_polytomous.py`: 多値属性をシミュレーションデータで照合。pG-DINA（G-DINA と DINA。3 水準の 2 属性と、
   水準数 3・2・4 の 3 属性で欠測 5%）を R の GDINA `GDINA` と比較し、対数尤度は 5e-11、項目の確率は 7e-9、クラスの割合は
   2e-9、水準ごとの事後確率は 2e-8 まで一致。GDM（3 水準の 2 属性と 3 属性。GDM から生成）は R の CDM
@@ -680,6 +765,32 @@ res.classes  # DataFrame: component, pattern, proportion
   11 低い点で止まるが、20 個の初期値（`EM(n_starts=20)`）では CDM より 6.4 高い最大値（CDM の推定値から始めた EM も
   到達する点）に達する。50 個の初期値（`--multi-start`）では、2 属性のケースは既定の初期値と同じ最大値のままで、3 属性の
   ケースは 0.10 高い最大値に達する（ほぼ空のクラスを持つ最大値が 0.2 の範囲に複数ある）。2 値属性の GDM は LLM を再現する
+- `benchmarks/compare_tetrachoric.py`: 四分相関型の構造モデルを R の mvtnorm と比較。最尤推定する DCM のパッケージはない
+  （CDM の `gdina(HOGDINA = 1)` は 1 因子モデルを二変量ごとの四分相関と最小二乗の因子分析で推定する）。属性 2〜5 個
+  （相関は 0.99 まで）のクラスの割合は `pmvnorm(algorithm = Miwa())` と 3e-10 まで一致する。例外の 5 属性の 1 ケースでは
+  Miwa の格子が `abseps = 1e-12` の Genz-Bretz と 9e-6 ずれ、flexpydcm は Genz-Bretz と 9e-9 まで一致する。クラスの度数を
+  与えたときの構造モデルの推定値は、Miwa の確率を `optim` で最大化した値と 1e-7 まで一致する（構造なしの 3・4 属性、
+  負荷量が自由・等値の 1 因子、EM の当てはめの事後の度数）（`tests/test_tetrachoric.py`）
+- `benchmarks/compare_polytomous_higher_order.py`: 多値属性の高次モデル。DCM のパッケージには参照がない（R の GDINA の
+  `att.dist = "higher.order"` は水準を 2 値として扱い、水準 2 以上でパターンの確率の和が 1 にならない。CDM には多値属性の
+  高次モデルがない）。クラスの期待度数を与えたときの構造モデルの M ステップは、属性パターンを度数で重み付けした一般化部分得点
+  モデル（2 値の属性は 2PL）になるので、同じ求積点で R の mirt（`survey.weights`、`theta_lim = c(-6, 6)`）と比較。水準数
+  3・2・4 の 3 属性で傾きが free・equal・fixed の場合と、6000 人のシミュレーションデータへの EM の当てはめの事後のクラスの
+  度数で、構造モデルの対数尤度は 1e-10、切片と傾きは 3e-6 まで一致する（`tests/test_polytomous_higher_order.py`。
+  クラスの割合を直接の計算と 1e-13 まで照合し、シミュレーションでのパラメタの回復も確かめる）
+- `benchmarks/compare_multilevel.py`: マルチレベルモデルを R glca 1.4.2 のノンパラメトリックなマルチレベル潜在クラスモデル
+  （`glca(..., group =, nclass =, ncluster =)`, Vermunt, 2003）と比較。すべての項目が K 個の属性をすべて求める G-DINA は、
+  2^K クラスの制約のない潜在クラスモデルなので、ラベルを除いて同じモデルになる。属性 1 個・クラスタクラス 2 個と、属性 2 個・
+  クラスタクラス 3 個（クラスタの大きさは不揃い）。glca の既定の初期値からも flexpydcm の推定値からも、対数尤度、BIC、
+  クラスタクラスの割合、クラスの割合、項目の確率が 1e-10 まで一致し、パラメタ数も同じ。glca で当てはめられない制約つきの項目や
+  クラスタクラス内の `HigherOrder` は、`tests/test_multilevel.py` で、総当たりの対数尤度、EM の推定値の停留性、1 クラスタ
+  1 人での単一レベルの当てはめとの一致、シミュレーションで確かめた。SE は比較していない
+- `benchmarks/compare_bayes_net.py`: `BayesNet` を R で周辺尤度を直接最大化した値と比較。最尤推定する R のパッケージは
+  ない（CDM の `reduced.skillspace` は対数線形の係数を重みつき最小二乗で推定する）。そこで R の側で、辺から DINA と
+  ネットワークの尤度を書き、`optim`（BFGS、解析的な勾配）で最大化した。鎖、v 構造、ハードな階層つき、4 属性の木の
+  どれでも、対数尤度は 1e-10、項目と条件付き確率は 1e-7、SE（数値ヘッセ行列の逆行列とデルタ法）は 4e-9 まで一致する。
+  辺のないモデルは `Independent` を、完全な DAG は `Saturated` を（属性階層の有無によらず）再現する
+  （`tests/test_bayes_net.py`）
 - `benchmarks/compare_mixture.py`: 2 成分の混合を、成分を 1 つ多い属性とみなした DCM として R CDM の `gdina` と比較
   （飽和した分布。成分ごとの G-DINA 項目はその属性も求める。成分ごとの DINA 項目は `Mj` で計画 `1, Z, eta, eta*Z` を与え、
   `method = "ML"`）。flexpydcm の推定値から始めた CDM はそこにとどまる。対数尤度は 1e-11、クラスと成分の割合は 1e-10、

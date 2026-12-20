@@ -1,12 +1,25 @@
 name: CI
 
-# Lint, types and the whole test suite on every PR and every push to develop/main.
+# Test tiers (CONTRIBUTING.md, "Tests"; the same scheme as flexpyirt):
+# - fast (`-m "not slow"`): every PR and every push to develop/main, in 3 shards per Python.
+# - full (everything), in 2 shards per Python: nightly on develop, on release PRs
+#   (develop -> main), and on manual runs.
 # Reference values from R live in tests/reference/, so CI does not need R.
+# Each job stops well before GitHub's 6 h limit (timeout-minutes), and each test after
+# TEST_TIMEOUT seconds (pytest-timeout): a test that hangs fails with its name and stack in the log.
 on:
   push:
     branches: [main, develop]
   pull_request:
+  schedule:
+    - cron: "17 18 * * *"  # 03:17 JST; scheduled runs test the develop branch
   workflow_dispatch:
+    inputs:
+      tier:
+        description: "Test tier"
+        type: choice
+        options: [full, fast]
+        default: full
 
 permissions:
   contents: read
@@ -16,9 +29,44 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Persistent JAX compilation cache, restored and saved with actions/cache below.
+  JAX_COMPILATION_CACHE_DIR: ${{ github.workspace }}/.jax-cache
+  JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0"
+  JAX_PERSISTENT_CACHE_MIN_ENTRY_SIZE_BYTES: "0"
+  # Keeps the cache from growing without bound across runs (least recently used entries go).
+  JAX_COMPILATION_CACHE_MAX_SIZE: "1000000000"
+  # Per-test cap (pytest --timeout). The slowest test takes under a minute serially.
+  TEST_TIMEOUT: "1800"
+
 jobs:
-  # The job name ("test (3.x)") is a required status check.
-  test:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      full: ${{ steps.tier.outputs.full }}
+      ref: ${{ steps.tier.outputs.ref }}
+    steps:
+      - id: tier
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          TIER: ${{ inputs.tier }}
+        run: |
+          full=false
+          if [ "$EVENT" = schedule ] || { [ "$EVENT" = workflow_dispatch ] && [ "$TIER" = full ]; } \
+             || { [ "$EVENT" = pull_request ] && [ "$BASE" = main ]; }; then
+            full=true
+          fi
+          ref=""
+          if [ "$EVENT" = schedule ]; then ref=develop; fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "full tier: $full; ref: ${ref:-(event default)}"
+
+  # Lint, types and the install smoke test; runs alongside the fast-tier shards below.
+  checks:
+    needs: plan
+    name: checks (${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -27,6 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ needs.plan.outputs.ref }}
           fetch-depth: 0  # hatch-vcs derives the version from tags
       - uses: astral-sh/setup-uv@v7
         with:
@@ -40,10 +89,131 @@ jobs:
         run: uv run ruff format --check .
       - name: Mypy
         run: uv run mypy
-      - name: Pytest
-        run: uv run pytest --durations=15
       - name: Editable install smoke test (isolated env)
         run: uv run --isolated --no-project --with-editable . python -c "import flexpydcm; print(flexpydcm.__version__)"
+
+  # The fast tier, split into 3 shards of about equal duration (tests/durations-fast.json).
+  fast:
+    needs: plan
+    name: fast (${{ matrix.python-version }}, ${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          fetch-depth: 0  # hatch-vcs derives the version from tags
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+      - name: Install
+        run: uv sync --locked --all-extras --dev
+      - name: Restore JAX compilation cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .jax-cache
+          key: jax-fast${{ matrix.shard }}-py${{ matrix.python-version }}-${{ hashFiles('uv.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            jax-fast${{ matrix.shard }}-py${{ matrix.python-version }}-${{ hashFiles('uv.lock') }}-
+            jax-fast${{ matrix.shard }}-py${{ matrix.python-version }}-
+      # Parallelism (pytest-xdist, -n auto) is set in pyproject.toml.
+      - name: Pytest (fast tier, shard ${{ matrix.shard }}/3)
+        run: |
+          uv run pytest --durations=15 -m "not slow" --shard "${{ matrix.shard }}/3" \
+            --timeout "$TEST_TIMEOUT" --timeout-method thread \
+            --durations-file tests/durations-fast.json \
+            --write-durations "durations-fast-${{ matrix.shard }}.json"
+      - name: Save JAX compilation cache
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/cache/save@v5
+        with:
+          path: .jax-cache
+          key: jax-fast${{ matrix.shard }}-py${{ matrix.python-version }}-${{ hashFiles('uv.lock') }}-${{ github.run_id }}
+      # Measured seconds per module, to refresh tests/durations-fast.json (CONTRIBUTING.md, "Tests").
+      - name: Upload module durations
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: durations-fast-py${{ matrix.python-version }}-shard${{ matrix.shard }}
+          path: durations-fast-${{ matrix.shard }}.json
+          if-no-files-found: ignore
+
+  # The required status checks ("test (3.12)", "test (3.13)") of the develop and main rulesets:
+  # pass when the checks and every fast-tier shard passed.
+  test:
+    needs: [checks, fast]
+    if: always()
+    name: test (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - name: Checks and fast-tier shards passed
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          FAST: ${{ needs.fast.result }}
+        run: |
+          echo "checks: $CHECKS, fast: $FAST"
+          test "$CHECKS" = success && test "$FAST" = success
+
+  # The whole suite, split into shards of about equal duration (tests/durations.json).
+  test-full:
+    needs: plan
+    if: needs.plan.outputs.full == 'true'
+    name: test-full (${{ matrix.python-version }}, ${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+      - name: Install
+        run: uv sync --locked --all-extras --dev
+      - name: Restore JAX compilation cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .jax-cache
+          key: jax-full${{ matrix.shard }}-py${{ matrix.python-version }}-${{ hashFiles('uv.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            jax-full${{ matrix.shard }}-py${{ matrix.python-version }}-${{ hashFiles('uv.lock') }}-
+            jax-full${{ matrix.shard }}-py${{ matrix.python-version }}-
+      # -v names each test as it finishes, so a cancelled job shows where it stopped.
+      - name: Pytest (full tier, shard ${{ matrix.shard }}/2)
+        run: |
+          uv run pytest -v --durations=15 --shard "${{ matrix.shard }}/2" \
+            --timeout "$TEST_TIMEOUT" --timeout-method thread \
+            --write-durations "durations-${{ matrix.shard }}.json"
+      - name: Save JAX compilation cache
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/cache/save@v5
+        with:
+          path: .jax-cache
+          key: jax-full${{ matrix.shard }}-py${{ matrix.python-version }}-${{ hashFiles('uv.lock') }}-${{ github.run_id }}
+      # Measured seconds per module, to refresh tests/durations.json (CONTRIBUTING.md, "Tests").
+      - name: Upload module durations
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: durations-py${{ matrix.python-version }}-shard${{ matrix.shard }}
+          path: durations-${{ matrix.shard }}.json
+          if-no-files-found: ignore
 
   build:
     runs-on: ubuntu-latest
