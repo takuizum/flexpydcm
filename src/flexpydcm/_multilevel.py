@@ -209,7 +209,7 @@ def fit_multilevel(
             progress=progress,
         )
     else:
-        out, starts = multi_start(
+        out, starts, _ = multi_start(
             method,
             run,
             (delta0, latent0, omega0),
