@@ -11,8 +11,9 @@ Python + JAX による診断分類モデル（DCM / 認知診断モデル, CDM�
 周辺最尤法（EM）または変分ベイズで推定し、属性の習得状態の推定、適合度、モデル比較、Q 行列の検証、DIF まで
 扱う。
 
-- **R と数値照合済み**: 各機能は R の GDINA・CDM・variationalDCM と数値で照合している
+- **R と数値照合済み**: R にある機能は R の GDINA・CDM・variationalDCM と数値で照合している
   （[R との数値比較](https://github.com/takuizum/flexpydcm/blob/main/README.ja.md#r-との数値比較)）。
+  R に参照実装がない機能は論文の式から実装し、何で確かめたかを「検証」に書いている。
 - **自動微分による標準誤差**: 情報行列・スコアは JAX の自動微分で厳密に求める。推定は JAX でコンパイルされ、
   GPU でも動く。
 - **DataFrame で入出力**: 応答と Q 行列は pandas の DataFrame で渡し、推定値も DataFrame で返る。
