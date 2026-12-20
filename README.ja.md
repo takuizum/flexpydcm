@@ -458,6 +458,12 @@ res.attributes  # time, attribute, prevalence
 res.score(df_long)  # 受検者ごとの習得確率。列は (time, attribute)
 vb = fit(long, df_long, method=VB())  # 遷移行列の各行に Dirichlet 事前分布
 vb.transitions  # ..., probability（事後平均）, sd
+
+# 遷移の制約（EM）
+spec.longitudinal(times=3, no_forgetting=["A1"])  # A1 は一度習得したら失わない
+spec.longitudinal(times=3, transitions="independent")  # 属性ごとの習得・忘却の確率
+spec.longitudinal(times=3, homogeneous=True)  # すべての時点の間で同じ遷移
+res.attribute_transition_params  # "independent" のとき: 習得・忘却の確率と SE
 ```
 
 多値属性（水準 `0, ..., M_k - 1`）では、Q 行列の要素は項目が求める水準。G-DINA 系のモデルは「水準が求める水準以上」の
@@ -555,7 +561,9 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
 - 縦断データの隠れマルコフ DCM（`Model.longitudinal`）。最初の時点のクラスの割合と、隣り合う時点の組ごとの遷移行列を、
   前向き・後ろ向きアルゴリズムの EM（項目パラメタの標準誤差つき）か、最初の時点の割合と遷移行列の各行に Dirichlet
   事前分布を置く VB（`VB(transition_prior=...)`; Yamaguchi & Martinez, 2024。項目は `GDINA`, `DINA`, `DINO`）で
-  推定する。項目パラメタは時点の間で共通か時点ごと。途中の時点の欠測も扱える。多母集団、属性の階層、固定・等値のパラメタ、横断データ用の診断とは
+  推定する。項目パラメタは時点の間で共通か時点ごと。途中の時点の欠測も扱える。遷移には制約を置ける（EM のみ）:
+  指定した属性の忘却なし（構造的なゼロ）、属性ごとに独立な遷移（属性ごとの習得と忘却の確率）、時点の間で共通の遷移。
+  どの組み合わせでも M ステップは閉形式で、SE も出す。多母集団、属性の階層、固定・等値のパラメタ、横断データ用の診断とは
   まだ併用できない
 - 単調な項目（`GDINA`・`DINA`・`DINO` の `monotone=True`）。EM のみ。M ステップは属性パターンの順序のもとでの正答率の
   単調回帰（isotonic regression）で、順序制約のもとでの厳密な最大化になる。G-DINA は必要な属性が 4 つまでの項目。
@@ -737,6 +745,14 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   極大のほうが高く、勾配が 0 になることを確かめる。3 時点は、パターンの全経路の尤度と推定値での勾配で確かめる。
   測定不変性なしの 2 時点は、2K 属性の G-DINA を標準誤差まで再現し、単調な項目では 2K 属性の単調な G-DINA を
   再現する（`tests/test_longitudinal.py`）
+- `benchmarks/compare_transitions.py`: 遷移の制約。忘却なし（2 時点、時点ごとの G-DINA。A1 のみと両方の属性）は、
+  忘れたパターンを除いた TDCM のスキル空間（`tdcm(..., forget.att =)` と同じ作り方）で R の CDM `gdina` と比較。
+  flexpydcm の推定値から始めた CDM はそこにとどまり、対数尤度は 2e-11、同時クラスの割合は 2e-11、項目の確率は 2e-5
+  （EM が平らな方向で早めに止まるため）で一致し、パラメタ数も同じ。CDM 自身の初期値からは 6e-6 手前で止まる。
+  独立な遷移と共通の遷移（3 時点、DINA。忘却のあり・なしの 5 通り）は、R で書き下した尤度（前向きアルゴリズム）を
+  `optim` で flexpydcm の推定値と固定の初期値から最大化したものと比較。対数尤度は 1e-10、項目・最初の時点・遷移・
+  習得・忘却の確率は 6e-8、その SE（`optimHess` からデルタ法）は 2e-8 で一致する。属性が 1 個なら独立な遷移は
+  制約なしの当てはめを、2 時点なら共通の遷移は制約なしの当てはめを再現する（`tests/test_transitions.py`）
 - `tests/test_spcdm.py`: R にない sp-CDM を、参照実装なしで確かめる（論文の例のデータは公開されていない）。2 値属性では
   G-DINA モデルを再現する（対数尤度は 1e-8、推定値と標準誤差は 1e-6）。シミュレーションデータ（3 水準の 2 属性、18 項目、
   3000 人）で、3 つのリンクと、ダミー属性 `1{A >= m}` に線形の階層を課した G-DINA モデル（属性の階層の

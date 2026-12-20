@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Literal, get_args
 
 import numpy as np
 import pandas as pd
@@ -22,6 +22,8 @@ from flexpydcm.latent import (
     Saturated,
     Tetrachoric,
 )
+
+TransitionKind = Literal["unrestricted", "independent"]
 
 __all__ = ["Model"]
 
@@ -72,6 +74,14 @@ class Model:
         empty otherwise.
     invariant : bool
         Whether the item parameters of a longitudinal model are the same at every time point.
+    no_forgetting : tuple of str
+        Attributes of a longitudinal model that are never lost once mastered.
+    transition_kind : {"unrestricted", "independent"}
+        Transition matrices of a longitudinal model: unrestricted, or the product of the
+        transitions of the attributes.
+    homogeneous : bool
+        Whether a longitudinal model has the same transition matrix between every pair of
+        consecutive time points.
     attribute_levels : tuple of int
         Number of levels :math:`M_k` of every attribute (``0, ..., M_k - 1``); empty for
         binary attributes. A Q-matrix entry is the level the item requires (see
@@ -95,6 +105,9 @@ class Model:
     times: tuple[str, ...] = ()
     invariant: bool = True
     attribute_levels: tuple[int, ...] = ()
+    no_forgetting: tuple[str, ...] = ()
+    transition_kind: TransitionKind = "unrestricted"
+    homogeneous: bool = False
     components: tuple[str, ...] = ()
     covariate_names: tuple[str, ...] = ()
     cluster_classes: tuple[str, ...] = ()
@@ -269,6 +282,18 @@ class Model:
             raise SpecificationError("times must name at least two distinct time points.")
         if not isinstance(self.invariant, bool):
             raise SpecificationError(f"invariant must be True or False, got {self.invariant!r}.")
+        if not isinstance(self.homogeneous, bool):
+            raise SpecificationError(
+                f"homogeneous must be True or False, got {self.homogeneous!r}."
+            )
+        if self.transition_kind not in get_args(TransitionKind):
+            raise SpecificationError(
+                f"Unknown transitions={self.transition_kind!r}; use 'unrestricted' or "
+                "'independent'."
+            )
+        unknown = [name for name in self.no_forgetting if name not in self.attribute_names]
+        if unknown:
+            raise SpecificationError(f"no_forgetting names unknown attributes: {unknown}.")
         if (
             self.steps
             or self.groups is not None
@@ -640,7 +665,15 @@ class Model:
             options=tuple(options),
         )
 
-    def longitudinal(self, *, times: int | Iterable[Any], invariant: bool = True) -> Model:
+    def longitudinal(
+        self,
+        *,
+        times: int | Iterable[Any],
+        invariant: bool = True,
+        no_forgetting: bool | Iterable[str] = False,
+        transitions: TransitionKind = "unrestricted",
+        homogeneous: bool = False,
+    ) -> Model:
         r"""Return the hidden Markov model of this model observed at several time points.
 
         The attribute pattern :math:`\alpha_{it}` of person :math:`i` at time :math:`t` follows
@@ -658,6 +691,24 @@ class Model:
         the forward algorithm. With two time points this is the transition DCM of Madison &
         Bradshaw (2018): the joint distribution of the two patterns is unrestricted.
 
+        The transitions can be restricted (Chen, Culpepper, Wang & Douglas, 2018; Madison &
+        Bradshaw, 2018):
+
+        * ``no_forgetting``: an attribute :math:`k` once mastered stays mastered,
+          :math:`\tau^{(t)}_{cc'} = 0` when :math:`\alpha_{ck} = 1` and
+          :math:`\alpha_{c'k} = 0` (structural zeros).
+        * ``transitions="independent"``: the attributes change independently,
+
+          .. math::
+
+              \tau^{(t)}_{cc'} = \prod_k P^{(t)}_k(\alpha_{c'k} \mid \alpha_{ck}),
+
+          with a learning probability :math:`P_k(0 \to 1)` and a forgetting probability
+          :math:`P_k(1 \to 0)` per attribute (none with ``no_forgetting``).
+        * ``homogeneous``: :math:`\tau^{(1)} = \dots = \tau^{(T-1)}`.
+
+        All keep the M-step of EM closed form.
+
         Parameters
         ----------
         times : int or iterable of str
@@ -665,6 +716,12 @@ class Model:
         invariant : bool, default True
             Use the same item parameters at every time point (measurement invariance);
             otherwise every item has its own parameters at every time point.
+        no_forgetting : bool or iterable of str, default False
+            Attributes that are never lost (``True``: all attributes).
+        transitions : {"unrestricted", "independent"}, default "unrestricted"
+            Unrestricted transition matrices, or attributes that change independently.
+        homogeneous : bool, default False
+            Use the same transition matrix between all consecutive time points.
 
         Returns
         -------
@@ -685,7 +742,20 @@ class Model:
             if isinstance(times, int)
             else tuple(str(time) for time in times)
         )
-        return replace(self, times=labels, invariant=invariant)
+        if no_forgetting is True:
+            kept = self.attribute_names
+        elif no_forgetting is False:
+            kept = ()
+        else:
+            kept = tuple(str(name) for name in no_forgetting)
+        return replace(
+            self,
+            times=labels,
+            invariant=invariant,
+            no_forgetting=kept,
+            transition_kind=transitions,
+            homogeneous=homogeneous,
+        )
 
     def measurement_model(self) -> Model:
         """Return the cross-sectional model of the item parameters of a longitudinal model.
@@ -695,13 +765,17 @@ class Model:
         """
         if not self.times:
             return self
+        cross = replace(self, no_forgetting=(), transition_kind="unrestricted", homogeneous=False)
         if self.invariant:
-            return replace(self, times=())
+            return replace(cross, times=())
         items = tuple(
             (f"{name}_{time}", model) for time in self.times for name, model in self.items
         )
         return replace(
-            self, items=items, q_matrix=np.tile(self.q_matrix, (len(self.times), 1)), times=()
+            cross,
+            items=items,
+            q_matrix=np.tile(self.q_matrix, (len(self.times), 1)),
+            times=(),
         )
 
     def _cross_sectional_only(self, feature: str) -> None:
