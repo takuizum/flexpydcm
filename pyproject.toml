@@ -47,6 +47,8 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.11",
     "pandas-stubs>=2.1",
+    "pytest-xdist>=3.8.0",
+    "pytest-timeout>=2.3",
 ]
 
 [build-system]
@@ -98,5 +100,12 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["-ra", "--strict-markers", "--strict-config"]
+pythonpath = ["."]
+# Parallel by default (pytest-xdist). `loadfile` keeps each module on one worker so JAX
+# compilations and module-scoped fits are reused within a module (conftest clears JAX's caches
+# between modules). Use `-n 0` to run serially, e.g. when debugging.
+addopts = ["-ra", "--strict-markers", "--strict-config", "-n", "auto", "--dist", "loadfile"]
+markers = [
+    "slow: takes more than ~5 s (with its share of a module-scoped fit); skipped on PR/push CI, run nightly and on release PRs. Deselect locally with -m 'not slow'.",
+]
 xfail_strict = true

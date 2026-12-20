@@ -521,6 +521,17 @@ res.score(df, group=df_group)
 res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, adj_p
 ```
 
+Multilevel models (persons nested in clusters such as schools; every cluster belongs to a latent
+cluster class with its own attribute distribution):
+
+```python
+ml = spec.with_clusters(2)
+res = fit(ml, df, cluster=df_school, method=EM(n_starts=10, seed=1))
+res.cluster_classes  # DataFrame: cluster_class, proportion (decreasing)
+res.cluster_membership  # posterior probability of each cluster class, per cluster
+res.classes  # DataFrame: cluster_class, pattern, proportion
+```
+
 ## Features
 
 - Item models: `GDINA` (identity / logit / log link), `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`,
@@ -595,6 +606,12 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
 - Multiple groups: a latent distribution per group with `Model.with_groups`, and group-specific
   item parameters with `free_across_groups` (George & Robitzsch, 2014). EM only. Fit,
   classification accuracy and `item_model_tests` are for a single group only
+- Multilevel models (`Model.with_clusters`): persons nested in clusters, every cluster in one
+  of W latent cluster classes with its own attribute distribution (any structural model) and
+  item parameters shared (Vermunt, 2003). EM with a two-level E-step; standard errors treat the
+  clusters as the independent units. EM only; not with groups, longitudinal data, polytomous
+  attributes or responses, fixed or equal item parameters, nor the fit diagnostics yet.
+  The saturated distribution within the cluster classes is checked against R glca
 - Q-matrix validation: PVAF (de la Torre & Chiu, 2016), stepwise Wald (Ma & de la Torre,
   2020) and the Hull method with the PVAF or McFadden's R2 (Nájera et al., 2021; one pass, not
   iterated) with `validate_q_matrix()`. Single group only. For a sequential model the
@@ -833,6 +850,16 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   the structural log-likelihood agrees to 1e-10 and the intercepts and slopes to 3e-6
   (`tests/test_polytomous_higher_order.py`, which also checks the class proportions against a
   direct computation to 1e-13 and the recovery of simulated parameters)
+- `benchmarks/compare_multilevel.py`: multilevel models against R glca 1.4.2's nonparametric
+  multilevel latent class model (`glca(..., group =, nclass =, ncluster =)`, Vermunt, 2003). A
+  G-DINA model whose items all require all K attributes is the unrestricted latent class model
+  with 2^K classes, so the two agree up to labels: one attribute with 2 cluster classes and two
+  attributes with 3 (unequal cluster sizes). From glca's default starts and from flexpydcm's
+  estimates: log-likelihood, BIC, cluster class proportions, class proportions and item
+  probabilities within 1e-10, same number of parameters. `tests/test_multilevel.py` also checks
+  restricted items and `HigherOrder` within the classes, which glca cannot fit, by a
+  brute-force log-likelihood, the stationarity of the EM estimate, the single-level fit with one
+  person per cluster, and simulation. Standard errors are not compared
 - `benchmarks/compare_monotone.py`: monotone items against R GDINA `mono.constraint = TRUE`
   (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free;
   DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and

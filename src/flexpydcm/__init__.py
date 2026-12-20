@@ -8,6 +8,7 @@ from flexpydcm import datasets, errors
 from flexpydcm._history import History
 from flexpydcm._identifiability import QMatrixIdentifiability, check_identifiability
 from flexpydcm._longitudinal import LongitudinalFitResult, LongitudinalVBFitResult
+from flexpydcm._multilevel import MultilevelFitResult
 from flexpydcm.dimensionality import (
     AttributeNumberComparison,
     ParallelAnalysis,
@@ -89,6 +90,7 @@ __all__ = [
     "LongitudinalVBFitResult",
     "MCNPCResult",
     "Model",
+    "MultilevelFitResult",
     "NPCResult",
     "ParallelAnalysis",
     "PenalizedEM",
