@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -12,7 +12,15 @@ import pandas as pd
 
 from flexpydcm.errors import SpecificationError
 from flexpydcm.items import ItemModel, OptionGroups
-from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Saturated
+from flexpydcm.latent import (
+    MAX_TETRACHORIC_ATTRIBUTES,
+    HigherOrder,
+    Independent,
+    LatentSpec,
+    LogLinear,
+    Saturated,
+    Tetrachoric,
+)
 
 __all__ = ["Model"]
 
@@ -56,6 +64,9 @@ class Model:
     times : tuple of str
         Time points of a longitudinal (hidden Markov) model (see :meth:`longitudinal`); empty
         for a single time point.
+    cluster_classes : tuple of str
+        Latent classes of the clusters of a multilevel model (see :meth:`with_clusters`);
+        empty otherwise.
     invariant : bool
         Whether the item parameters of a longitudinal model are the same at every time point.
     attribute_levels : tuple of int
@@ -82,6 +93,7 @@ class Model:
     invariant: bool = True
     attribute_levels: tuple[int, ...] = ()
     covariate_names: tuple[str, ...] = ()
+    cluster_classes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the specification."""
@@ -140,6 +152,8 @@ class Model:
                 "HigherOrder(slopes='free') needs at least three attributes; "
                 "use slopes='equal' or 'fixed'."
             )
+        if isinstance(self.latent, Tetrachoric):
+            self._validate_tetrachoric(self.latent)
         for prerequisite, attribute in self.prerequisites:
             unknown = {prerequisite, attribute} - set(self.attribute_names)
             if unknown:
@@ -149,6 +163,8 @@ class Model:
             if prerequisite == attribute:
                 raise SpecificationError(f"{attribute!r} cannot be its own prerequisite.")
         self._validate_groups()
+        if self.cluster_classes:
+            self._validate_clusters()
         if self.times:
             self._validate_times()
         if self.covariate_names:
@@ -162,6 +178,19 @@ class Model:
             raise SpecificationError(
                 f"Items freed across groups cannot have fixed or equal parameters yet: "
                 f"{', '.join(both)}."
+            )
+
+    def _validate_tetrachoric(self, latent: Tetrachoric) -> None:
+        K = self.n_attributes
+        if latent.structure == "unstructured" and not 2 <= K <= MAX_TETRACHORIC_ATTRIBUTES:
+            raise SpecificationError(
+                f"Tetrachoric(structure='unstructured') needs 2 to "
+                f"{MAX_TETRACHORIC_ATTRIBUTES} attributes, got {K}; use structure='one_factor'."
+            )
+        if latent.structure == "one_factor" and latent.loadings == "free" and K < 3:
+            raise SpecificationError(
+                "Tetrachoric(structure='one_factor', loadings='free') needs at least three "
+                "attributes; use loadings='equal' or structure='unstructured'."
             )
 
     def _validate_steps(self) -> None:
@@ -213,12 +242,12 @@ class Model:
                 or self.equal_items
                 or self.prerequisites
                 or self.times
-                or not isinstance(self.latent, Saturated)
+                or not isinstance(self.latent, Saturated | HigherOrder)
             ):
                 raise SpecificationError(
                     "Polytomous attributes are available for single-population models of binary "
-                    "items with the saturated attribute distribution and no hierarchy, fixed or "
-                    "equal parameters yet."
+                    "items with the saturated or higher-order attribute distribution and no "
+                    "hierarchy, fixed or equal parameters yet."
                 )
             monotone = [name for name, model in self.items if model.monotone]
             if monotone:
@@ -259,10 +288,31 @@ class Model:
             or self.prerequisites
             or self.times
             or self.has_polytomous_attributes
+            or self.cluster_classes
         ):
             raise SpecificationError(
-                "Covariates are available for single-population, cross-sectional models of "
-                "binary attributes without an attribute hierarchy yet."
+                "Covariates are available for single-population, single-level, cross-sectional "
+                "models of binary attributes without an attribute hierarchy yet."
+            )
+
+    def _validate_clusters(self) -> None:
+        if len(self.cluster_classes) < 2 or len(set(self.cluster_classes)) != len(
+            self.cluster_classes
+        ):
+            raise SpecificationError("with_clusters() needs at least two distinct classes.")
+        unsupported = [
+            feature
+            for feature, used in [
+                ("observed groups (with_groups)", self.groups is not None),
+                ("longitudinal models", bool(self.times)),
+                ("polytomous attributes", bool(self.attribute_levels)),
+                (f"{self.polytomous_kind}", bool(self.steps)),
+            ]
+            if used
+        ]
+        if unsupported:
+            raise SpecificationError(
+                f"Multilevel models are not available with {', '.join(unsupported)} yet."
             )
 
     def _validate_groups(self) -> None:
@@ -318,7 +368,9 @@ class Model:
             Number of levels :math:`M_k` of the attributes, one for all or one per attribute
             (default 2: binary). With polytomous attributes, the G-DINA family uses the
             indicators :math:`1\{\alpha_k \ge q_{jk}\}` of the required attributes
-            (pG-DINA; Chen & de la Torre, 2013), and :class:`GDM` the levels themselves.
+            (pG-DINA; Chen & de la Torre, 2013), :class:`SPCDM` an effect for every level
+            (sp-CDM; de la Torre, Qiu & Santos, 2025), :class:`FAM` its main effects, and
+            :class:`GDM` the levels themselves.
 
         Returns
         -------
@@ -616,8 +668,8 @@ class Model:
         Parameters
         ----------
         dist : LatentSpec
-            ``Saturated()``, ``Independent()``, ``LogLinear(max_order=...)`` or
-            ``HigherOrder(slopes=...)``.
+            ``Saturated()``, ``Independent()``, ``LogLinear(max_order=...)``,
+            ``HigherOrder(slopes=...)`` or ``Tetrachoric(structure=...)``.
 
         Returns
         -------
@@ -632,6 +684,46 @@ class Model:
         if self.groups is not None:
             raise SpecificationError("This model has groups; set latents with with_groups().")
         return replace(self, latent=dist)
+
+    def with_clusters(self, n_classes: int, *, names: Sequence[str] | None = None) -> Model:
+        r"""Return a multilevel model: persons are nested in clusters (schools, classes).
+
+        Every cluster :math:`s` belongs to one of ``n_classes`` latent cluster classes
+        :math:`w` with probability :math:`\omega_w`, and the attribute patterns of its persons
+        follow the distribution of its class, :math:`\pi_{c \mid w}`; the item parameters are
+        shared (measurement invariance). The likelihood of a cluster is
+
+        .. math::
+
+            L_s = \sum_{w=1}^W \omega_w \prod_{i \in s} \sum_c \pi_{c \mid w}
+            \prod_j P_{jc}^{x_{ij}}(1 - P_{jc})^{1 - x_{ij}},
+
+        the nonparametric random-effects latent class model of Vermunt (2003) with a DCM
+        within the classes. Give every person's cluster with ``fit(..., cluster=...)``. The
+        cluster classes can be relabelled without changing the likelihood: fit several starts
+        (``EM(n_starts=...)``); ``fit`` orders them by decreasing :math:`\omega_w`.
+
+        Parameters
+        ----------
+        n_classes : int
+            Number of cluster classes :math:`W \ge 2`.
+        names : sequence of str, optional
+            Names of the cluster classes (default ``"w1"``, ``"w2"``, ...).
+
+        Returns
+        -------
+        Model
+        """
+        if not isinstance(n_classes, int) or n_classes < 2:
+            raise SpecificationError("n_classes must be an integer >= 2.")
+        labels = (
+            tuple(f"w{k + 1}" for k in range(n_classes))
+            if names is None
+            else tuple(str(name) for name in names)
+        )
+        if len(labels) != n_classes:
+            raise SpecificationError(f"names must give {n_classes} cluster class names.")
+        return replace(self, cluster_classes=labels)
 
     def with_groups(self, **latents: LatentSpec) -> Model:
         r"""Return a multiple-group model; the keyword order defines the groups.

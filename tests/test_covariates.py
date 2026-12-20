@@ -275,6 +275,8 @@ def test_specification_errors():
         base.longitudinal(times=2).with_covariates(["x"])
     with pytest.raises(SpecificationError, match="single-population"):
         Model.uniform(DINA(), q_matrix=[[1], [2], [1]], attribute_levels=[3]).with_covariates(["x"])
+    with pytest.raises(SpecificationError, match="single-level"):
+        base.with_clusters(2).with_covariates(["x"])
 
 
 def test_data_errors(simulated):
@@ -286,6 +288,8 @@ def test_data_errors(simulated):
         fit(Model.uniform(DINA(), q_matrix=Q), responses, covariates=covariates)
     with pytest.raises(SpecificationError, match="VB"):
         fit(spec, responses, covariates=covariates, method=VB())
+    with pytest.raises(SpecificationError, match="track=True"):
+        fit(spec, responses, covariates=covariates, method=EM(track=True))
     with pytest.raises(SpecificationError, match="DataFrame"):
         fit(spec, responses, covariates=covariates.to_numpy())
     with pytest.raises(SpecificationError, match="lacks"):

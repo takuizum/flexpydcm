@@ -12,9 +12,11 @@ built on JAX. Item models of the G-DINA family are estimated by marginal maximum
 or variational Bayes, with attribute mastery scoring, model fit, model comparison, Q-matrix
 validation and DIF tests.
 
-- **Checked numerically against R**: every feature is compared with the R packages GDINA, CDM
-  and variationalDCM (see
-  [comparison with R](https://github.com/takuizum/flexpydcm#comparison-with-r)).
+- **Checked numerically against R**: every feature that R offers is compared with the R
+  packages GDINA, CDM and variationalDCM (see
+  [comparison with R](https://github.com/takuizum/flexpydcm#comparison-with-r)). Features that
+  R does not offer are implemented from the equations of their papers, and the section
+  "Validation" says how each was checked.
 - **Standard errors from automatic differentiation**: information matrices and scores are exact
   JAX derivatives. Estimation is compiled with JAX and also runs on GPUs.
 - **DataFrames in and out**: responses and Q-matrices are pandas DataFrames, and so are the
@@ -400,12 +402,15 @@ refined.modified  # changed entries: item, attribute, initial, refined
 Structural models (the distribution of attribute patterns) and attribute hierarchies:
 
 ```python
-from flexpydcm import HigherOrder, Independent, LogLinear
+from flexpydcm import HigherOrder, Independent, LogLinear, Tetrachoric
 
 res = fit(spec.with_latent(HigherOrder(slopes="equal")), df)  # higher-order model
 res.latent  # DataFrame: param, estimate, se (intercepts and slopes)
 fit(spec.with_latent(Independent()), df)  # independent attributes
 fit(spec.with_latent(LogLinear(max_order=2)), df)  # log-linear, up to two-way interactions
+# dichotomised multivariate normal: thresholds and correlations (corr[A1,A2], ...)
+fit(spec.with_latent(Tetrachoric()), df)
+fit(spec.with_latent(Tetrachoric(structure="one_factor")), df)  # thresholds and loadings
 
 # attribute hierarchy: A2 cannot be mastered without A1, ...
 fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
@@ -482,20 +487,27 @@ vb.transitions  # ..., probability (posterior mean), sd
 
 Polytomous attributes (levels `0, ..., M_k - 1`): a Q-matrix entry is the level the item
 requires. The G-DINA family uses the indicators "level >= required level" (pG-DINA; Chen & de
-la Torre, 2013); `GDM` (von Davier, 2008) uses the levels themselves on the logit scale:
+la Torre, 2013); `SPCDM`, the saturated polytomous-attribute CDM (de la Torre, Qiu & Santos,
+2025), gives every level of the required attributes its own effect; `GDM` (von Davier, 2008)
+uses the levels themselves on the logit scale:
 
 ```python
 import numpy as np
-from flexpydcm import EM, GDM
+from flexpydcm import EM, FAM, GDM, SPCDM
 
 q_levels = np.array([[1, 0], [2, 0], [0, 1], [2, 1], [1, 2]])
 res = fit(Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3), df)
 res.attributes  # attribute, level, proportion
 res.score(df)  # P(level) per person; columns (attribute, level)
 res.score(df, method="MAP")  # levels
+sp = fit(Model.uniform(SPCDM(), q_matrix=q_levels, attribute_levels=3), df)  # prod M_k per item
+fam = Model.uniform(FAM(required_level="maximum"), q_matrix=q_levels, attribute_levels=3)
 gdm = Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3)
 res = fit(gdm, df, method=EM(n_starts=20, seed=1))  # several local maxima: try 20 starts
 res.starts  # log-likelihood of every start
+res = fit(gdm, df, method=EM(track=True))  # record every iteration (also VB(track=True))
+res.history.trace  # iter, loglik, max_change
+res.history.parameters  # iter, item, param, estimate
 ```
 
 Multiple groups (an attribute distribution per group; item parameters are shared across groups
@@ -523,13 +535,33 @@ res.prior_class_probs(df_person)  # class proportions of every person
 res.score(df, covariates=df_person)  # the persons' own priors
 ```
 
+Multilevel models (persons nested in clusters such as schools; every cluster belongs to a latent
+cluster class with its own attribute distribution):
+
+```python
+ml = spec.with_clusters(2)
+res = fit(ml, df, cluster=df_school, method=EM(n_starts=10, seed=1))
+res.cluster_classes  # DataFrame: cluster_class, proportion (decreasing)
+res.cluster_membership  # posterior probability of each cluster class, per cluster
+res.classes  # DataFrame: cluster_class, pattern, proportion
+```
+
 ## Features
 
 - Item models: `GDINA` (identity / logit / log link), `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`,
-  `GDM`
+  `GDM`, `SPCDM` and `FAM` (identity / logit / log link)
 - Polytomous attributes (`attribute_levels`): pG-DINA for the G-DINA family (the indicators of
-  the required levels), and `GDM`, the 2PL-type general diagnostic model with equally spaced
-  levels. EM with the saturated attribute distribution only; not yet with VB, other latent
+  the required levels), `SPCDM`, the saturated polytomous-attribute CDM (sp-CDM; an effect for
+  every level and every combination of levels of the required attributes; on binary
+  attributes the G-DINA model), `FAM`, its main effects only (the fA-M with the identity
+  link, the logit sp-CDM without interactions with the logit link, the RUM-PA with the log
+  link; on binary attributes the ACDM, LLM and RRUM), optionally with the required level as a
+  maximum (`required_level="maximum"`, max-fA-M) or a minimum (`"minimum"`, min-fA-M), and
+  `GDM`, the 2PL-type general diagnostic model with equally spaced levels, optionally capped
+  at the required level (`GDM(required_level="maximum")`, the GDM-PA: logit P = delta_0 +
+  sum_k delta_k min(q_jk, alpha_k)). On data that identify the classes poorly (few items per attribute and level)
+  the sp-CDM's likelihood can have several maxima; try several starts (`EM(n_starts=...)`). EM with the saturated distribution or the higher-order model (`HigherOrder`, with
+  adjacent-category logits for every polytomous attribute; Zhan, Wang & Li, 2020); not yet with VB, other latent
   distributions, attribute hierarchies, multiple groups, fixed or equal parameters, monotone
   items, polytomous or longitudinal responses, or the diagnostics (`item_fit`, `m2`,
   `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`, `validate_q_matrix`)
@@ -581,7 +613,10 @@ res.score(df, covariates=df_person)  # the persons' own priors
     and `verbose=2` one per iteration and per start, through the `flexpydcm` logger. Neither
     changes the estimates
 - Structural models: `Saturated` (default), `Independent`, `LogLinear`, `HigherOrder` (slopes
-  free / equal / fixed). Attribute hierarchies (restricting the permitted patterns) via
+  free / equal / fixed; also for polytomous attributes), `Tetrachoric` (attributes as dichotomised normal variables, Hartz,
+  2002; Templin et al., 2008: an unstructured correlation matrix for 2 to 5 attributes,
+  computed by Plackett's identity with Gauss-Legendre rules, or one factor; thresholds,
+  correlations and loadings with delta-method standard errors). Attribute hierarchies (restricting the permitted patterns) via
   `Model.with_hierarchy` combine with any of them. Item parameters that only forbidden
   patterns use are not identified and are left out (they are not counted in `n_params`)
   - `VB` supports `Saturated` only (with or without a hierarchy)
@@ -592,13 +627,19 @@ res.score(df, covariates=df_person)  # the persons' own priors
   `LogLinear` the main effects are linear in the covariates and the interactions are not. EM
   with standard errors (`hessian` / `opg` / `sandwich`); `score()` and `prior_class_probs()`
   take the covariates. Not yet with `HigherOrder` (latent regression), groups, attribute
-  hierarchies, polytomous attributes, longitudinal models or `VB`; the fit, classification
+  hierarchies, polytomous attributes, longitudinal or multilevel models or `VB`; the fit, classification
   accuracy, item-model, person-fit and Q-matrix diagnostics, which assume proportions shared
   by all persons, raise an error. Covariates are not standardised, and categorical ones must be
   coded as numbers
 - Multiple groups: a latent distribution per group with `Model.with_groups`, and group-specific
   item parameters with `free_across_groups` (George & Robitzsch, 2014). EM only. Fit,
   classification accuracy and `item_model_tests` are for a single group only
+- Multilevel models (`Model.with_clusters`): persons nested in clusters, every cluster in one
+  of W latent cluster classes with its own attribute distribution (any structural model) and
+  item parameters shared (Vermunt, 2003). EM with a two-level E-step; standard errors treat the
+  clusters as the independent units. EM only; not with groups, longitudinal data, polytomous
+  attributes or responses, fixed or equal item parameters, nor the fit diagnostics yet.
+  The saturated distribution within the cluster classes is checked against R glca
 - Q-matrix validation: PVAF (de la Torre & Chiu, 2016), stepwise Wald (Ma & de la Torre,
   2020) and the Hull method with the PVAF or McFadden's R2 (Nájera et al., 2021; one pass, not
   iterated) with `validate_q_matrix()`. Single group only. For a sequential model the
@@ -802,6 +843,36 @@ res.score(df, covariates=df_person)  # the persons' own priors
   gradient at the estimate; two time points without invariance reproduce the G-DINA model
   over 2K attributes, standard errors included, and with monotone items the monotone G-DINA
   model over 2K attributes (`tests/test_longitudinal.py`)
+- `tests/test_spcdm.py`: the sp-CDM, which R does not offer, checked without a reference
+  implementation (the data of the paper's example are not public). On binary attributes it
+  reproduces the G-DINA model (log-likelihood to 1e-8, estimates and standard errors to 1e-6).
+  On simulated data (2 attributes with 3 levels, 18 items, 3000 persons) the three links and
+  the G-DINA model over the dummy attributes `1{A >= m}` with a linear
+  hierarchy (the same model, through the code of attribute hierarchies) reach the same
+  maximum to 1e-6 with the same number of parameters; the log-likelihood recomputed from the
+  reported parameters by the paper's Eq. 1 over all classes agrees to 1e-6, the gradient at
+  the estimate is below 1e-4, and the pG-DINA (a special case) stays below. With 20000
+  persons the item probabilities come back within 0.05 and the class proportions within 0.02
+- `tests/test_fam.py`: the main-effects special cases of the sp-CDM (`FAM`), which R does not
+  offer, checked without a reference implementation. On binary attributes every variant
+  reproduces the ACDM, LLM and RRUM (log-likelihood to 1e-8). On simulated data (2 attributes
+  with 3 levels, 18 items, 3000 persons, data from each variant) the identity and logit
+  variants reach the maximum of the additive model over the dummy attributes `1{A >= m}` they
+  use with a linear hierarchy to 1e-6, with the same number of parameters; the log-likelihoods
+  are ordered pA-CDM (the ACDM on polytomous attributes) <= max- / min-fA-M <= fA-M <= sp-CDM;
+  and the log-likelihood recomputed from the reported parameters over all classes agrees to
+  1e-6. Where an estimate is at a probability bound, the dummy route can stop lower, since it
+  also keeps the probabilities of the forbidden dummy patterns within the bounds. The
+  min-fA-M has `sum(M - q) + 1` parameters, one fewer per attribute than the paper's count;
+  the docstring of `FAM` gives the reading
+- `tests/test_gdm_pa.py`: the GDM-PA (`GDM(required_level="maximum")`), checked without a
+  reference implementation (R CDM's `gdm` multiplies the levels by the Q-matrix entries
+  instead of capping them). With every required level at the highest level it reproduces the
+  GDM (log-likelihood to 1e-8), and with every required level 1 the LLM of the indicators
+  `1{A >= 1}` and the max-fA-M with the logit link (1e-6). On simulated data (2 attributes
+  with 4 levels, 18 items, 4000 persons) it stays below the max-fA-M with the logit link, the
+  log-likelihood recomputed from the reported parameters over all classes agrees to 1e-6,
+  and the gradient at the estimate is below 1e-4
 - `benchmarks/compare_polytomous.py`: polytomous attributes on simulated data. pG-DINA (the
   G-DINA and DINA models; 2 attributes with 3 levels, and 3 attributes with 3, 2 and 4 levels
   and 5% missing responses) against R GDINA `GDINA`: the log-likelihood agrees to 5e-11, the
@@ -817,6 +888,36 @@ res.score(df, covariates=df_person)  # the persons' own priors
   reaches. With 50 starts (`--multi-start`) the 2-attribute case keeps the default start's
   maximum, and the 3-attribute case reaches one 0.10 higher (several maxima within 0.2, with
   near-empty classes). GDM on binary attributes reproduces the LLM
+- `benchmarks/compare_tetrachoric.py`: tetrachoric structural models against R mvtnorm. No DCM
+  package fits them by maximum likelihood (CDM's `gdina(HOGDINA = 1)` estimates the one-factor
+  model from pairwise tetrachoric correlations and a least-squares factor analysis). The class
+  proportions for 2 to 5 attributes (correlations up to 0.99) agree with `pmvnorm(algorithm =
+  Miwa())` to 3e-10, except one 5-attribute case where Miwa's grid differs by 9e-6 from
+  Genz-Bretz with `abseps = 1e-12`, which flexpydcm matches to 9e-9. Given class counts, the
+  structural estimates agree with `optim` on Miwa's probabilities to 1e-7 (unstructured with 3
+  and 4 attributes, one factor with free and equal loadings, and the posterior counts of a
+  whole EM fit) (`tests/test_tetrachoric.py`)
+- `benchmarks/compare_polytomous_higher_order.py`: the higher-order model of polytomous
+  attributes. No DCM package is a reference: R GDINA's `att.dist = "higher.order"` treats the
+  levels as binary (its pattern probabilities do not sum to one above level 1) and CDM has no
+  polytomous higher-order model. Given class counts, the structural M-step is the generalised
+  partial credit model (the 2PL for binary attributes) of the attribute patterns weighted by
+  the counts, which R mirt fits on the same quadrature grid (`survey.weights`,
+  `theta_lim = c(-6, 6)`). With free, equal and fixed slopes on 3 attributes with 3, 2 and 4
+  levels, and with the posterior class counts of a whole EM fit to 6000 simulated persons,
+  the structural log-likelihood agrees to 1e-10 and the intercepts and slopes to 3e-6
+  (`tests/test_polytomous_higher_order.py`, which also checks the class proportions against a
+  direct computation to 1e-13 and the recovery of simulated parameters)
+- `benchmarks/compare_multilevel.py`: multilevel models against R glca 1.4.2's nonparametric
+  multilevel latent class model (`glca(..., group =, nclass =, ncluster =)`, Vermunt, 2003). A
+  G-DINA model whose items all require all K attributes is the unrestricted latent class model
+  with 2^K classes, so the two agree up to labels: one attribute with 2 cluster classes and two
+  attributes with 3 (unequal cluster sizes). From glca's default starts and from flexpydcm's
+  estimates: log-likelihood, BIC, cluster class proportions, class proportions and item
+  probabilities within 1e-10, same number of parameters. `tests/test_multilevel.py` also checks
+  restricted items and `HigherOrder` within the classes, which glca cannot fit, by a
+  brute-force log-likelihood, the stationarity of the EM estimate, the single-level fit with one
+  person per cluster, and simulation. Standard errors are not compared
 - `benchmarks/compare_monotone.py`: monotone items against R GDINA `mono.constraint = TRUE`
   (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free;
   DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and
