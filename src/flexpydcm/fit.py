@@ -21,12 +21,15 @@ from flexpydcm._covariates import (
 )
 from flexpydcm._data import prepare_groups, prepare_responses
 from flexpydcm._design import Design, compile_design, starting_delta
+from flexpydcm._history import History, em_history, history_arrays, join_history, vb_history
 from flexpydcm._longitudinal import (
     LongitudinalFitResult,
     LongitudinalVBFitResult,
     fit_longitudinal,
     fit_longitudinal_vb,
 )
+from flexpydcm._mixture import order_components
+from flexpydcm._multilevel import fit_multilevel
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import (
@@ -57,6 +60,7 @@ _em = jax.jit(
         "constrained",
         "monotone",
         "on_iteration",
+        "history_size",
     ),
 )
 _regression_em = jax.jit(
@@ -70,7 +74,7 @@ _regression_em = jax.jit(
         "on_iteration",
     ),
 )
-_cavi = jax.jit(_core.cavi, static_argnames=("complete", "on_iteration"))
+_cavi = jax.jit(_core.cavi, static_argnames=("complete", "on_iteration", "history_size"))
 
 
 @overload
@@ -80,6 +84,7 @@ def fit(
     *,
     group: Any = ...,
     covariates: Any = ...,
+    cluster: Any = ...,
     item_names: Sequence[str] | None = ...,
     method: EM | None = ...,
     se: SEMethod | None = ...,
@@ -93,6 +98,7 @@ def fit(
     *,
     group: Any = ...,
     covariates: Any = ...,
+    cluster: Any = ...,
     item_names: Sequence[str] | None = ...,
     method: VB,
     se: SEMethod | None = ...,
@@ -106,6 +112,7 @@ def fit(
     *,
     group: Any = None,
     covariates: Any = None,
+    cluster: Any = None,
     item_names: Sequence[str] | None = None,
     method: EM | VB | None = None,
     se: SEMethod | None = "hessian",
@@ -133,6 +140,9 @@ def fit(
         not allowed otherwise): one row per person, in the order of ``data`` (with the same
         index when ``data`` is a DataFrame), and a numeric column for every covariate of the
         model. Their coefficients are in :attr:`FitResult.latent`.
+    cluster : array-like of shape (n_persons,), optional
+        Cluster (school, class) of every person, for a multilevel model
+        (:meth:`Model.with_clusters`; required there and not allowed otherwise).
     item_names : sequence of str, optional
         Column names when ``data`` is an array (default: the model's item order).
     method : EM or VB, optional
@@ -164,7 +174,8 @@ def fit(
     FitResult or VBFitResult
         :class:`FitResult` for :class:`EM`, :class:`VBFitResult` for :class:`VB`; a
         :class:`LongitudinalFitResult` or :class:`LongitudinalVBFitResult` for a longitudinal
-        model (:meth:`Model.longitudinal`).
+        model (:meth:`Model.longitudinal`); a :class:`MultilevelFitResult` for a multilevel
+        model (:meth:`Model.with_clusters`).
 
     Raises
     ------
@@ -197,6 +208,8 @@ def fit(
         raise SpecificationError("VB does not support monotone=True yet; use EM.")
     if spec.has_covariates and isinstance(method, VB):
         raise SpecificationError("VB does not support covariates yet; use EM.")
+    if spec.has_covariates and method.track:
+        raise SpecificationError("EM(track=True) does not support covariates yet.")
     if spec.is_longitudinal:
         if group is not None:
             raise SpecificationError("group is given, but the model has no groups.")
@@ -217,6 +230,37 @@ def fit(
                 stacklevel=3,
             )
         return longitudinal  # type: ignore[return-value]
+    if isinstance(method, VB) and spec.components:
+        raise SpecificationError("VB does not support mixture models yet; use EM.")
+    if spec.components and method.track:
+        raise SpecificationError("EM(track=True) does not support mixture models yet.")
+    if spec.cluster_classes:
+        if isinstance(method, VB):
+            raise SpecificationError("VB does not support multilevel models yet; use EM.")
+        if method.track:
+            raise SpecificationError("EM(track=True) does not support multilevel models yet.")
+        if group is not None:
+            raise SpecificationError("group is given, but the model has no groups.")
+        multilevel = fit_multilevel(
+            spec,
+            data,
+            cluster=cluster,
+            method=method,
+            se=se,
+            item_names=item_names,
+            progress=progress,
+        )
+        if not multilevel.converged:
+            warnings.warn(
+                f"EM did not converge in {method.max_iter} iterations (tol={method.tol}).",
+                ConvergenceWarning,
+                stacklevel=3,
+            )
+        return multilevel  # type: ignore[return-value]
+    if cluster is not None:
+        raise SpecificationError(
+            "cluster is given, but the model is not multilevel; use with_clusters()."
+        )
     if isinstance(method, VB) and spec.groups is not None:
         raise SpecificationError("VB does not support multiple-group models; use EM.")
     if isinstance(method, VB) and spec.constrained_items:
@@ -302,7 +346,7 @@ def _warn_identification(result: FitResult, covariate_scales: np.ndarray | None 
                 stacklevel=4,
             )
     kind = result._design.latent_kind
-    if kind == "log_linear" or kind.startswith("higher_order"):
+    if kind != "saturated":
         latent = free[free["block"] == "latent"]
         scale = np.ones(len(latent))
         covariate = result._covariates
@@ -339,7 +383,7 @@ def _fit_em(
     progress: bool = False,
     covariate: CovariateDesign | None = None,
 ) -> FitResult:
-    if design.latent_kind == "saturated":
+    if design.latent_kind == "saturated" and not design.component_names:
         with np.errstate(divide="ignore"):
             latent_start = np.log(design.class_mask / design.class_mask.sum())
     else:
@@ -377,6 +421,7 @@ def _fit_em(
                 jnp.asarray(delta),
                 jnp.asarray(latent_params),
                 latent_kind=design.latent_kind,
+                history_size=max_iter + 1 if method.track else 0,
                 **settings,
             )
         return out
@@ -401,8 +446,9 @@ def _fit_em(
             tol=method.tol,
             progress=progress,
         )
+        screen = out
     else:
-        out, starts = multi_start(
+        out, starts, screen = multi_start(
             method,
             lambda start, max_iter: run(start[0], start[1], max_iter),
             (delta0, latent0),
@@ -410,10 +456,28 @@ def _fit_em(
             lambda screen: (screen.delta, screen.latent_params),
             progress=progress,
         )
+    if design.component_names:
+        ordered = run(
+            *order_components(
+                design,
+                np.asarray(out.delta),
+                np.asarray(out.latent_params),
+                np.asarray(out.log_class_probs)[0],
+            ),
+            0,
+        )
+        out = ordered._replace(n_iter=out.n_iter, converged=out.converged)
+    history = None
+    if method.track:
+        arrays = history_arrays(screen)
+        if screen is not out:
+            arrays = join_history(arrays, history_arrays(out))
+        history = em_history(design, problem, arrays, method.probability_bound, mc=spec.is_mc)
     delta = np.asarray(out.delta)
     latent_params = np.asarray(out.latent_params)  # (n_groups, n_latent)
     log_class_probs = np.asarray(out.log_class_probs)  # (n_groups, L)
     item_class_probs = np.asarray(out.item_class_probs)
+    log_p, log_1mp = _core.log_item_probs(jnp.asarray(item_class_probs), problem)
     parameterization = (
         FreeParameterization.from_estimates(design, latent_params)
         if covariate is None
@@ -432,7 +496,9 @@ def _fit_em(
         with np.errstate(divide="ignore"):
             log_class_probs = np.log(np.exp(log_class_probs).mean(axis=0))
     else:
-        latent = _latent_frame(design, latent_params, latent_se)
+        latent = _latent_frame(
+            design, *_reported_latent(design, latent_params, latent_se, vcov, parameterization)
+        )
         if not design.group_names:
             latent_params, log_class_probs = latent_params[0], log_class_probs[0]
     return FitResult(
@@ -454,6 +520,7 @@ def _fit_em(
         se_method=se,
         free_parameters=parameterization.frame(theta),
         starts=starts,
+        history=history,
         _design=design,
         _parameterization=parameterization,
         _delta=delta,
@@ -461,7 +528,7 @@ def _fit_em(
         _covariates=covariate,
         _method=method,
         _refit=fit,
-        _expected_logs=(np.log(item_class_probs), np.log1p(-item_class_probs), log_class_probs),
+        _expected_logs=(np.asarray(log_p), np.asarray(log_1mp), log_class_probs),
     )
 
 
@@ -531,8 +598,49 @@ def _largest_array(problem: _core.Problem) -> int:
     return n_values
 
 
+def _reported_latent(
+    design: Design,
+    latent_params: np.ndarray,
+    latent_se: np.ndarray,
+    vcov: np.ndarray | None,
+    parameterization: FreeParameterization,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the reported latent estimates and standard errors, one row per group.
+
+    The tetrachoric models report thresholds and correlations or loadings
+    (:func:`flexpydcm._core.latent_report`), with standard errors by the delta method; other
+    kinds report their parameters as they are.
+    """
+    kind = design.latent_kind
+    if not kind.startswith("tetrachoric"):
+        return latent_params, latent_se
+    K = design.patterns.shape[1]
+    n_latent = latent_params.shape[1]
+    offset = parameterization.n_item_params
+
+    def report(params: Any) -> Any:
+        return _core.latent_report(kind, params, K)
+
+    estimates = np.stack([np.asarray(report(jnp.asarray(row))) for row in latent_params])
+    se = np.full(estimates.shape, np.nan)
+    if vcov is not None:
+        for g, row in enumerate(latent_params):
+            block = vcov[
+                offset + g * n_latent : offset + (g + 1) * n_latent,
+                offset + g * n_latent : offset + (g + 1) * n_latent,
+            ]
+            if np.isfinite(latent_se[g]).all():
+                jacobian = np.asarray(jax.jacfwd(report)(jnp.asarray(row)))
+                variance = np.diag(jacobian @ block @ jacobian.T)
+                se[g] = np.sqrt(np.where(variance > 0, variance, np.nan))
+    return estimates, se
+
+
 def _latent_frame(design: Design, latent_params: np.ndarray, latent_se: np.ndarray) -> pd.DataFrame:
-    """Table of the latent parameters (one row per group and parameter; empty if saturated)."""
+    """Table of the latent parameters (one row per group and parameter; empty if saturated).
+
+    A Bayesian network reports its conditional probabilities rather than their logits.
+    """
     columns: dict[str, Any] = {}
     if design.group_names:
         columns["group"] = pd.Series(dtype=str)
@@ -540,13 +648,17 @@ def _latent_frame(design: Design, latent_params: np.ndarray, latent_se: np.ndarr
         return pd.DataFrame(
             {**columns, "param": pd.Series(dtype=str), "estimate": [], "se": []}
         ).astype({"estimate": float, "se": float})
-    n_params = len(design.latent_param_names)
+    if design.latent_kind == "bayes_net":
+        # Report the conditional probabilities; the delta method scales the logit SEs.
+        latent_params = 1 / (1 + np.exp(-latent_params))
+        latent_se = latent_params * (1 - latent_params) * latent_se
+    n_params = len(design.latent_report_names)
     if design.group_names:
         columns["group"] = np.repeat(design.group_names, n_params)
     return pd.DataFrame(
         {
             **columns,
-            "param": list(design.latent_param_names) * design.n_groups,
+            "param": list(design.latent_report_names) * design.n_groups,
             "estimate": np.ravel(latent_params),
             "se": np.ravel(latent_se),
         }
@@ -606,6 +718,7 @@ def _fit_vb(
             max_iter=method.max_iter,
             complete=is_complete(problem),
             on_iteration=on_iteration,
+            history_size=method.max_iter + 1 if method.track else 0,
         ),
         objective="ELBO",
         value_of=lambda out: out.elbo,
@@ -613,6 +726,7 @@ def _fit_vb(
         tol=method.tol,
         progress=progress,
     )
+    history: History | None = vb_history(design, history_arrays(out)) if method.track else None
     beta_a, beta_b = np.asarray(out.beta_a), np.asarray(out.beta_b)
     dirichlet = np.asarray(out.dirichlet)
     expected_logs = _core.expected_logs(
@@ -630,6 +744,7 @@ def _fit_vb(
         beta_a=beta_a,
         beta_b=beta_b,
         dirichlet=dirichlet,
+        history=history,
         _design=design,
         _expected_logs=(
             np.asarray(expected_logs[0]),

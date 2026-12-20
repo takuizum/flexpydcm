@@ -47,6 +47,10 @@ class EM:
         EM iterations of every start before the best ones are selected.
     n_refine : int
         Number of starts that continue to convergence.
+    track : bool
+        Record the log-likelihood and the parameters after every iteration in the result's
+        ``history`` (:class:`~flexpydcm.History`). The kernel holds ``max_iter + 1`` copies
+        of the parameters, so keep ``max_iter`` moderate for large models.
     """
 
     tol: float = 1e-5
@@ -57,6 +61,7 @@ class EM:
     seed: int = 0
     screen_iter: int = 100
     n_refine: int = 3
+    track: bool = False
 
     def __post_init__(self) -> None:
         """Validate settings."""
@@ -104,6 +109,10 @@ class VB:
     transition_prior : DirichletPrior
         Prior on every row of every transition matrix of a longitudinal model; not used by
         other models.
+    track : bool
+        Record the ELBO and the posterior means after every iteration in the result's
+        ``history`` (:class:`~flexpydcm.History`). The kernel holds ``max_iter + 1`` copies
+        of the variational parameters, so keep ``max_iter`` moderate for large models.
     """
 
     tol: float = 1e-5
@@ -112,6 +121,7 @@ class VB:
     class_prior: DirichletPrior = field(default_factory=DirichletPrior)
     option_prior: DirichletPrior = field(default_factory=DirichletPrior)
     transition_prior: DirichletPrior = field(default_factory=DirichletPrior)
+    track: bool = False
 
     def __post_init__(self) -> None:
         """Validate settings."""

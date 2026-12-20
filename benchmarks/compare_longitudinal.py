@@ -216,7 +216,7 @@ def max_gradient(name: str, data: dict[str, Any]) -> float:
     """
     from flexpydcm import _core
     from flexpydcm._data import prepare_responses
-    from flexpydcm._longitudinal import _Parameterization, build_problem
+    from flexpydcm._longitudinal import TransitionStructure, _Parameterization, build_problem
 
     result = our_fit(name, data)
     spec, responses = case_data(name, data)
@@ -226,10 +226,8 @@ def max_gradient(name: str, data: dict[str, Any]) -> float:
     with np.errstate(divide="ignore"):
         log_initial = np.log(result.initial_probs)
         log_transition = np.log(np.maximum(result.transition_probs, 1e-300))
-    parameterization = _Parameterization(
-        mask=design.mask,
-        initial_reference=int(np.argmax(log_initial)),
-        transition_reference=np.argmax(log_transition, axis=2),
+    parameterization = _Parameterization.from_estimates(
+        design, TransitionStructure.of(spec, design), log_initial, log_transition
     )
     padded = np.zeros(design.mask.shape)
     padded[design.mask] = result.parameters["estimate"].to_numpy()
