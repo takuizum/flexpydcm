@@ -30,6 +30,7 @@ def build_problem(
     responses: np.ndarray,
     observed: np.ndarray,
     group_index: np.ndarray | None = None,
+    regression: _core.Regression | None = None,
 ) -> _core.Problem:
     """Bundle the data and the design arrays for the jit kernels.
 
@@ -61,6 +62,7 @@ def build_problem(
         monotone=jnp.asarray(design.monotone),
         lower_sets=jnp.asarray(design.lower_sets),
         upper_sets=jnp.asarray(design.upper_sets),
+        regression=regression,
     )
 
 

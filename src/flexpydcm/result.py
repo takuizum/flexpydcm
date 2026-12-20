@@ -15,6 +15,7 @@ from scipy import stats
 
 from flexpydcm import _core
 from flexpydcm._classification import ClassificationAccuracy, classification_statistics
+from flexpydcm._covariates import CovariateDesign, prepare_covariates
 from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
 from flexpydcm._design import Design, pattern_labels
 from flexpydcm._history import History
@@ -83,8 +84,22 @@ class _BaseResult:
         return self.spec.group_names
 
     def _single_group(self, feature: str) -> None:
+        """Raise unless the class proportions are those of one population, shared by all."""
         if self.groups:
             raise SpecificationError(f"{feature} is not available for multiple-group models yet.")
+        if self.spec.has_covariates:
+            raise SpecificationError(
+                f"{feature} is not available for models with covariates yet: it assumes class "
+                "proportions shared by all persons."
+            )
+
+    def _covariate_log_priors(self, covariates: Any, n_persons: int, index: pd.Index | None) -> Any:
+        """Log class proportions of persons with ``covariates``, (N, L), or ``None``."""
+        if covariates is not None:
+            raise SpecificationError(
+                "covariates are given, but the model has none; use with_covariates()."
+            )
+        return None
 
     def _binary(self, feature: str) -> None:
         if self.spec.is_sequential:
@@ -254,6 +269,7 @@ class _BaseResult:
         data: Any,
         *,
         group: Any = None,
+        covariates: Any = None,
         item_names: Sequence[str] | None = None,
         method: ScoreMethod = "EAP",
     ) -> pd.DataFrame:
@@ -266,6 +282,10 @@ class _BaseResult:
         group : array-like of shape (n_persons,), optional
             Group of every person, for a multiple-group model (required there). The data
             need not contain every group.
+        covariates : DataFrame, optional
+            Covariates of every person, for a model with covariates
+            (:meth:`Model.with_covariates`), as for :func:`~flexpydcm.fit`; required there for
+            ``"EAP"`` and ``"MAP"``, whose prior is the persons' class proportions.
         item_names : sequence of str, optional
             Column names when ``data`` is an array.
         method : {"EAP", "MAP", "MLE"}
@@ -285,8 +305,19 @@ class _BaseResult:
             raise SpecificationError(f"Unknown method={method!r}; use 'EAP', 'MAP' or 'MLE'.")
         responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
         group_index = prepare_groups(self.spec, group, responses.shape[0], require_all=False)
+        log_priors = (
+            self._covariate_log_priors(
+                covariates, responses.shape[0], index if isinstance(data, pd.DataFrame) else None
+            )
+            if method != "MLE" or covariates is not None
+            else None
+        )
         posterior = self._posterior(
-            responses, observed, uniform_prior=method == "MLE", group_index=group_index
+            responses,
+            observed,
+            uniform_prior=method == "MLE",
+            group_index=group_index,
+            log_priors=log_priors,
         )
         patterns = self._design.patterns
         if method == "EAP" and self.spec.has_polytomous_attributes:
@@ -308,13 +339,15 @@ class _BaseResult:
         *,
         uniform_prior: bool,
         group_index: np.ndarray | None = None,
+        log_priors: np.ndarray | None = None,
     ) -> np.ndarray:
         """Posterior class probabilities of persons, shape (n_persons, n_classes).
 
         ``responses`` and ``observed`` are in model item order and ``group_index`` gives the
         group of every person (default: the first). With ``uniform_prior`` the class
         proportions are replaced by a uniform distribution over the permitted classes, so that
-        the posterior is the normalised likelihood.
+        the posterior is the normalised likelihood; otherwise ``log_priors`` (N, L), if given,
+        are the log class proportions of every person.
         """
         if group_index is None:
             group_index = np.zeros(responses.shape[0], dtype=int)
@@ -323,6 +356,8 @@ class _BaseResult:
         if uniform_prior:
             with np.errstate(divide="ignore"):
                 log_class_probs = np.log(self._design.class_mask.astype(float))
+        elif log_priors is not None:
+            log_class_probs = log_priors
         elif log_class_probs.ndim == 2:
             log_class_probs = log_class_probs[group_index]
         return np.asarray(
@@ -526,6 +561,11 @@ class _BaseResult:
             f"  persons: {self.n_persons}  items: {self.spec.n_items}  "
             f"attributes: {self.spec.n_attributes}",
             *groups,
+            *(
+                [f"  covariates: {', '.join(self.spec.covariate_names)}"]
+                if self.spec.has_covariates
+                else []
+            ),
             f"  latent distribution: {type(self.spec.latent).__name__}  "
             f"permitted patterns: {int(self._design.class_mask.sum())} of {self.spec.n_classes}",
             f"  iterations: {self.n_iter}  converged: {self.converged}",
@@ -573,7 +613,12 @@ class FitResult(_BaseResult):
     Log-odds and interactions for ``Independent`` / ``LogLinear``, intercepts and slopes for
     ``HigherOrder``, thresholds and correlations (``corr[A1,A2]``) or loadings for
     ``Tetrachoric`` (standard errors by the delta method; the estimated parameters are in
-    :attr:`free_parameters`); empty for ``Saturated``, whose proportions are in ``classes``.
+    :attr:`free_parameters`); empty for ``Saturated``, whose proportions are in ``classes``. With
+    covariates (:meth:`Model.with_covariates`) the structural coefficients, with a
+    ``covariate`` column after ``param`` (``"(intercept)"`` for the constant): for
+    ``Saturated`` the log-odds ``log(<class>/000)`` against the pattern of no mastered
+    attribute, for ``Independent`` / ``LogLinear`` the main effects and interactions. The
+    class proportions in ``classes`` are then the means over the fitted persons.
     """
     loglik: float
     """Marginal log-likelihood."""
@@ -606,11 +651,47 @@ class FitResult(_BaseResult):
     _parameterization: FreeParameterization = field(kw_only=True)
     _delta: np.ndarray = field(kw_only=True)
     _latent_params: np.ndarray = field(kw_only=True)
+    _covariates: CovariateDesign | None = field(default=None, kw_only=True)
     _method: EM = field(kw_only=True)
     _refit: Callable[..., FitResult] = field(kw_only=True)
     """:func:`flexpydcm.fit`, which made this result; the tests that fit a model again
     (:meth:`item_model_tests`, :meth:`dif`) call it. Passed in so that this module does not
     import :mod:`flexpydcm.fit`, which imports this one."""
+
+    def _covariate_log_priors(self, covariates: Any, n_persons: int, index: pd.Index | None) -> Any:
+        if self._covariates is None:
+            return super()._covariate_log_priors(covariates, n_persons, index)
+        matrix = prepare_covariates(self.spec, covariates, n_persons, index=index, full_rank=False)
+        return self._covariates.log_priors(self._latent_params, matrix, self._design.class_mask)
+
+    def prior_class_probs(self, covariates: Any) -> pd.DataFrame:
+        r"""Class proportions :math:`\pi_{ic}` of persons with given covariates.
+
+        Only for a model with covariates (:meth:`Model.with_covariates`).
+
+        Parameters
+        ----------
+        covariates : DataFrame
+            One row per person with a numeric column for every covariate of the model.
+
+        Returns
+        -------
+        DataFrame
+            One row per person (the index of ``covariates``) and one column per attribute
+            pattern.
+        """
+        if self._covariates is None:
+            raise SpecificationError("prior_class_probs() needs a model with covariates.")
+        if not isinstance(covariates, pd.DataFrame):
+            raise SpecificationError(
+                f"covariates must be a DataFrame, got {type(covariates).__name__}."
+            )
+        log_priors = self._covariate_log_priors(covariates, len(covariates), covariates.index)
+        return pd.DataFrame(
+            np.exp(log_priors),
+            index=covariates.index,
+            columns=pattern_labels(self._design.patterns),
+        )
 
     @property
     def n_params(self) -> int:

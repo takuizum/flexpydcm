@@ -524,6 +524,17 @@ res.score(df, group=df_group)
 res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, adj_p
 ```
 
+Person covariates in the structural model (latent class regression; `df_person` has one row
+per person, in the order of `df`, with numeric columns):
+
+```python
+regressed = spec.with_latent(Independent()).with_covariates(["grade", "female"])
+res = fit(regressed, df, covariates=df_person)
+res.latent  # DataFrame: param, covariate, estimate, se (a logistic regression per attribute)
+res.prior_class_probs(df_person)  # class proportions of every person
+res.score(df, covariates=df_person)  # the persons' own priors
+```
+
 Multilevel models (persons nested in clusters such as schools; every cluster belongs to a latent
 cluster class with its own attribute distribution):
 
@@ -609,6 +620,17 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   `Model.with_hierarchy` combine with any of them. Item parameters that only forbidden
   patterns use are not identified and are left out (they are not counted in `n_params`)
   - `VB` supports `Saturated` only (with or without a hierarchy)
+- Covariates in the structural model with `Model.with_covariates` and
+  `fit(..., covariates=DataFrame)`: every person's class proportions depend on numeric
+  covariates (Dayton & Macready, 1988; Bandeen-Roche et al., 1997). With `Saturated` a
+  multinomial logit against the pattern of no mastered attribute; with `Independent` /
+  `LogLinear` the main effects are linear in the covariates and the interactions are not. EM
+  with standard errors (`hessian` / `opg` / `sandwich`); `score()` and `prior_class_probs()`
+  take the covariates. Not yet with `HigherOrder` (latent regression), groups, attribute
+  hierarchies, polytomous attributes, longitudinal or multilevel models or `VB`; the fit, classification
+  accuracy, item-model, person-fit and Q-matrix diagnostics, which assume proportions shared
+  by all persons, raise an error. Covariates are not standardised, and categorical ones must be
+  coded as numbers
 - Multiple groups: a latent distribution per group with `Model.with_groups`, and group-specific
   item parameters with `free_across_groups` (George & Robitzsch, 2014). EM only. Fit,
   classification accuracy and `item_model_tests` are for a single group only
@@ -717,6 +739,27 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   item probabilities and class proportions per group agree with R CDM
   `gdina(group =, invariance =)` (and, for all items shared, GDINA `GDINA(group =)`)
   (`tests/test_multigroup.py`)
+- `benchmarks/compare_covariates.py`: covariates in the structural model. No R package
+  estimates a DCM with covariates by a deterministic method (CDM `gdm()` / `gdina()` and GDINA
+  handle groups only), so the structural part is compared with R on its own: with the posterior
+  class probabilities held fixed, the M-step is a multinomial logit with fractional responses,
+  and its estimates and standard errors agree with `nnet::multinom` (`Saturated`; 1.3e-7, the
+  tolerance of its optimiser) and with a Poisson `glm` with one intercept per person
+  (`Independent`, `LogLinear(2)`; 1e-9) (`tests/test_covariates.py`).
+  `benchmarks/compare_covariates_polca.py` compares a whole model in the one case that another
+  implementation covers: G-DINA items (identity link) that require every attribute make the
+  unrestricted latent class model, and with `Saturated` and covariates it agrees with R poLCA
+  1.6.0.2 `poLCA(cbind(...) ~ x1 + x2, nclass = 4)` started from flexpydcm's estimates
+  (log-likelihood within 1e-8, item probabilities 2.3e-7, coefficients 6.9e-7, `se="opg"`
+  standard errors a relative 1.3e-7). Models with restricted items (DINA, ...) and the
+  log-linear forms with covariates are not compared with another implementation as a whole;
+  they are checked by reductions: with the constant only it gives
+  the model without covariates (log-likelihood, item parameters and their standard errors),
+  with a group indicator the two-group model of `with_groups` (`Saturated` and `Independent`:
+  log-likelihood, posteriors, class proportions per group, and for `Independent` the
+  coefficients and their standard errors from the multiple-group covariance by the delta
+  method); the score of the marginal likelihood is 0 at the estimates, and simulated logistic
+  regressions are recovered
 - `benchmarks/compare_dif.py`: the DIF Wald test agrees with R GDINA `dif(SE.type = 3)` (when the
   covariance between groups is left out as in GDINA; flexpydcm includes it by default, which
   gives larger values), and the likelihood ratio test agrees with the log-likelihood difference

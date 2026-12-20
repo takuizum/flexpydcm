@@ -15,6 +15,7 @@ from flexpydcm.items import ItemModel, OptionGroups
 from flexpydcm.latent import (
     MAX_TETRACHORIC_ATTRIBUTES,
     HigherOrder,
+    Independent,
     LatentSpec,
     LogLinear,
     Saturated,
@@ -72,6 +73,9 @@ class Model:
         Number of levels :math:`M_k` of every attribute (``0, ..., M_k - 1``); empty for
         binary attributes. A Q-matrix entry is the level the item requires (see
         :meth:`uniform`).
+    covariate_names : tuple of str
+        Person covariates that explain the attribute patterns (see :meth:`with_covariates`);
+        empty when the latent distribution is shared by all persons.
     """
 
     items: tuple[tuple[str, ItemModel], ...]
@@ -88,6 +92,7 @@ class Model:
     times: tuple[str, ...] = ()
     invariant: bool = True
     attribute_levels: tuple[int, ...] = ()
+    covariate_names: tuple[str, ...] = ()
     cluster_classes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -162,6 +167,8 @@ class Model:
             self._validate_clusters()
         if self.times:
             self._validate_times()
+        if self.covariate_names:
+            self._validate_covariates()
         constrained = self.constrained_items
         missing = sorted(constrained - set(self.item_names))
         if missing:
@@ -265,6 +272,27 @@ class Model:
             raise SpecificationError(
                 "A longitudinal model needs a single-population model of binary items with the "
                 "saturated attribute distribution and no hierarchy, fixed or equal parameters."
+            )
+
+    def _validate_covariates(self) -> None:
+        names = self.covariate_names
+        if len(set(names)) != len(names):
+            raise SpecificationError("Covariate names must be unique.")
+        if not isinstance(self.latent, Saturated | Independent | LogLinear):
+            raise SpecificationError(
+                f"Covariates are available for the Saturated, Independent and LogLinear latent "
+                f"distributions yet, got {type(self.latent).__name__}."
+            )
+        if (
+            self.groups is not None
+            or self.prerequisites
+            or self.times
+            or self.has_polytomous_attributes
+            or self.cluster_classes
+        ):
+            raise SpecificationError(
+                "Covariates are available for single-population, single-level, cross-sectional "
+                "models of binary attributes without an attribute hierarchy yet."
             )
 
     def _validate_clusters(self) -> None:
@@ -728,6 +756,57 @@ class Model:
         groups = tuple((str(name), dist) for name, dist in latents.items())
         first = groups[0][1] if groups else self.latent
         return replace(self, groups=groups, latent=first)
+
+    def with_covariates(self, names: Iterable[str]) -> Model:
+        r"""Return a model whose attribute patterns are regressed on person covariates.
+
+        The class proportions :math:`\pi_{ic}` differ between persons through the covariates
+        :math:`x_i \in \mathbb{R}^p` (their values are given to :func:`~flexpydcm.fit` with
+        ``covariates=``), a latent class regression (Dayton & Macready, 1988;
+        Bandeen-Roche, Miglioretti, Zeger & Rathouz, 1997). With :math:`z_i = (1, x_i)`, the
+        form follows the latent distribution:
+
+        - :class:`~flexpydcm.Saturated`: a multinomial logit with the pattern of no mastered
+          attribute, :math:`c = 0`, as the reference class,
+
+          .. math::
+
+              \log\frac{\pi_{ic}}{\pi_{i0}} = z_i^\top\beta_c, \qquad \beta_0 = 0,
+
+          with :math:`(L - 1)(p + 1)` parameters.
+        - :class:`~flexpydcm.LogLinear` and :class:`~flexpydcm.Independent`: the main effects
+          depend on the covariates and the interactions do not,
+
+          .. math::
+
+              \log\pi_{ic} = \sum_k \alpha_{ck}\,z_i^\top\gamma_k
+              + \sum_{k<k'} \lambda_{kk'}\alpha_{ck}\alpha_{ck'} + \dots - \log Z_i,
+
+          so that ``Independent`` is a logistic regression of every attribute on :math:`x_i`.
+
+        The covariates enter as given (no centring or scaling). Covariates are not available
+        with :class:`~flexpydcm.HigherOrder`, groups, an attribute hierarchy, polytomous
+        attributes, longitudinal models or :class:`~flexpydcm.VB` yet.
+
+        Parameters
+        ----------
+        names : iterable of str
+            Columns of the ``covariates`` table given to :func:`~flexpydcm.fit`, numeric.
+
+        Returns
+        -------
+        Model
+        """
+        self._cross_sectional_only("with_covariates()")
+        chosen = tuple(str(name) for name in names)
+        if not chosen:
+            raise SpecificationError("with_covariates() needs at least one covariate.")
+        return replace(self, covariate_names=chosen)
+
+    @property
+    def has_covariates(self) -> bool:
+        """Whether the latent distribution depends on person covariates."""
+        return bool(self.covariate_names)
 
     def free_across_groups(self, *, items: Iterable[str]) -> Model:
         """Return a model whose ``items`` have separate parameters in every group.
