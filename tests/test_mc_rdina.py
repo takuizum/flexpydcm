@@ -4,9 +4,9 @@ There is no reference implementation of this estimator, so it is checked in seve
 every coordinate ascent step and the bound against a direct NumPy implementation written
 from the model's definition (per class, without the group machinery); the bound never
 decreases and is stationary at the fixed point (automatic differentiation); with free
-distractor effects and no coded distractors the model has the likelihood of the MC-DINA model,
-so with weak priors it reproduces the MC-DINA EM estimates; the stick-breaking orders give the
-same fit; the "equal" restriction keeps the distractor ratios; and simulated parameters are
+distractor effects the model has the likelihood of the MC-DINA model, so with weak priors it
+reproduces the MC-DINA EM estimates; the stick-breaking orders give the same fit; the "equal"
+restriction is DeCarlo's (2025) softmax model with the same d; and simulated parameters are
 recovered.
 """
 
@@ -36,22 +36,6 @@ from flexpydcm.errors import ConvergenceWarning, SpecificationError
 
 ATTRIBUTES = ["A1", "A2", "A3"]
 
-Q_CODED = pd.DataFrame(
-    [
-        [1, 1, 0], [0, 0, 0], [1, 0, 0], [0, 0, 0],  # i1: coded distractor 3
-        [0, 0, 0], [0, 0, 0], [0, 1, 0],  # i2: the key is presented last
-        [0, 0, 0], [1, 0, 1],  # i3: two options
-        [0, 1, 1], [0, 0, 1], [0, 1, 0], [0, 0, 0],  # i4: two coded distractors
-        [1, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0],  # i5
-        [0, 0, 0], [0, 0, 1], [0, 0, 0],  # i6
-    ],
-    index=pd.MultiIndex.from_tuples(
-        [(f"i{j + 1}", h + 1) for j, n in enumerate([4, 3, 2, 4, 4, 3]) for h in range(n)],
-        names=["item", "option"],
-    ),
-    columns=ATTRIBUTES,
-)  # fmt: skip
-
 
 def uncoded_q(keys, n_options, n_attributes=3):
     """Q-matrix of items with uncoded distractors; ``keys[j]`` is (q-vector, key code)."""
@@ -66,6 +50,21 @@ def uncoded_q(keys, n_options, n_attributes=3):
         columns=ATTRIBUTES[:n_attributes],
     )
 
+
+Q_SMALL = uncoded_q(
+    [
+        ([1, 1, 0], 1), ([0, 1, 0], 3), ([1, 0, 1], 2),
+        ([0, 1, 1], 4), ([1, 0, 0], 1), ([0, 0, 1], 2),
+    ],
+    [4, 3, 2, 4, 4, 3],
+)  # fmt: skip
+"""i2: the key is presented last; i3: two options; i4: the key is presented last."""
+
+MIXED = {"i1": "equal", "i5": "equal"}
+"""Free and equal effects in one model (the keys of i1 and i5 are presented first)."""
+
+Q_CODED = Q_SMALL.copy()
+Q_CODED.loc[("i1", 3)] = [1, 0, 0]  # a coded distractor
 
 Q_UNCODED = uncoded_q(
     [
@@ -89,9 +88,9 @@ def option_vectors(q_matrix, item):
 def utilities_by_class(spec, q_matrix, item, labels):
     """Coefficients e_h(class) of every option (stick-breaking order), shape (H, L, P).
 
-    Written from the definition u_h = b_h + d_h xi_key + d'_h xi_h with the parameter labels
-    (parameter, distractor codes), independently of the package's groups: a parameter shared
-    by several distractors (theta = A phi) enters the utility of every one of them.
+    Written from the definition u_h = b_h + d_h xi_key with the parameter labels (parameter,
+    distractor codes), independently of the package's groups: the discrimination shared by
+    all distractors ("equal") enters the utility of every one of them.
     """
     codes, vectors = option_vectors(q_matrix, item)
     key_vector = vectors.max(axis=0)
@@ -111,8 +110,6 @@ def utilities_by_class(spec, q_matrix, item, labels):
                 table[h, :, p] = 1.0
             elif param == "discrimination" and code in option:  # shared by the listed codes
                 table[h, :, p] = xi[key_code]
-            elif param == "coded" and code in option:
-                table[h, :, p] = xi[code]
     return table
 
 
@@ -275,15 +272,6 @@ def kernel_inputs(spec, data, method):
     return arrays, start, priors, utilities
 
 
-@pytest.fixture(scope="module")
-def coded_spec():
-    return Model.mc_rdina(q_matrix=Q_CODED)
-
-
-GROUPS = {"i1": [[2, 4]], "i4": "equal", "i5": [[3, 2]]}
-"""Partial equality constraints on the distractors' effects of the key's attributes."""
-
-
 def labels_of(spec):
     return {
         item: list(labels)
@@ -293,49 +281,47 @@ def labels_of(spec):
     }
 
 
-@pytest.fixture(scope="module")
-def coded_labels(coded_spec):
-    return labels_of(coded_spec)
-
-
-@pytest.fixture(scope="module")
-def grouped_spec():
-    return Model.mc_rdina(q_matrix=Q_CODED, distractor_discrimination=GROUPS)
-
-
 def true_values(labels, rng):
-    values = {}
-    for item, item_labels in labels.items():
-        values[item] = np.array(
+    return {
+        item: np.array(
             [
-                rng.normal(0, 0.5)
-                if param == "intercept"
-                else (-rng.uniform(2, 3) if param == "discrimination" else rng.uniform(1.5, 2.5))
+                rng.normal(0, 0.5) if param == "intercept" else -rng.uniform(2, 3)
                 for param, _ in item_labels
             ]
         )
-    return values
+        for item, item_labels in labels.items()
+    }
 
 
 @pytest.fixture(scope="module")
-def coded_data(coded_spec, coded_labels):
-    values = true_values(coded_labels, np.random.default_rng(3))
-    data, classes = simulate_utilities(coded_spec, Q_CODED, coded_labels, values, 3000, seed=4)
+def small_spec():
+    return Model.mc_rdina(q_matrix=Q_SMALL, distractor_discrimination=MIXED)
+
+
+@pytest.fixture(scope="module")
+def small_labels(small_spec):
+    return labels_of(small_spec)
+
+
+@pytest.fixture(scope="module")
+def small_data(small_spec, small_labels):
+    values = true_values(small_labels, np.random.default_rng(3))
+    data, classes = simulate_utilities(small_spec, Q_SMALL, small_labels, values, 3000, seed=4)
     return data, classes, values
 
 
 # -- every step and the bound against NumPy ------------------------------------------------
 
 
-@pytest.mark.parametrize("constraints", ["free", "grouped"])
+@pytest.mark.parametrize("setting", ["free", "mixed"])
 @pytest.mark.parametrize("missing", [False, True])
 @pytest.mark.parametrize(("sd", "concentration"), [(2.0, 1.0), (0.7, 2.5)])
-def test_iteration_matches_numpy(
-    coded_spec, grouped_spec, coded_data, constraints, missing, sd, concentration
-):
-    coded_spec = coded_spec if constraints == "free" else grouped_spec
-    coded_labels = labels_of(coded_spec)
-    data = coded_data[0].iloc[:300]
+def test_iteration_matches_numpy(small_data, setting, missing, sd, concentration):
+    spec = Model.mc_rdina(
+        q_matrix=Q_SMALL, distractor_discrimination="free" if setting == "free" else MIXED
+    )
+    labels = labels_of(spec)
+    data = small_data[0].iloc[:300]
     if missing:
         data = data.mask(np.random.default_rng(0).random(data.shape) < 0.15)
     method = VB(
@@ -343,14 +329,14 @@ def test_iteration_matches_numpy(
         discrimination_prior=NormalPrior(-0.5, 1.5 * sd),
         class_prior=DirichletPrior(concentration),
     )
-    arrays, start, priors, _ = kernel_inputs(coded_spec, data, method)
+    arrays, start, priors, _ = kernel_inputs(spec, data, method)
     prior = {
         "intercept": (0.3, sd),
         "effect": (-0.5, 1.5 * sd),
         "class": concentration,
     }
-    items = coded_spec.response_items
-    sizes = [len(coded_labels[item]) for item in items]
+    items = spec.response_items
+    sizes = [len(labels[item]) for item in items]
     means = {
         item: np.asarray(start["mean_init"])[j, :n]
         for j, (item, n) in enumerate(zip(items, sizes, strict=True))
@@ -362,7 +348,7 @@ def test_iteration_matches_numpy(
     dirichlet = np.asarray(start["dirichlet_init"])
     for n_iter in (1, 2, 3):
         means, covs, dirichlet, _ = numpy_step(
-            coded_spec, Q_CODED, data, coded_labels, means, covs, dirichlet, prior
+            spec, Q_SMALL, data, labels, means, covs, dirichlet, prior
         )
         out = utility_cavi(**arrays, **start, **priors, tol=0.0, max_iter=n_iter)
         for j, (item, n) in enumerate(zip(items, sizes, strict=True)):
@@ -374,17 +360,15 @@ def test_iteration_matches_numpy(
             )
         np.testing.assert_allclose(np.asarray(out.dirichlet), dirichlet, rtol=1e-10)
         # the kernel reports the bound at its final state: one more NumPy step evaluates it
-        _, _, _, elbo = numpy_step(
-            coded_spec, Q_CODED, data, coded_labels, means, covs, dirichlet, prior
-        )
+        _, _, _, elbo = numpy_step(spec, Q_SMALL, data, labels, means, covs, dirichlet, prior)
         assert float(out.elbo) == pytest.approx(elbo, rel=1e-11)
 
 
 # -- the bound ---------------------------------------------------------------------------
 
 
-def test_elbo_never_decreases(coded_spec, coded_data):
-    arrays, start, priors, _ = kernel_inputs(coded_spec, coded_data[0].iloc[:800], VB())
+def test_elbo_never_decreases(small_spec, small_data):
+    arrays, start, priors, _ = kernel_inputs(small_spec, small_data[0].iloc[:800], VB())
     elbos = [
         float(utility_cavi(**arrays, **start, **priors, tol=0.0, max_iter=k).elbo)
         for k in range(1, 40)
@@ -393,8 +377,8 @@ def test_elbo_never_decreases(coded_spec, coded_data):
     assert elbos[-1] > elbos[0]
 
 
-def test_bound_is_stationary_at_the_fixed_point(coded_spec, coded_data):
-    arrays, start, priors, utilities = kernel_inputs(coded_spec, coded_data[0].iloc[:800], VB())
+def test_bound_is_stationary_at_the_fixed_point(small_spec, small_data):
+    arrays, start, priors, utilities = kernel_inputs(small_spec, small_data[0].iloc[:800], VB())
     out = utility_cavi(**arrays, **start, **priors, tol=1e-12, max_iter=20000)
     assert bool(out.converged)
 
@@ -501,93 +485,46 @@ def test_equal_discrimination_keeps_the_distractor_ratios(uncoded_fits):
         assert options[0] == int(Q_UNCODED.loc[item].sum(axis=1).idxmax())
 
 
-# -- partial equality constraints ----------------------------------------------------------
-
-
-def test_groups_give_the_documented_parameters(grouped_spec):
-    labels = labels_of(grouped_spec)
-    shared = {item: [o for p, o in labels[item] if p == "discrimination"] for item in labels}
-    assert shared["i1"] == [(2, 4), (3,)]
-    assert shared["i4"] == [(2, 3, 4)]
-    assert shared["i5"] == [(2, 3), (4,)]
-    assert shared["i2"] == [(1,), (2,)]  # not in the mapping: free
-
-
-def test_groups_reduce_to_free_and_equal(coded_spec, coded_data):
-    data = coded_data[0].iloc[:800]
-    method = VB(tol=1e-9, max_iter=20000)
-    singletons = {
-        item: [[code] for code in codes[1:]]
-        for item, codes in zip(coded_spec.response_items, coded_spec.options, strict=True)
-    }
-    everything = {
-        item: [list(codes[1:])]
-        for item, codes in zip(coded_spec.response_items, coded_spec.options, strict=True)
-    }
-    for groups, setting in [(singletons, "free"), (everything, "equal")]:
-        grouped = fit(
-            Model.mc_rdina(q_matrix=Q_CODED, distractor_discrimination=groups), data, method=method
-        )
-        plain = fit(
-            Model.mc_rdina(q_matrix=Q_CODED, distractor_discrimination=setting), data, method=method
-        )
-        assert grouped.elbo == pytest.approx(plain.elbo, rel=1e-12)
-        np.testing.assert_allclose(grouped.mean, plain.mean, atol=1e-8)
-        assert list(grouped.parameters["option"]) == list(plain.parameters["option"])
-
-
-def test_grouped_distractors_remove_the_branch_slope(uncoded_fits):
-    """Equal effects of adjacent options in stick-breaking order make the branch between them
-    independent of the key's attributes; the ratio of their probabilities is not (the model
-    is not the softmax of the utilities)."""
-    _, data, free, _, _ = uncoded_fits
-    spec = Model.mc_rdina(q_matrix=Q_UNCODED, distractor_discrimination={"i1": [[2, 3]]})
+def test_equal_discrimination_is_the_softmax_model(uncoded_fits):
+    """With the key first and equal effects, the option probabilities are DeCarlo's (2025)
+    softmax of u_h = b_h + d xi (u_key = 0) with the same d: take b_h = log P(h|0) / P(key|0)
+    from the non-masters, and the softmax with the estimated d gives the masters' probabilities.
+    """
+    _, data, _, _, _ = uncoded_fits
+    spec = Model.mc_rdina(q_matrix=Q_UNCODED, distractor_discrimination="equal")
     result = fit(spec, data, method=VB(tol=1e-8, max_iter=20000))
-    table = result.category_probs.loc["i1"]  # key 1 first, then 2, 3, 4
-    assert list(table.index) == [1, 2, 3, 4]
-    branch = (table.loc[2] / table.loc[[2, 3, 4]].sum()).to_numpy()  # P(2 | not the key)
-    np.testing.assert_allclose(branch, branch[0], rtol=1e-12)
-    last = (table.loc[3] / table.loc[[3, 4]].sum()).to_numpy()  # P(3 | neither 1 nor 2)
-    assert np.ptp(last) > 0.05  # option 4 keeps its own effect
-    parameters = result.parameters.query("item == 'i1' and param == 'discrimination'")
-    assert list(parameters["option"]) == ["2,3", "4"]
-    # the other items are free and fit as without the constraint
-    np.testing.assert_allclose(
-        result.category_probs.drop(index="i1", level="item").to_numpy(),
-        free.category_probs.drop(index="i1", level="item").to_numpy(),
-        atol=0.01,
-    )
-
-
-def test_recovers_grouped_effects(grouped_spec):
-    labels = labels_of(grouped_spec)
-    values = true_values(labels, np.random.default_rng(12))
-    data, _ = simulate_utilities(grouped_spec, Q_CODED, labels, values, 20000, seed=13)
-    result = fit(grouped_spec, data, method=VB(tol=1e-8, max_iter=20000))
-    assert result.converged
-    truth = np.concatenate([values[item] for item in grouped_spec.response_items])
-    estimates = result.parameters
-    assert np.corrcoef(estimates["mean"], truth)[0, 1] > 0.99
-    shared = estimates["option"].str.contains(",").to_numpy()
-    assert shared.sum() == 3
-    assert np.abs(estimates["mean"].to_numpy() - truth)[shared].max() < 0.35
+    parameters = result.parameters.set_index(["item", "param"])["mean"]
+    xi = {item: (patterns(3) >= option_vectors(Q_UNCODED, item)[1].max(axis=0)).all(axis=1)
+          for item in spec.response_items}  # fmt: skip
+    probs = result.category_probs
+    for item in spec.response_items:
+        table = probs.loc[item].to_numpy()  # (H, L), key first
+        non_master = table[:, np.flatnonzero(~xi[item])[0]]
+        master = table[:, np.flatnonzero(xi[item])[0]]
+        b = np.log(non_master / non_master[0])  # b_key = 0
+        d = parameters[(item, "discrimination")]
+        u = b + d * (np.arange(len(b)) > 0)
+        np.testing.assert_allclose(np.exp(u - logsumexp(u)), master, rtol=1e-10)
 
 
 # -- recovery ------------------------------------------------------------------------------
 
 
-def test_recovers_coded_distractor_effects(coded_spec, coded_labels, coded_data):
-    data, classes, values = coded_data
-    result = fit(coded_spec, data, method=VB(tol=1e-8, max_iter=20000))
+def test_recovers_the_parameters(small_spec, small_labels, small_data):
+    """A large sample: with a key of two attributes (i4) a quarter of the classes are masters,
+    who rarely choose a distractor, so its effects d are weakly identified at N = 3000."""
+    values = small_data[2]
+    data, classes = simulate_utilities(small_spec, Q_SMALL, small_labels, values, 20000, seed=4)
+    result = fit(small_spec, data, method=VB(tol=1e-8, max_iter=20000))
     assert result.converged
     estimates = result.parameters
-    truth = np.concatenate([values[item] for item in coded_spec.response_items])
-    assert np.corrcoef(estimates["mean"], truth)[0, 1] > 0.95
-    coded = estimates["param"] == "coded"
-    assert (estimates.loc[coded, "mean"] > 0).all()
+    truth = np.concatenate([values[item] for item in small_spec.response_items])
+    assert np.corrcoef(estimates["mean"], truth)[0, 1] > 0.99
+    shared = estimates.query("item in ['i1', 'i5'] and param == 'discrimination'")
+    assert list(shared["option"]) == ["2,3,4", "2,3,4"]
     patterns_ = patterns(3)
     agreement = (result.score(data, method="MAP").to_numpy() == patterns_[classes]).all(axis=1)
-    oracle = true_log_likelihoods(coded_spec, Q_CODED, coded_labels, values, data).argmax(axis=1)
+    oracle = true_log_likelihoods(small_spec, Q_SMALL, small_labels, values, data).argmax(axis=1)
     assert agreement.mean() > (oracle == classes).mean() - 0.03  # as good as the true parameters
     monotonicity = result.monotonicity
     assert monotonicity["monotone"].all()
@@ -603,49 +540,54 @@ def test_recovers_coded_distractor_effects(coded_spec, coded_labels, coded_data)
     assert key_first.all() and (monotonicity["probability"] > 0.99).all()
 
 
-def test_presentation_order_reports_no_probability(coded_data):
-    spec = Model.mc_rdina(q_matrix=Q_CODED, order="presentation")
-    result = fit(spec, coded_data[0].iloc[:1500], method=VB(tol=1e-6))
+def test_presentation_order_reports_no_probability(small_data):
+    spec = Model.mc_rdina(q_matrix=Q_SMALL, order="presentation")
+    result = fit(spec, small_data[0].iloc[:1500], method=VB(tol=1e-6))
     keys_first = [spec.options[j][0] == result.monotonicity["key"][j] for j in range(spec.n_items)]
     probability = result.monotonicity["probability"]
     assert (probability.notna().to_numpy() == np.array(keys_first)).all()
 
 
-def test_summary_and_tables(coded_spec, coded_data):
-    result = fit(coded_spec, coded_data[0].iloc[:600], method=VB(tol=1e-5))
+def test_summary_and_tables(small_spec, small_data):
+    result = fit(small_spec, small_data[0].iloc[:600], method=VB(tol=1e-5))
     assert "MC-rDINA model, variational Bayes" in repr(result)
     assert np.isclose(result.classes["proportion"].sum(), 1)
     assert (result.classes["sd"] > 0).all()
     probs = result.category_probs
     np.testing.assert_allclose(probs.groupby("item", sort=False).sum().to_numpy(), 1, rtol=1e-12)
     assert list(probs.loc["i2"].index) == [3, 1, 2]  # key first
-    assert result.score(coded_data[0].iloc[:10]).shape == (10, 3)
+    assert result.score(small_data[0].iloc[:10]).shape == (10, 3)
 
 
 # -- specification errors ------------------------------------------------------------------
 
 
-def test_specification_errors(coded_spec, coded_data):
-    data = coded_data[0].iloc[:50]
+def test_specification_errors(small_spec, small_data):
+    data = small_data[0].iloc[:50]
     with pytest.raises(SpecificationError, match="VB only"):
-        fit(coded_spec, data)
+        fit(small_spec, data)
     with pytest.raises(SpecificationError, match="simulate"):
-        simulate(coded_spec, n_persons=5)
+        simulate(small_spec, n_persons=5)
     with pytest.raises(SpecificationError, match="order"):
-        Model.mc_rdina(q_matrix=Q_CODED, order="random")
-    with pytest.raises(SpecificationError, match="distractor_discrimination"):
-        Model.mc_rdina(q_matrix=Q_CODED, distractor_discrimination="common")
-    for groups, message in [
+        Model.mc_rdina(q_matrix=Q_SMALL, order="random")
+    with pytest.raises(SpecificationError, match="coded to attributes"):
+        Model.mc_rdina(q_matrix=Q_CODED)
+    for setting, message in [
+        ("common", "Unknown distractor_discrimination"),
         ({"i9": "equal"}, "not in the Q-matrix"),
-        ({"i1": [[1, 2]]}, "not its distractors"),  # 1 is the key
-        ({"i1": [[2, 3], [3, 4]]}, "more than one group"),
-        ({"i1": "same"}, "Unknown distractor_discrimination"),
-        ({"i1": [["a"]]}, "groups of distractor codes"),
+        ({"i1": [[2, 3]]}, "Unknown distractor_discrimination"),  # no partial constraints
         (["free"], "must be 'free', 'equal' or a mapping"),
     ]:
         with pytest.raises(SpecificationError, match=message):
-            Model.mc_rdina(q_matrix=Q_CODED, distractor_discrimination=groups)
-    two_keys = Q_CODED.copy()
+            Model.mc_rdina(q_matrix=Q_SMALL, distractor_discrimination=setting)
+    # equal effects need the key first: i2's key is presented last, i1's first
+    with pytest.raises(SpecificationError, match="needs the key first"):
+        Model.mc_rdina(q_matrix=Q_SMALL, order="presentation", distractor_discrimination="equal")
+    spec = Model.mc_rdina(
+        q_matrix=Q_SMALL, order="presentation", distractor_discrimination={"i1": "equal"}
+    )
+    assert spec.options[0] == (1, 2, 3, 4)
+    two_keys = Q_SMALL.copy()
     two_keys.loc[("i5", 2)] = [1, 0, 0]
     with pytest.raises(SpecificationError, match="Exactly one option"):
         Model.mc_rdina(q_matrix=two_keys)
@@ -656,7 +598,7 @@ def test_specification_errors(coded_spec, coded_data):
     bad = data.copy()
     bad.iloc[0, 0] = 9
     with pytest.raises(SpecificationError, match="one of its options"):
-        fit(coded_spec, bad, method=VB())
+        fit(small_spec, bad, method=VB())
 
 
 def test_mc_dina_still_sorts_its_options():
@@ -664,15 +606,15 @@ def test_mc_dina_still_sorts_its_options():
     assert all(list(codes) == sorted(codes) for codes in spec.options)
 
 
-def test_not_converged_warns(coded_spec, coded_data):
+def test_not_converged_warns(small_spec, small_data):
     with pytest.warns(ConvergenceWarning):
-        fit(coded_spec, coded_data[0].iloc[:200], method=VB(max_iter=2))
+        fit(small_spec, small_data[0].iloc[:200], method=VB(max_iter=2))
 
 
-def test_missing_responses_are_skipped(coded_spec, coded_data):
-    data = coded_data[0].iloc[:400]
+def test_missing_responses_are_skipped(small_spec, small_data):
+    data = small_data[0].iloc[:400]
     masked = data.mask(np.random.default_rng(1).random(data.shape) < 0.2)
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
-        result = fit(coded_spec, masked, method=VB(tol=1e-6))
+        result = fit(small_spec, masked, method=VB(tol=1e-6))
     assert np.isfinite(result.elbo)

@@ -494,29 +494,25 @@ class Model:
         attribute_names: Iterable[Any] | None = None,
         order: Literal["key_first", "presentation"] = "key_first",
         distractor_discrimination: Literal["free", "equal"]
-        | Mapping[Any, Literal["free", "equal"] | Iterable[Iterable[int]]] = "free",
+        | Mapping[Any, Literal["free", "equal"]] = "free",
     ) -> Model:
         r"""Model multiple-choice responses by the MC-rDINA model with option utilities.
 
-        A stick-breaking counterpart of the MC-rDINA model of DeCarlo (2025), the MC-DINA
-        model (de la Torre, 2009) with item parameters on the logit scale. The q-vectors of
-        the options are
-        given as for :meth:`mc_dina`: the key :math:`h^\star_j` has the item's required
-        attributes, and a *coded* distractor :math:`h` a non-zero q-vector
-        :math:`q_{jh} \preceq q_{jh^\star}`. With the indicators
-        :math:`\xi_j(\alpha) = \prod_k \alpha_k^{q_{jh^\star k}}` and
-        :math:`\xi_{jh}(\alpha) = \prod_k \alpha_k^{q_{jhk}}`, every option has the utility
+        The MC-rDINA model of DeCarlo (2025), the MC-DINA model (de la Torre, 2009) with item
+        parameters on the logit scale, for items whose distractors are not coded to
+        attributes. The q-vectors of the options are given as for :meth:`mc_dina`: the key
+        :math:`h^\star_j` has the item's required attributes and every distractor a zero
+        q-vector. With the indicator :math:`\xi_j(\alpha) = \prod_k \alpha_k^{q_{jh^\star k}}`
+        every option has the utility
 
         .. math::
 
-            u_{jh}(\alpha) = b_{jh} + d_{jh}\,\xi_j(\alpha) + d'_{jh}\,\xi_{jh}(\alpha),
-            \qquad u_{jh^\star} \equiv 0,
+            u_{jh}(\alpha) = b_{jh} + d_{jh}\,\xi_j(\alpha), \qquad u_{jh^\star} \equiv 0,
 
-        relative to the key (the reference option); :math:`d'_{jh}` exists for coded
-        distractors only (DeCarlo, 2025, eq. 9). The options are taken in the order
-        :math:`o_{j1}, \dots, o_{jH_j}`, and option :math:`o_{jt}` is chosen with
-        probability :math:`\sigma(\psi_{jt})` by a person who has not chosen the options
-        before it:
+        relative to the key (the reference option; DeCarlo, 2025, eq. 9 without coded
+        distractors). The options are taken in the order :math:`o_{j1}, \dots, o_{jH_j}`, and
+        option :math:`o_{jt}` is chosen with probability :math:`\sigma(\psi_{jt})` by a person
+        who has not chosen the options before it:
 
         .. math::
 
@@ -527,31 +523,38 @@ class Model:
             \bigl(1 - \sigma(\psi_{jt})\bigr), \qquad \sigma(\psi_{jH_j}) \equiv 1.
 
         The offsets :math:`c_t` make the options equally likely when all utilities are 0.
-        DeCarlo (2025) takes the option probabilities as the softmax of the utilities; here
-        the utilities enter the branches of stick-breaking (Linderman, Johnson & Adams, 2015)
-        as differences of consecutive options, which keeps their posterior normal under
-        Pólya-Gamma augmentation. The two give the same option probabilities with free or
-        equal effects :math:`d_{jh}` and no coded distractors (then both are the MC-DINA
-        model, or its "affects correct" restriction); with coded distractors or partial
-        constraints on the :math:`d_{jh}` they are different restrictions. For example, with
-        ``order="key_first"`` the key's probability depends on the utility of option
-        :math:`o_{j2}` only, so the effect :math:`d'_{jh}` of a coded distractor placed later
-        does not change it.
-        Masters of the key's attributes choose the key more often than non-masters when
-        :math:`d_{jh} < 0`: with ``order="key_first"`` the key is chosen with probability
-        :math:`\sigma(c_1 - u_{j o_{j2}})`, so monotonicity holds exactly when
-        :math:`d_{j o_{j2}} \le 0`. It is not enforced (see :attr:`UtilityVBFitResult
-        .monotonicity`). With ``distractor_discrimination="free"`` and no coded distractors
-        the model has the likelihood of the MC-DINA model; the stick-breaking form makes the
-        utilities' posterior normal under Pólya-Gamma augmentation, and the model is
-        estimated by :class:`~flexpydcm.VB` only.
+        The utilities enter the branches of stick-breaking (Linderman, Johnson & Adams, 2015)
+        as differences of consecutive options, so their posterior is normal under Pólya-Gamma
+        augmentation, and the model is estimated by :class:`~flexpydcm.VB` only.
+
+        DeCarlo (2025) takes the option probabilities as the softmax of the utilities. The two
+        forms give the same family of option probabilities in the settings allowed here, so
+        this is DeCarlo's model in other coordinates:
+
+        * ``"free"`` effects (any ``order``): both leave the option probabilities of masters
+          and non-masters of the key's attributes free, which is the MC-DINA model without
+          coded distractors. :math:`b_{jh}` and :math:`d_{jh}` differ from DeCarlo's; his
+          are :math:`\log P(h \mid \xi) / P(h^\star \mid \xi)` at :math:`\xi = 0` and the
+          change of this log-ratio from :math:`\xi = 0` to :math:`1`.
+        * ``"equal"`` effects with the key first: the key's attributes enter only the first
+          branch, as :math:`-d_j\,\xi_j`, and the distractors' ratios do not depend on them,
+          as in the softmax form. :math:`d_j` is DeCarlo's; the intercept of option
+          :math:`o_{j2}` is :math:`c_1` plus the log-sum-exp of his intercepts.
+
+        Coded distractors, partial equality constraints on the :math:`d_{jh}` and equal
+        effects with the key not first would make the two forms different restrictions, so
+        they are not allowed. Masters of the key's attributes choose the key more often than
+        non-masters when :math:`d_{jh} < 0`: with ``order="key_first"`` the key is chosen
+        with probability :math:`\sigma(c_1 - u_{j o_{j2}})`, so monotonicity holds exactly
+        when :math:`d_{j o_{j2}} \le 0`. It is not enforced (see
+        :attr:`UtilityVBFitResult.monotonicity`).
 
         Parameters
         ----------
         q_matrix : DataFrame, shape (n_options, n_attributes)
             Binary Q-matrix with one row for every option of every item and a two-level index
-            (item, option), as for :meth:`mc_dina`. The option codes are integers in the
-            order the options are presented.
+            (item, option), as for :meth:`mc_dina`; only the key's row may be non-zero. The
+            option codes are integers in the order the options are presented.
         attribute_names : iterable of str, optional
             Attribute names; default: the Q-matrix columns.
         order : {"key_first", "presentation"}
@@ -562,18 +565,8 @@ class Model:
             distractors share one :math:`d_j`, so that the key's attributes change the
             choice of the key but not the relative choice of the distractors (the "affects
             correct" model of DeCarlo, 2025, and the multiple-choice signal detection model of
-            DeCarlo, 2021). A mapping sets this per item: an item maps to ``"free"``,
-            ``"equal"`` or a list of groups of distractor codes, the distractors of every
-            group sharing one effect (e.g. ``{"q1": [[2, 3]]}``: options 2 and 3 of item
-            ``"q1"`` share one :math:`d`, option 4 keeps its own). Distractors in no group,
-            and items not in the mapping, are free. In the stick-breaking form, equal effects
-            of two consecutive options :math:`o_{jt}, o_{j,t+1}` make branch :math:`t`
-            independent of the key's attributes; unlike in the softmax form, the ratio of
-            their probabilities may still change with them when a later option has its own
-            effect, and what a group restricts depends on ``order``. This is the linear constraint
-            :math:`\theta_j = A_j\phi_j` on the item's parameters with free :math:`\phi_j`:
-            the branch design becomes :math:`A_j^\top x_{jt}`, so the posterior of
-            :math:`\phi_j` stays normal.
+            DeCarlo, 2021); it needs the key first in stick-breaking order. A mapping sets
+            this per item (e.g. ``{"q1": "equal"}``); items not in it are free.
 
         Returns
         -------
@@ -612,7 +605,7 @@ class Model:
         else:
             raise SpecificationError(
                 "distractor_discrimination must be 'free', 'equal' or a mapping from items to "
-                f"'free', 'equal' or groups of distractor codes; got {distractor_discrimination!r}."
+                f"'free' or 'equal'; got {distractor_discrimination!r}."
             )
         for item, item_codes, vectors, key in mc_items:
             keys = [h for h in range(len(item_codes)) if (vectors[h] == key).all()]
@@ -622,6 +615,17 @@ class Model:
                     f"required attributes in an MC-rDINA model; {len(keys)} options have them."
                 )
             key_position = keys[0]
+            coded = [
+                item_codes[h]
+                for h in range(len(item_codes))
+                if h != key_position and vectors[h].any()
+            ]
+            if coded:
+                raise SpecificationError(
+                    f"The distractors {coded} of item {item!r} are coded to attributes. The "
+                    "stick-breaking MC-rDINA model is DeCarlo's (2025) softmax model only "
+                    "without coded distractors; use Model.mc_dina() for this item."
+                )
             positions = list(range(len(item_codes)))
             if order == "key_first":
                 positions = [key_position] + [h for h in positions if h != key_position]
@@ -630,7 +634,7 @@ class Model:
                 vectors[positions][:, key == 1],
                 ordered,
                 _discrimination_groups(
-                    item, ordered, positions.index(key_position), per_item.get(item, "free")
+                    item, len(ordered), positions.index(key_position), per_item.get(item, "free")
                 ),
             )
             n_steps = len(item_codes) - 1
@@ -1052,7 +1056,7 @@ def _multiple_choice_items(
 
 
 def _discrimination_groups(
-    item: Any, codes: tuple[int, ...], key: int, setting: Any
+    item: Any, n_options: int, key: int, setting: Any
 ) -> tuple[tuple[int, ...], ...]:
     """Return the distractors sharing an effect of the key's indicator, as positions.
 
@@ -1060,46 +1064,27 @@ def _discrimination_groups(
     ----------
     item : str
         Item name, for error messages.
-    codes : tuple of int
-        Response codes of the options, in stick-breaking order.
+    n_options : int
+        Number of options of the item.
     key : int
-        Position of the key in ``codes``.
-    setting : {"free", "equal"} or iterable of iterable of int
+        Position of the key in stick-breaking order.
+    setting : {"free", "equal"}
         The item's entry of ``distractor_discrimination`` (see :meth:`Model.mc_rdina`).
     """
-    distractors = [h for h in range(len(codes)) if h != key]
-    if isinstance(setting, str):
-        if setting == "free":
-            return tuple((h,) for h in distractors)
-        if setting == "equal":
-            return (tuple(distractors),)
-        raise SpecificationError(
-            f"Unknown distractor_discrimination {setting!r} for item {item!r}; use 'free', "
-            "'equal' or groups of distractor codes."
-        )
-    try:
-        groups = [[int(code) for code in group] for group in setting]
-    except (TypeError, ValueError) as error:
-        raise SpecificationError(
-            f"distractor_discrimination of item {item!r} must be 'free', 'equal' or a list of "
-            f"groups of distractor codes, e.g. [[2, 3]]; got {setting!r}."
-        ) from error
-    listed = [code for group in groups for code in group]
-    if len(listed) != len(set(listed)):
-        raise SpecificationError(
-            f"A distractor of item {item!r} is in more than one group of distractor_discrimination."
-        )
-    distractor_codes = [codes[h] for h in distractors]
-    wrong = [code for code in listed if code not in distractor_codes]
-    if wrong:
-        raise SpecificationError(
-            f"distractor_discrimination of item {item!r} lists {wrong}, which are not its "
-            f"distractors {sorted(distractor_codes)}."
-        )
-    position = {code: h for h, code in enumerate(codes)}
-    grouped = [sorted(position[code] for code in group) for group in groups if group]
-    grouped += [[h] for h in distractors if codes[h] not in listed]
-    return tuple(tuple(group) for group in sorted(grouped))
+    distractors = [h for h in range(n_options) if h != key]
+    if setting == "free":
+        return tuple((h,) for h in distractors)
+    if setting == "equal":
+        if key != 0:
+            raise SpecificationError(
+                f"distractor_discrimination='equal' for item {item!r} needs the key first in "
+                "stick-breaking order (order='key_first'); otherwise the model is not "
+                "DeCarlo's (2025) 'affects correct' model."
+            )
+        return (tuple(distractors),)
+    raise SpecificationError(
+        f"Unknown distractor_discrimination {setting!r} for item {item!r}; use 'free' or 'equal'."
+    )
 
 
 def _option_utilities(
@@ -1112,37 +1097,25 @@ def _option_utilities(
     Parameters
     ----------
     vectors : ndarray, shape (n_options, K*)
-        q-vectors of the options over the key's attributes, in stick-breaking order.
+        q-vectors of the options over the key's attributes, in stick-breaking order; only
+        the key's is non-zero.
     codes : tuple of int
         Response codes of the options, in stick-breaking order.
     discrimination_groups : tuple of tuple of int
         Distractors (positions) sharing one effect of the key's indicator.
     """
     n_required = vectors.shape[1]
-    patterns = np.array(
-        [[(g >> (n_required - 1 - k)) & 1 for k in range(n_required)] for g in range(2**n_required)]
-    )
     key = int(np.flatnonzero(vectors.all(axis=1))[0])
-    coded = tuple(int(h) for h in np.flatnonzero(vectors.any(axis=1)) if h != key)
     indicators = [
-        tuple(int((vectors[h] <= alpha).all()) for h in (key, *coded)) for alpha in patterns
+        int(all((g >> (n_required - 1 - k)) & 1 for k in range(n_required)))
+        for g in range(2**n_required)
     ]
-    unique = sorted(set(indicators))
     return OptionUtilities(
-        assignment=tuple(unique.index(features) for features in indicators),
-        labels=tuple(
-            ",".join(str(codes[h]) for h, on in zip((key, *coded), features, strict=True) if on)
-            or "none"
-            for features in unique
-        ),
-        option_sets=tuple(
-            tuple(h for h, on in zip((key, *coded), features, strict=True) if on)
-            for features in unique
-        ),
+        assignment=tuple(indicators),
+        labels=("none", str(codes[key])),
+        option_sets=((), (key,)),
         n_options=len(codes),
         key=key,
-        coded=coded,
-        features=tuple(unique),
         discrimination_groups=discrimination_groups,
     )
 

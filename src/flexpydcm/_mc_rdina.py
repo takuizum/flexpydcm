@@ -35,8 +35,6 @@ _utility_cavi = jax.jit(_core.utility_cavi, static_argnames=("on_iteration",))
 START_DISCRIMINATION = -2.0
 """Starting effect of the key's attributes on every distractor's utility (masters prefer the
 key), which breaks the symmetry between the classes."""
-START_CODED = 1.0
-"""Starting effect of a coded distractor's attributes on its utility."""
 START_VARIANCE = 0.1
 """Starting posterior variance of the parameters."""
 
@@ -70,34 +68,27 @@ class UtilityDesign:
 def _item_parameters(
     model: OptionUtilities, codes: tuple[int, ...]
 ) -> tuple[np.ndarray, list[tuple[str, tuple[int, ...]]], list[int]]:
-    r"""Return the utilities' design of an item, shape (H, G, P), its labels and kinds.
+    r"""Return the utilities' design of an item, shape (H, 2, P), its labels and kinds.
 
-    Row ``h`` (option position in stick-breaking order) and group ``g`` hold the
-    coefficients of :math:`u_{jh}(g)` in the item's free parameters :math:`\phi_j`: the
-    intercepts :math:`b_{jh}`, then one effect of the key's indicator per group of
-    distractors that share it (:math:`d_{jh} = d_{jh'}` within a group), then the effects
-    :math:`d'_{jh}` of the coded distractors' indicators. Sharing a parameter adds the
-    columns of :math:`\theta_j` it stands for (:math:`A_j^\top` applied to the design). The
-    key's row is zero. A label is (parameter, distractor codes).
+    Row ``h`` (option position in stick-breaking order) and group ``g`` (:math:`\xi_j = g`)
+    hold the coefficients of :math:`u_{jh}(g)` in the item's parameters: the intercepts
+    :math:`b_{jh}`, then one effect :math:`d_{jh}` of the key's indicator per free
+    distractor, or one shared by all distractors (``"equal"``). The key's row is zero. A
+    label is (parameter, distractor codes).
     """
     n_options = len(codes)
     distractors = [h for h in range(n_options) if h != model.key]
     groups = model.discrimination_groups
     labels: list[tuple[str, tuple[int, ...]]] = [("intercept", (codes[h],)) for h in distractors]
     labels += [("discrimination", tuple(codes[h] for h in group)) for group in groups]
-    labels += [("coded", (codes[h],)) for h in model.coded]
-    kinds = [0] * len(distractors) + [1] * (len(labels) - len(distractors))
-    features = np.asarray(model.features, dtype=float)  # (G, 1 + n_coded)
-    utilities = np.zeros((n_options, len(features), len(labels)))
+    kinds = [0] * len(distractors) + [1] * len(groups)
+    utilities = np.zeros((n_options, 2, len(labels)))
     n_b = len(distractors)
     for p, h in enumerate(distractors):
         utilities[h, :, p] = 1.0
     for g, group in enumerate(groups):
         for h in group:
-            utilities[h, :, n_b + g] = features[:, 0]
-    first_coded = n_b + len(groups)
-    for c, h in enumerate(model.coded):
-        utilities[h, :, first_coded + c] = features[:, 1 + c]
+            utilities[h, 1, n_b + g] = 1.0
     return utilities, labels, kinds
 
 
@@ -156,8 +147,6 @@ def _start(utilities: UtilityDesign, prior_precision: np.ndarray) -> tuple[np.nd
         for p, (kind, _) in enumerate(labels):
             if kind == "discrimination":
                 mean[j, p] = START_DISCRIMINATION
-            elif kind == "coded":
-                mean[j, p] = START_CODED
     variance = np.where(utilities.kinds >= 0, START_VARIANCE, 1 / prior_precision)
     return mean, np.stack([np.diag(v) for v in variance])
 
@@ -273,10 +262,10 @@ class UtilityVBFitResult(_BaseResult):
     def parameters(self) -> pd.DataFrame:
         r"""Posterior of the item parameters.
 
-        Columns ``item``, ``param`` (``"intercept"`` :math:`b_{jh}`, ``"discrimination"``
-        :math:`d_{jh}` and ``"coded"`` :math:`d'_{jh}`), ``option`` (the distractor's code,
-        or the codes separated by commas for a discrimination that distractors share, e.g.
-        ``"2,3"``), ``mean`` and ``sd``. The utilities
+        Columns ``item``, ``param`` (``"intercept"`` :math:`b_{jh}` and ``"discrimination"``
+        :math:`d_{jh}`), ``option`` (the distractor's code, or the codes separated by commas
+        for the discrimination that all distractors share with ``"equal"``, e.g.
+        ``"2,3,4"``), ``mean`` and ``sd``. The utilities
         are relative to the key, so that :math:`d_{jh} < 0` means that masters of the key's
         attributes prefer the key to distractor :math:`h` more than non-masters do.
         """
@@ -312,13 +301,12 @@ class UtilityVBFitResult(_BaseResult):
             model = self.spec.items[item_rows[0]][1]
             assert isinstance(model, OptionUtilities)
             key_code = self.spec.options[j][model.key]
-            masters = [g for g, features in enumerate(model.features) if features[0] == 1]
-            others = [g for g, features in enumerate(model.features) if features[0] == 0]
+            masters, others = [1], [0]
             class_group = design.H[item_rows[0]].argmax(axis=1)
             key_probs = np.asarray(probs.loc[(item, key_code)], dtype=float)
             group_prob = {
                 g: key_probs[np.flatnonzero((class_group == g) & design.class_mask)[0]]
-                for g in range(len(model.features))
+                for g in (0, 1)
                 if ((class_group == g) & design.class_mask).any()
             }
             master_prob = min(group_prob[g] for g in masters if g in group_prob)
