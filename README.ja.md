@@ -379,12 +379,15 @@ refined.modified  # 変更した要素: item, attribute, initial, refined
 構造モデル（属性パターンの分布）と属性階層:
 
 ```python
-from flexpydcm import HigherOrder, Independent, LogLinear
+from flexpydcm import HigherOrder, Independent, LogLinear, Tetrachoric
 
 res = fit(spec.with_latent(HigherOrder(slopes="equal")), df)  # 高次モデル
 res.latent  # DataFrame: param, estimate, se（切片・傾き）
 fit(spec.with_latent(Independent()), df)  # 属性が独立
 fit(spec.with_latent(LogLinear(max_order=2)), df)  # 対数線形（2次の交互作用まで）
+# 多変量正規を二値化したモデル: 閾値と相関（corr[A1,A2], ...）
+fit(spec.with_latent(Tetrachoric()), df)
+fit(spec.with_latent(Tetrachoric(structure="one_factor")), df)  # 閾値と負荷量
 
 # 属性階層: A1 を習得していないと A2 は習得できない、…
 fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
@@ -545,7 +548,9 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   - 長い推定の監視: `fit(..., progress=True)` は `stderr` に 1 行（反復・対数尤度または ELBO・最大変化量）を上書き表示する
     （端末以外では要約行のみ。`FLEXPYDCM_PROGRESS=0` で無効化）。`fit(..., verbose=1)` は段階ごとに、`verbose=2` は反復・初期値ごとに
     `flexpydcm` ロガーへ記録を出す。どちらも推定値は変わらない
-- 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed。多値属性にも使える）。
+- 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed。多値属性にも使える）,
+  `Tetrachoric`（属性を多変量正規の二値化とみなす。Hartz, 2002; Templin et al., 2008。属性 2〜5 個の構造なしの相関行列を
+  Plackett の恒等式と Gauss-Legendre 求積で計算するか、1 因子。閾値・相関・負荷量をデルタ法の SE つきで報告）。
   `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可。禁止されたパターンでしか
   使われない項目パラメタは識別されないので除く（`n_params` に数えない）
   - `VB` は `Saturated`（属性階層つきも可）のみ
@@ -712,6 +717,12 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   11 低い点で止まるが、20 個の初期値（`EM(n_starts=20)`）では CDM より 6.4 高い最大値（CDM の推定値から始めた EM も
   到達する点）に達する。50 個の初期値（`--multi-start`）では、2 属性のケースは既定の初期値と同じ最大値のままで、3 属性の
   ケースは 0.10 高い最大値に達する（ほぼ空のクラスを持つ最大値が 0.2 の範囲に複数ある）。2 値属性の GDM は LLM を再現する
+- `benchmarks/compare_tetrachoric.py`: 四分相関型の構造モデルを R の mvtnorm と比較。最尤推定する DCM のパッケージはない
+  （CDM の `gdina(HOGDINA = 1)` は 1 因子モデルを二変量ごとの四分相関と最小二乗の因子分析で推定する）。属性 2〜5 個
+  （相関は 0.99 まで）のクラスの割合は `pmvnorm(algorithm = Miwa())` と 3e-10 まで一致する。例外の 5 属性の 1 ケースでは
+  Miwa の格子が `abseps = 1e-12` の Genz-Bretz と 9e-6 ずれ、flexpydcm は Genz-Bretz と 9e-9 まで一致する。クラスの度数を
+  与えたときの構造モデルの推定値は、Miwa の確率を `optim` で最大化した値と 1e-7 まで一致する（構造なしの 3・4 属性、
+  負荷量が自由・等値の 1 因子、EM の当てはめの事後の度数）（`tests/test_tetrachoric.py`）
 - `benchmarks/compare_polytomous_higher_order.py`: 多値属性の高次モデル。DCM のパッケージには参照がない（R の GDINA の
   `att.dist = "higher.order"` は水準を 2 値として扱い、水準 2 以上でパターンの確率の和が 1 にならない。CDM には多値属性の
   高次モデルがない）。クラスの期待度数を与えたときの構造モデルの M ステップは、属性パターンを度数で重み付けした一般化部分得点

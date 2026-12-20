@@ -402,12 +402,15 @@ refined.modified  # changed entries: item, attribute, initial, refined
 Structural models (the distribution of attribute patterns) and attribute hierarchies:
 
 ```python
-from flexpydcm import HigherOrder, Independent, LogLinear
+from flexpydcm import HigherOrder, Independent, LogLinear, Tetrachoric
 
 res = fit(spec.with_latent(HigherOrder(slopes="equal")), df)  # higher-order model
 res.latent  # DataFrame: param, estimate, se (intercepts and slopes)
 fit(spec.with_latent(Independent()), df)  # independent attributes
 fit(spec.with_latent(LogLinear(max_order=2)), df)  # log-linear, up to two-way interactions
+# dichotomised multivariate normal: thresholds and correlations (corr[A1,A2], ...)
+fit(spec.with_latent(Tetrachoric()), df)
+fit(spec.with_latent(Tetrachoric(structure="one_factor")), df)  # thresholds and loadings
 
 # attribute hierarchy: A2 cannot be mastered without A1, ...
 fit(spec.with_hierarchy([("A1", "A2"), ("A2", "A3")]), df)
@@ -599,7 +602,10 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
     and `verbose=2` one per iteration and per start, through the `flexpydcm` logger. Neither
     changes the estimates
 - Structural models: `Saturated` (default), `Independent`, `LogLinear`, `HigherOrder` (slopes
-  free / equal / fixed; also for polytomous attributes). Attribute hierarchies (restricting the permitted patterns) via
+  free / equal / fixed; also for polytomous attributes), `Tetrachoric` (attributes as dichotomised normal variables, Hartz,
+  2002; Templin et al., 2008: an unstructured correlation matrix for 2 to 5 attributes,
+  computed by Plackett's identity with Gauss-Legendre rules, or one factor; thresholds,
+  correlations and loadings with delta-method standard errors). Attribute hierarchies (restricting the permitted patterns) via
   `Model.with_hierarchy` combine with any of them. Item parameters that only forbidden
   patterns use are not identified and are left out (they are not counted in `n_params`)
   - `VB` supports `Saturated` only (with or without a hierarchy)
@@ -839,6 +845,15 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   reaches. With 50 starts (`--multi-start`) the 2-attribute case keeps the default start's
   maximum, and the 3-attribute case reaches one 0.10 higher (several maxima within 0.2, with
   near-empty classes). GDM on binary attributes reproduces the LLM
+- `benchmarks/compare_tetrachoric.py`: tetrachoric structural models against R mvtnorm. No DCM
+  package fits them by maximum likelihood (CDM's `gdina(HOGDINA = 1)` estimates the one-factor
+  model from pairwise tetrachoric correlations and a least-squares factor analysis). The class
+  proportions for 2 to 5 attributes (correlations up to 0.99) agree with `pmvnorm(algorithm =
+  Miwa())` to 3e-10, except one 5-attribute case where Miwa's grid differs by 9e-6 from
+  Genz-Bretz with `abseps = 1e-12`, which flexpydcm matches to 9e-9. Given class counts, the
+  structural estimates agree with `optim` on Miwa's probabilities to 1e-7 (unstructured with 3
+  and 4 attributes, one factor with free and equal loadings, and the posterior counts of a
+  whole EM fit) (`tests/test_tetrachoric.py`)
 - `benchmarks/compare_polytomous_higher_order.py`: the higher-order model of polytomous
   attributes. No DCM package is a reference: R GDINA's `att.dist = "higher.order"` treats the
   levels as binary (its pattern probabilities do not sum to one above level 1) and CDM has no

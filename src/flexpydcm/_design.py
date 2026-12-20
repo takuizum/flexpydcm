@@ -22,7 +22,7 @@ import numpy as np
 
 from flexpydcm.errors import SpecificationError
 from flexpydcm.items import OptionGroups
-from flexpydcm.latent import HigherOrder, Independent, LogLinear
+from flexpydcm.latent import HigherOrder, Independent, LogLinear, Tetrachoric
 from flexpydcm.model import Model
 
 __all__ = [
@@ -97,17 +97,24 @@ class Design:
     class_mask : ndarray of bool, shape (L,)
         ``True`` for patterns permitted by the attribute hierarchy.
     latent_kind : str
-        Kernel of the latent distribution: ``"saturated"``, ``"log_linear"`` or
-        ``"higher_order_free"`` / ``"_equal"`` / ``"_fixed"``.
+        Kernel of the latent distribution: ``"saturated"``, ``"log_linear"``,
+        ``"higher_order_free"`` / ``"_equal"`` / ``"_fixed"``, ``"tetrachoric_unstructured"`` or
+        ``"tetrachoric_one_factor_free"`` / ``"_equal"``.
     latent_design : ndarray, shape (L, n_columns)
         Design matrix of the log-linear model; for the higher-order model the indicators
-        :math:`1\{\alpha_{ck} \ge m\}` of its steps (no columns for the saturated kind).
+        :math:`1\{\alpha_{ck} \ge m\}` of its steps (no columns for other kinds).
     latent_param_names : tuple of str
         Names of the latent parameters (empty for the saturated distribution).
+    latent_report_names : tuple of str
+        Names of the parameters reported in ``FitResult.latent``: the latent parameters, or
+        for the tetrachoric model the thresholds and the correlations or loadings that they
+        map to (see :func:`flexpydcm._core.latent_report`).
     latent_start : ndarray, shape (n_latent_params,)
         Starting values of the latent parameters.
     nodes, log_weights : ndarray, shape (n_points,)
-        Quadrature grid of the higher-order ability (a single node for other kinds).
+        Quadrature grid of the higher-order ability or of the factor of the one-factor
+        tetrachoric model; Gauss-Legendre points on (0, 1) for the unstructured tetrachoric
+        model (a single node for other kinds).
     item_rows : tuple of (str, str or None)
         Item name and group of every design row. An item freed across groups has one row per
         group (a *virtual item* answered only by that group); a shared item has one row with
@@ -171,6 +178,7 @@ class Design:
     latent_kind: str
     latent_design: np.ndarray
     latent_param_names: tuple[str, ...]
+    latent_report_names: tuple[str, ...]
     latent_start: np.ndarray
     nodes: np.ndarray
     log_weights: np.ndarray
@@ -726,6 +734,7 @@ def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
     latent = spec.latent
     latent_design = np.zeros((L, 0))
     param_names: tuple[str, ...] = ()
+    report_names: tuple[str, ...] = ()
     start = np.zeros(0)
     nodes, log_weights = np.zeros(1), np.zeros(1)
     if isinstance(latent, Independent | LogLinear):
@@ -759,6 +768,32 @@ def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
         nodes = np.linspace(*HIGHER_ORDER_BOUNDS, latent.n_points)
         log_density = -0.5 * nodes**2
         log_weights = log_density - np.log(np.exp(log_density).sum())
+    elif isinstance(latent, Tetrachoric) and latent.structure == "unstructured":
+        kind = "tetrachoric_unstructured"
+        pairs = list(itertools.combinations(range(K), 2))
+        # Off-diagonal entries of the lower triangular factor before its rows are normalised.
+        param_names = tuple(f"threshold[{name}]" for name in names) + tuple(
+            f"chol[{names[j]},{names[i]}]" for i, j in pairs
+        )
+        report_names = tuple(f"threshold[{name}]" for name in names) + tuple(
+            f"corr[{names[i]},{names[j]}]" for i, j in pairs
+        )
+        start = np.zeros(len(param_names))
+        x, w = np.polynomial.legendre.leggauss(latent.points)
+        nodes, log_weights = (x + 1) / 2, np.log(w / 2)
+    elif isinstance(latent, Tetrachoric):
+        kind = f"tetrachoric_one_factor_{latent.loadings}"
+        equal = latent.loadings == "equal"
+        param_names = tuple(f"intercept[{name}]" for name in names) + (
+            ("slope",) if equal else tuple(f"slope[{name}]" for name in names)
+        )
+        report_names = tuple(f"threshold[{name}]" for name in names) + (
+            ("loading",) if equal else tuple(f"loading[{name}]" for name in names)
+        )
+        start = np.concatenate([np.zeros(K), np.ones(1 if equal else K)])
+        nodes = np.linspace(*HIGHER_ORDER_BOUNDS, latent.points)
+        log_density = -0.5 * nodes**2
+        log_weights = log_density - np.log(np.exp(log_density).sum())
     else:
         kind = "saturated"
     return {
@@ -766,6 +801,7 @@ def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
         "latent_kind": kind,
         "latent_design": latent_design,
         "latent_param_names": param_names,
+        "latent_report_names": report_names if kind.startswith("tetrachoric") else param_names,
         "latent_start": start,
         "nodes": nodes,
         "log_weights": log_weights,

@@ -17,7 +17,14 @@ from flexpydcm.dimensionality import (
 )
 from flexpydcm.fit import fit
 from flexpydcm.items import ACDM, DINA, DINO, FAM, GDINA, GDM, LLM, RRUM, SPCDM, ItemModel
-from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Saturated
+from flexpydcm.latent import (
+    HigherOrder,
+    Independent,
+    LatentSpec,
+    LogLinear,
+    Saturated,
+    Tetrachoric,
+)
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
 from flexpydcm.nonparametric import (
@@ -103,6 +110,7 @@ __all__ = [
     "SimulatedData",
     "StochasticVB",
     "StochasticVBEstimate",
+    "Tetrachoric",
     "VBFitResult",
     "__version__",
     "align_q_matrix",
