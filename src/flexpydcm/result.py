@@ -611,9 +611,11 @@ class FitResult(_BaseResult):
     """Parameters of the latent distribution: columns ``param``, ``estimate`` and ``se``.
 
     Log-odds and interactions for ``Independent`` / ``LogLinear``, intercepts and slopes for
-    ``HigherOrder``, thresholds and correlations (``corr[A1,A2]``) or loadings for
-    ``Tetrachoric`` (standard errors by the delta method; the estimated parameters are in
-    :attr:`free_parameters`); empty for ``Saturated``, whose proportions are in ``classes``. With
+    ``HigherOrder``, conditional probabilities of mastery given the parents' pattern for
+    ``BayesNet`` (rows ``A2|A1=1``; standard errors by the delta method), thresholds and
+    correlations (``corr[A1,A2]``) or loadings for ``Tetrachoric`` (standard errors by the
+    delta method; the estimated parameters are in :attr:`free_parameters`); empty for
+    ``Saturated``, whose proportions are in ``classes``. With
     covariates (:meth:`Model.with_covariates`) the structural coefficients, with a
     ``covariate`` column after ``param`` (``"(intercept)"`` for the constant): for
     ``Saturated`` the log-odds ``log(<class>/000)`` against the pattern of no mastered
@@ -637,9 +639,10 @@ class FitResult(_BaseResult):
     order as :attr:`parameters`) and ``"latent"`` for the latent distribution (``item`` is
     ``None``). For ``Saturated`` the latent rows are the log-odds of the permitted classes
     against the largest estimated class, named like ``log(101/000)``; for other distributions
-    they are the rows of :attr:`latent`, except for ``Tetrachoric``: the thresholds and the
-    entries of the Cholesky factor (``chol[A2,A1]``) of the unstructured model, or the
-    intercepts and slopes of the probit higher-order form of the one-factor model.
+    they are the rows of :attr:`latent`, on the logit scale for ``BayesNet``; for
+    ``Tetrachoric`` they are the thresholds and the entries of the Cholesky factor
+    (``chol[A2,A1]``) of the unstructured model, or the intercepts and slopes of the probit
+    higher-order form of the one-factor model.
     """
     starts: pd.DataFrame | None = field(default=None, kw_only=True)
     """Every starting point of a multi-start fit (``EM(n_starts > 1)``), or ``None``.

@@ -379,12 +379,14 @@ refined.modified  # 変更した要素: item, attribute, initial, refined
 構造モデル（属性パターンの分布）と属性階層:
 
 ```python
-from flexpydcm import HigherOrder, Independent, LogLinear, Tetrachoric
+from flexpydcm import BayesNet, HigherOrder, Independent, LogLinear, Tetrachoric
 
 res = fit(spec.with_latent(HigherOrder(slopes="equal")), df)  # 高次モデル
 res.latent  # DataFrame: param, estimate, se（切片・傾き）
 fit(spec.with_latent(Independent()), df)  # 属性が独立
 fit(spec.with_latent(LogLinear(max_order=2)), df)  # 対数線形（2次の交互作用まで）
+# ベイジアンネットワーク（ソフトな階層）: P(習得 | 親)、行は A2|A1=0, A2|A1=1, ...
+fit(spec.with_latent(BayesNet(edges=[("A1", "A2"), ("A2", "A3")])), df)
 # 多変量正規を二値化したモデル: 閾値と相関（corr[A1,A2], ...）
 fit(spec.with_latent(Tetrachoric()), df)
 fit(spec.with_latent(Tetrachoric(structure="one_factor")), df)  # 閾値と負荷量
@@ -560,7 +562,9 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
     `flexpydcm` ロガーへ記録を出す。どちらも推定値は変わらない
 - 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed。多値属性にも使える）,
   `Tetrachoric`（属性を多変量正規の二値化とみなす。Hartz, 2002; Templin et al., 2008。属性 2〜5 個の構造なしの相関行列を
-  Plackett の恒等式と Gauss-Legendre 求積で計算するか、1 因子。閾値・相関・負荷量をデルタ法の SE つきで報告）。
+  Plackett の恒等式と Gauss-Legendre 求積で計算するか、1 因子。閾値・相関・負荷量をデルタ法の SE つきで報告）,
+  `BayesNet`（属性の DAG と制約のない条件付き確率表。ソフトな階層。M ステップは閉形式。属性階層と併用するときは、
+  前提の属性を親にする）。
   `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可。禁止されたパターンでしか
   使われない項目パラメタは識別されないので除く（`n_params` に数えない）
   - `VB` は `Saturated`（属性階層つきも可）のみ
@@ -767,6 +771,12 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   クラスタクラスの割合、クラスの割合、項目の確率が 1e-10 まで一致し、パラメタ数も同じ。glca で当てはめられない制約つきの項目や
   クラスタクラス内の `HigherOrder` は、`tests/test_multilevel.py` で、総当たりの対数尤度、EM の推定値の停留性、1 クラスタ
   1 人での単一レベルの当てはめとの一致、シミュレーションで確かめた。SE は比較していない
+- `benchmarks/compare_bayes_net.py`: `BayesNet` を R で周辺尤度を直接最大化した値と比較。最尤推定する R のパッケージは
+  ない（CDM の `reduced.skillspace` は対数線形の係数を重みつき最小二乗で推定する）。そこで R の側で、辺から DINA と
+  ネットワークの尤度を書き、`optim`（BFGS、解析的な勾配）で最大化した。鎖、v 構造、ハードな階層つき、4 属性の木の
+  どれでも、対数尤度は 1e-10、項目と条件付き確率は 1e-7、SE（数値ヘッセ行列の逆行列とデルタ法）は 4e-9 まで一致する。
+  辺のないモデルは `Independent` を、完全な DAG は `Saturated` を（属性階層の有無によらず）再現する
+  （`tests/test_bayes_net.py`）
 - `benchmarks/compare_monotone.py`: 単調な項目を R の GDINA `mono.constraint = TRUE` と比較（ECPE の G-DINA、属性が
   4 つまでの G-DINA 項目を含み一部は制約なしのシミュレーション、逆転した項目を 2 つ含む DINA）。対数尤度は 5e-11 と
   5e-8、項目とクラスの確率は 3e-7 で一致する（`tests/test_monotone.py`）。逆転項目のケースでは GDINA の最適化が

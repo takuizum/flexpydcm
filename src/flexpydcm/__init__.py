@@ -18,6 +18,7 @@ from flexpydcm.dimensionality import (
 from flexpydcm.fit import fit
 from flexpydcm.items import ACDM, DINA, DINO, FAM, GDINA, GDM, LLM, RRUM, SPCDM, ItemModel
 from flexpydcm.latent import (
+    BayesNet,
     HigherOrder,
     Independent,
     LatentSpec,
@@ -80,6 +81,7 @@ __all__ = [
     "SPCDM",
     "VB",
     "AttributeNumberComparison",
+    "BayesNet",
     "BetaPrior",
     "ClassificationAccuracy",
     "DirichletPrior",
