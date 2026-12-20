@@ -60,7 +60,47 @@ that a probability close to 0 or 1 does not block the other parameters."""
 MIN_CURVATURE = 1e-8
 """Floor of the absolute Hessian eigenvalues in the latent-distribution Newton step."""
 
-_CAVIState = tuple[Array, Array, Array, Array, Array]
+_History = tuple[Array, ...]
+_CAVIState = tuple[Array, Array, Array, Array, Array, _History]
+
+
+def _empty_history(size: int, *values: Array) -> _History:
+    """Buffers of ``size`` NaN rows: the objective, the convergence criterion and ``values``.
+
+    Row ``t`` holds the state after ``t`` iterations (see :func:`_record`), so that a run of
+    ``max_iter`` iterations needs ``max_iter + 1`` rows; size 0 records nothing.
+    """
+    scalar = jnp.asarray(0.0)
+    return tuple(
+        jnp.full((size, *jnp.shape(value)), jnp.nan, dtype=jnp.result_type(value, float))
+        for value in (scalar, scalar, *values)
+    )
+
+
+def _record(history: _History, n_iter: Array, objective: Array, *values: Array) -> _History:
+    """Record the objective and the parameters after ``n_iter`` iterations.
+
+    Rows beyond the buffers are dropped; buffers of size 0 (``history_size=0``, a static
+    shape) record nothing.
+    """
+    if history[0].shape[0] == 0:
+        return history
+    objective_history, change_history, *value_history = history
+    return (
+        objective_history.at[n_iter].set(objective, mode="drop"),
+        change_history,
+        *(
+            buffer.at[n_iter].set(value, mode="drop")
+            for buffer, value in zip(value_history, values, strict=True)
+        ),
+    )
+
+
+def _record_change(history: _History, n_iter: Array, change: Array) -> _History:
+    """Record the convergence criterion of the iteration that leads to ``n_iter`` iterations."""
+    if history[0].shape[0] == 0:
+        return history
+    return (history[0], history[1].at[n_iter].set(change, mode="drop"), *history[2:])
 
 
 class Problem(NamedTuple):
@@ -99,6 +139,9 @@ class EMOutput(NamedTuple):
     loglik: Array
     posterior: Array
     item_class_probs: Array
+    history: _History = ()
+    """Log-likelihood, convergence criterion, ``delta``, ``latent_params`` and
+    ``log_class_probs`` after every iteration (see ``history_size`` of :func:`em`)."""
 
 
 class CAVIOutput(NamedTuple):
@@ -111,6 +154,9 @@ class CAVIOutput(NamedTuple):
     converged: Array
     elbo: Array
     posterior: Array
+    history: _History = ()
+    """ELBO, convergence criterion, ``beta_a``, ``beta_b`` and ``dirichlet`` after every
+    iteration (see ``history_size`` of :func:`cavi`)."""
 
 
 def _inverse_link(eta: Array, link_id: Array) -> Array:
@@ -614,6 +660,7 @@ def em(
     constrained: bool = False,
     monotone: bool = False,
     on_iteration: Callable[..., None] | None = None,
+    history_size: int = 0,
 ) -> EMOutput:
     r"""Marginal maximum likelihood by EM.
 
@@ -634,10 +681,17 @@ def em(
     latent M-step uses the mean posterior of its persons,
     :math:`\bar r^{(g)}_c = N_g^{-1}\sum_{i: g(i) = g} r_{ic}`; the returned
     ``log_class_probs`` has shape (n_groups, L).
+
+    ``history_size`` (static) is the number of iterations recorded in ``history`` plus one:
+    row ``t`` holds the log-likelihood, ``delta``, ``latent_params`` and ``log_class_probs``
+    after ``t`` iterations and the convergence criterion of iteration ``t`` (NaN for
+    ``t = 0`` and beyond ``n_iter``). Pass ``max_iter + 1`` to record every iteration, 0 to
+    record none.
     """
     X, W = problem.X, problem.W
     membership = jax.nn.one_hot(problem.group, latent_params0.shape[0], dtype=X.dtype)
     group_sizes = membership.sum(axis=0)
+    log_class_probs0 = group_latent_log_probs(latent_kind, latent_params0, problem)
 
     def e_step(delta: Array, latent_params: Array) -> tuple[Array, Array, Array, Array]:
         P = item_probabilities(delta, problem.M, problem.link_id, bound)
@@ -652,9 +706,12 @@ def em(
         )
         return P, log_class_probs, posterior, loglik
 
-    def iterate(state: tuple[Array, Array, Array, Array]) -> tuple[Array, Array, Array, Array]:
-        delta, latent_params, n_iter, _ = state
+    def iterate(
+        state: tuple[Array, Array, Array, Array, _History],
+    ) -> tuple[Array, Array, Array, Array, _History]:
+        delta, latent_params, n_iter, _, history = state
         P, log_class_probs, posterior, loglik = e_step(delta, latent_params)
+        history = _record(history, n_iter, loglik, delta, latent_params, log_class_probs)
         R, N = expected_counts(posterior, X, W, complete=complete)
         delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained, monotone)
         group_means = (membership.T @ posterior) / group_sizes[:, None]
@@ -667,17 +724,27 @@ def em(
             jnp.max(jnp.abs(P_new - P)),
             jnp.max(jnp.abs(jnp.exp(log_class_probs_new) - jnp.exp(log_class_probs))),
         )
+        history = _record_change(history, n_iter + 1, change)
         _report(on_iteration, n_iter + 1, loglik, change)
-        return delta_new, latent_params_new, n_iter + 1, change
+        return delta_new, latent_params_new, n_iter + 1, change, history
 
-    def not_converged(state: tuple[Array, Array, Array, Array]) -> Array:
+    def not_converged(state: tuple[Array, Array, Array, Array, _History]) -> Array:
         return (state[2] < max_iter) & (state[3] > tol)
 
-    initial = (delta0, latent_params0, jnp.asarray(0), jnp.asarray(jnp.inf))
-    delta, latent_params, n_iter, change = jax.lax.while_loop(not_converged, iterate, initial)
+    initial = (
+        delta0,
+        latent_params0,
+        jnp.asarray(0),
+        jnp.asarray(jnp.inf),
+        _empty_history(history_size, delta0, latent_params0, log_class_probs0),
+    )
+    delta, latent_params, n_iter, change, history = jax.lax.while_loop(
+        not_converged, iterate, initial
+    )
     P, log_class_probs, posterior, loglik = e_step(delta, latent_params)
+    history = _record(history, n_iter, loglik, delta, latent_params, log_class_probs)
     return EMOutput(
-        delta, latent_params, log_class_probs, n_iter, change <= tol, loglik, posterior, P
+        delta, latent_params, log_class_probs, n_iter, change <= tol, loglik, posterior, P, history
     )
 
 
@@ -733,6 +800,7 @@ def cavi(
     max_iter: int | Array,
     complete: bool = False,
     on_iteration: Callable[..., None] | None = None,
+    history_size: int = 0,
 ) -> CAVIOutput:
     r"""Mean-field variational Bayes by coordinate ascent (Yamaguchi & Okada, 2020).
 
@@ -765,6 +833,9 @@ def cavi(
     :math:`\mathrm{Dir}(a^0_{jgh} + \sum_i r_{ig} 1\{x_{ij} = h\})`, the expected log
     probabilities :math:`E[\log p_{jgh}] = E[\log(1 - s_{jg,h+1})] + \sum_{x \le h}
     E[\log s_{jgx}]` and the KL divergences are the same in both forms.
+
+    ``history_size`` (static) records the ELBO, ``beta_a``, ``beta_b`` and ``dirichlet`` after
+    every iteration and the convergence criterion of every iteration, as in :func:`em`.
     """
     X, W, H = problem.X, problem.W, problem.H
 
@@ -783,8 +854,9 @@ def cavi(
         return posterior, elbo
 
     def iterate(state: _CAVIState) -> _CAVIState:
-        beta_a, beta_b, dirichlet, n_iter, _ = state
+        beta_a, beta_b, dirichlet, n_iter, _, history = state
         posterior, elbo = update_classes(beta_a, beta_b, dirichlet)
+        history = _record(history, n_iter, elbo, beta_a, beta_b, dirichlet)
         R, N = expected_counts(posterior, X, W, complete=complete)
         R_group = jnp.einsum("jl,jlg->jg", R, H)
         N_group = jnp.einsum("jl,jlg->jg", N, H)
@@ -795,16 +867,27 @@ def cavi(
             jnp.max(jnp.abs(beta_a_new / (beta_a_new + beta_b_new) - beta_a / (beta_a + beta_b))),
             jnp.max(jnp.abs(dirichlet_new / dirichlet_new.sum() - dirichlet / dirichlet.sum())),
         )
+        history = _record_change(history, n_iter + 1, change)
         _report(on_iteration, n_iter + 1, elbo, change)
-        return beta_a_new, beta_b_new, dirichlet_new, n_iter + 1, change
+        return beta_a_new, beta_b_new, dirichlet_new, n_iter + 1, change, history
 
     def not_converged(state: _CAVIState) -> Array:
         return (state[3] < max_iter) & (state[4] > tol)
 
-    initial = (beta_a_init, beta_b_init, dirichlet_init, jnp.asarray(0), jnp.asarray(jnp.inf))
-    beta_a, beta_b, dirichlet, n_iter, change = jax.lax.while_loop(not_converged, iterate, initial)
+    initial = (
+        beta_a_init,
+        beta_b_init,
+        dirichlet_init,
+        jnp.asarray(0),
+        jnp.asarray(jnp.inf),
+        _empty_history(history_size, beta_a_init, beta_b_init, dirichlet_init),
+    )
+    beta_a, beta_b, dirichlet, n_iter, change, history = jax.lax.while_loop(
+        not_converged, iterate, initial
+    )
     posterior, elbo = update_classes(beta_a, beta_b, dirichlet)
-    return CAVIOutput(beta_a, beta_b, dirichlet, n_iter, change <= tol, elbo, posterior)
+    history = _record(history, n_iter, elbo, beta_a, beta_b, dirichlet)
+    return CAVIOutput(beta_a, beta_b, dirichlet, n_iter, change <= tol, elbo, posterior, history)
 
 
 class HMMOutput(NamedTuple):
@@ -818,6 +901,9 @@ class HMMOutput(NamedTuple):
     loglik: Array
     posterior: Array
     item_class_probs: Array
+    history: _History = ()
+    """Log-likelihood, convergence criterion, ``delta``, ``log_initial`` and
+    ``log_transition`` after every iteration (see ``history_size`` of :func:`hmm_em`)."""
 
 
 def time_log_likelihoods(log_p: Array, log_1mp: Array, X: Array, W: Array) -> Array:
@@ -933,6 +1019,7 @@ def hmm_em(
     n_newton: int,
     monotone: bool = False,
     on_iteration: Callable[..., None] | None = None,
+    history_size: int = 0,
 ) -> HMMOutput:
     r"""Marginal maximum likelihood of a longitudinal (hidden Markov) DCM by EM.
 
@@ -944,7 +1031,10 @@ def hmm_em(
     :math:`\hat\tau^{(t)}_{cc'} = \xi^{(t)}_{cc'} / \sum_{c''}\xi^{(t)}_{cc''}`
     (Baum-Welch). ``problem.X`` and ``problem.W`` have shape (N, T, J). ``monotone`` projects
     the group proportions of monotone items on their order, as in :func:`em`; ``n_newton``
-    and ``monotone`` must be static under ``jax.jit``. ``on_iteration`` is as in :func:`em`.
+    and ``monotone`` must be static under ``jax.jit``, as must ``history_size``, which records
+    the log-likelihood, ``delta``, ``log_initial`` and ``log_transition`` after every iteration
+    and the convergence criterion of every iteration, as in :func:`em`.
+    ``on_iteration`` is as in :func:`em`.
     """
     X, W = problem.X, problem.W
 
@@ -959,10 +1049,11 @@ def hmm_em(
         return P, posterior, transitions, person_logliks.sum()
 
     def iterate(
-        state: tuple[Array, Array, Array, Array, Array],
-    ) -> tuple[Array, Array, Array, Array, Array]:
-        delta, log_initial, log_transition, n_iter, _ = state
+        state: tuple[Array, Array, Array, Array, Array, _History],
+    ) -> tuple[Array, Array, Array, Array, Array, _History]:
+        delta, log_initial, log_transition, n_iter, _, history = state
         P, posterior, transitions, loglik = e_step(delta, log_initial, log_transition)
+        history = _record(history, n_iter, loglik, delta, log_initial, log_transition)
         R = jnp.einsum("ntj,ntl->jl", W * X, posterior)
         N = jnp.einsum("ntj,ntl->jl", W, posterior)
         delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, monotone=monotone)
@@ -977,19 +1068,28 @@ def hmm_em(
                 jnp.max(jnp.abs(jnp.exp(log_transition_new) - jnp.exp(log_transition))),
             ),
         )
+        history = _record_change(history, n_iter + 1, change)
         _report(on_iteration, n_iter + 1, loglik, change)
-        return delta_new, log_initial_new, log_transition_new, n_iter + 1, change
+        return delta_new, log_initial_new, log_transition_new, n_iter + 1, change, history
 
-    def not_converged(state: tuple[Array, Array, Array, Array, Array]) -> Array:
+    def not_converged(state: tuple[Array, Array, Array, Array, Array, _History]) -> Array:
         return (state[3] < max_iter) & (state[4] > tol)
 
-    initial = (delta0, log_initial0, log_transition0, jnp.asarray(0), jnp.asarray(jnp.inf))
-    delta, log_initial, log_transition, n_iter, change = jax.lax.while_loop(
+    initial = (
+        delta0,
+        log_initial0,
+        log_transition0,
+        jnp.asarray(0),
+        jnp.asarray(jnp.inf),
+        _empty_history(history_size, delta0, log_initial0, log_transition0),
+    )
+    delta, log_initial, log_transition, n_iter, change, history = jax.lax.while_loop(
         not_converged, iterate, initial
     )
     P, posterior, _, loglik = e_step(delta, log_initial, log_transition)
+    history = _record(history, n_iter, loglik, delta, log_initial, log_transition)
     return HMMOutput(
-        delta, log_initial, log_transition, n_iter, change <= tol, loglik, posterior, P
+        delta, log_initial, log_transition, n_iter, change <= tol, loglik, posterior, P, history
     )
 
 
@@ -1004,9 +1104,12 @@ class HMMCAVIOutput(NamedTuple):
     converged: Array
     elbo: Array
     posterior: Array
+    history: _History = ()
+    """ELBO, convergence criterion, ``beta_a``, ``beta_b``, ``initial`` and ``transition``
+    after every iteration (see ``history_size`` of :func:`hmm_cavi`)."""
 
 
-_HMMCAVIState = tuple[Array, Array, Array, Array, Array, Array]
+_HMMCAVIState = tuple[Array, Array, Array, Array, Array, Array, _History]
 
 
 def hmm_cavi(
@@ -1023,6 +1126,7 @@ def hmm_cavi(
     tol: float | Array,
     max_iter: int | Array,
     on_iteration: Callable[..., None] | None = None,
+    history_size: int = 0,
 ) -> HMMCAVIOutput:
     r"""Variational Bayes for a longitudinal (hidden Markov) DCM by coordinate ascent.
 
@@ -1078,6 +1182,10 @@ def hmm_cavi(
         Convergence when the largest change of the posterior means is at most ``tol``.
     on_iteration
         As in :func:`cavi` (static; reports the ELBO).
+    history_size : int
+        Static. Records the ELBO, ``beta_a``, ``beta_b``, ``initial`` and ``transition``
+        after every iteration and the convergence criterion of every iteration, as in
+        :func:`em`.
     """
     X, W, H = problem.X, problem.W, problem.H
     every_class = jnp.ones_like(prior_initial, dtype=bool)
@@ -1104,8 +1212,9 @@ def hmm_cavi(
         return posterior, transitions, elbo
 
     def iterate(state: _HMMCAVIState) -> _HMMCAVIState:
-        beta_a, beta_b, initial, transition, n_iter, _ = state
+        beta_a, beta_b, initial, transition, n_iter, _, history = state
         posterior, transitions, elbo = update_classes(beta_a, beta_b, initial, transition)
+        history = _record(history, n_iter, elbo, beta_a, beta_b, initial, transition)
         R = jnp.einsum("ntj,ntl->jl", W * X, posterior)
         N = jnp.einsum("ntj,ntl->jl", W, posterior)
         R_group = jnp.einsum("jl,jlg->jg", R, H)
@@ -1125,8 +1234,9 @@ def hmm_cavi(
                 jnp.max(jnp.abs(row_means(transition_new) - row_means(transition))),
             ),
         )
+        history = _record_change(history, n_iter + 1, change)
         _report(on_iteration, n_iter + 1, elbo, change)
-        return beta_a_new, beta_b_new, initial_new, transition_new, n_iter + 1, change
+        return beta_a_new, beta_b_new, initial_new, transition_new, n_iter + 1, change, history
 
     def not_converged(state: _HMMCAVIState) -> Array:
         return (state[4] < max_iter) & (state[5] > tol)
@@ -1138,11 +1248,13 @@ def hmm_cavi(
         transition_init,
         jnp.asarray(0),
         jnp.asarray(jnp.inf),
+        _empty_history(history_size, beta_a_init, beta_b_init, initial_init, transition_init),
     )
-    beta_a, beta_b, initial, transition, n_iter, change = jax.lax.while_loop(
+    beta_a, beta_b, initial, transition, n_iter, change, history = jax.lax.while_loop(
         not_converged, iterate, start
     )
     posterior, _, elbo = update_classes(beta_a, beta_b, initial, transition)
+    history = _record(history, n_iter, elbo, beta_a, beta_b, initial, transition)
     return HMMCAVIOutput(
-        beta_a, beta_b, initial, transition, n_iter, change <= tol, elbo, posterior
+        beta_a, beta_b, initial, transition, n_iter, change <= tol, elbo, posterior, history
     )
