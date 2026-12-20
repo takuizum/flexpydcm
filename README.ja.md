@@ -511,7 +511,8 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   求める水準を上限（`required_level="maximum"`、max-fA-M）や下限（`"minimum"`、min-fA-M）にもできる。`GDM` は水準を等間隔とした
   2PL 型の一般診断モデルで、求める水準で上限を切ることもできる（`GDM(required_level="maximum")`。GDM-PA:
   logit P = delta_0 + sum_k delta_k min(q_jk, alpha_k)）。クラスをよく識別しないデータ（属性・水準ごとの項目が少ない）では sp-CDM の尤度に極大が複数
-  あることがあるので、複数の初期値（`EM(n_starts=...)`）を試す。EM と飽和した属性の分布のみ。VB、ほかの属性の分布、属性の階層、多母集団、固定・等値のパラメタ、
+  あることがあるので、複数の初期値（`EM(n_starts=...)`）を試す。EM のみで、属性の分布は飽和モデルか高次モデル（`HigherOrder`。多値の属性は隣接カテゴリの
+  ロジット。Zhan, Wang & Li, 2020）。VB、ほかの属性の分布、属性の階層、多母集団、固定・等値のパラメタ、
   単調な項目、多値反応・縦断データ、診断（`item_fit`, `m2`, `person_fit`, `classification_accuracy`,
   `item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない
 - 項目パラメタの固定（`Model.fix`）と項目間の等値（`Model.equal_across_items`）。EM のみで、制約でつながる項目は
@@ -544,7 +545,7 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   - 長い推定の監視: `fit(..., progress=True)` は `stderr` に 1 行（反復・対数尤度または ELBO・最大変化量）を上書き表示する
     （端末以外では要約行のみ。`FLEXPYDCM_PROGRESS=0` で無効化）。`fit(..., verbose=1)` は段階ごとに、`verbose=2` は反復・初期値ごとに
     `flexpydcm` ロガーへ記録を出す。どちらも推定値は変わらない
-- 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed）。
+- 構造モデル: `Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed。多値属性にも使える）。
   `Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可。禁止されたパターンでしか
   使われない項目パラメタは識別されないので除く（`n_params` に数えない）
   - `VB` は `Saturated`（属性階層つきも可）のみ
@@ -711,6 +712,13 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   11 低い点で止まるが、20 個の初期値（`EM(n_starts=20)`）では CDM より 6.4 高い最大値（CDM の推定値から始めた EM も
   到達する点）に達する。50 個の初期値（`--multi-start`）では、2 属性のケースは既定の初期値と同じ最大値のままで、3 属性の
   ケースは 0.10 高い最大値に達する（ほぼ空のクラスを持つ最大値が 0.2 の範囲に複数ある）。2 値属性の GDM は LLM を再現する
+- `benchmarks/compare_polytomous_higher_order.py`: 多値属性の高次モデル。DCM のパッケージには参照がない（R の GDINA の
+  `att.dist = "higher.order"` は水準を 2 値として扱い、水準 2 以上でパターンの確率の和が 1 にならない。CDM には多値属性の
+  高次モデルがない）。クラスの期待度数を与えたときの構造モデルの M ステップは、属性パターンを度数で重み付けした一般化部分得点
+  モデル（2 値の属性は 2PL）になるので、同じ求積点で R の mirt（`survey.weights`、`theta_lim = c(-6, 6)`）と比較。水準数
+  3・2・4 の 3 属性で傾きが free・equal・fixed の場合と、6000 人のシミュレーションデータへの EM の当てはめの事後のクラスの
+  度数で、構造モデルの対数尤度は 1e-10、切片と傾きは 3e-6 まで一致する（`tests/test_polytomous_higher_order.py`。
+  クラスの割合を直接の計算と 1e-13 まで照合し、シミュレーションでのパラメタの回復も確かめる）
 - `benchmarks/compare_multilevel.py`: マルチレベルモデルを R glca 1.4.2 のノンパラメトリックなマルチレベル潜在クラスモデル
   （`glca(..., group =, nclass =, ncluster =)`, Vermunt, 2003）と比較。すべての項目が K 個の属性をすべて求める G-DINA は、
   2^K クラスの制約のない潜在クラスモデルなので、ラベルを除いて同じモデルになる。属性 1 個・クラスタクラス 2 個と、属性 2 個・

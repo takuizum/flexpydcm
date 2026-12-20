@@ -546,7 +546,8 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   `GDM`, the 2PL-type general diagnostic model with equally spaced levels, optionally capped
   at the required level (`GDM(required_level="maximum")`, the GDM-PA: logit P = delta_0 +
   sum_k delta_k min(q_jk, alpha_k)). On data that identify the classes poorly (few items per attribute and level)
-  the sp-CDM's likelihood can have several maxima; try several starts (`EM(n_starts=...)`). EM with the saturated attribute distribution only; not yet with VB, other latent
+  the sp-CDM's likelihood can have several maxima; try several starts (`EM(n_starts=...)`). EM with the saturated distribution or the higher-order model (`HigherOrder`, with
+  adjacent-category logits for every polytomous attribute; Zhan, Wang & Li, 2020); not yet with VB, other latent
   distributions, attribute hierarchies, multiple groups, fixed or equal parameters, monotone
   items, polytomous or longitudinal responses, or the diagnostics (`item_fit`, `m2`,
   `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`, `validate_q_matrix`)
@@ -598,7 +599,7 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
     and `verbose=2` one per iteration and per start, through the `flexpydcm` logger. Neither
     changes the estimates
 - Structural models: `Saturated` (default), `Independent`, `LogLinear`, `HigherOrder` (slopes
-  free / equal / fixed). Attribute hierarchies (restricting the permitted patterns) via
+  free / equal / fixed; also for polytomous attributes). Attribute hierarchies (restricting the permitted patterns) via
   `Model.with_hierarchy` combine with any of them. Item parameters that only forbidden
   patterns use are not identified and are left out (they are not counted in `n_params`)
   - `VB` supports `Saturated` only (with or without a hierarchy)
@@ -838,6 +839,17 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   reaches. With 50 starts (`--multi-start`) the 2-attribute case keeps the default start's
   maximum, and the 3-attribute case reaches one 0.10 higher (several maxima within 0.2, with
   near-empty classes). GDM on binary attributes reproduces the LLM
+- `benchmarks/compare_polytomous_higher_order.py`: the higher-order model of polytomous
+  attributes. No DCM package is a reference: R GDINA's `att.dist = "higher.order"` treats the
+  levels as binary (its pattern probabilities do not sum to one above level 1) and CDM has no
+  polytomous higher-order model. Given class counts, the structural M-step is the generalised
+  partial credit model (the 2PL for binary attributes) of the attribute patterns weighted by
+  the counts, which R mirt fits on the same quadrature grid (`survey.weights`,
+  `theta_lim = c(-6, 6)`). With free, equal and fixed slopes on 3 attributes with 3, 2 and 4
+  levels, and with the posterior class counts of a whole EM fit to 6000 simulated persons,
+  the structural log-likelihood agrees to 1e-10 and the intercepts and slopes to 3e-6
+  (`tests/test_polytomous_higher_order.py`, which also checks the class proportions against a
+  direct computation to 1e-13 and the recovery of simulated parameters)
 - `benchmarks/compare_multilevel.py`: multilevel models against R glca 1.4.2's nonparametric
   multilevel latent class model (`glca(..., group =, nclass =, ncluster =)`, Vermunt, 2003). A
   G-DINA model whose items all require all K attributes is the unrestricted latent class model
