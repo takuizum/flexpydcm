@@ -663,8 +663,18 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   Pólya urn of Teh et al., 2006, with the zeroth-order approximation) or with a Beta factor
   for it (`"mean_field"`, whose bound never decreases). The mean-field factorization of
   `lambda` and the knowledge states overstates `d` markedly; the collapsed updates overstate
-  it less, but on simulated data (30 items) still by about 0.7, so `d` should be read with
-  this bias in mind
+  it less, but still clearly, and the bias of both grows as the test gets shorter, so `d`
+  should be read with this bias in mind, above all with few items. Mean bias of `d` on
+  simulated data (1500 persons, items of 4 options, true `d` between 1.5 and 3, 5 data sets
+  each; `benchmarks/simulate_mc_sdt_bias.py`):
+
+  | Items | `"collapsed"` | `"mean_field"` |
+  |---:|---:|---:|
+  | 8 | 1.13 | 3.71 |
+  | 15 | 0.94 | 2.58 |
+  | 30 | 0.70 | 1.64 |
+  | 60 | 0.48 | 0.99 |
+
 - Longitudinal data with the hidden Markov DCM (`Model.longitudinal`): initial class
   proportions and a transition matrix per pair of consecutive time points, estimated by EM
   with the forward-backward algorithm (with standard errors of the item parameters) or by VB

@@ -608,8 +608,17 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   （Itamiya, 2026）で、`b` と `d` の事後分布を正規分布で求める。`lambda` を積分消去する方法
   （`inference="collapsed"`、既定。Teh et al., 2006 の leave-one-out の Pólya urn を 0 次の近似で使う）と、`lambda` に
   Beta の因子を置く方法（`"mean_field"`。ELBO は減らない）がある。`lambda` と知識状態を分ける平均場近似は `d` を
-  大きく過大に推定する。collapsed のほうが偏りは小さいが、シミュレーション（30 項目）でもなお約 0.7 大きいので、
-  `d` はこの偏りを踏まえて読む
+  大きく過大に推定する。collapsed のほうが偏りは小さいが、なお過大である。どちらも項目が少ないほど偏りが大きくなるので、
+  `d` は、特に項目が少ないときは、この偏りを踏まえて読む。シミュレーション（1500 人、4 択、真の `d` は 1.5〜3、
+  各 5 データセット。`benchmarks/simulate_mc_sdt_bias.py`）での `d` の偏りの平均:
+
+  | 項目数 | `"collapsed"` | `"mean_field"` |
+  |---:|---:|---:|
+  | 8 | 1.13 | 3.71 |
+  | 15 | 0.94 | 2.58 |
+  | 30 | 0.70 | 1.64 |
+  | 60 | 0.48 | 0.99 |
+
 - 縦断データの隠れマルコフ DCM（`Model.longitudinal`）。最初の時点のクラスの割合と、隣り合う時点の組ごとの遷移行列を、
   前向き・後ろ向きアルゴリズムの EM（項目パラメタの標準誤差つき）か、最初の時点の割合と遷移行列の各行に Dirichlet
   事前分布を置く VB（`VB(transition_prior=...)`; Yamaguchi & Martinez, 2024。項目は `GDINA`, `DINA`, `DINO`）で
