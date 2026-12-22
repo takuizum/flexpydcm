@@ -460,6 +460,21 @@ Model.mc_rdina(
 )  # 属性は正答の選択にだけ効く。項目ごとなら {"q1": "equal"}
 ```
 
+多肢選択の信号検出（MC-SDT）モデル（DeCarlo, 2021）は属性を持たない。受検者は項目の正答を知っているか
+いないかのどちらかで、知っている確率 `lambda` を受検者ごとに持ち、知っていると正答の効用が `d` だけ上がる。
+`fit_mc_sdt` は、正答を先にした同じ stick-breaking と Pólya-Gamma の VB で推定する（DeCarlo の softmax の
+モデルを座標を変えて書いたもので、`d` は同じ）:
+
+```python
+from flexpydcm import fit_mc_sdt
+
+sdt = fit_mc_sdt(df_mc, keys={"q1": 3, "q2": 2})  # inference="collapsed"（既定）か "mean_field"
+sdt.parameters  # item, param (intercept, discrimination), option, mean, sd
+sdt.abilities  # 受検者ごとの lambda の事後分布: mean, sd, a, b
+sdt.knowledge  # 受検者と項目ごとの q(正答を知っている)
+sdt.option_probs  # P(選択肢 | 知らない, 知っている)
+```
+
 縦断データは隠れマルコフ DCM で扱う。時点の間で属性パターンが 1 次マルコフ連鎖に従う（2 時点なら遷移 DCM と同じ）。
 データは項目と時点ごとに 1 列で、列名は `f"{item}_{time}"`:
 
@@ -531,6 +546,13 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   正答が先のとき（`d` は同じ）。属性に対応づけた錯乱肢、効果のグループ、正答が先でない順序での等しい効果は、
   softmax の形とは別の制約になるので受け付けない。単調性は報告するだけで強制しない（`monotonicity`）。多母集団、
   構造化した属性の分布、`simulate`、2 値反応を前提にした診断とはまだ併用できない
+- 多肢選択の信号検出モデル（`fit_mc_sdt`; DeCarlo, 2021）。受検者は受検者ごとの確率 `lambda`（Beta 事前分布）で
+  項目の正答を知っており、知っていると正答の効用が `d` だけ上がる。正答を先にした stick-breaking と Pólya-Gamma 拡張
+  （Itamiya, 2026）で、`b` と `d` の事後分布を正規分布で求める。`lambda` を積分消去する方法
+  （`inference="collapsed"`、既定。Teh et al., 2006 の leave-one-out の Pólya urn を 0 次の近似で使う）と、`lambda` に
+  Beta の因子を置く方法（`"mean_field"`。ELBO は減らない）がある。`lambda` と知識状態を分ける平均場近似は `d` を
+  大きく過大に推定する。collapsed のほうが偏りは小さいが、シミュレーション（30 項目）でもなお約 0.7 大きいので、
+  `d` はこの偏りを踏まえて読む
 - 縦断データの隠れマルコフ DCM（`Model.longitudinal`）。最初の時点のクラスの割合と、隣り合う時点の組ごとの遷移行列を、
   前向き・後ろ向きアルゴリズムの EM（項目パラメタの標準誤差つき）か、最初の時点の割合と遷移行列の各行に Dirichlet
   事前分布を置く VB（`VB(transition_prior=...)`; Yamaguchi & Martinez, 2024。項目は `GDINA`, `DINA`, `DINO`）で
@@ -794,6 +816,14 @@ res.dif(df, group=df_group)  # 項目ごとの DIF 検定: item, converged, x2, 
   属性を持つ人の選択肢の確率は、推定した `d` と、属性を持たない人から求めた切片による DeCarlo の効用の softmax に
   一致する（1e-10）。シミュレーションのパラメタが回復し（20000 人、相関 0.99 超）、属性パターンは真のパラメタと
   ほぼ同じ精度で分類される
+- `tests/test_mc_sdt.py`: MC-SDT モデルの VB。両方の方法の収束した推定値が、著者の Julia の実装
+  （`StickBreakingVB` と `CollapsedStickBreakingVB`、厳密な更新。シミュレーション、400 人、選択肢 3〜5 の 10 項目）と
+  一致する: 平均場では `d` が 2e-4 以内、ELBO が 4e-8 以内（Julia は ELBO の相対変化で止まる）、collapsed では
+  `b`・`d`・`lambda` が 1e-6 以内（参照値は `benchmarks/compare_mc_sdt_julia.py` が書き出すので、テストに Julia は
+  要らない）。各更新と ELBO が、受検者と項目ごとに直接書いた NumPy の実装と一致する（1e-9。欠測あり・別の事前分布
+  でも）。平均場の ELBO は減らず、収束点で勾配が消える。collapsed の収束点は更新式を満たす（1e-10）。選択肢の確率は、
+  推定した `d` による DeCarlo の softmax に一致する（1e-10）。シミュレーションの `d` と `lambda` は変分近似の偏りの
+  範囲で回復する（相関 0.6 超と 0.75 超。collapsed は平均場より偏りが小さい）
 - `benchmarks/compare_vb_hmdcm.py`: 縦断モデルの VB を R の variationalDCM `hm_dcm` と比較（シミュレーション、
   400 人、時点ごとに 8 項目、項目パラメタは時点ごと。variationalDCM の既定の事前分布を flexpydcm のカーネルに渡す）。
   variationalDCM は遷移行列が全時点で共通なので、同じモデルになるのは 2 時点のときだけ。2 時点（飽和モデルと

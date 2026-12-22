@@ -17,6 +17,7 @@ from flexpydcm.dimensionality import (
 from flexpydcm.fit import fit
 from flexpydcm.items import ACDM, DINA, DINO, GDINA, GDM, LLM, RRUM, ItemModel
 from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Saturated
+from flexpydcm.mc_sdt import MCSDTResult, fit_mc_sdt
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
 from flexpydcm.nonparametric import (
@@ -85,6 +86,7 @@ __all__ = [
     "LongitudinalFitResult",
     "LongitudinalVBFitResult",
     "MCNPCResult",
+    "MCSDTResult",
     "Model",
     "NPCResult",
     "NormalPrior",
@@ -110,6 +112,7 @@ __all__ = [
     "errors",
     "estimate_q_matrix",
     "fit",
+    "fit_mc_sdt",
     "lr_test",
     "parallel_analysis",
     "refine_q_matrix",

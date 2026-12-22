@@ -487,6 +487,22 @@ Model.mc_rdina(
 )  # the attributes change only the key's choice; per item: {"q1": "equal"}
 ```
 
+The multiple-choice signal detection (MC-SDT) model (DeCarlo, 2021) has no attributes: a
+person knows the answer to an item or not, with a probability `lambda` of their own, and
+knowing it raises the key's utility by `d`. `fit_mc_sdt` estimates it by the same
+stick-breaking Pólya-Gamma VB, with the key first (DeCarlo's softmax model in other
+coordinates, with the same `d`):
+
+```python
+from flexpydcm import fit_mc_sdt
+
+sdt = fit_mc_sdt(df_mc, keys={"q1": 3, "q2": 2})  # inference="collapsed" (default) or "mean_field"
+sdt.parameters  # item, param (intercept, discrimination), option, mean, sd
+sdt.abilities  # posterior of lambda per person: mean, sd, a, b
+sdt.knowledge  # q(knows the answer) per person and item
+sdt.option_probs  # P(option | does not know, knows)
+```
+
 Longitudinal data with the hidden Markov DCM: the attribute patterns follow a first-order
 Markov chain over the time points (with two time points, the transition DCM). The data have
 one column per item and time point, `f"{item}_{time}"`:
@@ -576,6 +592,16 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   forms different restrictions, so they are refused. Monotonicity is reported
   (`monotonicity`), not enforced. Not yet with multiple groups, structured attribute
   distributions, `simulate` or the binary-response diagnostics
+- The multiple-choice signal detection model (`fit_mc_sdt`; DeCarlo, 2021): a person knows
+  the answer to an item with a probability `lambda` of their own (Beta prior), and knowing
+  it raises the key's utility by `d`. Estimated by stick-breaking with the key first and
+  Pólya-Gamma augmentation (Itamiya, 2026), with normal posteriors of `b` and `d`, either
+  with `lambda` integrated out (`inference="collapsed"`, the default; the leave-one-out
+  Pólya urn of Teh et al., 2006, with the zeroth-order approximation) or with a Beta factor
+  for it (`"mean_field"`, whose bound never decreases). The mean-field factorization of
+  `lambda` and the knowledge states overstates `d` markedly; the collapsed updates overstate
+  it less, but on simulated data (30 items) still by about 0.7, so `d` should be read with
+  this bias in mind
 - Longitudinal data with the hidden Markov DCM (`Model.longitudinal`): initial class
   proportions and a transition matrix per pair of consecutive time points, estimated by EM
   with the forward-backward algorithm (with standard errors of the item parameters) or by VB
@@ -948,6 +974,19 @@ res.dif(df, group=df_group)  # DIF test per item: item, converged, x2, df, p, ad
   estimated `d` and the intercepts taken from the non-masters (1e-10); simulated parameters
   are recovered (20000 persons, correlation above 0.99), and the attribute patterns are
   classified about as well as with the true parameters
+- `tests/test_mc_sdt.py`: VB for the MC-SDT model. The converged fits of both variants equal
+  the author's Julia implementation (`StickBreakingVB` and `CollapsedStickBreakingVB` with
+  exact updates; simulated data, 400 persons, 10 items of 3 to 5 options): `d` within 2e-4
+  and the bound within 4e-8 for the mean field (the Julia fit stops on the relative change
+  of the bound), and `b`, `d` and `lambda` within 1e-6 for the collapsed variant
+  (`benchmarks/compare_mc_sdt_julia.py` writes the reference, so the test runs without
+  Julia). Every update and the bound equal a direct NumPy implementation written per person
+  and item (1e-9, also with missing responses and other priors); the mean-field bound never
+  decreases and its gradient vanishes at the fixed point, and the collapsed fixed point
+  solves its update equations (1e-10); the option probabilities are DeCarlo's softmax with
+  the estimated `d` (1e-10); and simulated `d` and `lambda` are recovered up to the bias of
+  the variational approximation (correlation above 0.6 and 0.75, the collapsed variant less
+  biased than the mean field one)
 - `benchmarks/compare_vb_hmdcm.py`: VB for longitudinal models against R variationalDCM
   `hm_dcm` (simulated data, 400 persons, 8 items per time point, item parameters per time
   point, variationalDCM's default priors given to flexpydcm's kernel). variationalDCM has one

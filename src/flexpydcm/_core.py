@@ -19,6 +19,7 @@ from jax.scipy.special import digamma, gammaln, logsumexp
 __all__ = [
     "CAVIOutput",
     "EMOutput",
+    "MCSDTCAVIOutput",
     "Problem",
     "UtilityCAVIOutput",
     "cavi",
@@ -29,6 +30,7 @@ __all__ = [
     "item_probabilities",
     "latent_log_probs",
     "marginal_loglik",
+    "mc_sdt_cavi",
     "model_margins",
     "person_logliks",
     "score_moments",
@@ -1004,6 +1006,264 @@ def utility_cavi(
     mean, cov, dirichlet, n_iter, change = jax.lax.while_loop(not_converged, iterate, initial)
     posterior, elbo = update_classes(mean, cov, dirichlet)
     return UtilityCAVIOutput(mean, cov, dirichlet, n_iter, change <= tol, elbo, posterior)
+
+
+class MCSDTCAVIOutput(NamedTuple):
+    """Result of :func:`mc_sdt_cavi`."""
+
+    mean: Array
+    cov: Array
+    knowledge: Array
+    ability_a: Array
+    ability_b: Array
+    n_iter: Array
+    converged: Array
+    elbo: Array
+
+
+_MCSDTState = tuple[Array, Array, Array, Array, Array, Array, Array]
+
+
+def mc_sdt_branch_moments(
+    mean: Array, cov: Array, branch_design: Array, offsets: Array
+) -> tuple[Array, Array]:
+    r"""Return the mean and the root mean square of every branch logit, each (J, T, 2).
+
+    :math:`\mu_{jts} = c_{jt} + x_{jts}^\top m_j` and
+    :math:`\tilde c_{jts} = \sqrt{\mu_{jts}^2 + x_{jts}^\top V_j x_{jts}}` for branch :math:`t`
+    of item :math:`j` and the knowledge state :math:`s \in \{0, 1\}`.
+    """
+    mu = offsets[:, :, None] + jnp.einsum("jtsp,jp->jts", branch_design, mean)
+    variance = jnp.einsum("jtsp,jpq,jtsq->jts", branch_design, cov, branch_design)
+    square = mu**2 + jnp.maximum(variance, 0.0)
+    positive = square > 0  # padded branches give exactly 0
+    return mu, jnp.where(positive, jnp.sqrt(jnp.where(positive, square, 1.0)), 0.0)
+
+
+def mc_sdt_expected_logs(
+    mean: Array,
+    cov: Array,
+    branch_design: Array,
+    offsets: Array,
+    reached: Array,
+    chosen: Array,
+) -> Array:
+    r"""Return the bound on :math:`E_{q(\theta_j)}[\log P(y_{ij} \mid S_{ij} = s)]`, (N, J, 2).
+
+    With :math:`r_{ijt} = 1\{y_{ij} \text{ reaches branch } t\}`,
+    :math:`z_{ijt} = 1\{y_{ij} = o_{jt}\}` and the Pólya-Gamma variables optimized out
+    (Polson, Scott & Windle, 2013; Durante & Rigon, 2019),
+
+    .. math::
+
+        \ell_{ijs} = \sum_t \bigl(z_{ijt} - \tfrac12 r_{ijt}\bigr)\mu_{jts}
+            - r_{ijt}\bigl(\log 2 + \log\cosh(\tilde c_{jts}/2)\bigr).
+    """
+    mu, c = mc_sdt_branch_moments(mean, cov, branch_design, offsets)
+    return jnp.einsum("ijt,jts->ijs", chosen - reached / 2, mu) - jnp.einsum(
+        "ijt,jts->ijs", reached, jnp.log(2.0) + _log_cosh_half(c)
+    )
+
+
+def _entropy_bernoulli(p: Array) -> Array:
+    """Entropy of Bernoulli(p), 0 at p = 0 and 1."""
+    inside = (p > 0) & (p < 1)
+    safe = jnp.where(inside, p, 0.5)
+    return jnp.where(inside, -safe * jnp.log(safe) - (1 - safe) * jnp.log1p(-safe), 0.0)
+
+
+def mc_sdt_elbo(
+    mean: Array,
+    cov: Array,
+    knowledge: Array,
+    ability_a: Array,
+    ability_b: Array,
+    branch_design: Array,
+    offsets: Array,
+    reached: Array,
+    chosen: Array,
+    observed: Array,
+    *,
+    prior_mean: Array,
+    prior_precision: Array,
+    prior_a: float | Array,
+    prior_b: float | Array,
+) -> Array:
+    r"""Evidence lower bound of the MC-SDT model (see :func:`mc_sdt_cavi`).
+
+    .. math::
+
+        \mathcal{L} = \sum_{ij \text{ observed}} \Bigl[(1 - \varphi_{ij})\ell_{ij0}
+            + \varphi_{ij}\ell_{ij1} + \varphi_{ij} E[\log\lambda_i]
+            + (1 - \varphi_{ij}) E[\log(1 - \lambda_i)] + H(\varphi_{ij})\Bigr]
+            - \sum_i \mathrm{KL}(q(\lambda_i)\,\|\,p(\lambda_i))
+            - \sum_j \mathrm{KL}(q(\theta_j)\,\|\,p(\theta_j)).
+    """
+    logs = mc_sdt_expected_logs(mean, cov, branch_design, offsets, reached, chosen)
+    total = ability_a + ability_b
+    log_known = (digamma(ability_a) - digamma(total))[:, None]
+    log_unknown = (digamma(ability_b) - digamma(total))[:, None]
+    per_response = (
+        (1 - knowledge) * (logs[..., 0] + log_unknown)
+        + knowledge * (logs[..., 1] + log_known)
+        + _entropy_bernoulli(knowledge)
+    )
+    return (
+        jnp.sum(jnp.where(observed, per_response, 0.0))
+        - jnp.sum(_kl_beta(ability_a, ability_b, prior_a, prior_b))
+        - _kl_normal(mean, cov, prior_mean, prior_precision)
+    )
+
+
+def mc_sdt_cavi(
+    branch_design: Array,
+    offsets: Array,
+    reached: Array,
+    chosen: Array,
+    observed: Array,
+    mean_init: Array,
+    cov_init: Array,
+    knowledge_init: Array,
+    *,
+    prior_mean: Array,
+    prior_precision: Array,
+    prior_a: float | Array,
+    prior_b: float | Array,
+    tol: float | Array,
+    max_iter: int | Array,
+    collapsed: bool = False,
+    on_iteration: Callable[..., None] | None = None,
+) -> MCSDTCAVIOutput:
+    r"""Variational Bayes for the multiple-choice signal detection model by stick-breaking.
+
+    Person :math:`i` knows the answer to item :math:`j` (:math:`S_{ij} = 1`) with probability
+    :math:`\lambda_i \sim \mathrm{Beta}(a_0, b_0)`, and chooses its options by stick-breaking
+    with branch logits :math:`\psi_{jt}(s) = c_{jt} + x_{jts}^\top\theta_j`
+    (``branch_design`` (J, T, 2, P), ``offsets`` (J, T); see
+    :func:`flexpydcm.fit_mc_sdt`), :math:`\theta_j \sim \mathcal{N}(m_0,
+    \mathrm{diag}(\lambda_0)^{-1})`. ``reached`` and ``chosen`` (N, J, T) flag the branches a
+    response reaches and the one it stops at; ``observed`` (N, J) the observed responses.
+    With Pólya-Gamma augmentation of every branch factor (Polson, Scott & Windle, 2013;
+    Linderman, Johnson & Adams, 2015) the mean-field posterior
+    :math:`\prod_j q(\theta_j)\prod_i q(\lambda_i)\prod_{ij} q(S_{ij})\,q(\omega_{ij} \mid
+    S_{ij})` has the closed-form updates (Itamiya, 2026, for the multiple-choice signal
+    detection model of DeCarlo, 2021)
+
+    .. math::
+
+        \operatorname{logit}\varphi_{ij} = E[\log\lambda_i] - E[\log(1 - \lambda_i)]
+            + \ell_{ij1} - \ell_{ij0}, \qquad
+        q(\lambda_i) = \mathrm{Beta}\Bigl(a_0 + \sum_j \varphi_{ij},\;
+            b_0 + \sum_j (1 - \varphi_{ij})\Bigr),
+
+        V_j^{-1} = \mathrm{diag}(\lambda_0) + \sum_{ts} A_{jts}\bar\omega_{jts}
+            x_{jts}x_{jts}^\top, \qquad
+        m_j = V_j\Bigl(\mathrm{diag}(\lambda_0) m_0 + \sum_{ts}
+            \bigl(B_{jts} - \tfrac12 A_{jts} - A_{jts}\bar\omega_{jts} c_{jt}\bigr)x_{jts}\Bigr),
+
+    with :math:`\ell` from :func:`mc_sdt_expected_logs`, the expected numbers of responses in
+    state :math:`s` that reach and that stop at branch :math:`t`, :math:`A_{jts}` and
+    :math:`B_{jts}`, and :math:`\bar\omega_{jts} = \tanh(\tilde c_{jts}/2)/(2\tilde c_{jts})`.
+    The bound (:func:`mc_sdt_elbo`) does not decrease.
+
+    With ``collapsed=True`` (static) :math:`\lambda_i` is integrated out (Teh, Newman &
+    Welling, 2006) and the prior odds of :math:`S_{ij}` are the leave-one-out Pólya urn with
+    the expected counts (the zeroth-order approximation of Asuncion et al., 2009):
+
+    .. math::
+
+        \operatorname{logit}\varphi_{ij} = \log\bigl(a_0 + \textstyle\sum_{k \ne j}
+            \varphi_{ik}\bigr) - \log\bigl(b_0 + \textstyle\sum_{k \ne j}
+            (1 - \varphi_{ik})\bigr) + \ell_{ij1} - \ell_{ij0},
+
+    all :math:`\varphi` being updated from those of the previous iteration. This keeps the
+    dependence of a person's knowledge states through :math:`\lambda_i`, but the updates
+    are not coordinate ascent of one bound, so the bound need not increase. :math:`q(\lambda_i)`
+    is then reported as :math:`\mathrm{Beta}(a_0 + \sum_j \varphi_{ij}, b_0 + \sum_j (1 -
+    \varphi_{ij}))`, the posterior of :math:`\lambda_i` given the expected counts, and the
+    ELBO is :func:`mc_sdt_elbo` with it, a lower bound of the log marginal likelihood all the
+    same.
+
+    The updates run in the order :math:`q(S)`, :math:`q(\lambda)`, :math:`q(\theta)`; the
+    change is that of the posterior means of the parameters and of the knowledge
+    probabilities. ``on_iteration`` (static) receives ``(iteration, ELBO, max change)``.
+    """
+    n_observed = observed.sum(axis=1)
+
+    def update_abilities(knowledge: Array) -> tuple[Array, Array]:
+        known = jnp.where(observed, knowledge, 0.0).sum(axis=1)
+        return prior_a + known, prior_b + n_observed - known
+
+    def update_knowledge(mean: Array, cov: Array, knowledge: Array, a: Array, b: Array) -> Array:
+        logs = mc_sdt_expected_logs(mean, cov, branch_design, offsets, reached, chosen)
+        if collapsed:
+            others = a[:, None] - prior_a - knowledge  # sum of the other items' phi
+            rest = (n_observed[:, None] - 1) - others
+            prior_logit = jnp.log(prior_a + others) - jnp.log(prior_b + rest)
+        else:
+            prior_logit = (digamma(a) - digamma(b))[:, None]
+        logit = prior_logit + logs[..., 1] - logs[..., 0]
+        return jnp.where(observed, jax.nn.sigmoid(logit), 0.0)
+
+    def update_parameters(mean: Array, cov: Array, knowledge: Array) -> tuple[Array, Array]:
+        _, c = mc_sdt_branch_moments(mean, cov, branch_design, offsets)
+        weights = jnp.stack([1 - knowledge, knowledge], axis=-1) * observed[..., None]
+        reach = jnp.einsum("ijs,ijt->jts", weights, reached)
+        stop = jnp.einsum("ijs,ijt->jts", weights, chosen)
+        weight = reach * polya_gamma_mean(c)
+        precision = jnp.einsum(
+            "jts,jtsp,jtsq->jpq", weight, branch_design, branch_design
+        ) + jax.vmap(jnp.diag)(prior_precision)
+        linear = (
+            jnp.einsum(
+                "jts,jtsp->jp", stop - reach / 2 - weight * offsets[:, :, None], branch_design
+            )
+            + prior_precision * prior_mean
+        )
+        cov_new = jnp.linalg.inv(precision)
+        cov_new = (cov_new + jnp.swapaxes(cov_new, 1, 2)) / 2
+        return jnp.einsum("jpq,jq->jp", cov_new, linear), cov_new
+
+    def elbo_of(mean: Array, cov: Array, knowledge: Array, a: Array, b: Array) -> Array:
+        return mc_sdt_elbo(
+            mean,
+            cov,
+            knowledge,
+            a,
+            b,
+            branch_design,
+            offsets,
+            reached,
+            chosen,
+            observed,
+            prior_mean=prior_mean,
+            prior_precision=prior_precision,
+            prior_a=prior_a,
+            prior_b=prior_b,
+        )
+
+    def iterate(state: _MCSDTState) -> _MCSDTState:
+        mean, cov, knowledge, a, b, n_iter, _ = state
+        knowledge_new = update_knowledge(mean, cov, knowledge, a, b)
+        a_new, b_new = update_abilities(knowledge_new)
+        mean_new, cov_new = update_parameters(mean, cov, knowledge_new)
+        change = jnp.maximum(
+            jnp.max(jnp.abs(mean_new - mean)), jnp.max(jnp.abs(knowledge_new - knowledge))
+        )
+        if on_iteration is not None:  # the bound of the state entering the iteration
+            _report(on_iteration, n_iter + 1, elbo_of(mean, cov, knowledge, a, b), change)
+        return mean_new, cov_new, knowledge_new, a_new, b_new, n_iter + 1, change
+
+    def not_converged(state: _MCSDTState) -> Array:
+        return (state[5] < max_iter) & (state[6] > tol)
+
+    knowledge0 = jnp.where(observed, knowledge_init, 0.0)
+    a0, b0 = update_abilities(knowledge0)
+    initial = (mean_init, cov_init, knowledge0, a0, b0, jnp.asarray(0), jnp.asarray(jnp.inf))
+    mean, cov, knowledge, a, b, n_iter, change = jax.lax.while_loop(not_converged, iterate, initial)
+    return MCSDTCAVIOutput(
+        mean, cov, knowledge, a, b, n_iter, change <= tol, elbo_of(mean, cov, knowledge, a, b)
+    )
 
 
 class HMMOutput(NamedTuple):
