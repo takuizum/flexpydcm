@@ -10,5 +10,5 @@ Closes #
 
 ## Checks / 確認
 - [ ] `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest` passes / が通る
-- [ ] Numerical changes come with agreement tests against a reference implementation (R GDINA, CDM, variationalDCM) / 数値計算の変更なら参照実装（R の GDINA・CDM・variationalDCM）との照合テストを追加・更新した
+- [ ] Numerical changes come with agreement tests against a reference implementation (R GDINA, CDM, variationalDCM), or, without one, the checks of "Verifying features without a reference implementation" in CONTRIBUTING / 数値計算の変更なら参照実装（R の GDINA・CDM・variationalDCM）との照合テストを追加・更新した。参照実装がなければ CONTRIBUTING の「参照実装がない機能の検証」のテストを書いた
 - [ ] Public API changes are reflected in README / 公開 API を変えたなら README を更新した

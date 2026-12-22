@@ -465,6 +465,8 @@ def test_specification_errors(small):
     data, keys, _, _ = small
     with pytest.raises(SpecificationError, match="VB only"):
         fit_mc_sdt(data, keys=keys, method="EM")  # type: ignore[arg-type]
+    with pytest.raises(SpecificationError, match="track=True"):
+        fit_mc_sdt(data, keys=keys, method=VB(track=True))
     with pytest.raises(SpecificationError, match="inference"):
         fit_mc_sdt(data, keys=keys, inference="laplace")  # type: ignore[arg-type]
     with pytest.raises(SpecificationError, match="BetaPrior"):

@@ -5,9 +5,11 @@ from __future__ import annotations
 from importlib.metadata import PackageNotFoundError, version
 
 from flexpydcm import datasets, errors
+from flexpydcm._history import History
 from flexpydcm._identifiability import QMatrixIdentifiability, check_identifiability
 from flexpydcm._longitudinal import LongitudinalFitResult, LongitudinalVBFitResult
 from flexpydcm._mc_rdina import UtilityVBFitResult
+from flexpydcm._multilevel import MultilevelFitResult
 from flexpydcm.dimensionality import (
     AttributeNumberComparison,
     ParallelAnalysis,
@@ -15,8 +17,16 @@ from flexpydcm.dimensionality import (
     parallel_analysis,
 )
 from flexpydcm.fit import fit
-from flexpydcm.items import ACDM, DINA, DINO, GDINA, GDM, LLM, RRUM, ItemModel
-from flexpydcm.latent import HigherOrder, Independent, LatentSpec, LogLinear, Saturated
+from flexpydcm.items import ACDM, DINA, DINO, FAM, GDINA, GDM, LLM, RRUM, SPCDM, ItemModel
+from flexpydcm.latent import (
+    BayesNet,
+    HigherOrder,
+    Independent,
+    LatentSpec,
+    LogLinear,
+    Saturated,
+    Tetrachoric,
+)
 from flexpydcm.mc_sdt import MCSDTResult, fit_mc_sdt
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
@@ -62,6 +72,7 @@ __all__ = [
     "DINA",
     "DINO",
     "EM",
+    "FAM",
     "GDINA",
     "GDM",
     "GNPC",
@@ -69,8 +80,10 @@ __all__ = [
     "MCNPC",
     "NPC",
     "RRUM",
+    "SPCDM",
     "VB",
     "AttributeNumberComparison",
+    "BayesNet",
     "BetaPrior",
     "ClassificationAccuracy",
     "DirichletPrior",
@@ -79,6 +92,7 @@ __all__ = [
     "FitResult",
     "GNPCResult",
     "HigherOrder",
+    "History",
     "Independent",
     "ItemModel",
     "LatentSpec",
@@ -88,6 +102,7 @@ __all__ = [
     "MCNPCResult",
     "MCSDTResult",
     "Model",
+    "MultilevelFitResult",
     "NPCResult",
     "NormalPrior",
     "ParallelAnalysis",
@@ -101,6 +116,7 @@ __all__ = [
     "SimulatedData",
     "StochasticVB",
     "StochasticVBEstimate",
+    "Tetrachoric",
     "UtilityVBFitResult",
     "VBFitResult",
     "__version__",

@@ -266,6 +266,8 @@ def fit_mc_sdt(
     method = VB() if method is None else method
     if not isinstance(method, VB):
         raise SpecificationError("The MC-SDT model is estimated by VB only; use method=VB().")
+    if method.track:
+        raise SpecificationError("VB(track=True) does not support the MC-SDT model yet.")
     if inference not in ("collapsed", "mean_field"):
         raise SpecificationError(
             f"Unknown inference={inference!r}; use 'collapsed' or 'mean_field'."

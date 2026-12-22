@@ -3,16 +3,27 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 import numpy as np
 import pandas as pd
 
 from flexpydcm.errors import SpecificationError
 from flexpydcm.items import ItemModel, OptionGroups, OptionUtilities
-from flexpydcm.latent import HigherOrder, LatentSpec, LogLinear, Saturated
+from flexpydcm.latent import (
+    MAX_TETRACHORIC_ATTRIBUTES,
+    BayesNet,
+    HigherOrder,
+    Independent,
+    LatentSpec,
+    LogLinear,
+    Saturated,
+    Tetrachoric,
+)
+
+TransitionKind = Literal["unrestricted", "independent"]
 
 __all__ = ["Model"]
 
@@ -56,12 +67,28 @@ class Model:
     times : tuple of str
         Time points of a longitudinal (hidden Markov) model (see :meth:`longitudinal`); empty
         for a single time point.
+    components : tuple of str
+        Latent groups of a mixture model (see :meth:`with_mixture`); empty otherwise.
+    cluster_classes : tuple of str
+        Latent classes of the clusters of a multilevel model (see :meth:`with_clusters`);
+        empty otherwise.
     invariant : bool
         Whether the item parameters of a longitudinal model are the same at every time point.
+    no_forgetting : tuple of str
+        Attributes of a longitudinal model that are never lost once mastered.
+    transition_kind : {"unrestricted", "independent"}
+        Transition matrices of a longitudinal model: unrestricted, or the product of the
+        transitions of the attributes.
+    homogeneous : bool
+        Whether a longitudinal model has the same transition matrix between every pair of
+        consecutive time points.
     attribute_levels : tuple of int
         Number of levels :math:`M_k` of every attribute (``0, ..., M_k - 1``); empty for
         binary attributes. A Q-matrix entry is the level the item requires (see
         :meth:`uniform`).
+    covariate_names : tuple of str
+        Person covariates that explain the attribute patterns (see :meth:`with_covariates`);
+        empty when the latent distribution is shared by all persons.
     """
 
     items: tuple[tuple[str, ItemModel], ...]
@@ -78,6 +105,12 @@ class Model:
     times: tuple[str, ...] = ()
     invariant: bool = True
     attribute_levels: tuple[int, ...] = ()
+    no_forgetting: tuple[str, ...] = ()
+    transition_kind: TransitionKind = "unrestricted"
+    homogeneous: bool = False
+    components: tuple[str, ...] = ()
+    covariate_names: tuple[str, ...] = ()
+    cluster_classes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Validate the specification."""
@@ -136,6 +169,8 @@ class Model:
                 "HigherOrder(slopes='free') needs at least three attributes; "
                 "use slopes='equal' or 'fixed'."
             )
+        if isinstance(self.latent, Tetrachoric):
+            self._validate_tetrachoric(self.latent)
         for prerequisite, attribute in self.prerequisites:
             unknown = {prerequisite, attribute} - set(self.attribute_names)
             if unknown:
@@ -144,9 +179,17 @@ class Model:
                 )
             if prerequisite == attribute:
                 raise SpecificationError(f"{attribute!r} cannot be its own prerequisite.")
+        if isinstance(self.latent, BayesNet):
+            self._validate_bayes_net(self.latent)
         self._validate_groups()
+        if self.components:
+            self._validate_mixture()
+        if self.cluster_classes:
+            self._validate_clusters()
         if self.times:
             self._validate_times()
+        if self.covariate_names:
+            self._validate_covariates()
         constrained = self.constrained_items
         missing = sorted(constrained - set(self.item_names))
         if missing:
@@ -156,6 +199,19 @@ class Model:
             raise SpecificationError(
                 f"Items freed across groups cannot have fixed or equal parameters yet: "
                 f"{', '.join(both)}."
+            )
+
+    def _validate_tetrachoric(self, latent: Tetrachoric) -> None:
+        K = self.n_attributes
+        if latent.structure == "unstructured" and not 2 <= K <= MAX_TETRACHORIC_ATTRIBUTES:
+            raise SpecificationError(
+                f"Tetrachoric(structure='unstructured') needs 2 to "
+                f"{MAX_TETRACHORIC_ATTRIBUTES} attributes, got {K}; use structure='one_factor'."
+            )
+        if latent.structure == "one_factor" and latent.loadings == "free" and K < 3:
+            raise SpecificationError(
+                "Tetrachoric(structure='one_factor', loadings='free') needs at least three "
+                "attributes; use loadings='equal' or structure='unstructured'."
             )
 
     def _validate_steps(self) -> None:
@@ -207,12 +263,12 @@ class Model:
                 or self.equal_items
                 or self.prerequisites
                 or self.times
-                or not isinstance(self.latent, Saturated)
+                or not isinstance(self.latent, Saturated | HigherOrder)
             ):
                 raise SpecificationError(
                     "Polytomous attributes are available for single-population models of binary "
-                    "items with the saturated attribute distribution and no hierarchy, fixed or "
-                    "equal parameters yet."
+                    "items with the saturated or higher-order attribute distribution and no "
+                    "hierarchy, fixed or equal parameters yet."
                 )
             monotone = [name for name, model in self.items if model.monotone]
             if monotone:
@@ -226,6 +282,18 @@ class Model:
             raise SpecificationError("times must name at least two distinct time points.")
         if not isinstance(self.invariant, bool):
             raise SpecificationError(f"invariant must be True or False, got {self.invariant!r}.")
+        if not isinstance(self.homogeneous, bool):
+            raise SpecificationError(
+                f"homogeneous must be True or False, got {self.homogeneous!r}."
+            )
+        if self.transition_kind not in get_args(TransitionKind):
+            raise SpecificationError(
+                f"Unknown transitions={self.transition_kind!r}; use 'unrestricted' or "
+                "'independent'."
+            )
+        unknown = [name for name in self.no_forgetting if name not in self.attribute_names]
+        if unknown:
+            raise SpecificationError(f"no_forgetting names unknown attributes: {unknown}.")
         if (
             self.steps
             or self.groups is not None
@@ -239,10 +307,89 @@ class Model:
                 "saturated attribute distribution and no hierarchy, fixed or equal parameters."
             )
 
+    def _validate_mixture(self) -> None:
+        if len(self.components) < 2 or len(set(self.components)) != len(self.components):
+            raise SpecificationError("with_mixture() needs at least two distinct components.")
+        unsupported = [
+            feature
+            for feature, used in [
+                ("observed groups (with_groups)", self.groups is not None),
+                ("multilevel models", bool(self.cluster_classes)),
+                ("covariates", bool(self.covariate_names)),
+                (
+                    f"the {type(self.latent).__name__} structural model",
+                    isinstance(self.latent, Tetrachoric | BayesNet),
+                ),
+                ("longitudinal models", bool(self.times)),
+                ("polytomous attributes", bool(self.attribute_levels)),
+                (f"{self.polytomous_kind}", bool(self.steps)),
+            ]
+            if used
+        ]
+        if unsupported:
+            raise SpecificationError(
+                f"Mixture models are not available with {', '.join(unsupported)} yet."
+            )
+
+    def _validate_bayes_net(self, latent: BayesNet) -> None:
+        parents = latent.parents(self.attribute_names)
+        index = {name: k for k, name in enumerate(self.attribute_names)}
+        for prerequisite, attribute in self.prerequisites:
+            if index[prerequisite] not in parents[index[attribute]]:
+                raise SpecificationError(
+                    f"With BayesNet, every prerequisite must be a parent of its attribute: add "
+                    f"the edge ({prerequisite!r}, {attribute!r})."
+                )
+
+    def _validate_covariates(self) -> None:
+        names = self.covariate_names
+        if len(set(names)) != len(names):
+            raise SpecificationError("Covariate names must be unique.")
+        if not isinstance(self.latent, Saturated | Independent | LogLinear | HigherOrder):
+            raise SpecificationError(
+                f"Covariates are available for the Saturated, Independent, LogLinear and "
+                f"HigherOrder latent distributions, got {type(self.latent).__name__}."
+            )
+        if (
+            self.groups is not None
+            or self.prerequisites
+            or self.times
+            or self.has_polytomous_attributes
+            or self.cluster_classes
+            or self.components
+        ):
+            raise SpecificationError(
+                "Covariates are available for single-population, single-level, cross-sectional "
+                "models of binary attributes without an attribute hierarchy yet."
+            )
+
+    def _validate_clusters(self) -> None:
+        if len(self.cluster_classes) < 2 or len(set(self.cluster_classes)) != len(
+            self.cluster_classes
+        ):
+            raise SpecificationError("with_clusters() needs at least two distinct classes.")
+        unsupported = [
+            feature
+            for feature, used in [
+                ("observed groups (with_groups)", self.groups is not None),
+                ("longitudinal models", bool(self.times)),
+                ("polytomous attributes", bool(self.attribute_levels)),
+                (f"{self.polytomous_kind}", bool(self.steps)),
+            ]
+            if used
+        ]
+        if unsupported:
+            raise SpecificationError(
+                f"Multilevel models are not available with {', '.join(unsupported)} yet."
+            )
+
     def _validate_groups(self) -> None:
         if self.groups is None:
-            if self.free_items:
-                raise SpecificationError("free_across_groups() needs groups; use with_groups().")
+            if self.free_items and not self.components:
+                raise SpecificationError(
+                    "free_across_groups() needs groups or mixture components; use "
+                    "with_groups() or with_mixture()."
+                )
             return
         names = [name for name, _ in self.groups]
         if len(names) < 2:
@@ -292,7 +439,9 @@ class Model:
             Number of levels :math:`M_k` of the attributes, one for all or one per attribute
             (default 2: binary). With polytomous attributes, the G-DINA family uses the
             indicators :math:`1\{\alpha_k \ge q_{jk}\}` of the required attributes
-            (pG-DINA; Chen & de la Torre, 2013), and :class:`GDM` the levels themselves.
+            (pG-DINA; Chen & de la Torre, 2013), :class:`SPCDM` an effect for every level
+            (sp-CDM; de la Torre, Qiu & Santos, 2025), :class:`FAM` its main effects, and
+            :class:`GDM` the levels themselves.
 
         Returns
         -------
@@ -652,7 +801,15 @@ class Model:
             options=tuple(options),
         )
 
-    def longitudinal(self, *, times: int | Iterable[Any], invariant: bool = True) -> Model:
+    def longitudinal(
+        self,
+        *,
+        times: int | Iterable[Any],
+        invariant: bool = True,
+        no_forgetting: bool | Iterable[str] = False,
+        transitions: TransitionKind = "unrestricted",
+        homogeneous: bool = False,
+    ) -> Model:
         r"""Return the hidden Markov model of this model observed at several time points.
 
         The attribute pattern :math:`\alpha_{it}` of person :math:`i` at time :math:`t` follows
@@ -670,6 +827,24 @@ class Model:
         the forward algorithm. With two time points this is the transition DCM of Madison &
         Bradshaw (2018): the joint distribution of the two patterns is unrestricted.
 
+        The transitions can be restricted (Chen, Culpepper, Wang & Douglas, 2018; Madison &
+        Bradshaw, 2018):
+
+        * ``no_forgetting``: an attribute :math:`k` once mastered stays mastered,
+          :math:`\tau^{(t)}_{cc'} = 0` when :math:`\alpha_{ck} = 1` and
+          :math:`\alpha_{c'k} = 0` (structural zeros).
+        * ``transitions="independent"``: the attributes change independently,
+
+          .. math::
+
+              \tau^{(t)}_{cc'} = \prod_k P^{(t)}_k(\alpha_{c'k} \mid \alpha_{ck}),
+
+          with a learning probability :math:`P_k(0 \to 1)` and a forgetting probability
+          :math:`P_k(1 \to 0)` per attribute (none with ``no_forgetting``).
+        * ``homogeneous``: :math:`\tau^{(1)} = \dots = \tau^{(T-1)}`.
+
+        All keep the M-step of EM closed form.
+
         Parameters
         ----------
         times : int or iterable of str
@@ -677,6 +852,12 @@ class Model:
         invariant : bool, default True
             Use the same item parameters at every time point (measurement invariance);
             otherwise every item has its own parameters at every time point.
+        no_forgetting : bool or iterable of str, default False
+            Attributes that are never lost (``True``: all attributes).
+        transitions : {"unrestricted", "independent"}, default "unrestricted"
+            Unrestricted transition matrices, or attributes that change independently.
+        homogeneous : bool, default False
+            Use the same transition matrix between all consecutive time points.
 
         Returns
         -------
@@ -697,7 +878,20 @@ class Model:
             if isinstance(times, int)
             else tuple(str(time) for time in times)
         )
-        return replace(self, times=labels, invariant=invariant)
+        if no_forgetting is True:
+            kept = self.attribute_names
+        elif no_forgetting is False:
+            kept = ()
+        else:
+            kept = tuple(str(name) for name in no_forgetting)
+        return replace(
+            self,
+            times=labels,
+            invariant=invariant,
+            no_forgetting=kept,
+            transition_kind=transitions,
+            homogeneous=homogeneous,
+        )
 
     def measurement_model(self) -> Model:
         """Return the cross-sectional model of the item parameters of a longitudinal model.
@@ -707,13 +901,17 @@ class Model:
         """
         if not self.times:
             return self
+        cross = replace(self, no_forgetting=(), transition_kind="unrestricted", homogeneous=False)
         if self.invariant:
-            return replace(self, times=())
+            return replace(cross, times=())
         items = tuple(
             (f"{name}_{time}", model) for time in self.times for name, model in self.items
         )
         return replace(
-            self, items=items, q_matrix=np.tile(self.q_matrix, (len(self.times), 1)), times=()
+            cross,
+            items=items,
+            q_matrix=np.tile(self.q_matrix, (len(self.times), 1)),
+            times=(),
         )
 
     def _cross_sectional_only(self, feature: str) -> None:
@@ -726,8 +924,8 @@ class Model:
         Parameters
         ----------
         dist : LatentSpec
-            ``Saturated()``, ``Independent()``, ``LogLinear(max_order=...)`` or
-            ``HigherOrder(slopes=...)``.
+            ``Saturated()``, ``Independent()``, ``LogLinear(max_order=...)``,
+            ``HigherOrder(slopes=...)`` or ``Tetrachoric(structure=...)``.
 
         Returns
         -------
@@ -742,6 +940,92 @@ class Model:
         if self.groups is not None:
             raise SpecificationError("This model has groups; set latents with with_groups().")
         return replace(self, latent=dist)
+
+    def with_mixture(self, n_components: int, *, names: Sequence[str] | None = None) -> Model:
+        r"""Return a mixture model: persons belong to unobserved groups (components).
+
+        Person :math:`i` belongs to component :math:`z_i = g` with probability
+        :math:`\omega_g`; within a component the model holds with its own distribution of the
+        attribute patterns and, for the items freed with :meth:`free_across_groups`, its own
+        item parameters:
+
+        .. math::
+
+            L_i = \sum_{g=1}^G \omega_g \sum_c \pi_{c \mid g} \prod_j
+            \bigl(P^{(g)}_{jc}\bigr)^{x_{ij}}\bigl(1 - P^{(g)}_{jc}\bigr)^{1 - x_{ij}},
+
+        with :math:`P^{(g)}_{jc} = P_{jc}` for shared items (the mixture DCM of von Davier,
+        2007, 2010). It is a model of :math:`G \times L` latent classes :math:`(g, c)`, so EM,
+        the closed-form M-steps and the standard errors are those of a single population.
+        The components can be relabelled without changing the likelihood: fit several starts
+        (``EM(n_starts=...)``); ``fit`` orders the components by decreasing :math:`\omega_g`.
+
+        Parameters
+        ----------
+        n_components : int
+            Number of components :math:`G \ge 2`.
+        names : sequence of str, optional
+            Component names (default ``"c1"``, ``"c2"``, ...).
+
+        Returns
+        -------
+        Model
+        """
+        if not isinstance(n_components, int) or n_components < 2:
+            raise SpecificationError("n_components must be an integer >= 2.")
+        labels = (
+            tuple(f"c{g + 1}" for g in range(n_components))
+            if names is None
+            else tuple(str(name) for name in names)
+        )
+        if len(labels) != n_components:
+            raise SpecificationError(f"names must give {n_components} component names.")
+        return replace(self, components=labels)
+
+    @property
+    def free_group_names(self) -> tuple[str, ...]:
+        """Groups or mixture components that items freed across groups are estimated in."""
+        return self.components or self.group_names
+
+    def with_clusters(self, n_classes: int, *, names: Sequence[str] | None = None) -> Model:
+        r"""Return a multilevel model: persons are nested in clusters (schools, classes).
+
+        Every cluster :math:`s` belongs to one of ``n_classes`` latent cluster classes
+        :math:`w` with probability :math:`\omega_w`, and the attribute patterns of its persons
+        follow the distribution of its class, :math:`\pi_{c \mid w}`; the item parameters are
+        shared (measurement invariance). The likelihood of a cluster is
+
+        .. math::
+
+            L_s = \sum_{w=1}^W \omega_w \prod_{i \in s} \sum_c \pi_{c \mid w}
+            \prod_j P_{jc}^{x_{ij}}(1 - P_{jc})^{1 - x_{ij}},
+
+        the nonparametric random-effects latent class model of Vermunt (2003) with a DCM
+        within the classes. Give every person's cluster with ``fit(..., cluster=...)``. The
+        cluster classes can be relabelled without changing the likelihood: fit several starts
+        (``EM(n_starts=...)``); ``fit`` orders them by decreasing :math:`\omega_w`.
+
+        Parameters
+        ----------
+        n_classes : int
+            Number of cluster classes :math:`W \ge 2`.
+        names : sequence of str, optional
+            Names of the cluster classes (default ``"w1"``, ``"w2"``, ...).
+
+        Returns
+        -------
+        Model
+        """
+        if not isinstance(n_classes, int) or n_classes < 2:
+            raise SpecificationError("n_classes must be an integer >= 2.")
+        labels = (
+            tuple(f"w{k + 1}" for k in range(n_classes))
+            if names is None
+            else tuple(str(name) for name in names)
+        )
+        if len(labels) != n_classes:
+            raise SpecificationError(f"names must give {n_classes} cluster class names.")
+        return replace(self, cluster_classes=labels)
 
     def with_groups(self, **latents: LatentSpec) -> Model:
         r"""Return a multiple-group model; the keyword order defines the groups.
@@ -774,6 +1058,71 @@ class Model:
         groups = tuple((str(name), dist) for name, dist in latents.items())
         first = groups[0][1] if groups else self.latent
         return replace(self, groups=groups, latent=first)
+
+    def with_covariates(self, names: Iterable[str]) -> Model:
+        r"""Return a model whose attribute patterns are regressed on person covariates.
+
+        The class proportions :math:`\pi_{ic}` differ between persons through the covariates
+        :math:`x_i \in \mathbb{R}^p` (their values are given to :func:`~flexpydcm.fit` with
+        ``covariates=``), a latent class regression (Dayton & Macready, 1988;
+        Bandeen-Roche, Miglioretti, Zeger & Rathouz, 1997). With :math:`z_i = (1, x_i)`, the
+        form follows the latent distribution:
+
+        - :class:`~flexpydcm.Saturated`: a multinomial logit with the pattern of no mastered
+          attribute, :math:`c = 0`, as the reference class,
+
+          .. math::
+
+              \log\frac{\pi_{ic}}{\pi_{i0}} = z_i^\top\beta_c, \qquad \beta_0 = 0,
+
+          with :math:`(L - 1)(p + 1)` parameters.
+        - :class:`~flexpydcm.LogLinear` and :class:`~flexpydcm.Independent`: the main effects
+          depend on the covariates and the interactions do not,
+
+          .. math::
+
+              \log\pi_{ic} = \sum_k \alpha_{ck}\,z_i^\top\gamma_k
+              + \sum_{k<k'} \lambda_{kk'}\alpha_{ck}\alpha_{ck'} + \dots - \log Z_i,
+
+          so that ``Independent`` is a logistic regression of every attribute on :math:`x_i`.
+        - :class:`~flexpydcm.HigherOrder`: a latent regression of the continuous ability,
+
+          .. math::
+
+              \theta_i \mid x_i \sim N(x_i^\top\gamma, 1), \qquad
+              P(\alpha_{ik} = 1 \mid \theta_i) = \sigma(a_k\theta_i + d_k),
+
+          without intercept (it would be confounded with the :math:`d_k`) and with the
+          residual variance fixed at 1 (confounded with the slopes); :math:`p` parameters
+          more than ``HigherOrder``. The quadrature grid moves to every person's mean. One
+          ability cannot carry covariate effects of opposite signs on different attributes;
+          the likelihood then grows towards slopes 0 and :math:`|\gamma| \to \infty` (the limit
+          is ``Independent`` with covariates), and :func:`~flexpydcm.fit` warns that
+          :math:`\gamma` diverges.
+
+        The covariates enter as given (no centring or scaling). Covariates are not available
+        with groups, an attribute hierarchy, polytomous attributes, longitudinal models or
+        :class:`~flexpydcm.VB` yet.
+
+        Parameters
+        ----------
+        names : iterable of str
+            Columns of the ``covariates`` table given to :func:`~flexpydcm.fit`, numeric.
+
+        Returns
+        -------
+        Model
+        """
+        self._cross_sectional_only("with_covariates()")
+        chosen = tuple(str(name) for name in names)
+        if not chosen:
+            raise SpecificationError("with_covariates() needs at least one covariate.")
+        return replace(self, covariate_names=chosen)
+
+    @property
+    def has_covariates(self) -> bool:
+        """Whether the latent distribution depends on person covariates."""
+        return bool(self.covariate_names)
 
     def free_across_groups(self, *, items: Iterable[str]) -> Model:
         """Return a model whose ``items`` have separate parameters in every group.

@@ -568,6 +568,13 @@ def test_specification_errors(small_spec, small_data):
         fit(small_spec, data)
     with pytest.raises(SpecificationError, match="simulate"):
         simulate(small_spec, n_persons=5)
+    ones = np.ones(len(data))
+    with pytest.raises(SpecificationError, match="cluster is given"):
+        fit(small_spec, data, method=VB(), cluster=ones)
+    with pytest.raises(SpecificationError, match="covariates is given"):
+        fit(small_spec, data, method=VB(), covariates=pd.DataFrame({"z": ones}))
+    with pytest.raises(SpecificationError, match="track=True"):
+        fit(small_spec, data, method=VB(track=True))
     with pytest.raises(SpecificationError, match="order"):
         Model.mc_rdina(q_matrix=Q_SMALL, order="random")
     with pytest.raises(SpecificationError, match="coded to attributes"):

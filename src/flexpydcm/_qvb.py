@@ -29,7 +29,7 @@ are averaged (Polyak & Juditsky, 1992).
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -64,7 +64,8 @@ def candidate_ideal_responses(patterns: Array, candidates: Array) -> Array:
 def _problem(X: Array, W: Array, H: Array, patterns: Array) -> _core.Problem:
     """Problem with the fields that :func:`flexpydcm._core.cavi` reads; the others are empty."""
     empty = jnp.zeros(())
-    fields = dict.fromkeys(_core.Problem._fields, empty)
+    fields: dict[str, Any] = dict.fromkeys(_core.Problem._fields, empty)
+    fields["regression"] = None
     fields.update(
         X=X, W=W, H=H, patterns=patterns, class_mask=jnp.ones(patterns.shape[0], dtype=bool)
     )

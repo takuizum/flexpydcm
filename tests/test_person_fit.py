@@ -51,6 +51,7 @@ def dina_fit():
     return fit(spec, data, se=None), data
 
 
+@pytest.mark.slow
 def test_maximum_against_dense_grid(dina_fit):
     result, data = dina_fit
     table = result.person_fit(data)
