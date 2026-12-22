@@ -1,0 +1,294 @@
+# Features
+
+English | [日本語](features.ja.md)
+
+What flexpydcm can do, by topic, with the limits of each feature. The [user guide](guide.md) shows
+how to use them, the [API reference](reference.md) lists the arguments, and
+[accuracy and validation](accuracy.md) says how each was checked.
+
+## Models
+
+### Item models
+
+`GDINA` (identity / logit / log link), `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`, `GDM`, `SPCDM` and
+`FAM` (identity / logit / log link).
+
+### Fixed and equal parameters
+
+Fixed item parameters (`Model.fix`) and parameters equal across items (`Model.equal_across_items`),
+EM only; the items connected by such constraints are estimated jointly.
+
+Not yet available with VB, with items freed across groups, or for `item_model_tests`, `dif` and
+`validate_q_matrix`.
+
+### Monotone items
+
+Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the isotonic
+regression of the success proportions on the order of the attribute patterns, the exact maximum
+under the order. G-DINA items with at most 4 required attributes. The standard errors ignore the
+order restrictions (as for unconstrained items). The constrained likelihood can have several local
+maxima.
+
+### Polytomous attributes
+
+Polytomous attributes (`attribute_levels`): pG-DINA for the G-DINA family (the indicators of the
+required levels), `SPCDM`, the saturated polytomous-attribute CDM (sp-CDM; an effect for every level
+and every combination of levels of the required attributes; on binary attributes the G-DINA model),
+`FAM`, its main effects only (the fA-M with the identity link, the logit sp-CDM without interactions
+with the logit link, the RUM-PA with the log link; on binary attributes the ACDM, LLM and RRUM),
+optionally with the required level as a maximum (`required_level="maximum"`, max-fA-M) or a minimum
+(`"minimum"`, min-fA-M), and `GDM`, the 2PL-type general diagnostic model with equally spaced
+levels, optionally capped at the required level (`GDM(required_level="maximum")`, the GDM-PA: logit
+P = delta_0 + sum_k delta_k min(q_jk, alpha_k)). On data that identify the classes poorly (few items
+per attribute and level) the sp-CDM's likelihood can have several maxima; try several starts
+(`EM(n_starts=...)`). EM with the saturated distribution or the higher-order model (`HigherOrder`,
+with adjacent-category logits for every polytomous attribute; Zhan, Wang & Li, 2020).
+
+Not yet available with VB, other latent distributions, attribute hierarchies, multiple groups, fixed
+or equal parameters, monotone items, polytomous or longitudinal responses, or the diagnostics
+(`item_fit`, `m2`, `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`,
+`validate_q_matrix`).
+
+### Polytomous responses
+
+Polytomous responses with the sequential model (`Model.sequential`): every step is a binary item
+model (G-DINA, DINA, ACDM, ...) answered by those who passed the previous step. EM only.
+`item_model_tests()` tests every step that requires two or more attributes, `validate_q_matrix()`
+validates the q-vector of every step (PVAF and stepwise Wald) and `m2()` reports the
+limited-information fit of the item scores. In a multiple-group model an item can be freed across
+groups with all its steps (`free_across_groups`), and `dif()` tests an item once over its steps.
+
+Not yet available with fixed or equal parameters, or the other binary-response diagnostics
+(`item_fit`, `person_fit`).
+
+### MC-DINA model
+
+Multiple-choice responses with the MC-DINA model (`Model.mc_dina`): every group of attribute
+patterns (by the options whose q-vectors they match) has its own option probabilities. Estimated
+through the sequential form of the option probabilities, by EM (standard errors of the option
+probabilities by the delta method) or by VB with a Dirichlet prior on the option probabilities of
+every group (`VB(option_prior=...)`; Yamaguchi, 2020).
+
+Not yet available with fixed or equal parameters, items freed across groups, or the binary-response
+diagnostics.
+
+### MC-rDINA model
+
+The MC-rDINA model (`Model.mc_rdina`; DeCarlo, 2025) for items whose distractors are not coded to
+attributes: the key is the reference option, and every distractor has an intercept `b` and an effect
+`d` of the key's attributes (free per distractor, or equal for all, per item). The options are
+chosen by stick-breaking (key first or in presentation order) on the differences of the utilities of
+consecutive options, so that Pólya-Gamma augmentation gives closed-form updates and normal
+posteriors of the parameters (VB only). This gives the same option probabilities as DeCarlo's
+softmax form in the allowed settings: free effects (any order; the likelihood of the MC-DINA model,
+with `b` and `d` in other coordinates than DeCarlo's) and equal effects with the key first (the same
+`d`). Coded distractors, groups of effects and equal effects with the key not first would make the
+two forms different restrictions, so they are refused. Monotonicity is reported (`monotonicity`),
+not enforced.
+
+Not yet available with multiple groups, structured attribute distributions, `simulate` or the
+binary-response diagnostics.
+
+### MC-SDT model
+
+The multiple-choice signal detection model (`fit_mc_sdt`; DeCarlo, 2021): a person knows the answer
+to an item with a probability `lambda` of their own (Beta prior), and knowing it raises the key's
+utility by `d`. Estimated by stick-breaking with the key first and Pólya-Gamma augmentation
+(Itamiya, 2026), with normal posteriors of `b` and `d`, either with `lambda` integrated out
+(`inference="collapsed"`, the default; the leave-one-out Pólya urn of Teh et al., 2006, with the
+zeroth-order approximation) or with a Beta factor for it (`"mean_field"`, whose bound never
+decreases). The mean-field factorization of `lambda` and the knowledge states overstates `d`
+markedly; the collapsed updates overstate it less, but still clearly, and the bias of both grows as
+the test gets shorter, so `d` should be read with this bias in mind, above all with few items. Mean
+bias of `d` on simulated data (1500 persons, items of 4 options, true `d` between 1.5 and 3, 5 data
+sets each; `benchmarks/simulate_mc_sdt_bias.py`):
+
+| Items | `"collapsed"` | `"mean_field"` |
+|---:|---:|---:|
+| 8 | 1.13 | 3.71 |
+| 15 | 0.94 | 2.58 |
+| 30 | 0.70 | 1.64 |
+| 60 | 0.48 | 0.99 |
+
+### Longitudinal data
+
+Longitudinal data with the hidden Markov DCM (`Model.longitudinal`): initial class proportions and a
+transition matrix per pair of consecutive time points, estimated by EM with the forward-backward
+algorithm (with standard errors of the item parameters) or by VB with Dirichlet priors on the
+initial proportions and on every transition row (`VB(transition_prior=...)`; Yamaguchi & Martinez,
+2024; `GDINA`, `DINA` and `DINO` items); item parameters invariant across time or per time point;
+persons may miss time points. The transitions can be restricted (EM only): no forgetting of chosen
+attributes (structural zeros), attributes that change independently (a learning and a forgetting
+probability per attribute) and time-homogeneous transitions, in any combination, all with
+closed-form M-steps and standard errors.
+
+Not yet available with multiple groups, attribute hierarchies, fixed or equal parameters, or the
+cross-sectional diagnostics.
+
+## Attribute distribution and groups
+
+### Structural models
+
+`Saturated` (default), `Independent`, `LogLinear`, `HigherOrder` (slopes free / equal / fixed; also
+for polytomous attributes), `Tetrachoric` (attributes as dichotomised normal variables, Hartz, 2002;
+Templin et al., 2008: an unstructured correlation matrix for 2 to 5 attributes, computed by
+Plackett's identity with Gauss-Legendre rules, or one factor; thresholds, correlations and loadings
+with delta-method standard errors), `BayesNet` (a DAG of the attributes with unrestricted
+conditional probability tables, a soft hierarchy; closed-form M-step; combined with a hierarchy,
+every prerequisite must be a parent). Attribute hierarchies (restricting the permitted patterns) via
+`Model.with_hierarchy` combine with any of them. Item parameters that only forbidden patterns use
+are not identified and are left out (they are not counted in `n_params`).
+
+- `VB` supports `Saturated` only (with or without a hierarchy)
+
+### Covariates
+
+Covariates in the structural model with `Model.with_covariates` and `fit(...,
+covariates=DataFrame)`: every person's class proportions depend on numeric covariates (Dayton &
+Macready, 1988; Bandeen-Roche et al., 1997). With `Saturated` a multinomial logit against the
+pattern of no mastered attribute; with `Independent` / `LogLinear` the main effects are linear in
+the covariates and the interactions are not; with `HigherOrder` a latent regression of the ability,
+θ_i ~ N(x_i'γ, 1), without intercept, the quadrature grid moving to every person's mean (when the
+covariates act on the attributes in opposite directions, the slopes go to 0 and γ diverges, and
+`fit` warns). EM with standard errors (`hessian` / `opg` / `sandwich`); `score()` and
+`prior_class_probs()` take the covariates.
+
+Not yet available with groups, attribute hierarchies, polytomous attributes, longitudinal or
+multilevel models or `VB`; the fit, classification accuracy, item-model, person-fit and Q-matrix
+diagnostics, which assume proportions shared by all persons, raise an error. Covariates are not
+standardised, and categorical ones must be coded as numbers.
+
+### Multiple groups
+
+A latent distribution per group with `Model.with_groups`, and group-specific item parameters with
+`free_across_groups` (George & Robitzsch, 2014). EM only. Fit, classification accuracy and
+`item_model_tests` are for a single group only.
+
+### Mixture models
+
+Mixture models (`Model.with_mixture`): unobserved components with their own attribute distribution
+(`Saturated`, `Independent`, `LogLinear` or `HigherOrder`) and, for the items freed with
+`free_across_groups`, their own item parameters (von Davier, 2007, 2010). A model of the classes
+(component, pattern), so the closed-form M-steps and standard errors carry over. EM only; not with
+observed groups, multilevel models, covariates, longitudinal data, polytomous attributes or
+responses, nor the fit diagnostics yet.
+
+### Multilevel models
+
+Multilevel models (`Model.with_clusters`): persons nested in clusters, every cluster in one of W
+latent cluster classes with its own attribute distribution (any structural model) and item
+parameters shared (Vermunt, 2003). EM with a two-level E-step; standard errors treat the clusters as
+the independent units. EM only; not with groups, longitudinal data, polytomous attributes or
+responses, fixed or equal item parameters, nor the fit diagnostics yet. The saturated distribution
+within the cluster classes is checked against R glca.
+
+## Estimation and scoring
+
+### Estimation methods
+
+- `EM`: marginal maximum likelihood. The covariance matrix (`res.vcov`) is the observed
+  information from automatic differentiation (`se="hessian"`), the outer product of scores
+  (`"opg"`) or the sandwich estimator (`"sandwich"`). Multi-start (`EM(n_starts=...,
+  seed=...)`): random starting points run a short EM, the best continue to convergence and
+  the highest maximum is kept (`res.starts`); a longitudinal model also draws every row of
+  its transition matrices
+- `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
+  and `DINO`, for the MC-DINA model and for longitudinal models (where the class
+  memberships of a person stay dependent across the time points); for the MC-rDINA model
+  normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation
+- Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`
+  (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal,
+  and `FLEXPYDCM_PROGRESS=0` silences it). `fit(..., verbose=1)` logs one record per stage
+  and `verbose=2` one per iteration and per start, through the `flexpydcm` logger. Neither
+  changes the estimates
+
+### Missing data, scoring and simulation
+
+Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, data generation with `simulate` (also for
+sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class
+proportions and the transition matrices).
+
+## Fit, tests and classification accuracy
+
+### Model and item fit
+
+M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen et al., 2016), for a
+sequential model from the means and cross-products of the item scores (Maydeu-Olivares & Joe, 2014);
+item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013).
+
+### Model comparison
+
+Wald and likelihood ratio tests of reduced models per item with `item_model_tests()` (de la Torre &
+Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017), and likelihood ratio tests of
+nested models with `lr_test()`.
+
+### Differential item functioning (DIF)
+
+Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with
+`FitResult.dif()`. All other items serve as anchors.
+
+### Person fit
+
+`person_fit()` with likelihood ratio tests of spuriously high and low responding (appropriateness;
+Liu, Douglas & Henson, 2009) and the `lz` statistic (Drasgow, Levine & Williams, 1985; Cui & Li,
+2015). `lz` has no reference in R GDINA or CDM and is checked only against its formula.
+
+### Classification accuracy
+
+`classification_accuracy()` (Cui, Gierl & Chang, 2012; Wang et al., 2015), for both EM and VB.
+
+## Q-matrix
+
+### Validation
+
+PVAF (de la Torre & Chiu, 2016), stepwise Wald (Ma & de la Torre, 2020) and the Hull method with the
+PVAF or McFadden's R2 (Nájera et al., 2021; one pass, not iterated) with `validate_q_matrix()`.
+Single group only. For a sequential model the q-vectors of the steps are validated by PVAF and
+stepwise Wald (not yet by the Hull method).
+
+### Identifiability
+
+Identifiability of a Q-matrix with `check_identifiability()` (Gu & Xu, 2021): the necessary and
+sufficient conditions for the DINA and DINO models, and for general models the necessary conditions
+and the sufficient conditions for generic identifiability. Returns `None` where the theorems decide
+nothing.
+
+### Estimation: variational Bayes
+
+Q-matrix estimation for the DINA model with `estimate_q_matrix()`: variational Bayes on mini-batches
+with a search over the q-vectors (`StochasticVB`; Oka & Okada, 2023). Random, reproducible for a
+seed. Not compared with a reference implementation (see [accuracy and validation](accuracy.md)).
+
+### Estimation: penalised likelihood
+
+Q-matrix estimation by penalised likelihood with `estimate_q_matrix(method=PenalizedEM())`: the
+saturated logit model over all attributes with a SCAD, lasso (Chen et al., 2015) or truncated lasso
+(Xu & Shang, 2018) penalty, the penalty weight chosen by BIC after a refit without a penalty. Up to
+8 attributes. Random starting values, reproducible for a seed. Not compared with a reference
+implementation (see [accuracy and validation](accuracy.md)).
+
+### Estimation: factor loadings
+
+Q-matrix estimation from factor loadings with `estimate_q_matrix(method=FactorLoading())` (Wang,
+Song & Ding, 2018): tetrachoric correlations, unweighted least squares factor analysis, oblique
+quartimin rotation, loadings dichotomised at the item mean, the factor mean or a fixed value.
+Checked against R cdmTools, psych and sirt.
+
+### Number of attributes
+
+`parallel_analysis()` (Horn, 1965; eigenvalues of the Pearson or tetrachoric correlations against
+column-permuted data, reproducible for a seed) and `compare_n_attributes()` (AIC or BIC of the
+models fitted with the estimated Q-matrices, validated once by the PVAF, stepwise Wald or Hull
+method). The selection rules are not compared with a reference implementation (see
+[accuracy and validation](accuracy.md)).
+
+## Nonparametric methods
+
+### Classification and Q-matrix refinement
+
+`classify()` with `NPC` (Chiu & Douglas, 2013; Hamming, weighted and penalised Hamming distances to
+the DINA or DINO ideal responses) and `GNPC` (Chiu, Sun & Bian, 2018; ideal responses of partial
+mastery estimated by least squares, alternately with the classification); `MCNPC` for
+multiple-choice items with coded distractors (Wang, Chiu & Köhn, 2023); the Q-matrix refinement
+method `refine_q_matrix()` (Chiu, 2013). Missing responses drop out of the distances. Checked
+against R NPCDTools.

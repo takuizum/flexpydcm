@@ -1,0 +1,1108 @@
+# API reference
+
+English | [日本語](reference.ja.md)
+
+The public API of flexpydcm: everything that `from flexpydcm import ...` offers. The
+[user guide](guide.md) shows how the pieces fit together. The docstrings add the formulas and the
+sources (`help(flexpydcm.fit)` and so on).
+
+Most arguments are keyword-only (after `*`). Wherever a function takes `data`, it is a DataFrame of
+responses (persons x items, NaN for missing) or an array with the column names in `item_names`.
+
+- Model: [`Model`](#model), [item models](#item-models), [attribute distributions](#attribute-distributions)
+- Fitting: [`fit`](#fit), [`EM`](#em), [`VB`](#vb), [priors](#priors), [`fit_mc_sdt`](#fit_mc_sdt)
+- Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test)
+- Q-matrix: [`check_identifiability`](#check_identifiability), [`estimate_q_matrix`](#estimate_q_matrix), [`refine_q_matrix`](#refine_q_matrix), [number of attributes](#number-of-attributes)
+- [Nonparametric classification](#nonparametric-classification), [simulation and data sets](#simulation-and-data-sets), [errors and warnings](#errors-and-warnings)
+
+## Model
+
+### `Model`
+
+Immutable specification of a model. Build it with one of the constructors below; the `with_...` methods, `fix` and the like return a new model.
+
+#### `Model.uniform`
+
+```text
+Model.uniform(item_model, *, q_matrix, items=None, attribute_names=None,
+    attribute_levels=None)
+```
+
+The same item model for every item.
+
+| Argument | Description |
+|---|---|
+| `item_model` | For example `GDINA()`. |
+| `q_matrix` | Q-matrix, items x attributes, 0/1. The index and columns of a DataFrame name the items and attributes. With polytomous attributes, the level each item requires. |
+| `items` | Item names; default: the index of `q_matrix`, or `item1, item2, ...`. |
+| `attribute_names` | Attribute names; default: the columns, or `A1, A2, ...`. |
+| `attribute_levels` | Number of levels of the attributes, one for all or one per attribute. Default: 2. |
+
+#### `Model.from_items`
+
+```text
+Model.from_items(items, *, q_matrix, attribute_names=None, attribute_levels=None)
+```
+
+One model per item.
+
+| Argument | Description |
+|---|---|
+| `items` | Mapping of item names to item models. |
+| `q_matrix` | Q-matrix, items x attributes, 0/1. The index and columns of a DataFrame name the items and attributes. With polytomous attributes, the level each item requires. |
+| `attribute_names` | Attribute names; default: the columns, or `A1, A2, ...`. |
+| `attribute_levels` | Number of levels of the attributes, one for all or one per attribute. Default: 2. |
+
+#### `Model.sequential`
+
+```text
+Model.sequential(item_model, *, q_matrix, attribute_names=None)
+```
+
+Sequential model for responses `0, 1, ..., H` (Ma & de la Torre, 2016).
+
+| Argument | Description |
+|---|---|
+| `item_model` | One item model, or a mapping of item names to models. |
+| `q_matrix` | DataFrame with one row per step, indexed by (item, step). |
+| `attribute_names` | Attribute names; default: the columns, or `A1, A2, ...`. |
+
+#### `Model.mc_dina`
+
+```text
+Model.mc_dina(*, q_matrix, attribute_names=None)
+```
+
+MC-DINA model for multiple-choice responses (de la Torre, 2009).
+
+| Argument | Description |
+|---|---|
+| `q_matrix` | DataFrame with one row per option, indexed by (item, option); the options are integer response codes. |
+| `attribute_names` | Attribute names; default: the columns, or `A1, A2, ...`. |
+
+#### `Model.mc_rdina`
+
+```text
+Model.mc_rdina(*, q_matrix, attribute_names=None, order="key_first",
+    distractor_discrimination="free")
+```
+
+MC-rDINA model (DeCarlo, 2025), estimated by `VB` only. Only the key's row of the Q-matrix may be non-zero.
+
+| Argument | Description |
+|---|---|
+| `q_matrix` | DataFrame with one row per option, indexed by (item, option); the options are integer response codes. |
+| `attribute_names` | Attribute names; default: the columns, or `A1, A2, ...`. |
+| `order` | Stick-breaking order: `"key_first"` or `"presentation"`. |
+| `distractor_discrimination` | `"free"`: one effect per distractor; `"equal"`: one per item (key first only). A mapping sets it per item. |
+
+#### `Model.with_latent`
+
+```text
+Model.with_latent(dist)
+```
+
+Set the [distribution of the attributes](#attribute-distributions).
+
+| Argument | Description |
+|---|---|
+| `dist` | For example `HigherOrder()`. |
+
+#### `Model.with_hierarchy`
+
+```text
+Model.with_hierarchy(prerequisites)
+```
+
+Attribute hierarchy: forbid the patterns that master an attribute without its prerequisite.
+
+| Argument | Description |
+|---|---|
+| `prerequisites` | Pairs (prerequisite, attribute). |
+
+#### `Model.with_covariates`
+
+```text
+Model.with_covariates(names)
+```
+
+Regress the attribute patterns on person covariates; pass the table to `fit(..., covariates=...)`.
+
+| Argument | Description |
+|---|---|
+| `names` | Names of the numeric columns. |
+
+#### `Model.with_groups`
+
+```text
+Model.with_groups(**latents)
+```
+
+Multiple-group model with one attribute distribution per group.
+
+| Argument | Description |
+|---|---|
+| `**latents` | Group name = distribution, for at least two groups. All must be the same distribution. |
+
+#### `Model.with_mixture`
+
+```text
+Model.with_mixture(n_components, *, names=None)
+```
+
+Mixture model: every person belongs to an unobserved component.
+
+| Argument | Description |
+|---|---|
+| `n_components` | Number of components, at least 2. |
+| `names` | Component names; default `c1, c2, ...`. |
+
+#### `Model.with_clusters`
+
+```text
+Model.with_clusters(n_classes, *, names=None)
+```
+
+Multilevel model: persons are nested in clusters, and every cluster belongs to a latent cluster class.
+
+| Argument | Description |
+|---|---|
+| `n_classes` | Number of cluster classes, at least 2. |
+| `names` | Names of the cluster classes; default `w1, w2, ...`. |
+
+#### `Model.free_across_groups`
+
+```text
+Model.free_across_groups(*, items)
+```
+
+Estimate the parameters of some items separately in every group or mixture component.
+
+| Argument | Description |
+|---|---|
+| `items` | Items to free. |
+
+#### `Model.fix`
+
+```text
+Model.fix(*, item, **values)
+```
+
+Fix parameters of an item, by the names in `res.parameters`.
+
+| Argument | Description |
+|---|---|
+| `item` | Item name. |
+| `**values` | Parameter name = value, on the scale of the item's link. |
+
+#### `Model.equal_across_items`
+
+```text
+Model.equal_across_items(*, items, params)
+```
+
+Make parameters equal across items.
+
+| Argument | Description |
+|---|---|
+| `items` | Items, or `None` for all. |
+| `params` | Parameter names. |
+
+#### `Model.longitudinal`
+
+```text
+Model.longitudinal(*, times, invariant=True, no_forgetting=False,
+    transitions="unrestricted", homogeneous=False)
+```
+
+Hidden Markov model of this model at several time points. The data have the columns `f"{item}_{time}"`.
+
+| Argument | Description |
+|---|---|
+| `times` | Number of time points (named `t1, t2, ...`) or their names. |
+| `invariant` | Same item parameters at every time point. |
+| `no_forgetting` | Attributes that are never lost; `True` for all. |
+| `transitions` | `"unrestricted"`, or `"independent"` for attributes that change independently. |
+| `homogeneous` | Same transition matrix between all consecutive time points. |
+
+## Item models
+
+All item models take `monotone=False`. With `monotone=True` (`GDINA`, `DINA` and `DINO` only) the
+success probability never decreases when an attribute is added.
+
+### `GDINA`
+
+```text
+GDINA(link="identity", *, monotone=False)
+```
+
+Saturated G-DINA model with all main effects and interactions (de la Torre, 2011). The links give the same fit and differ only in the scale of the parameters.
+
+| Argument | Description |
+|---|---|
+| `link` | `"identity"`, `"logit"` or `"log"`. |
+
+### `DINA`
+
+```text
+DINA(*, monotone=False)
+```
+
+Success requires all required attributes (Junker & Sijtsma, 2001).
+
+### `DINO`
+
+```text
+DINO(*, monotone=False)
+```
+
+Any one required attribute suffices (Templin & Henson, 2006).
+
+### `ACDM`
+
+```text
+ACDM(*, monotone=False)
+```
+
+Additive CDM: main effects on the probability scale (de la Torre, 2011).
+
+### `LLM`
+
+```text
+LLM(*, monotone=False)
+```
+
+Linear logistic model: main effects on the logit scale (Maris, 1999).
+
+### `RRUM`
+
+```text
+RRUM(*, monotone=False)
+```
+
+Reduced RUM: main effects on the log scale (Hartz, 2002).
+
+### `SPCDM`
+
+```text
+SPCDM(link="identity", *, monotone=False)
+```
+
+Saturated model for polytomous attributes (sp-CDM; de la Torre, Qiu & Santos, 2025): an effect for every level and every combination of levels.
+
+| Argument | Description |
+|---|---|
+| `link` | `"identity"`, `"logit"` or `"log"`. |
+
+### `FAM`
+
+```text
+FAM(link="identity", required_level="ignore", *, monotone=False)
+```
+
+Main effects of the levels only (fA-M).
+
+| Argument | Description |
+|---|---|
+| `link` | `"identity"`, `"logit"` or `"log"`. |
+| `required_level` | `"ignore"`: every level has its effect; `"maximum"`: the levels from the required one up share an effect; `"minimum"`: the levels below the required one share the baseline. |
+
+### `GDM`
+
+```text
+GDM(required_level="ignore", *, monotone=False)
+```
+
+General diagnostic model (von Davier, 2008): the levels themselves on the logit scale.
+
+| Argument | Description |
+|---|---|
+| `required_level` | `"maximum"` caps the levels at the required one (GDM-PA). |
+
+### `ItemModel`
+
+Base class of the item models.
+
+## Attribute distributions
+
+Passed to `Model.with_latent` and `Model.with_groups`.
+
+### `Saturated`
+
+```text
+Saturated()
+```
+
+One free proportion per attribute pattern (the default).
+
+### `Independent`
+
+```text
+Independent()
+```
+
+Independent attributes.
+
+### `LogLinear`
+
+```text
+LogLinear(max_order=2)
+```
+
+Log-linear model of the patterns (Xu & von Davier, 2008).
+
+| Argument | Description |
+|---|---|
+| `max_order` | Highest order of interaction. |
+
+### `HigherOrder`
+
+```text
+HigherOrder(slopes="free", n_points=41)
+```
+
+The attributes depend on one continuous ability (de la Torre & Douglas, 2004): $P(\alpha_k = 1 \mid \theta) = \operatorname{logit}^{-1}(a_k\theta + d_k)$. Polytomous attributes have adjacent-category logits.
+
+| Argument | Description |
+|---|---|
+| `slopes` | `"free"` (at least three attributes), `"equal"` or `"fixed"` (all 1). |
+| `n_points` | Number of quadrature points. |
+
+### `Tetrachoric`
+
+```text
+Tetrachoric(structure="unstructured", loadings="free", n_points=None)
+```
+
+Attributes are dichotomised normal variables with thresholds and correlations (Hartz, 2002; Templin et al., 2008).
+
+| Argument | Description |
+|---|---|
+| `structure` | `"unstructured"`: any correlation matrix, 2 to 5 attributes; `"one_factor"`. |
+| `loadings` | For one factor: `"free"` (at least three attributes) or `"equal"`. |
+| `n_points` | Quadrature points; default 24 (unstructured) or 41 (one factor). |
+
+### `BayesNet`
+
+```text
+BayesNet(edges=())
+```
+
+Bayesian network of the attributes, a soft hierarchy: one probability of mastery per pattern of the parents.
+
+| Argument | Description |
+|---|---|
+| `edges` | Arcs (parent, child) of a directed acyclic graph. |
+
+### `LatentSpec`
+
+Base class of the attribute distributions.
+
+## Fitting
+
+### `fit`
+
+```text
+fit(spec, data, *, group=None, covariates=None, cluster=None, item_names=None, method=None,
+    se="hessian", progress=False, verbose=False)
+```
+
+Estimate a model. Returns a [`FitResult`](#fitresult) for `EM` and a [`VBFitResult`](#vbfitresult) for `VB`, or the [result of another model](#results-of-other-models).
+
+| Argument | Description |
+|---|---|
+| `spec` | The `Model`. |
+| `data` | Responses; the columns must be exactly the items of the model. |
+| `group` | Group of every person (`Model.with_groups`). |
+| `covariates` | DataFrame of numeric covariates, one row per person in the order of `data` (`Model.with_covariates`). |
+| `cluster` | Cluster of every person (`Model.with_clusters`). |
+| `item_names` | Column names when `data` is an array. |
+| `method` | `EM()` (default) or `VB()`. |
+| `se` | Standard errors for `EM`: `"hessian"` (observed information), `"opg"` (outer product of scores), `"sandwich"` or `None`. |
+| `progress` | Show a status line on `stderr`. The environment variable `FLEXPYDCM_PROGRESS=0` turns it off. |
+| `verbose` | `1` logs every stage and `2` every iteration, through the `flexpydcm` logger. |
+
+### `EM`
+
+```text
+EM(tol=1e-05, max_iter=2000, m_step_newton_steps=5, probability_bound=0.0001, n_starts=1,
+    seed=0, screen_iter=100, n_refine=3, track=False)
+```
+
+Settings of marginal maximum likelihood estimation.
+
+| Argument | Description |
+|---|---|
+| `tol`, `max_iter` | Convergence criterion on the largest change of the probabilities, and iteration limit. |
+| `m_step_newton_steps` | Newton steps per M-step of the additive item models. |
+| `probability_bound` | Item probabilities stay in `[bound, 1 - bound]` (`lower.p` and `upper.p` of R GDINA). |
+| `n_starts`, `seed` | Number of starting points (the first is the default start) and the seed of the random ones. |
+| `screen_iter`, `n_refine` | Iterations of every start before the selection, and number of starts that continue. |
+| `track` | Record every iteration in `res.history`. |
+
+### `VB`
+
+```text
+VB(tol=1e-05, max_iter=2000, item_prior=BetaPrior(a=1.0, b=1.0),
+    class_prior=DirichletPrior(concentration=1.0),
+    option_prior=DirichletPrior(concentration=1.0),
+    transition_prior=DirichletPrior(concentration=1.0), track=False,
+    intercept_prior=NormalPrior(mean=0.0, sd=2.0),
+    discrimination_prior=NormalPrior(mean=0.0, sd=2.0))
+```
+
+Settings of mean-field variational Bayes by coordinate ascent.
+
+| Argument | Description |
+|---|---|
+| `tol`, `max_iter` | Convergence criterion on the largest change of the probabilities, and iteration limit. |
+| `item_prior` | Prior on the success probabilities. |
+| `class_prior` | Prior on the class proportions. |
+| `option_prior` | Prior on the option probabilities (MC-DINA). |
+| `transition_prior` | Prior on the rows of the transition matrices (longitudinal). |
+| `track` | Record every iteration in `res.history`. |
+| `intercept_prior`, `discrimination_prior` | Priors on `b` and `d` (MC-rDINA, MC-SDT). |
+
+### `fit_mc_sdt`
+
+```text
+fit_mc_sdt(data, *, keys, options=None, method=None, ability_prior=None,
+    inference="collapsed", progress=False)
+```
+
+Fit the multiple-choice signal detection model (DeCarlo, 2021) by variational Bayes. Returns an [`MCSDTResult`](#mcsdtresult). The estimates of `d` are biased upwards with few items (see [features](features.md#mc-sdt-model)).
+
+| Argument | Description |
+|---|---|
+| `data` | DataFrame of option codes. |
+| `keys` | Code of the key of every item. |
+| `options` | Option codes of the items; needed when some are never chosen. |
+| `method` | `VB` settings with the priors on `b` and `d`. |
+| `ability_prior` | `BetaPrior` on `lambda`; default `BetaPrior(1, 1)`. |
+| `inference` | `"collapsed"` integrates `lambda` out; `"mean_field"` gives it a Beta factor. |
+| `progress` | Show a status line. |
+
+## Priors
+
+### `BetaPrior`
+
+```text
+BetaPrior(a=1.0, b=1.0)
+```
+
+Beta prior on a probability; the default is uniform.
+
+### `DirichletPrior`
+
+```text
+DirichletPrior(concentration=1.0)
+```
+
+Symmetric Dirichlet prior on a vector of probabilities; the default is uniform.
+
+### `NormalPrior`
+
+```text
+NormalPrior(mean=0.0, sd=2.0)
+```
+
+Normal prior on a parameter on the logit scale.
+
+## Results
+
+### `FitResult`
+
+Result of `fit` with `EM`.
+
+| Attribute or method | Description |
+|---|---|
+| `parameters` | DataFrame: `item`, `param`, `estimate`, `se`. |
+| `item_probabilities` | Success probability per item and reduced attribute pattern. |
+| `category_probs` | Probability of every response of every item in every latent class. |
+| `classes` | Class proportions: `pattern`, `proportion`. |
+| `attributes` | Attribute prevalences: `attribute`, `prevalence`. |
+| `latent` | Parameters of the attribute distribution. |
+| `loglik`, `deviance`, `aic`, `bic`, `n_params` | Log-likelihood, information criteria and number of parameters. |
+| `vcov`, `free_parameters` | Covariance matrix of the free parameters, and their table in the same order. |
+| `converged`, `n_iter` | Whether the EM converged, and the number of iterations. |
+| `starts`, `history` | Log-likelihood of every start; the [`History`](#history) of a tracked fit. |
+| `groups`, `mixture_probs` | Group names; mixing proportions. |
+| `summary()` | Short text summary. |
+
+#### `FitResult.score`
+
+```text
+FitResult.score(data, *, group=None, covariates=None, item_names=None, method="EAP")
+```
+
+Attribute profile of every person, for the fitted or for new persons.
+
+| Argument | Description |
+|---|---|
+| `group`, `covariates` | As in `fit`, for models that need them. |
+| `method` | `"EAP"`: posterior mastery probabilities (of every level for polytomous attributes); `"MAP"` / `"MLE"`: the pattern with the highest posterior / likelihood. |
+
+#### `FitResult.m2`
+
+```text
+FitResult.m2(data, *, item_names=None, ci=0.9)
+```
+
+Limited-information fit. Returns one row: `m2`, `df`, `p`, `rmsea`, its interval and `srmsr`.
+
+| Argument | Description |
+|---|---|
+| `ci` | Level of the RMSEA2 interval. |
+
+#### `FitResult.item_fit`
+
+```text
+FitResult.item_fit(data, *, item_names=None, p_adjust="holm")
+```
+
+Per item: residual of the proportion correct, and the largest standardised residual of the correlation and the log odds ratio with another item (Chen, de la Torre & Zhang, 2013).
+
+| Argument | Description |
+|---|---|
+| `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
+
+#### `FitResult.item_pair_fit`
+
+```text
+FitResult.item_pair_fit(data, *, item_names=None, p_adjust="holm")
+```
+
+The same residuals for every pair of items.
+
+| Argument | Description |
+|---|---|
+| `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
+
+#### `FitResult.person_fit`
+
+```text
+FitResult.person_fit(data, *, item_names=None, method="MAP")
+```
+
+Per person: likelihood ratio tests of spuriously high and low responding (Liu, Douglas & Henson, 2009) and `lz`.
+
+| Argument | Description |
+|---|---|
+| `method` | Classification that `lz` uses. |
+
+#### `FitResult.classification_accuracy`
+
+```text
+FitResult.classification_accuracy(data, *, item_names=None, method="MAP")
+```
+
+Accuracy and consistency of the classification, as a [`ClassificationAccuracy`](#classificationaccuracy).
+
+| Argument | Description |
+|---|---|
+| `method` | How persons are classified. |
+
+#### `FitResult.item_model_tests`
+
+```text
+FitResult.item_model_tests(data=None, *, test="wald", items=None,
+    models=(DINA(), DINO(), ACDM(), LLM(), RRUM()), p_adjust="holm", item_names=None)
+```
+
+Test item by item (step by step in a sequential model) whether a reduced model can replace G-DINA. Returns `item`, `model`, `x2`, `df`, `p`, `adj_p`.
+
+| Argument | Description |
+|---|---|
+| `data` | Needed for `test="lr"` only. |
+| `test` | `"wald"`, or `"lr"`, which refits the model for every test. |
+| `items`, `models` | Items and reduced models to test. |
+| `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
+
+#### `FitResult.dif`
+
+```text
+FitResult.dif(data, *, group, items=None, test="wald", p_adjust="holm", item_names=None)
+```
+
+DIF test of every item of a multiple-group fit, with the other items as anchors. Returns `item`, `converged`, `x2`, `df`, `p`, `adj_p`.
+
+| Argument | Description |
+|---|---|
+| `group` | Group of every person, as in `fit`. |
+| `items` | Items to test; default: all shared items. |
+| `test` | `"wald"` or `"lr"`. |
+| `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
+
+#### `FitResult.validate_q_matrix`
+
+```text
+FitResult.validate_q_matrix(data, *, method="pvaf", pvaf_cutoff=0.95, alpha=0.05,
+    hull_index="pvaf", item_names=None)
+```
+
+Suggest a Q-matrix from a G-DINA fit, as a [`QMatrixValidation`](#qmatrixvalidation).
+
+| Argument | Description |
+|---|---|
+| `method` | `"pvaf"` (de la Torre & Chiu, 2016), `"stepwise_wald"` (Ma & de la Torre, 2020) or `"hull"` (Nájera et al., 2021). |
+| `pvaf_cutoff` | Cutoff of the PVAF. |
+| `alpha` | Level of the stepwise Wald tests. |
+| `hull_index` | Fit index of the Hull method: `"pvaf"` or `"r2"`. |
+
+#### `FitResult.component_membership`
+
+```text
+FitResult.component_membership(data, *, item_names=None)
+```
+
+Posterior probabilities of the mixture components, per person.
+
+#### `FitResult.prior_class_probs`
+
+```text
+FitResult.prior_class_probs(covariates)
+```
+
+Class proportions of persons with given covariates.
+
+| Argument | Description |
+|---|---|
+| `covariates` | As in `fit`. |
+
+### `VBFitResult`
+
+Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`, `category_probs`, `history`, `score()`, `person_fit()`, `classification_accuracy()` and `summary()` as [`FitResult`](#fitresult), with posterior means and standard deviations.
+
+| Attribute or method | Description |
+|---|---|
+| `elbo` | Evidence lower bound. |
+| `parameters` | `item`, `param`, `mean`, `sd` (`group` and `option` for MC-DINA). |
+
+### `lr_test`
+
+```text
+lr_test(restricted, full)
+```
+
+Likelihood ratio test of two nested models fitted to the same data. Whether they are nested is not checked. Returns `loglik`, `n_params`, `aic`, `bic`, `x2`, `df`, `p`.
+
+| Argument | Description |
+|---|---|
+| `restricted`, `full` | The `FitResult` with fewer and with more parameters. |
+
+### `ClassificationAccuracy`
+
+Result of `classification_accuracy()`.
+
+| Attribute or method | Description |
+|---|---|
+| `patterns` | Accuracy and consistency of whole patterns. |
+| `attributes` | The same per attribute. |
+| `classes` | Accuracy per latent class. |
+| `confusion` | Probability of every classification (columns) given the true pattern (rows). |
+
+### `QMatrixValidation`
+
+Result of `validate_q_matrix()`.
+
+| Attribute or method | Description |
+|---|---|
+| `q_matrix` | Suggested Q-matrix. |
+| `changed` | Entries that differ: `item`, `attribute`, `original`, `suggested`. |
+| `pvaf` | Variance and PVAF of every item and candidate q-vector. |
+| `hull` | Table of the Hull method, or `None`. |
+
+### `History`
+
+Iterations of a fit with `track=True`. Every table starts with the column `iter`; row 0 is the starting value.
+
+| Attribute or method | Description |
+|---|---|
+| `trace` | Log-likelihood (or ELBO) and largest change. |
+| `items`, `classes`, `parameters`, `latent`, `transitions` | The estimates after every iteration. |
+
+## Results of other models
+
+### `LongitudinalFitResult`
+
+Longitudinal model by `EM`. Also has `parameters`, `loglik`, `aic`, `bic`, `vcov`, `starts`, `history` and `summary()`.
+
+| Attribute or method | Description |
+|---|---|
+| `transitions` | `from_time`, `to_time`, `from`, `to`, `probability`. |
+| `attribute_transitions` | Transitions of every attribute. |
+| `attribute_transition_params` | Learning and forgetting probabilities with `se` (`transitions="independent"`). |
+| `classes`, `attributes` | Class proportions and prevalences per time point. |
+| `score(data)` | Mastery probabilities; columns (time, attribute). |
+
+### `LongitudinalVBFitResult`
+
+The same by `VB`, with `elbo` and posterior standard deviations.
+
+### `MultilevelFitResult`
+
+Multilevel model. Also has `parameters`, `latent`, `loglik`, `aic`, `bic`, `vcov`, `starts` and `summary()`.
+
+| Attribute or method | Description |
+|---|---|
+| `cluster_classes` | `cluster_class`, `proportion`. |
+| `cluster_membership` | Posterior probability of the cluster classes, per cluster. |
+| `classes`, `attributes` | Class proportions and prevalences per cluster class. |
+| `scores` | Mastery probabilities of the fitted persons. |
+
+### `UtilityVBFitResult`
+
+MC-rDINA model. As [`VBFitResult`](#vbfitresult), with:
+
+| Attribute or method | Description |
+|---|---|
+| `parameters` | `item`, `param` (`intercept`, `discrimination`), `option`, `mean`, `sd`. |
+| `monotonicity` | Whether masters of the key's attributes choose the key more often. |
+
+### `MCSDTResult`
+
+Result of `fit_mc_sdt`. Also has `elbo`, `converged` and `n_iter`.
+
+| Attribute or method | Description |
+|---|---|
+| `parameters` | `item`, `param` (`intercept`, `discrimination`), `option`, `mean`, `sd`. |
+| `abilities` | Posterior of `lambda` per person: `mean`, `sd`, `a`, `b`. |
+| `knowledge` | Probability that a person knows the answer; persons x items. |
+| `option_probs` | Option probabilities with and without knowing the answer. |
+| `options` | Option codes in stick-breaking order. |
+
+## Q-matrix
+
+### `check_identifiability`
+
+```text
+check_identifiability(q_matrix, *, model="dina")
+```
+
+Conditions for the identifiability of a Q-matrix (Gu & Xu, 2021), as a [`QMatrixIdentifiability`](#qmatrixidentifiability).
+
+| Argument | Description |
+|---|---|
+| `model` | `"dina"` (DINA and DINO) or `"general"`. |
+
+### `QMatrixIdentifiability`
+
+Result of `check_identifiability`.
+
+| Attribute or method | Description |
+|---|---|
+| `strict`, `generic` | `True`, `False`, or `None` where the theorems decide nothing. |
+| `conditions` | Every condition and whether it holds. |
+
+### `estimate_q_matrix`
+
+```text
+estimate_q_matrix(data, *, n_attributes, method, initial_q=None, item_names=None,
+    attribute_names=None)
+```
+
+Estimate the Q-matrix from the responses. Returns the estimate class of the method.
+
+| Argument | Description |
+|---|---|
+| `n_attributes` | Number of attributes. |
+| `method` | `StochasticVB`, `PenalizedEM` or `FactorLoading`. |
+| `initial_q` | Initial Q-matrix; default: random. Not used by `FactorLoading`. |
+| `attribute_names` | Attribute names; default `A1, A2, ...`. |
+
+### `FactorLoading`
+
+```text
+FactorLoading(criterion="row_mean", correlation="tetrachoric")
+```
+
+Dichotomised loadings of an exploratory factor analysis (Wang, Song & Ding, 2018). Deterministic.
+
+| Argument | Description |
+|---|---|
+| `criterion` | Cut-off: `"row_mean"`, `"column_mean"` or a number in (0, 1). |
+| `correlation` | `"tetrachoric"` or `"pearson"`. |
+
+### `StochasticVB`
+
+```text
+StochasticVB(seed, n_runs=10, n_iter=550, n_discard=50, batch_size=300, tol=1e-05,
+    max_iter=1000, item_prior=BetaPrior(a=1.0, b=1.0),
+    class_prior=DirichletPrior(concentration=1.0))
+```
+
+Mini-batch variational Bayes for the DINA model (Oka & Okada, 2023).
+
+| Argument | Description |
+|---|---|
+| `seed` | Seed; required. The same seed gives the same result. |
+| `n_runs` | Runs, each from its own initial Q-matrix. |
+| `n_iter`, `n_discard` | Iterations per run, and those left out of the average. |
+| `batch_size` | Persons per mini-batch. |
+| `tol`, `max_iter` | Convergence of variational Bayes on a mini-batch. |
+| `item_prior`, `class_prior` | Priors. |
+
+### `PenalizedEM`
+
+```text
+PenalizedEM(seed, penalty="scad",
+    penalty_weights=(0.0025, 0.005, 0.0075, 0.01, 0.015, 0.02, 0.03, 0.04, 0.06, 0.08),
+    scad_shape=3.7, truncation=1.0, n_starts=5, tol=1e-06, max_iter=2000)
+```
+
+Penalised likelihood with the saturated logit model over all attributes (Chen et al., 2015); up to 8 attributes.
+
+| Argument | Description |
+|---|---|
+| `seed` | Seed; required. The same seed gives the same result. |
+| `penalty` | `"scad"`, `"lasso"` or `"truncated_lasso"`. |
+| `penalty_weights` | Grid of penalty weights; BIC selects one. |
+| `scad_shape`, `truncation` | Shape of SCAD and threshold of the truncated lasso. |
+| `n_starts` | Number of starting values. |
+| `tol`, `max_iter` | Convergence criterion and iteration limit. |
+
+### `QMatrixEstimate`
+
+Base class of the estimates below, with `q_matrix` (items x attributes, in an arbitrary order of the attributes).
+
+### `FactorLoadingEstimate`
+
+Also has:
+
+| Attribute or method | Description |
+|---|---|
+| `loadings`, `communalities`, `factor_correlation` | Rotated loadings, communalities and correlations of the factors. |
+
+### `StochasticVBEstimate`
+
+Also has:
+
+| Attribute or method | Description |
+|---|---|
+| `mean_q` | Average of the Q-matrices before rounding. |
+| `elbo`, `run` | Average ELBO of every run, and the selected run. |
+
+### `PenalizedEMEstimate`
+
+Also has:
+
+| Attribute or method | Description |
+|---|---|
+| `coefficients` | Coefficients of the refit without a penalty. |
+| `path` | Per penalty weight: `n_nonzero`, `loglik`, `bic`, `converged`, `selected`. |
+| `penalty_weight`, `loglik`, `bic`, `class_probs` | The selected weight and its refit. |
+
+### `align_q_matrix`
+
+```text
+align_q_matrix(q_matrix, reference)
+```
+
+Reorder the attributes to agree with a reference as far as possible. Returns the Q-matrix and the order.
+
+| Argument | Description |
+|---|---|
+| `q_matrix`, `reference` | Q-matrices with the same items in the same order. |
+
+### `refine_q_matrix`
+
+```text
+refine_q_matrix(data, *, q_matrix, method=NPC(), max_iter=50, seed=0, item_names=None)
+```
+
+Correct a provisional Q-matrix by the refinement method of Chiu (2013). Returns a [`QRefinement`](#qrefinement).
+
+| Argument | Description |
+|---|---|
+| `method` | `NPC` settings of the classification. |
+| `max_iter` | Largest number of sweeps over the items. |
+| `seed` | Seed of the draws among ties. |
+
+### `QRefinement`
+
+Result of `refine_q_matrix`.
+
+| Attribute or method | Description |
+|---|---|
+| `q_matrix`, `initial_q_matrix` | Refined and provisional Q-matrix. |
+| `modified` | Changed entries: `item`, `attribute`, `initial`, `refined`. |
+| `classes`, `initial_classes` | Classification with either Q-matrix. |
+| `rss`, `history` | Residual sum of squares per item; one row per step. |
+
+## Number of attributes
+
+### `parallel_analysis`
+
+```text
+parallel_analysis(data, *, seed, n_replications=100, correlation="pearson", quantile=None,
+    item_names=None)
+```
+
+Compare the eigenvalues of the item correlations with those of permuted data (Horn, 1965). Returns a [`ParallelAnalysis`](#parallelanalysis).
+
+| Argument | Description |
+|---|---|
+| `seed` | Seed; required. The same seed gives the same result. |
+| `n_replications` | Number of permuted data sets. |
+| `correlation` | `"pearson"` or `"tetrachoric"`. |
+| `quantile` | Quantile of the permuted eigenvalues; default: their mean. |
+
+### `ParallelAnalysis`
+
+Result of `parallel_analysis`: `n_attributes` and `eigenvalues` (`component`, `data`, `reference`).
+
+### `compare_n_attributes`
+
+```text
+compare_n_attributes(data, *, candidates=range(1, 8), criterion="aic", q_method=None,
+    validation="pvaf", item_model=None, method=None, item_names=None)
+```
+
+Estimate a Q-matrix by factor loadings for every number of attributes and compare the fitted models. Returns an [`AttributeNumberComparison`](#attributenumbercomparison).
+
+| Argument | Description |
+|---|---|
+| `candidates` | Numbers of attributes. |
+| `criterion` | `"aic"` or `"bic"`. |
+| `q_method` | `FactorLoading` settings. |
+| `validation` | Method that validates every Q-matrix once, or `None`. |
+| `item_model`, `method` | Item model (default `GDINA()`) and `EM` settings. |
+
+### `AttributeNumberComparison`
+
+Result of `compare_n_attributes`: `n_attributes`, `criterion`, `table` (one row per candidate) and `q_matrices`.
+
+## Nonparametric classification
+
+### `classify`
+
+```text
+classify(data, *, q_matrix, method=NPC(), seed=0, item_names=None)
+```
+
+Assign every person to the attribute pattern with the closest ideal responses.
+
+| Argument | Description |
+|---|---|
+| `q_matrix` | Q-matrix; for `MCNPC` one row per (item, option). |
+| `method` | `NPC()` (default), `GNPC()` or `MCNPC()`. |
+| `seed` | Seed of the draws among tied patterns. |
+
+### `NPC`
+
+```text
+NPC(gate="and", distance="hamming", guess_weight=1.0, slip_weight=1.0)
+```
+
+Distance to the ideal responses of the DINA or DINO model (Chiu & Douglas, 2013).
+
+| Argument | Description |
+|---|---|
+| `gate` | `"and"` (DINA) or `"or"` (DINO). |
+| `distance` | `"hamming"` or `"weighted_hamming"`. |
+| `guess_weight`, `slip_weight` | Weights of the two kinds of disagreement (penalised distance). |
+
+### `GNPC`
+
+```text
+GNPC(start=NPC(), tol=0.0, max_iter=1000)
+```
+
+Ideal responses of partial mastery estimated from the data (Chiu, Sun & Bian, 2018).
+
+| Argument | Description |
+|---|---|
+| `start` | Starting classification: `NPC` settings or `"proportional"`. |
+| `tol`, `max_iter` | Stop when at most this proportion of persons changes class; iteration limit. |
+
+### `MCNPC`
+
+```text
+MCNPC(keys=None)
+```
+
+Multiple-choice items with coded distractors (Wang, Chiu & Köhn, 2023).
+
+| Argument | Description |
+|---|---|
+| `keys` | Key of the items; needed where no option's q-vector contains all others. |
+
+### `NPCResult`
+
+Result of `classify` with `NPC`.
+
+| Attribute or method | Description |
+|---|---|
+| `patterns`, `classes` | Pattern of every person, as a 0/1 table and as a label. |
+| `distances` | Distance of every person to every pattern. |
+| `n_tied` | Patterns at the smallest distance; above 1 the class was drawn. |
+| `ideal_responses`, `item_weights` | Ideal responses (patterns x items) and weights of the items. |
+
+### `GNPCResult`
+
+As `NPCResult` without `item_weights`, with the estimated `ideal_responses`, `history`, `n_iter` and `converged`.
+
+### `MCNPCResult`
+
+As `NPCResult`, with `keys`. `ideal_responses` holds the ideal option (NaN: any non-coded option).
+
+## Simulation and data sets
+
+### `simulate`
+
+```text
+simulate(spec, n_persons, *, guessing=0.2, slip=0.2, class_probs=None,
+    transition_probs=None, seed=None)
+```
+
+Simulate responses. Persons without the required attributes succeed with probability `guessing`, those with all of them with `1 - slip`, and partial mastery lies between.
+
+| Argument | Description |
+|---|---|
+| `n_persons` | Number of persons. |
+| `guessing`, `slip` | One value, or one per row of the Q-matrix. |
+| `class_probs` | Class proportions, or one row per person; default: uniform. The attribute distribution of `spec` is not used. |
+| `transition_probs` | Transition matrices of a longitudinal model. |
+| `seed` | Seed or NumPy generator. |
+
+### `SimulatedData`
+
+Result of `simulate`.
+
+| Attribute or method | Description |
+|---|---|
+| `responses` | Responses, persons x items. |
+| `attributes` | True attribute patterns. |
+| `parameters`, `item_class_probs`, `class_probs`, `transition_probs` | Generating values. |
+
+### `flexpydcm.datasets`
+
+`load_ecpe()` and `load_fraction_subtraction()` return a `Dataset` with `responses` and `q_matrix`; see the [examples](examples.md).
+
+## Errors and warnings
+
+In `flexpydcm.errors`.
+
+### `FlexpydcmError`
+
+Base class of the errors.
+
+### `SpecificationError`
+
+The model, the data or the settings are inconsistent (also a `ValueError`).
+
+### `PrecisionError`
+
+`jax_enable_x64` is off (also a `RuntimeError`).
+
+### `FlexpydcmWarning`
+
+Base class of the warnings.
+
+### `ConvergenceWarning`
+
+The estimation stopped at `max_iter`.
+
+### `IdentificationWarning`
+
+Some parameters seem not to be identified, or diverge.

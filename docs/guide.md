@@ -1,0 +1,573 @@
+# User guide
+
+English | [日本語](guide.ja.md)
+
+How to specify, fit and interpret diagnostic classification models with flexpydcm. The code on this
+page runs top to bottom as one script, on simulated data. For analyses of real data with their
+output, see the [examples](examples.md); for the limits of each feature, [features](features.md);
+for the arguments of each function, the [API reference](reference.md).
+
+1. [Setup and data](#1-setup-and-data)
+2. [Specifying a model](#2-specifying-a-model)
+3. [Fitting](#3-fitting)
+4. [Reading the results](#4-reading-the-results)
+5. [Variational Bayes](#5-variational-bayes)
+6. [Fit and classification accuracy](#6-fit-and-classification-accuracy)
+7. [Comparing models](#7-comparing-models)
+8. [The distribution of the attributes](#8-the-distribution-of-the-attributes)
+9. [The Q-matrix](#9-the-q-matrix)
+10. [Groups, mixtures and clusters](#10-groups-mixtures-and-clusters)
+11. [Polytomous responses](#11-polytomous-responses)
+12. [Multiple-choice responses](#12-multiple-choice-responses)
+13. [Longitudinal data](#13-longitudinal-data)
+14. [Polytomous attributes](#14-polytomous-attributes)
+15. [Nonparametric classification](#15-nonparametric-classification)
+16. [Errors and warnings](#16-errors-and-warnings)
+
+## 1. Setup and data
+
+flexpydcm needs 64-bit floating point. `jax_enable_x64` is a global JAX setting, so the library
+leaves it to you: enable it once, before the first fit. Otherwise `fit()` raises `PrecisionError`.
+
+```python
+import jax
+
+jax.config.update("jax_enable_x64", True)
+
+import numpy as np
+import pandas as pd
+
+from flexpydcm import DINA, EM, GDINA, VB, Model, fit, simulate
+```
+
+- **Responses**: a DataFrame with one row per person and one column per item. Values are 0/1, and
+  missing responses are NaN (missing at random; they are left out of the likelihood).
+- **Q-matrix**: a DataFrame with items as rows and attributes as columns; 1 means that the item
+  requires the attribute. Its index and columns give the item and attribute names, and the columns
+  of the responses must be exactly the items of the model.
+
+NumPy arrays also work; name the items and attributes with `items=` and `attribute_names=` when you
+build the model. The data of this page are 1000 persons who answer 15 items on 3 attributes:
+
+```python
+patterns = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [0, 1, 1], [1, 0, 1]]
+q_matrix = pd.DataFrame(
+    patterns * 2 + patterns[:3],
+    index=[f"q{j}" for j in range(1, 16)],
+    columns=["A1", "A2", "A3"],
+)
+spec = Model.uniform(GDINA(), q_matrix=q_matrix)
+data = simulate(spec, 1000, guessing=0.2, slip=0.1, seed=1)
+df = data.responses  # persons x items
+data.attributes  # the true attribute patterns
+```
+
+`simulate()` also generates data for sequential, MC-DINA and longitudinal models.
+
+## 2. Specifying a model
+
+A `Model` holds the item models, the Q-matrix and the distribution of the attributes. It is
+immutable: every method returns a new model.
+
+```python
+Model.uniform(DINA(), q_matrix=q_matrix)  # the same model for every item
+
+items = {item: GDINA() if item == "q4" else DINA() for item in q_matrix.index}
+Model.from_items(items, q_matrix=q_matrix)  # one model per item
+```
+
+The item models for binary attributes are `GDINA` (saturated; link `"identity"`, `"logit"` or
+`"log"`), `DINA`, `DINO`, `ACDM`, `LLM` and `RRUM`.
+
+### Monotone items
+
+With `monotone=True` the success probability never decreases when an attribute is added (for DINA,
+guessing stays below one minus slip):
+
+```python
+fit(Model.uniform(GDINA(monotone=True), q_matrix=q_matrix), df)
+```
+
+### Fixed and equal parameters
+
+Parameters have the names of `res.parameters` and values on the scale of the item's link:
+
+```python
+fit(spec.fix(item="q4", intercept=0.2), df)  # fix the intercept of q4 at 0.2
+fit(spec.fix(item="q4", **{"A1:A2": 0.0}), df)  # drop an interaction
+fit(spec.equal_across_items(items=None, params=["intercept"]), df)  # one guessing for all
+```
+
+## 3. Fitting
+
+`fit()` estimates by marginal maximum likelihood with the EM algorithm unless told otherwise.
+
+```python
+res = fit(spec, df)
+print(res.summary())
+```
+
+The settings of the algorithm are in `EM`, and `se` selects the standard errors:
+
+```python
+fit(spec, df, method=EM(tol=1e-7, max_iter=5000))
+fit(spec, df, se="opg")  # "hessian" (default), "opg", "sandwich" or None
+```
+
+`"hessian"` inverts the observed information, `"opg"` uses the outer product of the scores (the
+default of R GDINA for Wald tests), and `"sandwich"` combines both.
+
+### Several starting points
+
+The likelihood of some models has several local maxima. `EM(n_starts=...)` runs a short EM from
+random starting points, continues the best ones to convergence and keeps the highest maximum:
+
+```python
+multi = fit(spec, df, method=EM(n_starts=10, seed=1))
+multi.starts  # log-likelihood of every start
+```
+
+### Watching a fit
+
+`fit(..., progress=True)` shows one status line on `stderr`, and `verbose=1` or `2` logs through the
+`flexpydcm` logger. `track=True` records every iteration (also in `VB`):
+
+```python
+tracked = fit(spec, df, method=EM(track=True))
+tracked.history.trace  # iter, loglik, max_change
+tracked.history.parameters  # iter, item, param, estimate
+```
+
+## 4. Reading the results
+
+```python
+res.parameters  # item, param, estimate, se
+res.item_probabilities  # item, pattern, probability
+res.classes  # pattern, proportion
+res.attributes  # attribute, prevalence
+res.loglik, res.aic, res.bic, res.n_params
+res.vcov  # covariance matrix of the free parameters, in the order of res.free_parameters
+```
+
+Attribute mastery comes from `score()`, for the fitted persons or for new ones:
+
+```python
+res.score(df)  # "EAP": posterior mastery probability of each attribute
+res.score(df, method="MAP")  # 0/1 pattern with the highest posterior probability
+res.score(df, method="MLE")  # 0/1 pattern with the highest likelihood
+```
+
+## 5. Variational Bayes
+
+`VB` is a deterministic coordinate ascent with conjugate priors, for `GDINA`, `DINA` and `DINO`
+items, multiple-choice models and longitudinal models:
+
+```python
+from flexpydcm import BetaPrior
+
+vb = fit(spec, df, method=VB(item_prior=BetaPrior(1, 1)))
+vb.elbo  # lower bound of the log marginal likelihood, for model comparison
+vb.parameters  # item, param, mean, sd
+vb.item_probabilities  # item, pattern, probability, sd
+```
+
+## 6. Fit and classification accuracy
+
+```python
+res.m2(df)  # M2, RMSEA2 with its 90% interval, SRMSR
+res.item_fit(df)  # per item: proportion-correct residual, largest |z| with other items
+res.item_pair_fit(df)  # residual correlations and log odds ratios of item pairs
+res.person_fit(df)  # per person: lz, and LR tests of spuriously high / low responding
+res.classification_accuracy(df)  # accuracy and consistency of the classification
+```
+
+## 7. Comparing models
+
+`lr_test()` compares nested models fitted to the same data, and `item_model_tests()` tests item by
+item whether G-DINA can be replaced by a reduced model:
+
+```python
+from flexpydcm import lr_test
+
+dina = fit(Model.uniform(DINA(), q_matrix=q_matrix), df)
+lr_test(dina, res)  # restricted model first
+
+opg = fit(spec, df, se="opg")
+opg.item_model_tests()  # Wald tests: item, model, x2, df, p, adj_p
+opg.item_model_tests(df, test="lr", items=["q4"])  # likelihood ratio tests, refitting the item
+```
+
+## 8. The distribution of the attributes
+
+By default every attribute pattern has a free proportion (`Saturated`), which takes $2^K - 1$
+parameters. `with_latent()` selects a structural model with fewer:
+
+```python
+from flexpydcm import BayesNet, HigherOrder, Independent, LogLinear, Tetrachoric
+
+higher_order = fit(spec.with_latent(HigherOrder(slopes="equal")), df)
+higher_order.latent  # param, estimate, se (intercepts and slopes)
+fit(spec.with_latent(Independent()), df)  # independent attributes
+fit(spec.with_latent(LogLinear(max_order=2)), df)  # log-linear, up to two-way interactions
+# dichotomised multivariate normal: thresholds and correlations (corr[A1,A2], ...)
+fit(spec.with_latent(Tetrachoric()), df, se=None)  # its standard errors take long to compute
+# Bayesian network (soft hierarchy): P(mastery | parents), rows A2|A1=0, A2|A1=1, ...
+fit(spec.with_latent(BayesNet(edges=[("A1", "A2"), ("A2", "A3")])), df)
+```
+
+`Tetrachoric(structure="one_factor")` reports loadings on one factor instead of correlations.
+
+### Attribute hierarchies
+
+A hierarchy removes the patterns it forbids. It combines with any of the distributions above:
+
+```python
+# no A2 without A1, no A3 without A2
+linear = spec.with_hierarchy([("A1", "A2"), ("A2", "A3")])
+hierarchical_df = simulate(linear, 1000, seed=2).responses
+fit(linear, hierarchical_df).classes
+```
+
+### Person covariates
+
+The attribute distribution can depend on numeric covariates (latent class regression). The table of
+covariates has one row per person, in the order of the responses:
+
+```python
+rng = np.random.default_rng(3)
+df_person = pd.DataFrame({"grade": rng.normal(size=1000), "female": rng.integers(0, 2, 1000)})
+regressed = spec.with_latent(Independent()).with_covariates(["grade", "female"])
+reg = fit(regressed, df, covariates=df_person)
+reg.latent  # param, covariate, estimate, se (a logistic regression per attribute)
+reg.prior_class_probs(df_person)  # class proportions of every person
+reg.score(df, covariates=df_person)  # the persons' own priors
+```
+
+With `HigherOrder` the ability is regressed on the covariates, $\theta_i \sim N(x_i^\top\gamma, 1)$.
+
+## 9. The Q-matrix
+
+### Validation
+
+`validate_q_matrix()` suggests corrections of the Q-matrix from a G-DINA fit:
+
+```python
+check = res.validate_q_matrix(df)  # PVAF
+check.q_matrix  # suggested Q-matrix
+check.changed  # entries that differ: item, attribute, original, suggested
+res.validate_q_matrix(df, method="stepwise_wald")
+res.validate_q_matrix(df, method="hull").hull  # the Hull method and its table
+```
+
+`check_identifiability()` checks whether a Q-matrix can be identified (Gu & Xu, 2021):
+
+```python
+from flexpydcm import check_identifiability
+
+check_identifiability(q_matrix, model="dina")  # strict, generic, conditions
+```
+
+`refine_q_matrix()` corrects a provisional Q-matrix without a parametric model (Chiu, 2013). It
+replaces the q-vector of the item with the largest residual sum of squares under the
+[NPC](#15-nonparametric-classification) classification by the one that minimises it, item by item:
+
+```python
+from flexpydcm import refine_q_matrix
+
+refined = refine_q_matrix(df, q_matrix=q_matrix)
+refined.q_matrix  # refined Q-matrix
+refined.modified  # changed entries: item, attribute, initial, refined
+```
+
+### Estimation from the responses
+
+`estimate_q_matrix()` needs only the responses and the number of attributes. The order of the
+attributes it returns is arbitrary; `align_q_matrix()` puts them in the order of a reference.
+
+`FactorLoading` dichotomises the loadings of an exploratory factor analysis (Wang, Song & Ding,
+2018). It is fast and deterministic, and gives a first guess:
+
+```python
+from flexpydcm import FactorLoading, align_q_matrix, estimate_q_matrix
+
+est = estimate_q_matrix(df, n_attributes=3, method=FactorLoading())
+est.loadings  # quartimin-rotated loadings (tetrachoric correlations, least squares)
+aligned, order = align_q_matrix(est.q_matrix, q_matrix)
+```
+
+`StochasticVB` estimates the Q-matrix of the DINA model (Oka & Okada, 2023). The mini-batches and the
+initial Q-matrices are random, so a seed is required; the same seed gives the same result. The
+settings below are smaller than the defaults, to keep the example short:
+
+```python
+from flexpydcm import StochasticVB
+
+est = estimate_q_matrix(
+    df, n_attributes=3, method=StochasticVB(seed=0, n_runs=2, n_iter=100, n_discard=20)
+)
+est.mean_q  # average over the iterations, before rounding
+```
+
+`PenalizedEM` does not assume the DINA model (Chen, Liu, Xu & Ying, 2015). Every item gets the
+saturated logit model over all attributes, and the Q-matrix is read from the coefficients that a
+SCAD, lasso or truncated lasso penalty leaves non-zero. BIC chooses the penalty weight. The starting
+values are random, so a seed is required:
+
+```python
+from flexpydcm import PenalizedEM
+
+est = estimate_q_matrix(
+    df,
+    n_attributes=3,
+    method=PenalizedEM(seed=0, penalty="scad", penalty_weights=(0.01, 0.03), n_starts=2),
+)
+est.coefficients  # intercept, A1, ..., A1:A2, ... of the refit without a penalty
+est.path  # per penalty weight: non-zero coefficients, log-likelihood, BIC
+```
+
+### Number of attributes
+
+```python
+from flexpydcm import compare_n_attributes, parallel_analysis
+
+parallel_analysis(df, seed=0).n_attributes  # eigenvalues against permuted data
+compare_n_attributes(df, candidates=range(2, 5)).table  # AIC of the fitted models
+```
+
+Read these suggestions with care: with the default G-DINA model `compare_n_attributes()` can favour
+too many attributes (see [accuracy and validation](accuracy.md#q-matrix-and-number-of-attributes)).
+
+## 10. Groups, mixtures and clusters
+
+### Multiple groups and DIF
+
+Every group has its own attribute distribution; the item parameters are shared unless freed:
+
+```python
+from flexpydcm import Saturated
+
+group = np.repeat(["grade4", "grade5"], 500)  # group label of each person
+grouped = spec.with_groups(grade4=Saturated(), grade5=Saturated())
+mg = fit(grouped, df, group=group)
+mg.classes  # group, pattern, proportion
+mg.score(df, group=group)
+fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)  # q3, q7 per group
+mg.dif(df, group=group, items=["q1", "q4"])  # DIF tests: item, converged, x2, df, p, adj_p
+```
+
+### Mixture models
+
+The groups are not observed. Use several starts, because the likelihood can have several maxima:
+
+```python
+mix_spec = spec.with_mixture(2).free_across_groups(items=["q3", "q7"])  # q3, q7 per component
+n_quick = EM(n_starts=4, seed=1, tol=1e-4)  # use more starts and the default tol in practice
+mix = fit(mix_spec, df, method=n_quick, se=None)
+mix.mixture_probs  # component, proportion (decreasing)
+mix.component_membership(df)  # posterior probability of each component, per person
+```
+
+### Multilevel models
+
+Persons are nested in clusters such as schools. Every cluster belongs to a latent cluster class with
+its own attribute distribution:
+
+```python
+school = np.repeat(np.arange(50), 20)  # cluster of each person
+ml = fit(spec.with_clusters(2), df, cluster=school, method=n_quick, se=None)
+ml.cluster_classes  # cluster_class, proportion (decreasing)
+ml.cluster_membership  # posterior probability of each cluster class, per cluster
+ml.classes  # cluster_class, pattern, proportion
+```
+
+## 11. Polytomous responses
+
+Responses `0, 1, ..., H` follow the sequential model (Ma & de la Torre, 2016). The Q-matrix has one
+row per step, indexed by (item, step):
+
+```python
+steps = [(item, step) for item in q_matrix.index for step in (1, 2)]
+q_steps = pd.DataFrame(
+    np.repeat(q_matrix.to_numpy(), 2, axis=0),
+    index=pd.MultiIndex.from_tuples(steps, names=["item", "step"]),
+    columns=q_matrix.columns,
+)
+seq_spec = Model.sequential(GDINA(), q_matrix=q_steps)
+df_poly = simulate(seq_spec, 1000, seed=4).responses  # values 0, 1, 2
+seq = fit(seq_spec, df_poly, se="opg")
+seq.parameters  # item, step, param, estimate, se
+seq.category_probs  # P(X_j = h | class), index (item, category)
+seq.item_model_tests()  # per step: item, step, model, x2, df, p, adj_p
+seq.validate_q_matrix(df_poly, method="stepwise_wald").q_matrix  # one row per (item, step)
+```
+
+The steps of an item may require different attributes, and items may have different numbers of steps.
+
+## 12. Multiple-choice responses
+
+The responses are option codes, and the Q-matrix has one row per option, indexed by (item, option).
+
+### MC-DINA
+
+In the MC-DINA model (de la Torre, 2009) distractors can be coded to attributes too. Uncoded
+distractors have a row of zeros, and the key's q-vector contains those of the other options:
+
+```python
+options = {}
+for item, q in q_matrix.iterrows():  # option 1 is the key, 2 a coded distractor, 3 uncoded
+    partial = q.to_numpy() * (np.cumsum(q) == 1) if q.sum() > 1 else 0 * q.to_numpy()
+    options |= {(item, 1): q.to_numpy(), (item, 2): partial, (item, 3): 0 * q.to_numpy()}
+q_mc = pd.DataFrame(options, index=q_matrix.columns).T
+q_mc.index.names = ["item", "option"]
+
+mc_spec = Model.mc_dina(q_matrix=q_mc)
+df_mc = simulate(mc_spec, 1000, seed=5).responses  # values 1, 2, 3
+mc = fit(mc_spec, df_mc)
+mc.parameters  # item, group (options coded for the group), option, estimate, se
+mc.category_probs  # P(X_j = option | class)
+fit(mc_spec, df_mc, method=VB()).parameters  # Dirichlet priors: item, group, option, mean, sd
+```
+
+### MC-rDINA
+
+The MC-rDINA model (DeCarlo, 2025) puts the item parameters on the logit scale: every distractor has
+a utility relative to the key, `b + d * (masters of the key's attributes)`. flexpydcm writes it by
+stick-breaking on the differences of the utilities of consecutive options, which gives normal
+posteriors under Pólya-Gamma augmentation (`VB` only). This is DeCarlo's softmax model in other
+coordinates only when the distractors are not coded to attributes, so only such items are allowed:
+
+```python
+from flexpydcm import NormalPrior
+
+q_key = q_mc.copy()
+q_key.loc[q_key.index.get_level_values("option") != 1] = 0  # only the keys are coded
+rdina_spec = Model.mc_rdina(q_matrix=q_key)
+rdina = fit(rdina_spec, df_mc, method=VB(discrimination_prior=NormalPrior(0, 2)))
+rdina.parameters  # item, param (intercept, discrimination), option, mean, sd
+rdina.monotonicity  # do masters choose the key more often? (not enforced)
+
+# one d for all distractors of an item; per item: {"q1": "equal"}
+Model.mc_rdina(q_matrix=q_key, distractor_discrimination="equal")
+```
+
+### Signal detection (MC-SDT)
+
+The multiple-choice signal detection model (DeCarlo, 2021) has no attributes: a person knows the
+answer to an item or not, with a probability `lambda` of their own, and knowing it raises the key's
+utility by `d`:
+
+```python
+from flexpydcm import fit_mc_sdt
+
+sdt = fit_mc_sdt(df_mc, keys=dict.fromkeys(df_mc.columns, 1))
+sdt.parameters  # item, param (intercept, discrimination), option, mean, sd
+sdt.abilities  # posterior of lambda per person: mean, sd, a, b
+sdt.knowledge  # q(knows the answer) per person and item
+sdt.option_probs  # P(option | does not know, knows)
+```
+
+The estimates of `d` are biased upwards, above all with few items; see
+[features](features.md#mc-sdt-model) for the size of the bias.
+
+## 13. Longitudinal data
+
+In the hidden Markov DCM the attribute patterns follow a first-order Markov chain over the time
+points (with two time points, the transition DCM). The data have one column per item and time point,
+named `f"{item}_{time}"`:
+
+```python
+long_spec = Model.uniform(DINA(), q_matrix=q_matrix).longitudinal(times=["pre", "post"])
+df_long = simulate(long_spec, 1000, seed=6).responses  # q1_pre, ..., q1_post, ...
+long = fit(long_spec, df_long)
+long.transitions  # from_time, to_time, from, to, probability
+long.attribute_transitions  # P(attribute at t + 1 | attribute at t)
+long.attributes  # time, attribute, prevalence
+long.score(df_long)  # mastery per person; columns (time, attribute)
+fit(long_spec, df_long, method=VB()).transitions  # Dirichlet priors on the transition rows
+```
+
+The item parameters are the same at every time point; `invariant=False` estimates them per time
+point. The transitions can be restricted (EM only):
+
+```python
+dina_spec = Model.uniform(DINA(), q_matrix=q_matrix)
+dina_spec.longitudinal(times=3, no_forgetting=["A1"])  # A1 is never lost once mastered
+dina_spec.longitudinal(times=3, homogeneous=True)  # the same transitions between all time points
+independent = dina_spec.longitudinal(times=["pre", "post"], transitions="independent")
+fit(independent, df_long).attribute_transition_params  # learn and forget probabilities, se
+```
+
+## 14. Polytomous attributes
+
+Attributes can have levels `0, ..., M_k - 1`. A Q-matrix entry is then the level that the item
+requires:
+
+```python
+from flexpydcm import FAM, GDM, SPCDM
+
+levels = [[1, 0], [2, 0], [0, 1], [0, 2], [2, 1], [1, 2]]
+q_levels = pd.DataFrame(levels * 3, index=[f"p{j}" for j in range(1, 19)], columns=["A1", "A2"])
+level_spec = Model.uniform(GDINA(), q_matrix=q_levels, attribute_levels=3)
+df_levels = simulate(level_spec, 2000, guessing=0.15, slip=0.1, seed=7).responses
+level_res = fit(level_spec, df_levels)
+level_res.attributes  # attribute, level, proportion
+level_res.score(df_levels)  # P(level) per person; columns (attribute, level)
+level_res.score(df_levels, method="MAP")  # levels
+```
+
+| Item model | Use of the levels |
+|---|---|
+| `GDINA`, `DINA`, ... | Indicators "level >= required level" (pG-DINA; Chen & de la Torre, 2013) |
+| `SPCDM` | An effect for every level and every combination of levels of the required attributes (de la Torre, Qiu & Santos, 2025) |
+| `FAM` | The main effects of `SPCDM` only; `required_level="maximum"` or `"minimum"` uses the required level as a bound |
+| `GDM` | The levels themselves on the logit scale (von Davier, 2008) |
+
+```python
+Model.uniform(SPCDM(), q_matrix=q_levels, attribute_levels=3)
+Model.uniform(FAM(required_level="maximum"), q_matrix=q_levels, attribute_levels=3)
+gdm_spec = Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3)
+# several local maxima are common: try more starts (for example 20)
+fit(gdm_spec, df_levels, method=EM(n_starts=4, seed=1), se=None).starts
+```
+
+## 15. Nonparametric classification
+
+`classify()` estimates no item parameters and no distribution of the attribute patterns, so it suits
+samples too small for EM. Every person is assigned to the pattern whose ideal responses are closest
+to the person's responses. Ties are broken at random, reproducibly for a seed.
+
+- `NPC` uses the ideal responses of the DINA (`gate="and"`) or DINO (`gate="or"`) model and the
+  Hamming distance (Chiu & Douglas, 2013).
+- `GNPC` estimates the ideal responses of partial mastery from the data, alternately with the
+  classification, and so suits any model of the G-DINA family (Chiu, Sun & Bian, 2018).
+- `MCNPC` classifies multiple-choice responses whose distractors are coded to attributes (Wang, Chiu
+  & Köhn, 2023). The coded distractors need not be nested in the key.
+
+```python
+from flexpydcm import GNPC, MCNPC, NPC, classify
+
+small = df.head(50)
+npc = classify(small, q_matrix=q_matrix, method=NPC(distance="weighted_hamming"))
+npc.patterns  # persons x attributes (0/1)
+npc.distances  # distance of every person to every pattern
+npc.n_tied  # patterns at the smallest distance (above 1: drawn at random)
+
+gnpc = classify(small, q_matrix=q_matrix, method=GNPC(), seed=0)
+gnpc.ideal_responses  # estimated ideal responses: patterns x items
+gnpc.history  # iteration, changed (proportion of persons), total_distance
+
+mcnpc = classify(df_mc.head(50), q_matrix=q_mc, method=MCNPC(keys={"q1": 1}))
+mcnpc.ideal_responses  # ideal option: patterns x items (NaN: any non-coded option)
+```
+
+## 16. Errors and warnings
+
+All errors derive from `flexpydcm.errors.FlexpydcmError` and all warnings from
+`flexpydcm.errors.FlexpydcmWarning`.
+
+| Class | Meaning |
+|---|---|
+| `SpecificationError` | The model, the data and the method do not fit together. Raised before estimation starts |
+| `PrecisionError` | `jax_enable_x64` is off |
+| `ConvergenceWarning` | `max_iter` was reached. Raise it, or check whether the model is identified |
+| `IdentificationWarning` | Some standard errors cannot be computed, or structural parameters diverge |

@@ -1,0 +1,94 @@
+site_name: flexpydcm
+site_description: Diagnostic classification models (cognitive diagnosis models) in Python, built on JAX.
+site_url: https://takuizum.github.io/flexpydcm/
+repo_url: https://github.com/takuizum/flexpydcm
+repo_name: takuizum/flexpydcm
+edit_uri: edit/develop/docs/
+copyright: Copyright &copy; 2026 takuizum
+
+theme:
+  name: material
+  features:
+    - content.code.copy
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+# The site is built from the same Markdown files that GitHub renders (X.md / X.ja.md).
+# scripts/mkdocs_hooks.py drops the in-page language links and points links outside docs/ to
+# GitHub.
+hooks:
+  - scripts/mkdocs_hooks.py
+
+nav:
+  - Home: index.md
+  - User guide: guide.md
+  - Examples: examples.md
+  - Features: features.md
+  - API reference: reference.md
+  - Accuracy and validation: accuracy.md
+
+plugins:
+  - search
+  - i18n:
+      docs_structure: suffix
+      # Every page has a Japanese version (tests/test_docs.py), so no page falls back to English.
+      fallback_to_default: true
+      reconfigure_material: true
+      reconfigure_search: true
+      languages:
+        - locale: en
+          name: English
+          default: true
+          build: true
+        - locale: ja
+          name: 日本語
+          build: true
+          site_description: JAX による診断分類モデル（認知診断モデル）の推定ライブラリ。
+          nav_translations:
+            Home: ホーム
+            User guide: ユーザーガイド
+            Examples: 分析例
+            Features: 機能一覧
+            API reference: API リファレンス
+            Accuracy and validation: 精度と検証
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      # GitHub-compatible anchors (keeps Japanese headings), so links work in both places.
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js
+
+validation:
+  omitted_files: warn
+  absolute_links: info
+  unrecognized_links: warn
+  anchors: warn

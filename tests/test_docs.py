@@ -1,0 +1,102 @@
+"""Keep the documentation honest, in both languages.
+
+- Every ``python`` block of README, docs/guide and docs/examples runs, top to bottom, in one
+  namespace per file. The English files run; the Japanese ones and docs/index have the same code.
+- Every document has its counterpart (``X.md`` <-> ``X.ja.md``).
+- docs/reference documents every public name, with the arguments of the implementation.
+- Japanese documents link to Japanese documents, and links to files of the repository exist.
+"""
+
+from __future__ import annotations
+
+import ast
+import inspect
+import re
+import warnings
+from pathlib import Path
+
+import pytest
+
+import flexpydcm
+from flexpydcm import errors
+
+ROOT = Path(__file__).resolve().parents[1]
+BLOCK = re.compile(r"^```python\n(.*?)^```", re.M | re.S)
+SIGNATURE = re.compile(r"^#+ `([\w.]+)`\n\n```text\n(.*?)\n```", re.M | re.S)
+DOCS_SITE = "https://takuizum.github.io/flexpydcm/"
+PAGES = sorted({p.name.split(".")[0] for p in (ROOT / "docs").glob("*.md")})
+STEMS = ["README", "CONTRIBUTING", *(f"docs/{page}" for page in PAGES)]
+REFERENCES = ["docs/reference.md", "docs/reference.ja.md"]
+
+
+def _read(name: str) -> str:
+    return (ROOT / name).read_text(encoding="utf-8")
+
+
+def _code_only(name: str) -> list[list[str]]:
+    """Return the lines of every block without comments and blank lines."""
+    blocks = []
+    for block in BLOCK.findall(_read(name)):
+        lines = (re.sub(r"(^|\s+)#.*$", "", line).rstrip() for line in block.splitlines())
+        blocks.append([line for line in lines if line])
+    return blocks
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("doc", ["README.md", "docs/examples.md", "docs/guide.md"])
+def test_code_blocks_run(doc: str, capsys: pytest.CaptureFixture[str]) -> None:
+    namespace: dict[str, object] = {"__name__": f"docs:{doc}"}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", errors.ConvergenceWarning)
+        for i, code in enumerate(BLOCK.findall(_read(doc))):
+            try:
+                exec(compile(code, f"{doc}[block {i}]", "exec", dont_inherit=True), namespace)
+            except Exception as e:
+                raise AssertionError(f"{doc} block {i} failed:\n{code}") from e
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize("stem", STEMS)
+def test_translations_have_the_same_code(stem: str) -> None:
+    assert _code_only(f"{stem}.md") == _code_only(f"{stem}.ja.md")
+
+
+def test_index_has_the_code_of_the_readme() -> None:
+    assert _code_only("README.md") == _code_only("docs/index.md")
+
+
+@pytest.mark.parametrize("doc", REFERENCES)
+def test_reference_covers_public_api(doc: str) -> None:
+    headings = set(re.findall(r"^#+ `([\w.]+)`$", _read(doc), re.M))
+    names = {n for n in flexpydcm.__all__ if n not in ("__version__", "errors", "datasets")}
+    assert not (names | set(errors.__all__)) - headings
+
+
+@pytest.mark.parametrize("doc", REFERENCES)
+def test_reference_signatures(doc: str) -> None:
+    signatures = SIGNATURE.findall(_read(doc))
+    assert signatures
+    for name, text in signatures:
+        documented = ast.parse(f"def {text.replace(name, 'f', 1)}: ...").body[0]
+        assert isinstance(documented, ast.FunctionDef)
+        args = documented.args
+        shown = [a.arg for a in [*args.args, *args.kwonlyargs, args.kwarg] if a is not None]
+        obj: object = flexpydcm
+        for part in name.split("."):
+            obj = getattr(obj, part)
+        assert callable(obj)
+        actual = [p for p in inspect.signature(obj).parameters if p != "self"]
+        assert shown == actual, name
+
+
+@pytest.mark.parametrize("stem", STEMS)
+def test_links(stem: str) -> None:
+    japanese = _read(f"{stem}.ja.md").replace(f"[English]({Path(stem).name}.md)", "")
+    japanese = re.sub(r"\[English\]\(https://\S+/README\.md\)", "", japanese)
+    links = re.findall(r"\]\(([^)#\s]+\.md)(?:#[^)]*)?\)", japanese)
+    assert [link for link in links if not link.endswith(".ja.md")] == []
+    site = re.findall(rf"\]\({re.escape(DOCS_SITE)}([^)\s]*)\)", japanese)
+    assert [page for page in site if page and not page.startswith("ja/")] == []
+    for doc in (f"{stem}.md", f"{stem}.ja.md"):
+        for link in re.findall(r"\]\((?!https?://|#)([^)#\s]+)", _read(doc)):
+            assert (ROOT / doc).parent.joinpath(link).exists(), f"{doc}: {link}"
