@@ -125,6 +125,8 @@ class Model:
                 f"{len(self.attribute_names)} attributes."
             )
         self._validate_levels()
+        if self.times:  # first: the checks of the steps need cross-sectional item names
+            self._validate_times()
         if self.steps:
             self._validate_steps()
         elif len(set(self.item_names)) != len(self.items):
@@ -186,8 +188,6 @@ class Model:
             self._validate_mixture()
         if self.cluster_classes:
             self._validate_clusters()
-        if self.times:
-            self._validate_times()
         if self.covariate_names:
             self._validate_covariates()
         constrained = self.constrained_items
