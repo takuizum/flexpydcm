@@ -169,6 +169,19 @@ def test_errors(three_times):
         base.with_hierarchy([("A1", "A2")]).longitudinal(times=2)
 
 
+@pytest.mark.parametrize("kind", ["mc_dina", "sequential"])
+def test_polytomous_items_are_rejected(kind):
+    index = pd.MultiIndex.from_product([["i1", "i2"], [1, 2]])
+    if kind == "mc_dina":
+        q = pd.DataFrame({"A1": [1, 0, 1, 0]}, index=index)
+        base = Model.mc_dina(q_matrix=q)
+    else:
+        q = pd.DataFrame({"A1": [1, 1, 1, 1]}, index=index)
+        base = Model.sequential(GDINA(), q_matrix=q)
+    with pytest.raises(SpecificationError, match="binary items"):
+        base.longitudinal(times=2)
+
+
 def test_multi_start(three_times):
     spec, data, single = three_times
     method = EM(tol=1e-8, n_starts=6, seed=1, screen_iter=30, n_refine=2)
