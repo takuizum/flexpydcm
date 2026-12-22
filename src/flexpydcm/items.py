@@ -19,10 +19,24 @@ from typing import ClassVar, Literal, get_args
 
 from flexpydcm.errors import SpecificationError
 
-__all__ = ["ACDM", "DINA", "DINO", "GDINA", "LLM", "RRUM", "ItemModel", "Link", "Structure"]
+__all__ = [
+    "ACDM",
+    "DINA",
+    "DINO",
+    "FAM",
+    "GDINA",
+    "LLM",
+    "RRUM",
+    "SPCDM",
+    "ItemModel",
+    "Link",
+    "RequiredLevel",
+    "Structure",
+]
 
 Link = Literal["identity", "logit", "log"]
 Structure = Literal["saturated", "conjunctive", "disjunctive", "additive", "grouped"]
+RequiredLevel = Literal["ignore", "minimum", "maximum"]
 
 
 @dataclass(frozen=True)
@@ -36,6 +50,7 @@ class ItemModel:
     structure: ClassVar[Structure]
     link: ClassVar[Link]
     uses_levels: ClassVar[bool] = False
+    level_effects: ClassVar[bool] = False
     monotone: bool = field(default=False, kw_only=True)
     r"""Constrain the success probability not to decrease when more of the required attributes
     are mastered: :math:`\alpha^*_j \preceq \alpha'^*_j \Rightarrow P_j(\alpha^*_j) \le
@@ -74,6 +89,108 @@ class GDINA(ItemModel):
         if self.link not in get_args(Link):
             raise SpecificationError(
                 f"Unknown link {self.link!r}; use one of {', '.join(get_args(Link))}."
+            )
+
+
+@dataclass(frozen=True)
+class SPCDM(ItemModel):
+    r"""Saturated polytomous-attribute CDM (sp-CDM): an effect for every level of the attributes.
+
+    .. math::
+
+        g\bigl(P(X_j = 1 \mid \alpha)\bigr) = \delta_{j0}
+            + \sum_{k}\sum_{m=1}^{M_k-1}\delta_{jkm}\,I[\alpha_k = m]
+            + \sum_{k<k'}\sum_{m=1}^{M_k-1}\sum_{m'=1}^{M_{k'}-1}
+              \delta_{jkmk'm'}\,I[\alpha_k = m]\,I[\alpha_{k'} = m'] + \dots
+            + \sum_{m_1, \dots, m_{K^*_j}}\delta_{j1m_1\dots K^*_jm_{K^*_j}}
+              \prod_{k} I[\alpha_k = m_k]
+
+    over the attributes :math:`k` the item requires, with levels :math:`\alpha_k \in \{0,
+    \dots, M_k - 1\}` and level 0 as the baseline (de la Torre, Qiu & Santos, 2025, Eqs. 1-3).
+    An item has :math:`\prod_k M_k` parameters, one per combination of the levels of its
+    required attributes: unlike the pG-DINA (:class:`GDINA` on polytomous attributes), every
+    level may change the success probability. The level a Q-matrix entry asks for does not
+    matter: an entry above 0 includes the attribute. On binary attributes the sp-CDM is the
+    :class:`GDINA` model.
+
+    Parameters
+    ----------
+    link : {"identity", "logit", "log"}
+        Link function :math:`g`. The three links give the same fit and differ only in the scale
+        of the reported parameters.
+    """
+
+    structure: ClassVar[Structure] = "saturated"
+    uses_levels: ClassVar[bool] = True
+    level_effects: ClassVar[bool] = True
+    link: Link = "identity"  # type: ignore[misc]
+
+    def __post_init__(self) -> None:
+        """Validate the link and the monotonicity flag."""
+        super().__post_init__()
+        if self.link not in get_args(Link):
+            raise SpecificationError(
+                f"Unknown link {self.link!r}; use one of {', '.join(get_args(Link))}."
+            )
+
+
+@dataclass(frozen=True)
+class FAM(ItemModel):
+    r"""Fully additive model for polytomous attributes (fA-M): main effects of the levels.
+
+    .. math::
+
+        g\bigl(P(X_j = 1 \mid \alpha)\bigr) = \delta_{j0}
+            + \sum_{k}\sum_{m=1}^{M_k-1}\delta_{jkm}\,I[\alpha_k = m]
+
+    over the attributes :math:`k` the item requires, with level 0 as the baseline: the
+    :class:`SPCDM` without interactions (Yakar et al., 2021; de la Torre, Qiu & Santos, 2025,
+    Eq. 8). With the identity link it is the fA-M; with the logit link the logit sp-CDM without
+    interactions (the paper's GDM-PA, Table 2); with the log link the log sp-CDM without
+    interactions, the RUM for polytomous attributes (RUM-PA; Templin, 2004; the paper's
+    Eq. 19). On binary attributes the three are :class:`ACDM`, :class:`LLM` and :class:`RRUM`.
+
+    ``required_level`` uses the level :math:`q_{jk}` the Q-matrix asks for:
+
+    * ``"ignore"`` (default): every level has its own effect; an entry above 0 only includes
+      the attribute (:math:`K^*_j(M-1) + 1` parameters with :math:`M` levels).
+    * ``"maximum"``: the levels from :math:`q_{jk}` up share the effect of :math:`q_{jk}`
+      (max-fA-M, Eq. 10; :math:`\sum_k q_{jk} + 1` parameters):
+      :math:`\sum_{m=1}^{q_{jk}-1}\delta_{jkm} I[\alpha_k = m] + \delta_{jkq_{jk}}
+      I[\alpha_k \ge q_{jk}]`.
+    * ``"minimum"``: the levels below :math:`q_{jk}` share the baseline and the levels from
+      :math:`q_{jk}` up have their own effects (min-fA-M, Eq. 9; :math:`\sum_k (M - q_{jk}) + 1`
+      parameters): :math:`\sum_{m=q_{jk}}^{M-1}\delta_{jkm} I[\alpha_k = m]`. The paper
+      counts :math:`\sum_k (M - q_{jk} + 1) + 1`; this reading follows its text ("those
+      that are lower than :math:`q_k` will have equal success probability") and its Figure 1,
+      where equal effects from :math:`q_{jk}` up give the additive model of the indicators
+      :math:`I[\alpha_k \ge q_{jk}]` (pA-CDM, the :class:`ACDM` on polytomous attributes).
+
+    Parameters
+    ----------
+    link : {"identity", "logit", "log"}
+        Link function :math:`g`.
+    required_level : {"ignore", "maximum", "minimum"}
+        How the required level :math:`q_{jk}` enters (see above).
+    """
+
+    structure: ClassVar[Structure] = "additive"
+    uses_levels: ClassVar[bool] = True
+    level_effects: ClassVar[bool] = True
+    link: Link = "identity"  # type: ignore[misc]
+    required_level: RequiredLevel = "ignore"
+
+    def __post_init__(self) -> None:
+        """Validate the link and the use of the required level."""
+        super().__post_init__()
+        if self.link not in get_args(Link):
+            raise SpecificationError(
+                f"Unknown link {self.link!r}; use one of {', '.join(get_args(Link))}."
+            )
+        if self.required_level not in get_args(RequiredLevel):
+            raise SpecificationError(
+                f"Unknown required_level {self.required_level!r}; use one of "
+                f"{', '.join(get_args(RequiredLevel))}."
             )
 
 
@@ -120,13 +237,42 @@ class GDM(ItemModel):
 
     with the levels :math:`\alpha_k \in \{0, \dots, M_k - 1\}` of the required attributes
     (von Davier, 2008). The 2PL-type GDM with equally spaced levels; on binary attributes it is
-    the :class:`LLM`. Unlike the G-DINA family, the level a Q-matrix entry asks for does not
-    matter: an entry above 0 includes the attribute.
+    the :class:`LLM`.
+
+    ``required_level`` uses the level :math:`q_{jk}` the Q-matrix asks for:
+
+    * ``"ignore"`` (default): an entry above 0 only includes the attribute, as above.
+    * ``"maximum"``: the levels above :math:`q_{jk}` count as :math:`q_{jk}`, the GDM for
+      polytomous attributes (GDM-PA; de la Torre, Qiu & Santos, 2025, Eqs. 12-14):
+
+      .. math::
+
+          \operatorname{logit} P(X_j = 1 \mid \alpha) = \delta_{j0}
+              + \sum_{k : q_{jk} > 0} \delta_{jk}\,\min(q_{jk}, \alpha_k).
+
+      With :math:`q_{jk} = M_k - 1` it is the GDM above. (The paper's Table 2 also calls the
+      logit sp-CDM without interactions GDM-PA; that model is :class:`FAM` with the logit
+      link.)
+
+    Parameters
+    ----------
+    required_level : {"ignore", "maximum"}
+        How the required level :math:`q_{jk}` enters (see above).
     """
 
     structure: ClassVar[Structure] = "additive"
     link: ClassVar[Link] = "logit"
     uses_levels: ClassVar[bool] = True
+    required_level: Literal["ignore", "maximum"] = "ignore"
+
+    def __post_init__(self) -> None:
+        """Validate the use of the required level."""
+        super().__post_init__()
+        if self.required_level not in ("ignore", "maximum"):
+            raise SpecificationError(
+                f"Unknown required_level {self.required_level!r} for GDM; use 'ignore' or "
+                "'maximum'."
+            )
 
 
 @dataclass(frozen=True)

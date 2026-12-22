@@ -12,8 +12,16 @@ import numpy as np
 import pandas as pd
 
 from flexpydcm import _core, _progress, _se, _verbose
+from flexpydcm._covariates import (
+    INTERCEPT,
+    CovariateDesign,
+    covariate_design,
+    covariate_frame,
+    prepare_covariates,
+)
 from flexpydcm._data import prepare_groups, prepare_responses
 from flexpydcm._design import Design, compile_design, starting_delta
+from flexpydcm._history import History, em_history, history_arrays, join_history, vb_history
 from flexpydcm._longitudinal import (
     LongitudinalFitResult,
     LongitudinalVBFitResult,
@@ -21,6 +29,8 @@ from flexpydcm._longitudinal import (
     fit_longitudinal_vb,
 )
 from flexpydcm._mc_rdina import fit_mc_rdina
+from flexpydcm._mixture import order_components
+from flexpydcm._multilevel import fit_multilevel
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import (
@@ -51,9 +61,21 @@ _em = jax.jit(
         "constrained",
         "monotone",
         "on_iteration",
+        "history_size",
     ),
 )
-_cavi = jax.jit(_core.cavi, static_argnames=("complete", "on_iteration"))
+_regression_em = jax.jit(
+    _core.regression_em,
+    static_argnames=(
+        "n_newton",
+        "latent_kind",
+        "complete",
+        "constrained",
+        "monotone",
+        "on_iteration",
+    ),
+)
+_cavi = jax.jit(_core.cavi, static_argnames=("complete", "on_iteration", "history_size"))
 
 
 @overload
@@ -62,6 +84,8 @@ def fit(
     data: Any,
     *,
     group: Any = ...,
+    covariates: Any = ...,
+    cluster: Any = ...,
     item_names: Sequence[str] | None = ...,
     method: EM | None = ...,
     se: SEMethod | None = ...,
@@ -74,6 +98,8 @@ def fit(
     data: Any,
     *,
     group: Any = ...,
+    covariates: Any = ...,
+    cluster: Any = ...,
     item_names: Sequence[str] | None = ...,
     method: VB,
     se: SEMethod | None = ...,
@@ -86,6 +112,8 @@ def fit(
     data: Any,
     *,
     group: Any = None,
+    covariates: Any = None,
+    cluster: Any = None,
     item_names: Sequence[str] | None = None,
     method: EM | VB | None = None,
     se: SEMethod | None = "hessian",
@@ -109,6 +137,14 @@ def fit(
     group : array-like of shape (n_persons,), optional
         Group of every person, for a model with :meth:`Model.with_groups` (required there and
         not allowed otherwise).
+    covariates : DataFrame, optional
+        Person covariates of a model with :meth:`Model.with_covariates` (required there and
+        not allowed otherwise): one row per person, in the order of ``data`` (with the same
+        index when ``data`` is a DataFrame), and a numeric column for every covariate of the
+        model. Their coefficients are in :attr:`FitResult.latent`.
+    cluster : array-like of shape (n_persons,), optional
+        Cluster (school, class) of every person, for a multilevel model
+        (:meth:`Model.with_clusters`; required there and not allowed otherwise).
     item_names : sequence of str, optional
         Column names when ``data`` is an array (default: the model's item order).
     method : EM or VB, optional
@@ -140,8 +176,9 @@ def fit(
     FitResult or VBFitResult
         :class:`FitResult` for :class:`EM`, :class:`VBFitResult` for :class:`VB`; a
         :class:`LongitudinalFitResult` or :class:`LongitudinalVBFitResult` for a longitudinal
-        model (:meth:`Model.longitudinal`); a :class:`UtilityVBFitResult` for an MC-rDINA
-        model.
+        model (:meth:`Model.longitudinal`); a :class:`MultilevelFitResult` for a multilevel
+        model (:meth:`Model.with_clusters`); a :class:`UtilityVBFitResult` for an MC-rDINA
+        model (:meth:`Model.mc_rdina`).
 
     Raises
     ------
@@ -172,6 +209,10 @@ def fit(
 
     if isinstance(method, VB) and any(model.monotone for _, model in spec.items):
         raise SpecificationError("VB does not support monotone=True yet; use EM.")
+    if spec.has_covariates and isinstance(method, VB):
+        raise SpecificationError("VB does not support covariates yet; use EM.")
+    if spec.has_covariates and method.track:
+        raise SpecificationError("EM(track=True) does not support covariates yet.")
     if spec.is_longitudinal:
         if group is not None:
             raise SpecificationError("group is given, but the model has no groups.")
@@ -192,11 +233,47 @@ def fit(
                 stacklevel=3,
             )
         return longitudinal  # type: ignore[return-value]
-    if spec.is_mc_rdina:
-        if not isinstance(method, VB):
-            raise SpecificationError("The MC-rDINA model is estimated by VB only; use method=VB().")
+    if spec.is_mc_rdina and not isinstance(method, VB):
+        raise SpecificationError("The MC-rDINA model is estimated by VB only; use method=VB().")
+    if isinstance(method, VB) and spec.components:
+        raise SpecificationError("VB does not support mixture models yet; use EM.")
+    if spec.components and method.track:
+        raise SpecificationError("EM(track=True) does not support mixture models yet.")
+    if spec.cluster_classes:
+        if isinstance(method, VB):
+            raise SpecificationError("VB does not support multilevel models yet; use EM.")
+        if method.track:
+            raise SpecificationError("EM(track=True) does not support multilevel models yet.")
         if group is not None:
             raise SpecificationError("group is given, but the model has no groups.")
+        multilevel = fit_multilevel(
+            spec,
+            data,
+            cluster=cluster,
+            method=method,
+            se=se,
+            item_names=item_names,
+            progress=progress,
+        )
+        if not multilevel.converged:
+            warnings.warn(
+                f"EM did not converge in {method.max_iter} iterations (tol={method.tol}).",
+                ConvergenceWarning,
+                stacklevel=3,
+            )
+        return multilevel  # type: ignore[return-value]
+    if cluster is not None:
+        raise SpecificationError(
+            "cluster is given, but the model is not multilevel; use with_clusters()."
+        )
+    if spec.is_mc_rdina:
+        assert isinstance(method, VB)
+        if method.track:
+            raise SpecificationError("VB(track=True) does not support the MC-rDINA model yet.")
+        if group is not None:
+            raise SpecificationError("group is given, but the model has no groups.")
+        if covariates is not None:
+            raise SpecificationError("covariates is given, but the model has no covariates.")
         utility = fit_mc_rdina(spec, data, method=method, item_names=item_names, progress=progress)
         if not utility.converged:
             warnings.warn(
@@ -213,12 +290,25 @@ def fit(
         raise SpecificationError(f"VB does not support {spec.polytomous_kind} yet; use EM.")
     if isinstance(method, VB) and spec.has_polytomous_attributes:
         raise SpecificationError("VB does not support polytomous attributes yet; use EM.")
-    responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
+    responses, observed, index = prepare_responses(spec, data, item_names=item_names)
     group_index = prepare_groups(spec, group, responses.shape[0])
+    covariate_matrix = prepare_covariates(
+        spec,
+        covariates,
+        responses.shape[0],
+        index=index if isinstance(data, pd.DataFrame) else None,
+    )
     design = compile_design(spec)
     if not design.class_mask.any():
         raise SpecificationError("The attribute hierarchy permits no attribute pattern.")
-    problem = build_problem(design, responses, observed, group_index)
+    covariate = covariate_design(spec, design) if spec.has_covariates else None
+    problem = build_problem(
+        design,
+        responses,
+        observed,
+        group_index,
+        regression=None if covariate is None else covariate.regression(covariate_matrix),
+    )
     if _verbose.enabled(_verbose.INFO):
         _verbose.info(
             f"fit: {responses.shape[0]} persons, {len(spec.items)} items, "
@@ -226,7 +316,7 @@ def fit(
             f"{type(method).__name__}" + (f", se={se}" if isinstance(method, EM) else "")
         )
     result = (
-        _fit_em(spec, design, problem, method, se, progress=progress)
+        _fit_em(spec, design, problem, method, se, progress=progress, covariate=covariate)
         if isinstance(method, EM)
         else _fit_vb(spec, design, problem, method, progress=progress)
     )
@@ -238,7 +328,7 @@ def fit(
             stacklevel=3,
         )
     if isinstance(result, FitResult):
-        _warn_identification(result)
+        _warn_identification(result, covariate_matrix.std(axis=0) if spec.has_covariates else None)
     return result
 
 
@@ -261,7 +351,7 @@ def _parameter_labels(table: pd.DataFrame, limit: int = 5) -> str:
     return ", ".join(labels) + (f" and {more} more" if more > 0 else "")
 
 
-def _warn_identification(result: FitResult) -> None:
+def _warn_identification(result: FitResult, covariate_scales: np.ndarray | None = None) -> None:
     """Warn about parameters without standard errors and diverging structural parameters."""
     free = result.free_parameters
     if result.vcov is not None:
@@ -277,14 +367,28 @@ def _warn_identification(result: FitResult) -> None:
                 stacklevel=4,
             )
     kind = result._design.latent_kind
-    if kind == "log_linear" or kind.startswith("higher_order"):
+    if kind != "saturated":
         latent = free[free["block"] == "latent"]
-        diverging = latent[latent["estimate"].abs() > DIVERGENCE_LIMIT]
+        scale = np.ones(len(latent))
+        covariate = result._covariates
+        if covariate is not None and covariate_scales is not None:
+            # A coefficient of a covariate moves the logit (or the ability) by its estimate
+            # times the covariate: compare its effect over one standard deviation.
+            _, covariates = covariate.labels
+            names = (INTERCEPT, *covariate.covariate_names)
+            scale = np.array(
+                [
+                    1.0 if name in (None, INTERCEPT) else covariate_scales[names.index(name)]
+                    for name in covariates
+                ]
+            )
+        diverging = latent[(latent["estimate"].abs() * scale) > DIVERGENCE_LIMIT]
+        scaled = "; covariate coefficients times the covariate's SD" if covariate else ""
         if len(diverging):
             warnings.warn(
                 f"{len(diverging)} structural parameters are beyond ±{DIVERGENCE_LIMIT:g} "
-                f"({_parameter_labels(diverging)}): they diverge, and the model may not be "
-                "identified by these data. Simplify the structural model.",
+                f"({_parameter_labels(diverging)}{scaled}): they diverge, and the model may not "
+                "be identified by these data. Simplify the structural model.",
                 IdentificationWarning,
                 stacklevel=4,
             )
@@ -298,8 +402,9 @@ def _fit_em(
     se: SEMethod | None,
     *,
     progress: bool = False,
+    covariate: CovariateDesign | None = None,
 ) -> FitResult:
-    if design.latent_kind == "saturated":
+    if design.latent_kind == "saturated" and not design.component_names:
         with np.errstate(divide="ignore"):
             latent_start = np.log(design.class_mask / design.class_mask.sum())
     else:
@@ -312,21 +417,44 @@ def _fit_em(
     def run(
         delta: Any, latent_params: Any, max_iter: int, on_iteration: Any = None
     ) -> _core.EMOutput:
-        out: _core.EMOutput = _em(
-            problem,
-            jnp.asarray(delta),
-            jnp.asarray(latent_params),
-            tol=method.tol,
-            max_iter=max_iter,
-            bound=method.probability_bound,
-            n_newton=method.m_step_newton_steps,
-            latent_kind=design.latent_kind,
-            complete=is_complete(problem),
-            constrained=design.has_constraints,
-            monotone=bool(design.monotone.any()),
-            on_iteration=on_iteration,
-        )
+        settings: dict[str, Any] = {
+            "tol": method.tol,
+            "max_iter": max_iter,
+            "bound": method.probability_bound,
+            "n_newton": method.m_step_newton_steps,
+            "complete": is_complete(problem),
+            "constrained": design.has_constraints,
+            "monotone": bool(design.monotone.any()),
+            "on_iteration": on_iteration,
+        }
+        out: _core.EMOutput
+        if covariate is not None:
+            out = _regression_em(
+                problem,
+                jnp.asarray(delta),
+                jnp.asarray(latent_params),
+                latent_kind=covariate.kind,
+                **settings,
+            )
+        else:
+            out = _em(
+                problem,
+                jnp.asarray(delta),
+                jnp.asarray(latent_params),
+                latent_kind=design.latent_kind,
+                history_size=max_iter + 1 if method.track else 0,
+                **settings,
+            )
         return out
+
+    group_latent0 = latent0
+
+    def draw(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
+        delta, latent = random_start(design, rng, delta0, group_latent0, method.probability_bound)
+        return (delta, latent) if covariate is None else (delta, covariate.start(latent[0]))
+
+    if covariate is not None:
+        latent0 = covariate.start(latent0[0])
 
     starts = None
     if method.n_starts == 1:
@@ -339,20 +467,43 @@ def _fit_em(
             tol=method.tol,
             progress=progress,
         )
+        screen = out
     else:
-        out, starts = multi_start(
+        out, starts, screen = multi_start(
             method,
             lambda start, max_iter: run(start[0], start[1], max_iter),
             (delta0, latent0),
-            lambda rng: random_start(design, rng, delta0, latent0, method.probability_bound),
+            draw,
             lambda screen: (screen.delta, screen.latent_params),
             progress=progress,
         )
+    if design.component_names:
+        ordered = run(
+            *order_components(
+                design,
+                np.asarray(out.delta),
+                np.asarray(out.latent_params),
+                np.asarray(out.log_class_probs)[0],
+            ),
+            0,
+        )
+        out = ordered._replace(n_iter=out.n_iter, converged=out.converged)
+    history = None
+    if method.track:
+        arrays = history_arrays(screen)
+        if screen is not out:
+            arrays = join_history(arrays, history_arrays(out))
+        history = em_history(design, problem, arrays, method.probability_bound, mc=spec.is_mc)
     delta = np.asarray(out.delta)
     latent_params = np.asarray(out.latent_params)  # (n_groups, n_latent)
     log_class_probs = np.asarray(out.log_class_probs)  # (n_groups, L)
     item_class_probs = np.asarray(out.item_class_probs)
-    parameterization = FreeParameterization.from_estimates(design, latent_params)
+    log_p, log_1mp = _core.log_item_probs(jnp.asarray(item_class_probs), problem)
+    parameterization = (
+        FreeParameterization.from_estimates(design, latent_params)
+        if covariate is None
+        else FreeParameterization.with_covariates(design, covariate)
+    )
     theta = parameterization.pack(delta, latent_params)
     if se is None:
         vcov = None
@@ -360,9 +511,17 @@ def _fit_em(
         with stage(f"Standard errors ({se})", progress=progress):
             vcov = covariance(parameterization, problem, theta, se)
     delta_se, latent_se = _standard_errors(parameterization, vcov)
-    latent = _latent_frame(design, latent_params, latent_se)
-    if not design.group_names:
-        latent_params, log_class_probs = latent_params[0], log_class_probs[0]
+    if covariate is not None:
+        latent = covariate_frame(covariate, latent_params, latent_se[0])
+        # The class proportions of the sample: the mean of the persons' proportions.
+        with np.errstate(divide="ignore"):
+            log_class_probs = np.log(np.exp(log_class_probs).mean(axis=0))
+    else:
+        latent = _latent_frame(
+            design, *_reported_latent(design, latent_params, latent_se, vcov, parameterization)
+        )
+        if not design.group_names:
+            latent_params, log_class_probs = latent_params[0], log_class_probs[0]
     return FitResult(
         spec=spec,
         item_class_probs=item_class_probs,
@@ -382,13 +541,15 @@ def _fit_em(
         se_method=se,
         free_parameters=parameterization.frame(theta),
         starts=starts,
+        history=history,
         _design=design,
         _parameterization=parameterization,
         _delta=delta,
         _latent_params=latent_params,
+        _covariates=covariate,
         _method=method,
         _refit=fit,
-        _expected_logs=(np.log(item_class_probs), np.log1p(-item_class_probs), log_class_probs),
+        _expected_logs=(np.asarray(log_p), np.asarray(log_1mp), log_class_probs),
     )
 
 
@@ -425,7 +586,7 @@ def covariance(
         ),
         theta,
         kind,
-        n_values=problem.X.shape[0] * problem.M.shape[1],
+        n_values=_largest_array(problem),
     )
 
 
@@ -442,12 +603,65 @@ def _scores(
             values, problem, bound, complete=complete
         ),
         theta,
-        n_values=problem.X.shape[0] * problem.M.shape[1],
+        n_values=_largest_array(problem),
     )
 
 
+def _largest_array(problem: _core.Problem) -> int:
+    """Size of the largest intermediate array of the likelihood (see :func:`_se.batch_size`).
+
+    Persons x classes, times the quadrature points when the higher-order ability is regressed
+    on covariates (every person has its own grid).
+    """
+    n_values = int(problem.X.shape[0] * problem.M.shape[1])
+    if problem.regression is not None and problem.regression.effects.shape[1] == 0:
+        n_values *= int(problem.nodes.shape[0])
+    return n_values
+
+
+def _reported_latent(
+    design: Design,
+    latent_params: np.ndarray,
+    latent_se: np.ndarray,
+    vcov: np.ndarray | None,
+    parameterization: FreeParameterization,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the reported latent estimates and standard errors, one row per group.
+
+    The tetrachoric models report thresholds and correlations or loadings
+    (:func:`flexpydcm._core.latent_report`), with standard errors by the delta method; other
+    kinds report their parameters as they are.
+    """
+    kind = design.latent_kind
+    if not kind.startswith("tetrachoric"):
+        return latent_params, latent_se
+    K = design.patterns.shape[1]
+    n_latent = latent_params.shape[1]
+    offset = parameterization.n_item_params
+
+    def report(params: Any) -> Any:
+        return _core.latent_report(kind, params, K)
+
+    estimates = np.stack([np.asarray(report(jnp.asarray(row))) for row in latent_params])
+    se = np.full(estimates.shape, np.nan)
+    if vcov is not None:
+        for g, row in enumerate(latent_params):
+            block = vcov[
+                offset + g * n_latent : offset + (g + 1) * n_latent,
+                offset + g * n_latent : offset + (g + 1) * n_latent,
+            ]
+            if np.isfinite(latent_se[g]).all():
+                jacobian = np.asarray(jax.jacfwd(report)(jnp.asarray(row)))
+                variance = np.diag(jacobian @ block @ jacobian.T)
+                se[g] = np.sqrt(np.where(variance > 0, variance, np.nan))
+    return estimates, se
+
+
 def _latent_frame(design: Design, latent_params: np.ndarray, latent_se: np.ndarray) -> pd.DataFrame:
-    """Table of the latent parameters (one row per group and parameter; empty if saturated)."""
+    """Table of the latent parameters (one row per group and parameter; empty if saturated).
+
+    A Bayesian network reports its conditional probabilities rather than their logits.
+    """
     columns: dict[str, Any] = {}
     if design.group_names:
         columns["group"] = pd.Series(dtype=str)
@@ -455,13 +669,17 @@ def _latent_frame(design: Design, latent_params: np.ndarray, latent_se: np.ndarr
         return pd.DataFrame(
             {**columns, "param": pd.Series(dtype=str), "estimate": [], "se": []}
         ).astype({"estimate": float, "se": float})
-    n_params = len(design.latent_param_names)
+    if design.latent_kind == "bayes_net":
+        # Report the conditional probabilities; the delta method scales the logit SEs.
+        latent_params = 1 / (1 + np.exp(-latent_params))
+        latent_se = latent_params * (1 - latent_params) * latent_se
+    n_params = len(design.latent_report_names)
     if design.group_names:
         columns["group"] = np.repeat(design.group_names, n_params)
     return pd.DataFrame(
         {
             **columns,
-            "param": list(design.latent_param_names) * design.n_groups,
+            "param": list(design.latent_report_names) * design.n_groups,
             "estimate": np.ravel(latent_params),
             "se": np.ravel(latent_se),
         }
@@ -521,6 +739,7 @@ def _fit_vb(
             max_iter=method.max_iter,
             complete=is_complete(problem),
             on_iteration=on_iteration,
+            history_size=method.max_iter + 1 if method.track else 0,
         ),
         objective="ELBO",
         value_of=lambda out: out.elbo,
@@ -528,6 +747,7 @@ def _fit_vb(
         tol=method.tol,
         progress=progress,
     )
+    history: History | None = vb_history(design, history_arrays(out)) if method.track else None
     beta_a, beta_b = np.asarray(out.beta_a), np.asarray(out.beta_b)
     dirichlet = np.asarray(out.dirichlet)
     expected_logs = _core.expected_logs(
@@ -545,6 +765,7 @@ def _fit_vb(
         beta_a=beta_a,
         beta_b=beta_b,
         dirichlet=dirichlet,
+        history=history,
         _design=design,
         _expected_logs=(
             np.asarray(expected_logs[0]),

@@ -167,7 +167,9 @@ def expand_responses(
     r"""Map responses in model item order to the design rows.
 
     A virtual item of a group (an item freed across groups) is observed only for the persons
-    of that group. Step :math:`h` of a sequential item is the binary response
+    of that group; the virtual items of a mixture component are observed for every person
+    (they apply to the classes of their component, see ``Design.relevance``). Step
+    :math:`h` of a sequential item is the binary response
     :math:`1\{X \ge h\}`, observed only when :math:`X \ge h - 1` (for a binary item, step 1
     is the response itself).
 
@@ -179,5 +181,7 @@ def expand_responses(
     step = design.item_step
     values = responses[:, source]
     belongs = (design.item_group < 0) | (design.item_group == group_index[:, None])
+    if design.component_names:  # every person answers the virtual items of every component
+        belongs = np.ones_like(belongs)
     reached = values >= step - 1
     return (values >= step).astype(float), observed[:, source] * belongs * reached
