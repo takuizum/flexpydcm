@@ -472,6 +472,28 @@ vb = fit(Model.mc_dina(q_matrix=q_mc), df_mc, method=VB())  # Dirichlet priors o
 vb.parameters  # item, group, option, mean, sd
 ```
 
+The MC-rDINA model (DeCarlo, 2025) puts the item parameters on the logit scale: every
+distractor has a utility relative to the key, `b + d * (masters of the key's attributes)`.
+flexpydcm writes it by stick-breaking (key first by default) on the differences of the
+utilities of consecutive options, which gives normal posteriors under Pólya-Gamma
+augmentation (VB only). This is DeCarlo's softmax model in other coordinates only when the
+distractors are not coded to attributes, so only such items are allowed:
+
+```python
+from flexpydcm import NormalPrior
+
+q_r = pd.DataFrame(
+    [[0, 0], [0, 0], [1, 1], [0, 0], [0, 1]], index=q_mc.index, columns=["A1", "A2"]
+)  # only the keys are coded
+spec_r = Model.mc_rdina(q_matrix=q_r)  # distractor_discrimination="free", order="key_first"
+vb_r = fit(spec_r, df_mc, method=VB(discrimination_prior=NormalPrior(0, 2)))
+vb_r.parameters  # item, param (intercept, discrimination), option, mean, sd
+vb_r.monotonicity  # do masters choose the key more often? (not enforced)
+Model.mc_rdina(
+    q_matrix=q_r, distractor_discrimination="equal"
+)  # the attributes change only the key's choice; per item: {"q1": "equal"}
+```
+
 Longitudinal data with the hidden Markov DCM: the attribute patterns follow a first-order
 Markov chain over the time points (with two time points, the transition DCM). The data have
 one column per item and time point, `f"{item}_{time}"`:
@@ -604,6 +626,19 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   Dirichlet prior on the option probabilities of every group (`VB(option_prior=...)`;
   Yamaguchi, 2020). Not yet with fixed or equal parameters, items freed across groups, or the binary-response
   diagnostics
+- The MC-rDINA model (`Model.mc_rdina`; DeCarlo, 2025) for items whose distractors are not
+  coded to attributes: the key is the reference option, and every distractor has an
+  intercept `b` and an effect `d` of the key's attributes (free per distractor, or equal for
+  all, per item). The options are chosen by stick-breaking (key first or in presentation
+  order) on the differences of the utilities of consecutive options, so that Pólya-Gamma
+  augmentation gives closed-form updates and normal posteriors of the parameters (VB only).
+  This gives the same option probabilities as DeCarlo's softmax form in the allowed settings:
+  free effects (any order; the likelihood of the MC-DINA model, with `b` and `d` in other
+  coordinates than DeCarlo's) and equal effects with the key first (the same `d`). Coded
+  distractors, groups of effects and equal effects with the key not first would make the two
+  forms different restrictions, so they are refused. Monotonicity is reported
+  (`monotonicity`), not enforced. Not yet with multiple groups, structured attribute
+  distributions, `simulate` or the binary-response diagnostics
 - Longitudinal data with the hidden Markov DCM (`Model.longitudinal`): initial class
   proportions and a transition matrix per pair of consecutive time points, estimated by EM
   with the forward-backward algorithm (with standard errors of the item parameters) or by VB
@@ -629,7 +664,8 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
     its transition matrices
   - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
     and `DINO`, for the MC-DINA model and for longitudinal models (where the class
-    memberships of a person stay dependent across the time points)
+    memberships of a person stay dependent across the time points); for the MC-rDINA model
+    normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation
   - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`
     (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal,
     and `FLEXPYDCM_PROGRESS=0` silences it). `fit(..., verbose=1)` logs one record per stage
@@ -1117,6 +1153,20 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
   missing responses and other priors), that items with two options give the DINA model's VB
   fit, that the bound increases monotonically, and that simulated option probabilities are
   recovered
+- `tests/test_mc_rdina.py`: VB for the MC-rDINA model. No other package fits this model, so it
+  is checked without a reference implementation: every iteration and the bound equal a direct
+  NumPy implementation written per latent class from the model's definition (1e-9, with free
+  and mixed free and "equal" items, also with missing responses and other priors); the bound
+  never decreases, and at the fixed point its gradient with respect to the variational
+  parameters vanishes (automatic differentiation, below 1e-6); with free effects and weak
+  priors (sd 30) the option probabilities and class proportions are within 0.0065 of the
+  MC-DINA EM estimates (simulated data, 6000 persons, 10 items), and the key-first and
+  presentation orders give option probabilities within 0.002 of each other; with "equal"
+  effects the ratios of the distractor probabilities do not depend on the class (1e-12), and
+  the masters' option probabilities are the softmax of DeCarlo's utilities with the
+  estimated `d` and the intercepts taken from the non-masters (1e-10); simulated parameters
+  are recovered (20000 persons, correlation above 0.99), and the attribute patterns are
+  classified about as well as with the true parameters
 - `benchmarks/compare_vb_hmdcm.py`: VB for longitudinal models against R variationalDCM
   `hm_dcm` (simulated data, 400 persons, 8 items per time point, item parameters per time
   point, variationalDCM's default priors given to flexpydcm's kernel). variationalDCM has one

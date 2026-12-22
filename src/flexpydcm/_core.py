@@ -22,6 +22,7 @@ __all__ = [
     "EMOutput",
     "Problem",
     "Regression",
+    "UtilityCAVIOutput",
     "cavi",
     "class_posterior",
     "covariate_log_priors",
@@ -37,6 +38,8 @@ __all__ = [
     "regression_em",
     "regression_log_priors",
     "score_moments",
+    "utility_cavi",
+    "utility_expected_logs",
 ]
 
 
@@ -1477,6 +1480,214 @@ def cavi(
     posterior, elbo = update_classes(beta_a, beta_b, dirichlet)
     history = _record(history, n_iter, elbo, beta_a, beta_b, dirichlet)
     return CAVIOutput(beta_a, beta_b, dirichlet, n_iter, change <= tol, elbo, posterior, history)
+
+
+class UtilityCAVIOutput(NamedTuple):
+    """Result of :func:`utility_cavi`."""
+
+    mean: Array
+    cov: Array
+    dirichlet: Array
+    n_iter: Array
+    converged: Array
+    elbo: Array
+    posterior: Array
+
+
+_UtilityState = tuple[Array, Array, Array, Array, Array]
+
+PG_SMALL = 1e-6
+r"""Below this :math:`c`, :math:`\tanh(c/2)/(2c)` is replaced by its Taylor series."""
+
+
+def _log_cosh_half(c: Array) -> Array:
+    r""":math:`\log\cosh(c/2)`, stable for large :math:`|c|`."""
+    a = jnp.abs(c) / 2
+    return a + jnp.log1p(jnp.exp(-2 * a)) - jnp.log(2.0)
+
+
+def polya_gamma_mean(c: Array) -> Array:
+    r"""Mean of :math:`\mathrm{PG}(1, c)`: :math:`\tanh(c/2) / (2c)`, and :math:`1/4` at 0."""
+    small = jnp.abs(c) < PG_SMALL
+    safe = jnp.where(small, 1.0, c)
+    return jnp.where(small, 0.25 - c**2 / 48, jnp.tanh(safe / 2) / (2 * safe))
+
+
+def utility_moments(
+    mean: Array, cov: Array, branch_design: Array, offsets: Array, row_item: Array
+) -> tuple[Array, Array]:
+    r"""Return the mean and the root mean square of every branch logit, each (J, G).
+
+    :math:`\mu_{jg} = c_j + x_{jg}^\top m_{i(j)}` and
+    :math:`\tilde c_{jg} = \sqrt{\mu_{jg}^2 + x_{jg}^\top V_{i(j)} x_{jg}}` for the branch
+    (design row) :math:`j` of item :math:`i(j)` and the group :math:`g`.
+    """
+    m = mean[row_item]  # (J, P)
+    V = cov[row_item]  # (J, P, P)
+    mu = offsets[:, None] + jnp.einsum("jgp,jp->jg", branch_design, m)
+    variance = jnp.einsum("jgp,jpq,jgq->jg", branch_design, V, branch_design)
+    square = mu**2 + jnp.maximum(variance, 0.0)
+    positive = square > 0  # padded groups and the last branch of an item can give exactly 0
+    return mu, jnp.where(positive, jnp.sqrt(jnp.where(positive, square, 1.0)), 0.0)
+
+
+def utility_expected_logs(
+    mean: Array,
+    cov: Array,
+    dirichlet: Array,
+    branch_design: Array,
+    offsets: Array,
+    row_item: Array,
+    H: Array,
+    class_mask: Array,
+) -> tuple[Array, Array, Array]:
+    r"""Return the bounds on the expected log probabilities of the branches, each (J, L).
+
+    A design row is the step :math:`1\{X \ge t\}` of the branch :math:`t`: it succeeds when the
+    person does not choose :math:`o_t`, with probability :math:`\sigma(-\psi)`. With the
+    Pólya-Gamma variable optimized out (Polson, Scott & Windle, 2013; Durante & Rigon, 2019),
+
+    .. math::
+
+        E[\log\sigma(\pm\psi)] \ge \pm\tfrac12\mu - \log 2 - \log\cosh(\tilde c / 2),
+
+    which equals the Jaakkola-Jordan bound at :math:`\xi = \tilde c` (Jaakkola & Jordan,
+    2000). Also returns :math:`E[\log\pi_c]` (``-inf`` for excluded classes).
+    """
+    mu, c = utility_moments(mean, cov, branch_design, offsets, row_item)
+    common = -jnp.log(2.0) - _log_cosh_half(c)
+    return (
+        jnp.einsum("jg,jlg->jl", -mu / 2 + common, H),
+        jnp.einsum("jg,jlg->jl", mu / 2 + common, H),
+        jnp.where(class_mask, digamma(dirichlet) - digamma(dirichlet.sum()), -jnp.inf),
+    )
+
+
+def _kl_normal(mean: Array, cov: Array, prior_mean: Array, prior_precision: Array) -> Array:
+    r"""Return the KL divergences of the normal posteriors from their priors, summed over items.
+
+    :math:`\mathrm{KL}(\mathcal{N}(m, V)\,\|\,\mathcal{N}(m_0, \mathrm{diag}(\lambda_0)^{-1}))`.
+    """
+    diagonal = jnp.diagonal(cov, axis1=1, axis2=2)
+    _, log_det = jnp.linalg.slogdet(cov)
+    return 0.5 * jnp.sum(
+        jnp.sum(prior_precision * (diagonal + (mean - prior_mean) ** 2), axis=1)
+        - mean.shape[1]
+        - jnp.sum(jnp.log(prior_precision), axis=1)
+        - log_det
+    )
+
+
+def utility_cavi(
+    X: Array,
+    W: Array,
+    H: Array,
+    class_mask: Array,
+    branch_design: Array,
+    offsets: Array,
+    row_item: Array,
+    mean_init: Array,
+    cov_init: Array,
+    dirichlet_init: Array,
+    *,
+    prior_mean: Array,
+    prior_precision: Array,
+    prior_dirichlet: Array,
+    tol: float | Array,
+    max_iter: int | Array,
+    on_iteration: Callable[..., None] | None = None,
+) -> UtilityCAVIOutput:
+    r"""Variational Bayes for option utilities by stick-breaking and Pólya-Gamma augmentation.
+
+    The rows of ``X`` and ``W`` (shape (N, J)) are the branches :math:`t` of the items in
+    stick-breaking form (see :meth:`flexpydcm.Model.mc_rdina`): :math:`x_{it} = 1\{X \ge t\}`,
+    observed when :math:`X \ge t - 1`. The branch logit of the persons in group :math:`g` of
+    branch :math:`j` is :math:`\psi_{jg} = c_j + x_{jg}^\top\theta_{i(j)}` with the item's
+    parameters :math:`\theta_i \sim \mathcal{N}(m_0, \mathrm{diag}(\lambda_0)^{-1})`
+    (``branch_design`` (J, G, P), ``offsets`` (J,), ``row_item`` (J,)), and
+    :math:`\pi \sim \mathrm{Dir}(\alpha_0)`. Every branch factor is written with
+    :math:`\omega \sim \mathrm{PG}(1, 0)` (Polson, Scott & Windle, 2013; Linderman, Johnson &
+    Adams, 2015), and the posterior is approximated by
+    :math:`q(\pi)\prod_i q(z_i)\,q(\omega_i \mid z_i)\prod_i q(\theta_i)`. Given
+    :math:`q(\theta)`, the optimal :math:`q(\omega_{ij} \mid z_i = c)` is
+    :math:`\mathrm{PG}(1, \tilde c_{jg(c)})` (:func:`utility_moments`) and the class update
+    uses the bounds of :func:`utility_expected_logs`. With the expected numbers of persons
+    who reach and who choose the branch, :math:`A_{jg}` and :math:`B_{jg}`, and
+    :math:`\bar\omega_{jg} = \tanh(\tilde c_{jg}/2)/(2\tilde c_{jg})`,
+
+    .. math::
+
+        V_i^{-1} = \mathrm{diag}(\lambda_0) + \sum_{j \in i}\sum_g A_{jg}\bar\omega_{jg}\,
+            x_{jg}x_{jg}^\top, \qquad
+        m_i = V_i\Bigl(\mathrm{diag}(\lambda_0) m_0 + \sum_{j \in i}\sum_g
+            \bigl(B_{jg} - \tfrac12 A_{jg} - A_{jg}\bar\omega_{jg} c_j\bigr) x_{jg}\Bigr),
+
+    and :math:`\alpha = \alpha_0 + \sum_i r_i`. The evidence lower bound is the summed log
+    normaliser of the class update minus the KL divergences of :math:`q(\theta)` and
+    :math:`q(\pi)`; every update is closed form and the bound does not decrease.
+    ``on_iteration`` (static) receives ``(iteration, ELBO, max change)``; the change is that
+    of the posterior means of the parameters and the class proportions.
+    """
+    n_items = prior_mean.shape[0]
+
+    def update_classes(mean: Array, cov: Array, dirichlet: Array) -> tuple[Array, Array]:
+        log_p, log_1mp, log_class_probs = utility_expected_logs(
+            mean, cov, dirichlet, branch_design, offsets, row_item, H, class_mask
+        )
+        posterior, log_normaliser = class_posterior(
+            log_p, log_1mp, log_class_probs, X, W, complete=False
+        )
+        elbo = (
+            log_normaliser
+            - _kl_normal(mean, cov, prior_mean, prior_precision)
+            - _kl_dirichlet(dirichlet, prior_dirichlet, class_mask)
+        )
+        return posterior, elbo
+
+    def update_utilities(mean: Array, cov: Array, posterior: Array) -> tuple[Array, Array]:
+        _, c = utility_moments(mean, cov, branch_design, offsets, row_item)
+        R, N = expected_counts(posterior, X, W, complete=False)
+        reached = jnp.einsum("jl,jlg->jg", N, H)
+        chosen = reached - jnp.einsum("jl,jlg->jg", R, H)
+        weight = reached * polya_gamma_mean(c)
+        precision = jax.ops.segment_sum(
+            jnp.einsum("jg,jgp,jgq->jpq", weight, branch_design, branch_design),
+            row_item,
+            num_segments=n_items,
+        ) + jax.vmap(jnp.diag)(prior_precision)
+        linear = (
+            jax.ops.segment_sum(
+                jnp.einsum(
+                    "jg,jgp->jp", chosen - reached / 2 - weight * offsets[:, None], branch_design
+                ),
+                row_item,
+                num_segments=n_items,
+            )
+            + prior_precision * prior_mean
+        )
+        cov_new = jnp.linalg.inv(precision)
+        cov_new = (cov_new + jnp.swapaxes(cov_new, 1, 2)) / 2
+        return jnp.einsum("ipq,iq->ip", cov_new, linear), cov_new
+
+    def iterate(state: _UtilityState) -> _UtilityState:
+        mean, cov, dirichlet, n_iter, _ = state
+        posterior, elbo = update_classes(mean, cov, dirichlet)
+        mean_new, cov_new = update_utilities(mean, cov, posterior)
+        dirichlet_new = prior_dirichlet + posterior.sum(axis=0)
+        change = jnp.maximum(
+            jnp.max(jnp.abs(mean_new - mean)),
+            jnp.max(jnp.abs(dirichlet_new / dirichlet_new.sum() - dirichlet / dirichlet.sum())),
+        )
+        _report(on_iteration, n_iter + 1, elbo, change)
+        return mean_new, cov_new, dirichlet_new, n_iter + 1, change
+
+    def not_converged(state: _UtilityState) -> Array:
+        return (state[3] < max_iter) & (state[4] > tol)
+
+    initial = (mean_init, cov_init, dirichlet_init, jnp.asarray(0), jnp.asarray(jnp.inf))
+    mean, cov, dirichlet, n_iter, change = jax.lax.while_loop(not_converged, iterate, initial)
+    posterior, elbo = update_classes(mean, cov, dirichlet)
+    return UtilityCAVIOutput(mean, cov, dirichlet, n_iter, change <= tol, elbo, posterior)
 
 
 class HMMOutput(NamedTuple):

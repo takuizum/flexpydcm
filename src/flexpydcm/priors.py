@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from flexpydcm.errors import SpecificationError
 
-__all__ = ["BetaPrior", "DirichletPrior"]
+__all__ = ["BetaPrior", "DirichletPrior", "NormalPrior"]
 
 
 @dataclass(frozen=True)
@@ -48,3 +48,29 @@ class DirichletPrior:
         """Validate the concentration."""
         if not self.concentration > 0:
             raise SpecificationError(f"concentration must be positive, got {self.concentration}.")
+
+
+@dataclass(frozen=True)
+class NormalPrior:
+    r"""Normal prior :math:`\mathcal{N}(\mu_0, \sigma_0^2)` on a parameter on the logit scale.
+
+    Used for the option utilities of the MC-rDINA model (see :meth:`flexpydcm.Model.mc_rdina`
+    and :class:`flexpydcm.VB`); the parameters are independent a priori.
+
+    Parameters
+    ----------
+    mean : float
+        Prior mean :math:`\mu_0`.
+    sd : float
+        Prior standard deviation :math:`\sigma_0`.
+    """
+
+    mean: float = 0.0
+    sd: float = 2.0
+
+    def __post_init__(self) -> None:
+        """Validate the standard deviation."""
+        if not (self.sd > 0 and abs(self.mean) < float("inf")):
+            raise SpecificationError(
+                f"sd must be positive and mean finite, got mean={self.mean}, sd={self.sd}."
+            )

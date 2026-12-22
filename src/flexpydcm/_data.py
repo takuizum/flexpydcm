@@ -81,12 +81,19 @@ def prepare_responses(
 
 
 def _option_positions(spec: Model, responses: np.ndarray, observed: np.ndarray) -> np.ndarray:
-    """Recode the options of an MC-DINA model to their positions ``0, ..., H - 1``."""
+    """Recode the options of a multiple-choice model to their positions ``0, ..., H - 1``.
+
+    The positions follow :attr:`Model.options`: ascending codes for an MC-DINA model, the
+    stick-breaking order for an MC-rDINA model.
+    """
     positions = np.zeros_like(responses)
     bad = []
     for j, codes in enumerate(spec.options):
-        position = np.minimum(np.searchsorted(codes, responses[:, j]), len(codes) - 1)
-        if not (~observed[:, j] | (np.asarray(codes)[position] == responses[:, j])).all():
+        values = np.asarray(codes)
+        ascending = np.argsort(values)
+        found = np.minimum(np.searchsorted(values[ascending], responses[:, j]), len(codes) - 1)
+        position = ascending[found]
+        if not (~observed[:, j] | (values[position] == responses[:, j])).all():
             bad.append(spec.response_items[j])
         positions[:, j] = position
     if bad:

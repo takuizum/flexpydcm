@@ -107,6 +107,8 @@ n_classes), optional
             "simulate() does not support multiple-group models; simulate each group and "
             "concatenate."
         )
+    if spec.is_mc_rdina:
+        raise SpecificationError("simulate() does not support MC-rDINA models yet.")
     if spec.components:
         raise SpecificationError(
             "simulate() does not support mixture models; simulate each component and concatenate."

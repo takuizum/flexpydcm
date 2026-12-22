@@ -28,6 +28,7 @@ from flexpydcm._longitudinal import (
     fit_longitudinal,
     fit_longitudinal_vb,
 )
+from flexpydcm._mc_rdina import fit_mc_rdina
 from flexpydcm._mixture import order_components
 from flexpydcm._multilevel import fit_multilevel
 from flexpydcm._params import FreeParameterization
@@ -124,7 +125,8 @@ def fit(
     With :class:`EM` (the default) the item parameters and the latent distribution are
     estimated by marginal maximum likelihood. With :class:`VB` their posterior is approximated
     by mean-field variational Bayes (``GDINA``, ``DINA`` and ``DINO`` items or an MC-DINA
-    model, with the saturated attribute distribution, or a longitudinal model).
+    model, with the saturated attribute distribution, or a longitudinal model). The MC-rDINA
+    model (:meth:`Model.mc_rdina`) is estimated by :class:`VB` only.
 
     Parameters
     ----------
@@ -175,7 +177,8 @@ def fit(
         :class:`FitResult` for :class:`EM`, :class:`VBFitResult` for :class:`VB`; a
         :class:`LongitudinalFitResult` or :class:`LongitudinalVBFitResult` for a longitudinal
         model (:meth:`Model.longitudinal`); a :class:`MultilevelFitResult` for a multilevel
-        model (:meth:`Model.with_clusters`).
+        model (:meth:`Model.with_clusters`); a :class:`UtilityVBFitResult` for an MC-rDINA
+        model (:meth:`Model.mc_rdina`).
 
     Raises
     ------
@@ -230,6 +233,8 @@ def fit(
                 stacklevel=3,
             )
         return longitudinal  # type: ignore[return-value]
+    if spec.is_mc_rdina and not isinstance(method, VB):
+        raise SpecificationError("The MC-rDINA model is estimated by VB only; use method=VB().")
     if isinstance(method, VB) and spec.components:
         raise SpecificationError("VB does not support mixture models yet; use EM.")
     if spec.components and method.track:
@@ -261,6 +266,22 @@ def fit(
         raise SpecificationError(
             "cluster is given, but the model is not multilevel; use with_clusters()."
         )
+    if spec.is_mc_rdina:
+        assert isinstance(method, VB)
+        if method.track:
+            raise SpecificationError("VB(track=True) does not support the MC-rDINA model yet.")
+        if group is not None:
+            raise SpecificationError("group is given, but the model has no groups.")
+        if covariates is not None:
+            raise SpecificationError("covariates is given, but the model has no covariates.")
+        utility = fit_mc_rdina(spec, data, method=method, item_names=item_names, progress=progress)
+        if not utility.converged:
+            warnings.warn(
+                f"VB did not converge in {method.max_iter} iterations (tol={method.tol}).",
+                ConvergenceWarning,
+                stacklevel=3,
+            )
+        return utility  # type: ignore[return-value]
     if isinstance(method, VB) and spec.groups is not None:
         raise SpecificationError("VB does not support multiple-group models; use EM.")
     if isinstance(method, VB) and spec.constrained_items:

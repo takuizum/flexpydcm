@@ -8,6 +8,7 @@ from flexpydcm import datasets, errors
 from flexpydcm._history import History
 from flexpydcm._identifiability import QMatrixIdentifiability, check_identifiability
 from flexpydcm._longitudinal import LongitudinalFitResult, LongitudinalVBFitResult
+from flexpydcm._mc_rdina import UtilityVBFitResult
 from flexpydcm._multilevel import MultilevelFitResult
 from flexpydcm.dimensionality import (
     AttributeNumberComparison,
@@ -39,7 +40,7 @@ from flexpydcm.nonparametric import (
     classify,
     refine_q_matrix,
 )
-from flexpydcm.priors import BetaPrior, DirichletPrior
+from flexpydcm.priors import BetaPrior, DirichletPrior, NormalPrior
 from flexpydcm.q_estimation import (
     FactorLoading,
     FactorLoadingEstimate,
@@ -101,6 +102,7 @@ __all__ = [
     "Model",
     "MultilevelFitResult",
     "NPCResult",
+    "NormalPrior",
     "ParallelAnalysis",
     "PenalizedEM",
     "PenalizedEMEstimate",
@@ -113,6 +115,7 @@ __all__ = [
     "StochasticVB",
     "StochasticVBEstimate",
     "Tetrachoric",
+    "UtilityVBFitResult",
     "VBFitResult",
     "__version__",
     "align_q_matrix",

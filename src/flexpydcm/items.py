@@ -308,3 +308,25 @@ class OptionGroups(ItemModel):
     labels: tuple[str, ...] = ()
     option_sets: tuple[tuple[int, ...], ...] = ()
     n_options: int = 0
+
+
+@dataclass(frozen=True)
+class OptionUtilities(OptionGroups):
+    r"""Branches of a multiple-choice item of the MC-rDINA model (internal).
+
+    Built by :meth:`Model.mc_rdina`. The distractors are not coded to attributes, so there
+    are two groups: non-masters (0) and masters (1) of the key's attributes,
+    :math:`\xi_j(\alpha) = 0, 1`. The options are in stick-breaking order (the order of
+    :attr:`Model.options`).
+
+    Parameters
+    ----------
+    key : int
+        Position of the key in stick-breaking order.
+    discrimination_groups : tuple of tuple of int
+        Distractors (positions in stick-breaking order) that share one effect of the key's
+        indicator: one per distractor (free) or one with all of them (equal).
+    """
+
+    key: int = 0
+    discrimination_groups: tuple[tuple[int, ...], ...] = ()
