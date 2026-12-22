@@ -538,8 +538,9 @@ class Model:
           change of this log-ratio from :math:`\xi = 0` to :math:`1`.
         * ``"equal"`` effects with the key first: the key's attributes enter only the first
           branch, as :math:`-d_j\,\xi_j`, and the distractors' ratios do not depend on them,
-          as in the softmax form. :math:`d_j` is DeCarlo's; the intercept of option
-          :math:`o_{j2}` is :math:`c_1` plus the log-sum-exp of his intercepts.
+          as in the softmax form. :math:`d_j` is DeCarlo's; the intercepts are another
+          parameterization of his, both being fixed by the option probabilities of the
+          non-masters (his are :math:`\log P(h \mid \xi = 0) / P(h^\star \mid \xi = 0)`).
 
         Coded distractors, partial equality constraints on the :math:`d_{jh}` and equal
         effects with the key not first would make the two forms different restrictions, so
