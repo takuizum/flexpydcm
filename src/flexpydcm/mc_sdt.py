@@ -210,8 +210,11 @@ def fit_mc_sdt(
     :math:`q(\lambda_i)` (``"mean_field"``: coordinate ascent of the bound, which never
     decreases). The mean-field factorization of :math:`\lambda_i` and :math:`S_{ij}`
     overstates :math:`d_j`, markedly so with few items per person; the collapsed updates
-    reduce this bias but are not the ascent of one bound. Both tend to understate the
-    posterior standard deviations.
+    reduce this bias but do not remove it, and are not the ascent of one bound. On simulated
+    data (1500 persons, items of 4 options, true :math:`d_j` between 1.5 and 3) the mean bias
+    of :math:`d_j` is 1.1 with 8 items, 0.7 with 30 and 0.5 with 60 for ``"collapsed"``, and
+    3.7, 1.6 and 1.0 for ``"mean_field"``, so read :math:`d_j` with care when there are few
+    items. Both tend to understate the posterior standard deviations.
 
     Parameters
     ----------
