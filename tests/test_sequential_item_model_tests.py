@@ -51,6 +51,7 @@ def test_wald_table(name):
     assert np.allclose(table["adj_p"], np.ravel(r["wald_adj_p"]), atol=1e-6)  # Holm, all rows
 
 
+@pytest.mark.slow
 def test_lr_matches_gdina():
     r = REFERENCE["complete"]
     result = our_fit("complete")

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 
-from flexpydcm import _core
+from flexpydcm import _core, _progress, _verbose
 from flexpydcm._design import Design, apply_link, starting_delta
 from flexpydcm.errors import SpecificationError
 from flexpydcm.method import EM
@@ -84,7 +85,15 @@ def random_start(
             continue
         lower, upper = apply_link(low[j], link), apply_link(high[j], link)
         effects = design.M[j, :, 1 : n_required + 1]
-        if structure == "additive":
+        if structure == "additive" and design.level_effects[j]:
+            # Levels: Dirichlet(1) weights of the attributes times their relative levels.
+            shares = design.level_shares[j][:, design.level_shares[j].any(axis=0)]
+            weights = rng.dirichlet(np.ones(shares.shape[1]))
+            stretch = rng.uniform(1.0, 2.5) if link == "logit" else 1.0
+            eta = lower + stretch * (upper - lower) * (shares @ weights)
+            n_params = int(design.mask[j].sum())
+            delta[j, :n_params] = design.M_pinv[j, :n_params] @ eta
+        elif structure == "additive":
             weights = rng.dirichlet(np.ones(n_required))
             reach = float((effects.max(axis=0) * weights).sum())
             # Steeper logits than the default reach the probabilities near 0 and 1 below
@@ -94,10 +103,12 @@ def random_start(
         elif structure == "saturated":
             n_params = int(design.mask[j].sum())
             rows, inverse = np.unique(design.M[j, :, :n_params], axis=0, return_inverse=True)
+            inverse = inverse.ravel()
             draws = rng.uniform(lower, upper, len(rows))
-            draws[rows[:, 1:].sum(axis=1) == 0] = lower
-            draws[rows.sum(axis=1) == n_params] = upper
-            eta = draws[inverse.ravel()]
+            # The rows of no and of all required attributes (their lowest and highest levels).
+            draws[inverse[np.argmin(design.reduced[j])]] = lower
+            draws[inverse[np.argmax(design.reduced[j])]] = upper
+            eta = draws[inverse]
             delta[j] = design.M_pinv[j] @ eta
     if design.has_constraints:
         try:
@@ -115,8 +126,14 @@ def random_start(
 
 
 def multi_start(
-    method: EM, run: Any, first: tuple[Any, ...], draw: Any, restart: Any
-) -> tuple[Any, pd.DataFrame]:
+    method: EM,
+    run: Any,
+    first: tuple[Any, ...],
+    draw: Any,
+    restart: Any,
+    *,
+    progress: bool = False,
+) -> tuple[Any, pd.DataFrame, Any]:
     """Run EM from ``method.n_starts`` starting points and keep the highest maximum.
 
     Start 0 is the default start ``first``; the others come from ``draw(rng)`` (see
@@ -136,19 +153,44 @@ def multi_start(
         ``draw(rng)`` returns a random starting point.
     restart : callable
         ``restart(out)`` returns the starting point that continues an output.
+    progress : bool, default False
+        Show one status line with the start that is running (the iterations of the starts are
+        not shown); at verbose level 2 every start is reported as it finishes.
+
+    Returns
+    -------
+    tuple
+        The output of the selected start, the table of the starts
+        (:attr:`flexpydcm.FitResult.starts`) and the screening output of the selected start,
+        which is the first output itself when the start converged while screening.
     """
     rng = np.random.default_rng(method.seed)
-    screened = [run(first, method.screen_iter)]
-    for _ in range(method.n_starts - 1):
-        screened.append(run(draw(rng), method.screen_iter))
-    screen_loglik = np.array([float(out.loglik) for out in screened])
-    ranked = np.argsort(-np.nan_to_num(screen_loglik, nan=-np.inf), kind="stable")
-    refined: dict[int, Any] = {}
-    for k in ranked[: method.n_refine]:
-        screen = screened[k]
-        refined[int(k)] = (
-            screen if bool(screen.converged) else run(restart(screen), method.max_iter)
-        )
+    n = method.n_starts
+    begin = time.perf_counter()
+    with _progress.progress_line(f"{n} starts", enabled=progress) as line:
+        screened = []
+        for k in range(n):
+            line.update(f"screening start {k + 1}/{n} ({method.screen_iter} iterations)")
+            screened.append(run(first if k == 0 else draw(rng), method.screen_iter))
+            _verbose.debug(
+                f"start {k}: screen log-lik {float(screened[k].loglik):.6f} after "
+                f"{int(screened[k].n_iter)} iterations"
+            )
+        screen_loglik = np.array([float(out.loglik) for out in screened])
+        ranked = np.argsort(-np.nan_to_num(screen_loglik, nan=-np.inf), kind="stable")
+        refined: dict[int, Any] = {}
+        for i, k in enumerate(ranked[: method.n_refine]):
+            screen = screened[k]
+            if bool(screen.converged):
+                refined[int(k)] = screen
+                continue
+            line.update(f"refining start {int(k)} ({i + 1}/{min(method.n_refine, n)})")
+            refined[int(k)] = run(restart(screen), method.max_iter)
+            _verbose.debug(
+                f"start {int(k)}: refined log-lik {float(refined[int(k)].loglik):.6f}, "
+                f"{'converged' if bool(refined[int(k)].converged) else 'not converged'} after "
+                f"{int(refined[int(k)].n_iter)} more iterations"
+            )
     final = {k: float(out.loglik) for k, out in refined.items()}
     best = max(final, key=lambda k: np.nan_to_num(final[k], nan=-np.inf))
     starts = pd.DataFrame(
@@ -168,4 +210,10 @@ def multi_start(
             "selected": np.arange(method.n_starts) == best,
         }
     )
-    return refined[best], starts
+    summary = (
+        f"{int(starts['converged'].sum())}/{n} converged, best start {best}, "
+        f"log-lik {final[best]:.4f}"
+    )
+    line.close(summary)
+    _verbose.info(f"{n} starts: {summary}, {time.perf_counter() - begin:.2f} s")
+    return refined[best], starts, screened[best]

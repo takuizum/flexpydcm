@@ -81,12 +81,19 @@ def prepare_responses(
 
 
 def _option_positions(spec: Model, responses: np.ndarray, observed: np.ndarray) -> np.ndarray:
-    """Recode the options of an MC-DINA model to their positions ``0, ..., H - 1``."""
+    """Recode the options of a multiple-choice model to their positions ``0, ..., H - 1``.
+
+    The positions follow :attr:`Model.options`: ascending codes for an MC-DINA model, the
+    stick-breaking order for an MC-rDINA model.
+    """
     positions = np.zeros_like(responses)
     bad = []
     for j, codes in enumerate(spec.options):
-        position = np.minimum(np.searchsorted(codes, responses[:, j]), len(codes) - 1)
-        if not (~observed[:, j] | (np.asarray(codes)[position] == responses[:, j])).all():
+        values = np.asarray(codes)
+        ascending = np.argsort(values)
+        found = np.minimum(np.searchsorted(values[ascending], responses[:, j]), len(codes) - 1)
+        position = ascending[found]
+        if not (~observed[:, j] | (values[position] == responses[:, j])).all():
             bad.append(spec.response_items[j])
         positions[:, j] = position
     if bad:
@@ -160,7 +167,9 @@ def expand_responses(
     r"""Map responses in model item order to the design rows.
 
     A virtual item of a group (an item freed across groups) is observed only for the persons
-    of that group. Step :math:`h` of a sequential item is the binary response
+    of that group; the virtual items of a mixture component are observed for every person
+    (they apply to the classes of their component, see ``Design.relevance``). Step
+    :math:`h` of a sequential item is the binary response
     :math:`1\{X \ge h\}`, observed only when :math:`X \ge h - 1` (for a binary item, step 1
     is the response itself).
 
@@ -172,5 +181,7 @@ def expand_responses(
     step = design.item_step
     values = responses[:, source]
     belongs = (design.item_group < 0) | (design.item_group == group_index[:, None])
+    if design.component_names:  # every person answers the virtual items of every component
+        belongs = np.ones_like(belongs)
     reached = values >= step - 1
     return (values >= step).astype(float), observed[:, source] * belongs * reached
