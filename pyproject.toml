@@ -37,6 +37,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/takuizum/flexpydcm"
+Documentation = "https://takuizum.github.io/flexpydcm/"
 Repository = "https://github.com/takuizum/flexpydcm"
 Issues = "https://github.com/takuizum/flexpydcm/issues"
 Releases = "https://github.com/takuizum/flexpydcm/releases"
@@ -49,6 +50,13 @@ dev = [
     "pandas-stubs>=2.1",
     "pytest-xdist>=3.8.0",
     "pytest-timeout>=2.3",
+    "polib>=1.2.0",
+    "types-polib>=1.2.0.20261202",
+]
+docs = [
+    "mkdocs-material>=9.5",
+    "mkdocs-static-i18n>=1.2",
+    "polib>=1.2.0",
 ]
 
 [build-system]
@@ -65,10 +73,10 @@ fallback_version = "0.0.0"
 [tool.hatch.build.targets.wheel]
 packages = ["src/flexpydcm"]
 
-# The sdist carries the sources, tests (with the R reference values) and benchmarks; repository
-# tooling stays out.
+# The sdist carries the sources, tests (with the R reference values), benchmarks and documentation;
+# repository tooling stays out.
 [tool.hatch.build.targets.sdist]
-exclude = ["/.github", "/.python-version", "/CLAUDE.md", "/uv.lock"]
+exclude = ["/.github", "/.python-version", "/CLAUDE.md", "/uv.lock", "/site"]
 
 [tool.ruff]
 line-length = 100

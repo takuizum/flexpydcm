@@ -129,8 +129,8 @@ equations of its paper. Test it with every check below that applies; one alone i
    the likelihood, probabilities and number of parameters agree (e.g. pG-DINA as a special case
    of the sp-CDM agrees with the R GDINA reference values).
 2. **Reproducing the paper**: where the paper reports data with estimates or fit statistics,
-   reproduce them to the digits of its tables. If the data are not public, say so in the README
-   and in the test's docstring.
+   reproduce them to the digits of its tables. If the data are not public, say so in
+   `docs/accuracy.md` and in the test's docstring.
 3. **The authors' code**: where the authors publish deterministic code (supplementary material,
    OSF, GitHub), use its output as reference values under `tests/reference/`, whatever its
    language. MCMC output is not a reference.
@@ -142,8 +142,8 @@ equations of its paper. Test it with every check below that applies; one alone i
    estimates return close to the truth. This is not enough on its own; combine it with one of
    1–4.
 
-The README does not call such a feature "verified against R"; it says which of these checks it
-passed (section "Validation"). Add agreement tests if a reference implementation turns up later.
+The documentation does not call such a feature "verified against R"; `docs/accuracy.md` says which
+of these checks it passed. Add agreement tests if a reference implementation turns up later.
 
 ## Naming
 
@@ -162,3 +162,67 @@ Names follow PEP 8 and read as Python, not R. `ruff` checks the `N` rules.
 - Math symbols are fine where they mirror the formulas: capital symbols inside jit kernels (`X`,
   `W`, `M`, `H`; this is why ruff's `N803`/`N806` are ignored).
 - Local closures are named by role (`negative_loglik`, `not_converged`; not `obj` or `tmp`).
+
+## Documentation
+
+The documents exist in English and Japanese with the same content. README and CONTRIBUTING have an
+English (`*.md`) and a Japanese file (`*.ja.md`): update both when you change one. For the pages in
+`docs/`, English is the original and the Japanese page is built from a translation file (see
+"Japanese translation of `docs/`" below).
+
+| Document | Content |
+|---|---|
+| `README` | Overview, installation, basic usage and a table of features. No details: it links to the site |
+| `docs/index` | Home page of the site, with the content of the README |
+| `docs/guide` | How to use each feature |
+| `docs/examples` | Analyses of the bundled data, with their output |
+| `docs/features` | Features and their limits (what cannot be combined yet) |
+| `docs/reference` | Arguments and results of the public API |
+| `docs/accuracy` | How each feature was checked, and the differences from R |
+
+The files in `docs/` also make up the bilingual site (<https://takuizum.github.io/flexpydcm/>,
+Japanese under `/ja/`; MkDocs, `mkdocs.yml`). `.github/workflows/docs.yml` checks the build on every
+PR and deploys on a push to `main`, so the site shows the released state. For the deployment the owner
+sets Settings → Pages → Source to "GitHub Actions" once.
+
+```bash
+uv run --group docs mkdocs serve           # preview
+uv run --group docs mkdocs build --strict  # the CI check (fails on broken links and anchors)
+```
+
+- Write links between documents as relative links. On the site, links that leave `docs/` point to the
+  file on GitHub (`scripts/mkdocs_hooks.py`). The README is also shown on PyPI, so its links are
+  absolute.
+- The README and the site are for users: no development setup, branch flow or CI details.
+- A new public name needs a heading in `docs/reference`. A new document goes into `nav` and
+  `nav_translations` in `mkdocs.yml`.
+- `tests/test_docs.py` checks that the Python examples run, that both languages have the same code,
+  and that `docs/reference` has every public name with the arguments of the implementation.
+
+### Japanese translation of `docs/`
+
+`docs/X.md` (English) is the original and there is no `X.ja.md`: the site build makes the Japanese
+page from the English page and the translation file `locale/ja/X.po`. Edit the English page only,
+then bring the PO file up to date:
+
+```bash
+uv run --group docs python scripts/docs_i18n.py translate guide  # draft what is missing with Gemini (needs GEMINI_API_KEY)
+uv run --group docs python scripts/docs_i18n.py sync guide       # only add empty entries (to translate by hand)
+uv run --group docs python scripts/docs_i18n.py check            # count missing / fuzzy / stale entries
+uv run --group docs python scripts/docs_i18n.py build guide      # print the Japanese page
+```
+
+- Every heading, paragraph, list item, table cell and comment in Python code is one entry.
+  `translate` sends only those without a translation and marks each draft `#, fuzzy`. Read the
+  drafts, correct them and delete the `#, fuzzy` line. It never overwrites a translation.
+- To change a translation, edit its `msgstr`; it is written to the page as it is, line breaks
+  included. Keep the inline code, math and link targets of `msgid` (a test compares them). Write
+  link targets as in English (`guide.md#3-fitting`); the build points them to the Japanese page and
+  heading.
+- A translation belongs to the exact English text, so any change to that text makes a new entry
+  (re-wrapping the lines does not). The old translation stays as a `#~` entry, so you can copy from
+  it; the next `translate` or `sync` after every entry is translated removes it.
+- The same English text has one translation per page.
+- The terms used in drafts are in `locale/glossary.ja.toml`, the style in `system_prompt()` of
+  `scripts/docs_i18n.py`.
+- `tests/test_docs_i18n.py` fails if an entry is untranslated or no longer in the page.

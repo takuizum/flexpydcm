@@ -9,8 +9,8 @@ JAX ベースの診断分類モデル（DCM / CDM）ライブラリ。設計・�
    ではなく数式から実装し、参照実装（R の GDINA・CDM・variationalDCM）があれば検証の参照値として使う。
    参照実装がない機能も論文の式から実装してよい。そのときは CONTRIBUTING.ja.md「参照実装がない機能の検証」
    の基準で確かめる。
-2. **機能を水増ししない。** 未検証の機能を README に検証済みとして載せない。参照実装なしで確かめた機能は、
-   何で確かめたかを README に書き、「R と照合済み」とは書かない。
+2. **機能を水増ししない。** 未検証の機能を README や `docs/` に検証済みとして載せない。参照実装なしで確かめた
+   機能は、何で確かめたかを `docs/accuracy` に書き、「R と照合済み」とは書かない。
 3. **関数型コア + オブジェクト指向シェル。** jit される内部（`_core.py`）は純粋関数と pytree のみ。
    名前・DataFrame・検証・エラーメッセージは外側の Python 層で扱う。
 4. **float64 必須。** `jax_enable_x64` は import 時ではなく `fit()` などの入口で `check_x64()` する
@@ -26,6 +26,15 @@ JAX ベースの診断分類モデル（DCM / CDM）ライブラリ。設計・�
   `_tables.py`（項目パラメタの表）, `_se.py`（自動微分による漸近共分散）。`fit.py`・`result.py`・`_longitudinal.py` が互いを import しないよう、共有するものはここに置く。
 - カーネル: `_core.py`（EM、座標上昇法の変分ベイズ、構造モデル）
 - ノンパラメトリックな分類（NPC・GNPC・MC-NPC）と Q 行列の精緻化（QR）: `nonparametric.py`（入口と結果）, `_nonparametric.py`（距離と潜在グループの集計のカーネル）
+
+## ドキュメント
+
+- README は概要・インストール・基本的な使い方だけにとどめ、詳細は `docs/` に書く（使い方は `guide`、実データの例は
+  `examples`、機能と制限は `features`、引数は `reference`、照合の結果は `accuracy`）。英日 2 言語。
+  README と CONTRIBUTING は `X.md` と `X.ja.md` の両方を直す。`docs/` は英語（`docs/X.md`）が原本で、`X.ja.md` は
+  置かない。英語を直したら `scripts/docs_i18n.py sync` で `locale/ja/X.po` に空のエントリを作り、`msgstr` に訳を
+  書く。詳細は CONTRIBUTING.ja.md「ドキュメント」。
+- `docs/` は MkDocs のサイト（`mkdocs.yml`）にもなる。`uv run --group docs mkdocs build --strict` が CI と同じ検査。
 
 ## コーディング規約
 
