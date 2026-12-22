@@ -1,6 +1,6 @@
 # API reference
 
-English | [日本語](reference.ja.md)
+English | [日本語](https://takuizum.github.io/flexpydcm/ja/reference/)
 
 The public API of flexpydcm: everything that `from flexpydcm import ...` offers. The
 [user guide](guide.md) shows how the pieces fit together. The docstrings add the formulas and the

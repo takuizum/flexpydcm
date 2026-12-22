@@ -165,8 +165,10 @@ Names follow PEP 8 and read as Python, not R. `ruff` checks the `N` rules.
 
 ## Documentation
 
-The README and the documents in `docs/` exist in English (`*.md`) and Japanese (`*.ja.md`) with the
-same content. Update both when you change one.
+The documents exist in English and Japanese with the same content. README and CONTRIBUTING have an
+English (`*.md`) and a Japanese file (`*.ja.md`): update both when you change one. For the pages in
+`docs/`, English is the original and the Japanese page is built from a translation file (see
+"Japanese translation of `docs/`" below).
 
 | Document | Content |
 |---|---|
@@ -196,3 +198,31 @@ uv run --group docs mkdocs build --strict  # the CI check (fails on broken links
   `nav_translations` in `mkdocs.yml`.
 - `tests/test_docs.py` checks that the Python examples run, that both languages have the same code,
   and that `docs/reference` has every public name with the arguments of the implementation.
+
+### Japanese translation of `docs/`
+
+`docs/X.md` (English) is the original and there is no `X.ja.md`: the site build makes the Japanese
+page from the English page and the translation file `locale/ja/X.po`. Edit the English page only,
+then bring the PO file up to date:
+
+```bash
+uv run --group docs python scripts/docs_i18n.py translate guide  # draft what is missing with Gemini (needs GEMINI_API_KEY)
+uv run --group docs python scripts/docs_i18n.py sync guide       # only add empty entries (to translate by hand)
+uv run --group docs python scripts/docs_i18n.py check            # count missing / fuzzy / stale entries
+uv run --group docs python scripts/docs_i18n.py build guide      # print the Japanese page
+```
+
+- Every heading, paragraph, list item, table cell and comment in Python code is one entry.
+  `translate` sends only those without a translation and marks each draft `#, fuzzy`. Read the
+  drafts, correct them and delete the `#, fuzzy` line. It never overwrites a translation.
+- To change a translation, edit its `msgstr`; it is written to the page as it is, line breaks
+  included. Keep the inline code, math and link targets of `msgid` (a test compares them). Write
+  link targets as in English (`guide.md#3-fitting`); the build points them to the Japanese page and
+  heading.
+- A translation belongs to the exact English text, so any change to that text makes a new entry
+  (re-wrapping the lines does not). The old translation stays as a `#~` entry, so you can copy from
+  it; the next `translate` or `sync` after every entry is translated removes it.
+- The same English text has one translation per page.
+- The terms used in drafts are in `locale/glossary.ja.toml`, the style in `system_prompt()` of
+  `scripts/docs_i18n.py`.
+- `tests/test_docs_i18n.py` fails if an entry is untranslated or no longer in the page.

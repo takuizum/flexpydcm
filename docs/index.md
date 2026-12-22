@@ -1,6 +1,6 @@
 # flexpydcm
 
-English | [日本語](index.ja.md)
+English | [日本語](https://takuizum.github.io/flexpydcm/ja/)
 
 Diagnostic classification models (DCMs, also called cognitive diagnosis models, CDMs) in Python,
 built on JAX. Item models of the G-DINA family are estimated by marginal maximum likelihood (EM)

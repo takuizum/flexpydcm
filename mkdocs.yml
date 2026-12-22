@@ -26,9 +26,9 @@ theme:
         icon: material/brightness-4
         name: Switch to light mode
 
-# The site is built from the same Markdown files that GitHub renders (X.md / X.ja.md).
-# scripts/mkdocs_hooks.py drops the in-page language links and points links outside docs/ to
-# GitHub.
+# The English pages are the Markdown files that GitHub renders (docs/X.md). scripts/mkdocs_hooks.py
+# builds the Japanese pages from them and locale/ja/X.po, drops the in-page language links and
+# points links outside docs/ to GitHub.
 hooks:
   - scripts/mkdocs_hooks.py
 
@@ -44,7 +44,7 @@ plugins:
   - search
   - i18n:
       docs_structure: suffix
-      # Every page has a Japanese version (tests/test_docs.py), so no page falls back to English.
+      # Every page has a PO file (tests/test_docs.py), so no page falls back to English.
       fallback_to_default: true
       reconfigure_material: true
       reconfigure_search: true

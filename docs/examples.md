@@ -1,6 +1,6 @@
 # Examples
 
-English | [日本語](examples.ja.md)
+English | [日本語](https://takuizum.github.io/flexpydcm/ja/examples/)
 
 Two analyses of real data with the bundled data sets. The code on this page runs top to bottom as one
 script. For the other features see the [user guide](guide.md).

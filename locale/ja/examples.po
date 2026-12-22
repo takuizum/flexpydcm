@@ -1,0 +1,101 @@
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: flexpydcm docs\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Examples"
+msgstr "分析例"
+
+msgid "Two analyses of real data with the bundled data sets. The code on this page runs top to bottom as one script. For the other features see the [user guide](guide.md)."
+msgstr ""
+"同梱の実データを使った 2 つの分析例。このページのコードは、上から順に 1 つのスクリプトとして動く。ほかの機能は\n"
+"[ユーザーガイド](guide.md)を参照。"
+
+msgid "Bundled data sets (identical to the copies in R CDM and GDINA; the files come from the MIT-licensed R package [edmdata](https://github.com/tmsalab/edmdata)):"
+msgstr ""
+"同梱のデータセット（どちらも R の CDM・GDINA に収録されているものと同一。ファイルは MIT ライセンスの R パッケージ\n"
+"[edmdata](https://github.com/tmsalab/edmdata) から取った）:"
+
+msgid "Function"
+msgstr "関数"
+
+msgid "Data"
+msgstr "データ"
+
+msgid "Size"
+msgstr "規模"
+
+msgid "Grammar section of the Examination for the Certificate of Proficiency in English (Templin & Hoffman, 2013). Attributes: morphosyntactic, cohesive and lexical rules"
+msgstr "ECPE（英語能力検定）の文法セクション（Templin & Hoffman, 2013）。属性は形態統語規則・結束規則・語彙規則"
+
+msgid "2922 persons x 28 items, 3 attributes"
+msgstr "2922 人 × 28 項目、3 属性"
+
+msgid "Tatsuoka's fraction subtraction data, with the Q-matrix of de la Torre & Douglas (2004)"
+msgstr "Tatsuoka の分数の引き算データ。Q 行列は de la Torre & Douglas (2004)"
+
+msgid "536 persons x 20 items, 8 attributes"
+msgstr "536 人 × 20 項目、8 属性"
+
+msgid "ECPE: model comparison and fit"
+msgstr "ECPE: モデル比較と適合度"
+
+msgid "Fit the G-DINA model and the more restrictive DINA model, and compare them:"
+msgstr "G-DINA モデルと、より制約の強い DINA モデルを推定して比べる:"
+
+msgid "G-DINA"
+msgstr "G-DINA"
+
+msgid "likelihood ratio test of nested models"
+msgstr "入れ子のモデルの尤度比検定"
+
+msgid "AIC, BIC and the likelihood ratio test all prefer G-DINA. Its limited-information fit and classification accuracy:"
+msgstr "AIC・BIC・尤度比検定のいずれも G-DINA を選ぶ。G-DINA の限定情報適合度と分類の精度:"
+
+msgid "M2, RMSEA2 with its 90% interval, SRMSR"
+msgstr "M2, RMSEA2 と 90% 区間, SRMSR"
+
+msgid "classification accuracy and consistency"
+msgstr "分類の精度と一貫性"
+
+msgid "M2 is significant, but RMSEA2 = 0.014 and SRMSR = 0.032 indicate good approximate fit. The attribute-level classification accuracy is 0.86 to 0.92."
+msgstr "M2 は有意だが RMSEA2 = 0.014、SRMSR = 0.032 で、近似的な適合はよい。属性ごとの分類精度は 0.86〜0.92。"
+
+msgid "Wald tests of whether G-DINA can be replaced by a reduced model (DINA, DINO, ACDM, LLM or RRUM) item by item (with the outer-product-of-scores standard errors, the default of R GDINA):"
+msgstr ""
+"項目ごとに、G-DINA を縮約モデル（DINA / DINO / ACDM / LLM / RRUM）に置き換えてよいかを Wald 検定で調べる\n"
+"（標準誤差は R GDINA の既定と同じスコアの外積）:"
+
+msgid "item, model, x2, df, p, adj_p"
+msgstr "item, model, x2, df, p, adj_p"
+
+msgid "Items that measure a single attribute are not listed, because G-DINA and the reduced models coincide for them. Q-matrix validation (PVAF; de la Torre & Chiu, 2016) suggests two additions to the expert Q-matrix:"
+msgstr ""
+"1 属性だけを測る項目は G-DINA と縮約モデルが同じなので表に現れない。Q 行列の検証（PVAF; de la Torre &\n"
+"Chiu, 2016）は、専門家の Q 行列に 2 か所の追加を提案する:"
+
+msgid "entries that differ in the suggested Q-matrix"
+msgstr "提案する Q 行列で変わった要素"
+
+msgid "Fraction subtraction: DINA and a higher-order model"
+msgstr "分数の引き算: DINA と高次モデル"
+
+msgid "The DINA model with 8 attributes (256 classes). A DINA item has two success probabilities, for persons who lack some required attribute and for persons who master all of them, which give the guessing and slip parameters:"
+msgstr ""
+"8 属性（256 クラス）の DINA モデル。DINA の項目確率は「必要な属性をすべて習得していない」と「すべて習得している」の\n"
+"2 つなので、そこから当て推量（guessing）とうっかりミス（slip）が得られる:"
+
+msgid "Instead of the saturated model, which estimates the proportions of all 256 classes (255 parameters), use the higher-order model (de la Torre & Douglas, 2004), in which the attributes depend on one continuous ability:"
+msgstr ""
+"256 クラスの割合を自由に推定する飽和モデル（255 パラメタ）の代わりに、属性が 1 つの連続的な能力に依存する\n"
+"高次モデル（de la Torre & Douglas, 2004）を使う:"
+
+msgid "intercept of each attribute and the common slope"
+msgstr "属性ごとの切片と共通の傾き"
+
+msgid "BIC prefers the higher-order model, which has 246 fewer parameters."
+msgstr "BIC は 246 個少ないパラメタの高次モデルを選ぶ。"

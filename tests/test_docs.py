@@ -2,7 +2,8 @@
 
 - Every ``python`` block of README, docs/guide and docs/examples runs, top to bottom, in one
   namespace per file. The English files run; the Japanese ones and docs/index have the same code.
-- Every document has its counterpart (``X.md`` <-> ``X.ja.md``).
+- README and CONTRIBUTING have a Japanese counterpart (``X.ja.md``); the Japanese page of every
+  ``docs/X.md`` is built from ``locale/ja/X.po`` (scripts/docs_i18n.py).
 - docs/reference documents every public name, with the arguments of the implementation.
 - Japanese documents link to Japanese documents, and links to files of the repository exist.
 """
@@ -10,10 +11,14 @@
 from __future__ import annotations
 
 import ast
+import functools
+import importlib.util
 import inspect
 import re
+import sys
 import warnings
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -29,7 +34,25 @@ STEMS = ["README", "CONTRIBUTING", *(f"docs/{page}" for page in PAGES)]
 REFERENCES = ["docs/reference.md", "docs/reference.ja.md"]
 
 
+@functools.cache
+def _docs_i18n() -> ModuleType:
+    if "docs_i18n" not in sys.modules:
+        path = ROOT / "scripts" / "docs_i18n.py"
+        spec = importlib.util.spec_from_file_location("docs_i18n", path)
+        assert spec is not None and spec.loader is not None
+        sys.modules["docs_i18n"] = module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return sys.modules["docs_i18n"]
+
+
+@functools.cache
 def _read(name: str) -> str:
+    """Return a document; a Japanese page of docs/ is built from its PO file."""
+    page = re.fullmatch(r"docs/(\w+)\.ja\.md", name)
+    if page:
+        text, missing = _docs_i18n().render_ja(page.group(1))
+        assert not missing
+        return str(text)
     return (ROOT / name).read_text(encoding="utf-8")
 
 
@@ -54,6 +77,11 @@ def test_code_blocks_run(doc: str, capsys: pytest.CaptureFixture[str]) -> None:
             except Exception as e:
                 raise AssertionError(f"{doc} block {i} failed:\n{code}") from e
     capsys.readouterr()
+
+
+def test_docs_have_only_english_pages_with_a_po_file() -> None:
+    assert not list((ROOT / "docs").glob("*.ja.md"))
+    assert {p.stem for p in (ROOT / "locale" / "ja").glob("*.po")} == set(PAGES)
 
 
 @pytest.mark.parametrize("stem", STEMS)
@@ -99,4 +127,7 @@ def test_links(stem: str) -> None:
     assert [page for page in site if page and not page.startswith("ja/")] == []
     for doc in (f"{stem}.md", f"{stem}.ja.md"):
         for link in re.findall(r"\]\((?!https?://|#)([^)#\s]+)", _read(doc)):
-            assert (ROOT / doc).parent.joinpath(link).exists(), f"{doc}: {link}"
+            path = (ROOT / doc).parent / link
+            if path.parent == ROOT / "docs":  # Japanese pages are built from the English ones
+                path = path.with_name(path.name.replace(".ja.md", ".md"))
+            assert path.exists(), f"{doc}: {link}"

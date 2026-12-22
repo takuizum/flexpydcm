@@ -1,6 +1,6 @@
 # Features
 
-English | [日本語](features.ja.md)
+English | [日本語](https://takuizum.github.io/flexpydcm/ja/features/)
 
 What flexpydcm can do, by topic, with the limits of each feature. The [user guide](guide.md) shows
 how to use them, the [API reference](reference.md) lists the arguments, and

@@ -1,0 +1,362 @@
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: flexpydcm docs\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Features"
+msgstr "機能一覧"
+
+msgid "What flexpydcm can do, by topic, with the limits of each feature. The [user guide](guide.md) shows how to use them, the [API reference](reference.md) lists the arguments, and [accuracy and validation](accuracy.md) says how each was checked."
+msgstr ""
+"flexpydcm でできることと、それぞれの制限をテーマ別にまとめる。使い方は[ユーザーガイド](guide.md)、引数は\n"
+"[API リファレンス](reference.md)、何で確かめたかは[精度と検証](accuracy.md)を参照。"
+
+msgid "Models"
+msgstr "モデル"
+
+msgid "Item models"
+msgstr "項目モデル"
+
+msgid "`GDINA` (identity / logit / log link), `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`, `GDM`, `SPCDM` and `FAM` (identity / logit / log link)."
+msgstr ""
+"`GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`, `GDM`,\n"
+"`SPCDM` と `FAM`（リンク関数 identity / logit / log）。"
+
+msgid "Fixed and equal parameters"
+msgstr "パラメタの固定と等値"
+
+msgid "Fixed item parameters (`Model.fix`) and parameters equal across items (`Model.equal_across_items`), EM only; the items connected by such constraints are estimated jointly."
+msgstr ""
+"項目パラメタの固定（`Model.fix`）と項目間の等値（`Model.equal_across_items`）。EM のみで、制約でつながる項目は\n"
+"合同に推定する。"
+
+msgid "Not yet available with VB, with items freed across groups, or for `item_model_tests`, `dif` and `validate_q_matrix`."
+msgstr "VB、群別にした項目、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない。"
+
+msgid "Monotone items"
+msgstr "単調な項目"
+
+msgid "Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the isotonic regression of the success proportions on the order of the attribute patterns, the exact maximum under the order. G-DINA items with at most 4 required attributes. The standard errors ignore the order restrictions (as for unconstrained items). The constrained likelihood can have several local maxima."
+msgstr ""
+"単調な項目（`GDINA`・`DINA`・`DINO` の `monotone=True`）。EM のみ。M ステップは属性パターンの順序のもとでの正答率の\n"
+"単調回帰（isotonic regression）で、順序制約のもとでの厳密な最大化になる。G-DINA は必要な属性が 4 つまでの項目。\n"
+"標準誤差は順序制約を考慮しない（制約のない項目と同じ計算）。制約付きの尤度には複数の極大がありうる。"
+
+msgid "Polytomous attributes"
+msgstr "多値属性"
+
+msgid "Polytomous attributes (`attribute_levels`): pG-DINA for the G-DINA family (the indicators of the required levels), `SPCDM`, the saturated polytomous-attribute CDM (sp-CDM; an effect for every level and every combination of levels of the required attributes; on binary attributes the G-DINA model), `FAM`, its main effects only (the fA-M with the identity link, the logit sp-CDM without interactions with the logit link, the RUM-PA with the log link; on binary attributes the ACDM, LLM and RRUM), optionally with the required level as a maximum (`required_level=\"maximum\"`, max-fA-M) or a minimum (`\"minimum\"`, min-fA-M), and `GDM`, the 2PL-type general diagnostic model with equally spaced levels, optionally capped at the required level (`GDM(required_level=\"maximum\")`, the GDM-PA: logit P = delta_0 + sum_k delta_k min(q_jk, alpha_k)). On data that identify the classes poorly (few items per attribute and level) the sp-CDM's likelihood can have several maxima; try several starts (`EM(n_starts=...)`). EM with the saturated distribution or the higher-order model (`HigherOrder`, with adjacent-category logits for every polytomous attribute; Zhan, Wang & Li, 2020)."
+msgstr ""
+"多値属性（`attribute_levels`）。G-DINA 系のモデルは pG-DINA（求める水準に達したかの指示変数）、`SPCDM` は飽和した多値属性\n"
+"CDM（sp-CDM。必要な属性の水準とその組み合わせごとに効果を持つ。2 値属性では G-DINA モデル）、`FAM` はその主効果だけのモデル\n"
+"（identity リンクで fA-M、logit リンクで交互作用なしの logit sp-CDM、log リンクで RUM-PA。2 値属性では ACDM・LLM・RRUM）で、\n"
+"求める水準を上限（`required_level=\"maximum\"`、max-fA-M）や下限（`\"minimum\"`、min-fA-M）にもできる。`GDM` は水準を等間隔とした\n"
+"2PL 型の一般診断モデルで、求める水準で上限を切ることもできる（`GDM(required_level=\"maximum\")`。GDM-PA:\n"
+"logit P = delta_0 + sum_k delta_k min(q_jk, alpha_k)）。クラスをよく識別しないデータ（属性・水準ごとの項目が少ない）では sp-CDM の尤度に極大が複数\n"
+"あることがあるので、複数の初期値（`EM(n_starts=...)`）を試す。EM のみで、属性の分布は飽和モデルか高次モデル（`HigherOrder`。多値の属性は隣接カテゴリの\n"
+"ロジット。Zhan, Wang & Li, 2020）。"
+
+msgid "Not yet available with VB, other latent distributions, attribute hierarchies, multiple groups, fixed or equal parameters, monotone items, polytomous or longitudinal responses, or the diagnostics (`item_fit`, `m2`, `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`, `validate_q_matrix`)."
+msgstr ""
+"VB、ほかの属性の分布、属性の階層、多母集団、固定・等値のパラメタ、\n"
+"単調な項目、多値反応・縦断データ、診断（`item_fit`, `m2`, `person_fit`, `classification_accuracy`,\n"
+"`item_model_tests`, `dif`, `validate_q_matrix`）とはまだ併用できない。"
+
+msgid "Polytomous responses"
+msgstr "多値反応"
+
+msgid "Polytomous responses with the sequential model (`Model.sequential`): every step is a binary item model (G-DINA, DINA, ACDM, ...) answered by those who passed the previous step. EM only. `item_model_tests()` tests every step that requires two or more attributes, `validate_q_matrix()` validates the q-vector of every step (PVAF and stepwise Wald) and `m2()` reports the limited-information fit of the item scores. In a multiple-group model an item can be freed across groups with all its steps (`free_across_groups`), and `dif()` tests an item once over its steps."
+msgstr ""
+"多値反応の sequential モデル（`Model.sequential`）。各段階は、前の段階を通過した人だけが答える 2 値の項目モデル\n"
+"（G-DINA, DINA, ACDM など）。EM のみ。`item_model_tests()` は 2 つ以上の属性を要する段階ごとに検定し、\n"
+"`validate_q_matrix()` は段階ごとの q ベクトルを検証し（PVAF と stepwise Wald）、`m2()` は項目得点の\n"
+"限定情報の適合度を返す。多母集団では項目を全段階まとめて群別にでき（`free_across_groups`）、`dif()` は\n"
+"項目ごとに全段階をまとめて検定する。"
+
+msgid "Not yet available with fixed or equal parameters, or the other binary-response diagnostics (`item_fit`, `person_fit`)."
+msgstr ""
+"固定・等値のパラメタ、2 値反応を前提にしたほかの診断（`item_fit`,\n"
+"`person_fit`）とはまだ併用できない。"
+
+msgid "MC-DINA model"
+msgstr "MC-DINA モデル"
+
+msgid "Multiple-choice responses with the MC-DINA model (`Model.mc_dina`): every group of attribute patterns (by the options whose q-vectors they match) has its own option probabilities. Estimated through the sequential form of the option probabilities, by EM (standard errors of the option probabilities by the delta method) or by VB with a Dirichlet prior on the option probabilities of every group (`VB(option_prior=...)`; Yamaguchi, 2020)."
+msgstr ""
+"多肢選択の MC-DINA モデル（`Model.mc_dina`）。属性パターンを、q ベクトルが一致する選択肢でグループに分け、\n"
+"グループごとに選択肢の確率を持つ。選択肢の確率を逐次的な形に書き直して推定する。EM（選択肢の確率の標準誤差は\n"
+"デルタ法）と、グループごとの選択肢の確率に Dirichlet 事前分布を置く VB（`VB(option_prior=...)`;\n"
+"Yamaguchi, 2020）。"
+
+msgid "Not yet available with fixed or equal parameters, items freed across groups, or the binary-response diagnostics."
+msgstr "固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断とはまだ併用できない。"
+
+msgid "MC-rDINA model"
+msgstr "MC-rDINA モデル"
+
+msgid "The MC-rDINA model (`Model.mc_rdina`; DeCarlo, 2025) for items whose distractors are not coded to attributes: the key is the reference option, and every distractor has an intercept `b` and an effect `d` of the key's attributes (free per distractor, or equal for all, per item). The options are chosen by stick-breaking (key first or in presentation order) on the differences of the utilities of consecutive options, so that Pólya-Gamma augmentation gives closed-form updates and normal posteriors of the parameters (VB only). This gives the same option probabilities as DeCarlo's softmax form in the allowed settings: free effects (any order; the likelihood of the MC-DINA model, with `b` and `d` in other coordinates than DeCarlo's) and equal effects with the key first (the same `d`). Coded distractors, groups of effects and equal effects with the key not first would make the two forms different restrictions, so they are refused. Monotonicity is reported (`monotonicity`), not enforced."
+msgstr ""
+"錯乱肢を属性に対応づけない項目の MC-rDINA モデル（`Model.mc_rdina`; DeCarlo, 2025）。正答を参照の選択肢とし、\n"
+"錯乱肢ごとに切片 `b` と正答の属性の効果 `d`（項目ごとに、錯乱肢ごとに自由か、すべて等しい）を持つ。選択肢は\n"
+"隣り合う選択肢の効用の差による stick-breaking（正答が先か提示順）で選ばれ、Pólya-Gamma 拡張で更新が閉形式になり、\n"
+"パラメタの事後分布を正規分布で求める（VB のみ）。受け付ける設定では DeCarlo の softmax の形と同じ選択肢の確率になる:\n"
+"効果が自由なとき（どの順序でも。MC-DINA モデルと同じ尤度で、`b` と `d` は DeCarlo とは別の座標）と、効果が等しく\n"
+"正答が先のとき（`d` は同じ）。属性に対応づけた錯乱肢、効果のグループ、正答が先でない順序での等しい効果は、\n"
+"softmax の形とは別の制約になるので受け付けない。単調性は報告するだけで強制しない（`monotonicity`）。"
+
+msgid "Not yet available with multiple groups, structured attribute distributions, `simulate` or the binary-response diagnostics."
+msgstr ""
+"多母集団、\n"
+"構造化した属性の分布、`simulate`、2 値反応を前提にした診断とはまだ併用できない。"
+
+msgid "MC-SDT model"
+msgstr "MC-SDT モデル"
+
+msgid "The multiple-choice signal detection model (`fit_mc_sdt`; DeCarlo, 2021): a person knows the answer to an item with a probability `lambda` of their own (Beta prior), and knowing it raises the key's utility by `d`. Estimated by stick-breaking with the key first and Pólya-Gamma augmentation (Itamiya, 2026), with normal posteriors of `b` and `d`, either with `lambda` integrated out (`inference=\"collapsed\"`, the default; the leave-one-out Pólya urn of Teh et al., 2006, with the zeroth-order approximation) or with a Beta factor for it (`\"mean_field\"`, whose bound never decreases). The mean-field factorization of `lambda` and the knowledge states overstates `d` markedly; the collapsed updates overstate it less, but still clearly, and the bias of both grows as the test gets shorter, so `d` should be read with this bias in mind, above all with few items. Mean bias of `d` on simulated data (1500 persons, items of 4 options, true `d` between 1.5 and 3, 5 data sets each; `benchmarks/simulate_mc_sdt_bias.py`):"
+msgstr ""
+"多肢選択の信号検出モデル（`fit_mc_sdt`; DeCarlo, 2021）。受検者は受検者ごとの確率 `lambda`（Beta 事前分布）で\n"
+"項目の正答を知っており、知っていると正答の効用が `d` だけ上がる。正答を先にした stick-breaking と Pólya-Gamma 拡張\n"
+"（Itamiya, 2026）で、`b` と `d` の事後分布を正規分布で求める。`lambda` を積分消去する方法\n"
+"（`inference=\"collapsed\"`、既定。Teh et al., 2006 の leave-one-out の Pólya urn を 0 次の近似で使う）と、`lambda` に\n"
+"Beta の因子を置く方法（`\"mean_field\"`。ELBO は減らない）がある。`lambda` と知識状態を分ける平均場近似は `d` を\n"
+"大きく過大に推定する。collapsed のほうが偏りは小さいが、なお過大である。どちらも項目が少ないほど偏りが大きくなるので、\n"
+"`d` は、特に項目が少ないときは、この偏りを踏まえて読む。シミュレーション（1500 人、4 択、真の `d` は 1.5〜3、\n"
+"各 5 データセット。`benchmarks/simulate_mc_sdt_bias.py`）での `d` の偏りの平均:"
+
+msgid "Items"
+msgstr "項目数"
+
+msgid "Longitudinal data"
+msgstr "縦断データ"
+
+msgid "Longitudinal data with the hidden Markov DCM (`Model.longitudinal`): initial class proportions and a transition matrix per pair of consecutive time points, estimated by EM with the forward-backward algorithm (with standard errors of the item parameters) or by VB with Dirichlet priors on the initial proportions and on every transition row (`VB(transition_prior=...)`; Yamaguchi & Martinez, 2024; `GDINA`, `DINA` and `DINO` items); item parameters invariant across time or per time point; persons may miss time points. The transitions can be restricted (EM only): no forgetting of chosen attributes (structural zeros), attributes that change independently (a learning and a forgetting probability per attribute) and time-homogeneous transitions, in any combination, all with closed-form M-steps and standard errors."
+msgstr ""
+"縦断データの隠れマルコフ DCM（`Model.longitudinal`）。最初の時点のクラスの割合と、隣り合う時点の組ごとの遷移行列を、\n"
+"前向き・後ろ向きアルゴリズムの EM（項目パラメタの標準誤差つき）か、最初の時点の割合と遷移行列の各行に Dirichlet\n"
+"事前分布を置く VB（`VB(transition_prior=...)`; Yamaguchi & Martinez, 2024。項目は `GDINA`, `DINA`, `DINO`）で\n"
+"推定する。項目パラメタは時点の間で共通か時点ごと。途中の時点の欠測も扱える。遷移には制約を置ける（EM のみ）:\n"
+"指定した属性の忘却なし（構造的なゼロ）、属性ごとに独立な遷移（属性ごとの習得と忘却の確率）、時点の間で共通の遷移。\n"
+"どの組み合わせでも M ステップは閉形式で、SE も出す。"
+
+msgid "Not yet available with multiple groups, attribute hierarchies, fixed or equal parameters, or the cross-sectional diagnostics."
+msgstr ""
+"多母集団、属性の階層、固定・等値のパラメタ、横断データ用の診断とは\n"
+"まだ併用できない。"
+
+msgid "Attribute distribution and groups"
+msgstr "属性の分布と母集団"
+
+msgid "Structural models"
+msgstr "構造モデル"
+
+msgid "`Saturated` (default), `Independent`, `LogLinear`, `HigherOrder` (slopes free / equal / fixed; also for polytomous attributes), `Tetrachoric` (attributes as dichotomised normal variables, Hartz, 2002; Templin et al., 2008: an unstructured correlation matrix for 2 to 5 attributes, computed by Plackett's identity with Gauss-Legendre rules, or one factor; thresholds, correlations and loadings with delta-method standard errors), `BayesNet` (a DAG of the attributes with unrestricted conditional probability tables, a soft hierarchy; closed-form M-step; combined with a hierarchy, every prerequisite must be a parent). Attribute hierarchies (restricting the permitted patterns) via `Model.with_hierarchy` combine with any of them. Item parameters that only forbidden patterns use are not identified and are left out (they are not counted in `n_params`)."
+msgstr ""
+"`Saturated`（既定）, `Independent`, `LogLinear`, `HigherOrder`（傾きは free / equal / fixed。多値属性にも使える）,\n"
+"`Tetrachoric`（属性を多変量正規の二値化とみなす。Hartz, 2002; Templin et al., 2008。属性 2〜5 個の構造なしの相関行列を\n"
+"Plackett の恒等式と Gauss-Legendre 求積で計算するか、1 因子。閾値・相関・負荷量をデルタ法の SE つきで報告）,\n"
+"`BayesNet`（属性の DAG と制約のない条件付き確率表。ソフトな階層。M ステップは閉形式。属性階層と併用するときは、\n"
+"前提の属性を親にする）。\n"
+"`Model.with_hierarchy` による属性階層（許容パターンの制限）はどの分布とも併用可。禁止されたパターンでしか\n"
+"使われない項目パラメタは識別されないので除く（`n_params` に数えない）。"
+
+msgid "`VB` supports `Saturated` only (with or without a hierarchy)"
+msgstr "`VB` は `Saturated`（属性階層つきも可）のみ"
+
+msgid "Covariates"
+msgstr "共変量"
+
+msgid "Covariates in the structural model with `Model.with_covariates` and `fit(..., covariates=DataFrame)`: every person's class proportions depend on numeric covariates (Dayton & Macready, 1988; Bandeen-Roche et al., 1997). With `Saturated` a multinomial logit against the pattern of no mastered attribute; with `Independent` / `LogLinear` the main effects are linear in the covariates and the interactions are not; with `HigherOrder` a latent regression of the ability, θ_i ~ N(x_i'γ, 1), without intercept, the quadrature grid moving to every person's mean (when the covariates act on the attributes in opposite directions, the slopes go to 0 and γ diverges, and `fit` warns). EM with standard errors (`hessian` / `opg` / `sandwich`); `score()` and `prior_class_probs()` take the covariates."
+msgstr ""
+"`Model.with_covariates` と `fit(..., covariates=DataFrame)` で、受検者ごとのクラスの割合を\n"
+"数値の共変量で表す（Dayton & Macready, 1988; Bandeen-Roche et al., 1997）。`Saturated` では属性をひとつも\n"
+"習得していないパターンを基準とする多項ロジット、`Independent`・`LogLinear` では主効果を共変量の線形関数とし、\n"
+"交互作用には共変量を入れない。`HigherOrder` では能力を共変量に回帰する潜在回帰（θ_i ~ N(x_i'γ, 1)。切片なし。\n"
+"求積点を受検者ごとの平均にずらす。共変量が属性に逆向きに効くと、傾きが 0 に、γ が無限大に向かい、`fit` が警告する）。EM で、標準誤差（`hessian`・`opg`・`sandwich`）つき。`score()` と\n"
+"`prior_class_probs()` は共変量を受け取る。"
+
+msgid "Not yet available with groups, attribute hierarchies, polytomous attributes, longitudinal or multilevel models or `VB`; the fit, classification accuracy, item-model, person-fit and Q-matrix diagnostics, which assume proportions shared by all persons, raise an error. Covariates are not standardised, and categorical ones must be coded as numbers."
+msgstr ""
+"多母集団、属性の階層、多値属性、縦断モデル、\n"
+"マルチレベルモデル、`VB` とはまだ併用できない。全員に共通のクラスの割合を前提にする診断（適合度、分類精度、項目モデルの検定、\n"
+"個人適合度、Q 行列の検証）はエラーになる。共変量は標準化せず、カテゴリ変数は数値に直して渡す。"
+
+msgid "Multiple groups"
+msgstr "多母集団"
+
+msgid "A latent distribution per group with `Model.with_groups`, and group-specific item parameters with `free_across_groups` (George & Robitzsch, 2014). EM only. Fit, classification accuracy and `item_model_tests` are for a single group only."
+msgstr ""
+"`Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ\n"
+"（George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ。"
+
+msgid "Mixture models"
+msgstr "混合モデル"
+
+msgid "Mixture models (`Model.with_mixture`): unobserved components with their own attribute distribution (`Saturated`, `Independent`, `LogLinear` or `HigherOrder`) and, for the items freed with `free_across_groups`, their own item parameters (von Davier, 2007, 2010). A model of the classes (component, pattern), so the closed-form M-steps and standard errors carry over. EM only; not with observed groups, multilevel models, covariates, longitudinal data, polytomous attributes or responses, nor the fit diagnostics yet."
+msgstr ""
+"混合モデル（`Model.with_mixture`）: 観測されない成分ごとに属性の分布（`Saturated`・`Independent`・`LogLinear`・`HigherOrder`）と、`free_across_groups` で\n"
+"指定した項目のパラメタを推定する（von Davier, 2007, 2010）。（成分, パターン）をクラスとするモデルとして推定するので、\n"
+"閉形式の M ステップと SE はそのまま使える。EM のみ。\n"
+"観測された群、マルチレベルモデル、共変量、縦断データ、多値属性・多値反応、適合度などの診断とは\n"
+"まだ併用できない。"
+
+msgid "Multilevel models"
+msgstr "マルチレベルモデル"
+
+msgid "Multilevel models (`Model.with_clusters`): persons nested in clusters, every cluster in one of W latent cluster classes with its own attribute distribution (any structural model) and item parameters shared (Vermunt, 2003). EM with a two-level E-step; standard errors treat the clusters as the independent units. EM only; not with groups, longitudinal data, polytomous attributes or responses, fixed or equal item parameters, nor the fit diagnostics yet. The saturated distribution within the cluster classes is checked against R glca."
+msgstr ""
+"マルチレベルモデル（`Model.with_clusters`）: 受検者はクラスタに属し、各クラスタは W 個の潜在的なクラスタクラスの\n"
+"どれかに属して、クラスごとに属性の分布（どの構造モデルでも可）を持つ。項目パラメタは共通（Vermunt, 2003）。\n"
+"2 段階の E ステップの EM で推定し、SE はクラスタを独立な単位として計算する。EM のみ。\n"
+"群、縦断データ、多値属性・多値反応、\n"
+"固定・等値の項目パラメタ、適合度などの診断とはまだ併用できない。クラスタクラス内の分布が飽和のモデルは R glca と照合済み。"
+
+msgid "Estimation and scoring"
+msgstr "推定とスコアリング"
+
+msgid "Estimation methods"
+msgstr "推定法"
+
+msgid "`EM`: marginal maximum likelihood. The covariance matrix (`res.vcov`) is the observed information from automatic differentiation (`se=\"hessian\"`), the outer product of scores (`\"opg\"`) or the sandwich estimator (`\"sandwich\"`). Multi-start (`EM(n_starts=..., seed=...)`): random starting points run a short EM, the best continue to convergence and the highest maximum is kept (`res.starts`); a longitudinal model also draws every row of its transition matrices"
+msgstr ""
+"`EM`: 周辺最尤法。共分散（`res.vcov`）は自動微分で求めた観測情報行列（`se=\"hessian\"`）、スコアの外積\n"
+"（`\"opg\"`）またはサンドイッチ型（`\"sandwich\"`）。多重初期値（`EM(n_starts=..., seed=...)`）: ランダムな初期値から\n"
+"短い EM を回し、よいものだけ収束まで続けて最も高い最大値を採る（`res.starts`）。縦断モデルでは遷移行列の各行も\n"
+"ランダムに引く"
+
+msgid "`VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA` and `DINO`, for the MC-DINA model and for longitudinal models (where the class memberships of a person stay dependent across the time points); for the MC-rDINA model normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation"
+msgstr ""
+"`VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO`、MC-DINA モデル、\n"
+"縦断モデル（受検者の時点間のクラスの依存は近似に残す）に対応。MC-rDINA モデルでは効用に正規事前分布を置き、stick-breaking と\n"
+"Pólya-Gamma 拡張で推定する"
+
+msgid "Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr` (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal, and `FLEXPYDCM_PROGRESS=0` silences it). `fit(..., verbose=1)` logs one record per stage and `verbose=2` one per iteration and per start, through the `flexpydcm` logger. Neither changes the estimates"
+msgstr ""
+"長い推定の監視: `fit(..., progress=True)` は `stderr` に 1 行（反復・対数尤度または ELBO・最大変化量）を上書き表示する\n"
+"（端末以外では要約行のみ。`FLEXPYDCM_PROGRESS=0` で無効化）。`fit(..., verbose=1)` は段階ごとに、`verbose=2` は反復・初期値ごとに\n"
+"`flexpydcm` ロガーへ記録を出す。どちらも推定値は変わらない"
+
+msgid "Missing data, scoring and simulation"
+msgstr "欠測・スコアリング・データ生成"
+
+msgid "Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, data generation with `simulate` (also for sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class proportions and the transition matrices)."
+msgstr ""
+"欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成（sequential・MC-DINA・\n"
+"縦断モデルを含む。縦断モデルは最初の時点のクラスの割合と遷移行列を指定できる）。"
+
+msgid "Fit, tests and classification accuracy"
+msgstr "適合度・検定・分類精度"
+
+msgid "Model and item fit"
+msgstr "モデルと項目の適合度"
+
+msgid "M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen et al., 2016), for a sequential model from the means and cross-products of the item scores (Maydeu-Olivares & Joe, 2014); item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)."
+msgstr ""
+"`FitResult.m2()` による M2・RMSEA2・SRMSR（Maydeu-Olivares & Joe, 2005; Hansen et al., 2016。\n"
+"sequential モデルでは項目得点の平均と積の平均を使う; Maydeu-Olivares & Joe, 2014）、\n"
+"`item_fit()` / `item_pair_fit()` による項目適合度（Chen, de la Torre & Zhang, 2013）。"
+
+msgid "Model comparison"
+msgstr "モデル比較"
+
+msgid "Wald and likelihood ratio tests of reduced models per item with `item_model_tests()` (de la Torre & Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017), and likelihood ratio tests of nested models with `lr_test()`."
+msgstr ""
+"`item_model_tests()` による項目ごとの縮約モデルの Wald 検定・尤度比検定（de la Torre & Lee, 2013;\n"
+"Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017）、`lr_test()` による入れ子のモデルの尤度比検定。"
+
+msgid "Differential item functioning (DIF)"
+msgstr "特異項目機能（DIF）"
+
+msgid "Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with `FitResult.dif()`. All other items serve as anchors."
+msgstr ""
+"`FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。\n"
+"アンカーは検定しないほかの全項目。"
+
+msgid "Person fit"
+msgstr "個人適合度"
+
+msgid "`person_fit()` with likelihood ratio tests of spuriously high and low responding (appropriateness; Liu, Douglas & Henson, 2009) and the `lz` statistic (Drasgow, Levine & Williams, 1985; Cui & Li, 2015). `lz` has no reference in R GDINA or CDM and is checked only against its formula."
+msgstr ""
+"`person_fit()` による異常に高い・低い反応の尤度比検定（appropriateness; Liu, Douglas &\n"
+"Henson, 2009）と `lz`（Drasgow, Levine & Williams, 1985; Cui & Li, 2015）。`lz` は R の GDINA・CDM に\n"
+"参照がないため、式との照合だけ。"
+
+msgid "Classification accuracy"
+msgstr "分類の精度と一貫性"
+
+msgid "`classification_accuracy()` (Cui, Gierl & Chang, 2012; Wang et al., 2015), for both EM and VB."
+msgstr "`classification_accuracy()`（Cui, Gierl & Chang, 2012; Wang et al., 2015）。EM・VB の両方。"
+
+msgid "Q-matrix"
+msgstr "Q 行列"
+
+msgid "Validation"
+msgstr "Q 行列の検証"
+
+msgid "PVAF (de la Torre & Chiu, 2016), stepwise Wald (Ma & de la Torre, 2020) and the Hull method with the PVAF or McFadden's R2 (Nájera et al., 2021; one pass, not iterated) with `validate_q_matrix()`. Single group only. For a sequential model the q-vectors of the steps are validated by PVAF and stepwise Wald (not yet by the Hull method)."
+msgstr ""
+"`validate_q_matrix()` による PVAF（de la Torre & Chiu, 2016）、stepwise Wald\n"
+"（Ma & de la Torre, 2020）、Hull 法（指標は PVAF または McFadden の R2; Nájera et al., 2021。1 回の適用で、\n"
+"反復はしない）。単一母集団のみ。sequential モデルでは段階ごとの q ベクトルを PVAF と stepwise Wald で検証する\n"
+"（Hull 法は未対応）。"
+
+msgid "Identifiability"
+msgstr "識別性"
+
+msgid "Identifiability of a Q-matrix with `check_identifiability()` (Gu & Xu, 2021): the necessary and sufficient conditions for the DINA and DINO models, and for general models the necessary conditions and the sufficient conditions for generic identifiability. Returns `None` where the theorems decide nothing."
+msgstr ""
+"`check_identifiability()`（Gu & Xu, 2021）。DINA・DINO モデルの必要十分条件と、一般の\n"
+"モデルの必要条件・generic な識別性の十分条件。定理で決まらない場合は `None` を返す。"
+
+msgid "Estimation: variational Bayes"
+msgstr "推定: 変分ベイズ"
+
+msgid "Q-matrix estimation for the DINA model with `estimate_q_matrix()`: variational Bayes on mini-batches with a search over the q-vectors (`StochasticVB`; Oka & Okada, 2023). Random, reproducible for a seed. Not compared with a reference implementation (see [accuracy and validation](accuracy.md))."
+msgstr ""
+"DINA モデルの Q 行列の推定: `estimate_q_matrix()`。ミニバッチ上の変分ベイズと q ベクトルの探索\n"
+"（`StochasticVB`; Oka & Okada, 2023）。乱数を使うがシードで再現できる。参照実装との数値照合はしていない\n"
+"（[精度と検証](accuracy.md)を参照）。"
+
+msgid "Estimation: penalised likelihood"
+msgstr "推定: 罰則付き尤度"
+
+msgid "Q-matrix estimation by penalised likelihood with `estimate_q_matrix(method=PenalizedEM())`: the saturated logit model over all attributes with a SCAD, lasso (Chen et al., 2015) or truncated lasso (Xu & Shang, 2018) penalty, the penalty weight chosen by BIC after a refit without a penalty. Up to 8 attributes. Random starting values, reproducible for a seed. Not compared with a reference implementation (see [accuracy and validation](accuracy.md))."
+msgstr ""
+"`estimate_q_matrix(method=PenalizedEM())`。全属性の飽和ロジットモデルに\n"
+"SCAD・lasso（Chen et al., 2015）または truncated lasso（Xu & Shang, 2018）の罰則をかけ、罰則なしで\n"
+"推定し直した BIC で重みを選ぶ。属性は 8 個まで。初期値に乱数を使うがシードで再現できる。参照実装との\n"
+"数値照合はしていない（[精度と検証](accuracy.md)を参照）。"
+
+msgid "Estimation: factor loadings"
+msgstr "推定: 因子負荷量"
+
+msgid "Q-matrix estimation from factor loadings with `estimate_q_matrix(method=FactorLoading())` (Wang, Song & Ding, 2018): tetrachoric correlations, unweighted least squares factor analysis, oblique quartimin rotation, loadings dichotomised at the item mean, the factor mean or a fixed value. Checked against R cdmTools, psych and sirt."
+msgstr ""
+"`estimate_q_matrix(method=FactorLoading())`（Wang, Song & Ding, 2018）。\n"
+"四分相関、重みなし最小二乗法の因子分析、斜交 quartimin 回転のあと、負荷量を項目平均・因子平均・固定値で\n"
+"二値化する。R の cdmTools・psych・sirt と照合済み。"
+
+msgid "Number of attributes"
+msgstr "属性数"
+
+msgid "`parallel_analysis()` (Horn, 1965; eigenvalues of the Pearson or tetrachoric correlations against column-permuted data, reproducible for a seed) and `compare_n_attributes()` (AIC or BIC of the models fitted with the estimated Q-matrices, validated once by the PVAF, stepwise Wald or Hull method). The selection rules are not compared with a reference implementation (see [accuracy and validation](accuracy.md))."
+msgstr ""
+"`parallel_analysis()`（Horn, 1965。Pearson または四分相関の固有値を、列ごとに並べ替えたデータの\n"
+"固有値と比べる。シードで再現できる）と `compare_n_attributes()`（推定した Q 行列を PVAF・stepwise Wald・\n"
+"Hull 法のいずれかで 1 回検証し、当てはめたモデルの AIC・BIC を比べる）。選択規則は参照実装と照合していない（[精度と検証](accuracy.md)を参照）。"
+
+msgid "Nonparametric methods"
+msgstr "ノンパラメトリックな方法"
+
+msgid "Classification and Q-matrix refinement"
+msgstr "分類と Q 行列の精緻化"
+
+msgid "`classify()` with `NPC` (Chiu & Douglas, 2013; Hamming, weighted and penalised Hamming distances to the DINA or DINO ideal responses) and `GNPC` (Chiu, Sun & Bian, 2018; ideal responses of partial mastery estimated by least squares, alternately with the classification); `MCNPC` for multiple-choice items with coded distractors (Wang, Chiu & Köhn, 2023); the Q-matrix refinement method `refine_q_matrix()` (Chiu, 2013). Missing responses drop out of the distances. Checked against R NPCDTools."
+msgstr ""
+"`classify()`。`NPC`（Chiu & Douglas, 2013。DINA・DINO の理想反応へのハミング距離・\n"
+"重み付きハミング距離・罰則付きハミング距離）と `GNPC`（Chiu, Sun & Bian, 2018。一部の属性を習得したパターンの\n"
+"理想反応を分類と交互に最小二乗法で推定）、錯乱肢をコード化した多肢選択式項目の `MCNPC`（Wang, Chiu & Köhn,\n"
+"2023）、Q 行列の精緻化 `refine_q_matrix()`（Chiu, 2013）。欠測の反応は距離に入れない。R の NPCDTools と照合済み。"

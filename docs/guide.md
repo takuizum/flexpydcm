@@ -1,6 +1,6 @@
 # User guide
 
-English | [日本語](guide.ja.md)
+English | [日本語](https://takuizum.github.io/flexpydcm/ja/guide/)
 
 How to specify, fit and interpret diagnostic classification models with flexpydcm. The code on this
 page runs top to bottom as one script, on simulated data. For analyses of real data with their
@@ -431,7 +431,8 @@ fit(mc_spec, df_mc, method=VB()).parameters  # Dirichlet priors: item, group, op
 ### MC-rDINA
 
 The MC-rDINA model (DeCarlo, 2025) puts the item parameters on the logit scale: every distractor has
-a utility relative to the key, `b + d * (masters of the key's attributes)`. flexpydcm writes it by
+a utility relative to the key, `b + d * eta`, where `eta` is 1 for the persons who master the key's
+attributes and 0 for the others. flexpydcm writes it by
 stick-breaking on the differences of the utilities of consecutive options, which gives normal
 posteriors under Pólya-Gamma augmentation (`VB` only). This is DeCarlo's softmax model in other
 coordinates only when the distractors are not coded to attributes, so only such items are allowed:

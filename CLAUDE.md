@@ -30,8 +30,10 @@ JAX ベースの診断分類モデル（DCM / CDM）ライブラリ。設計・�
 ## ドキュメント
 
 - README は概要・インストール・基本的な使い方だけにとどめ、詳細は `docs/` に書く（使い方は `guide`、実データの例は
-  `examples`、機能と制限は `features`、引数は `reference`、照合の結果は `accuracy`）。英日 2 言語で、片方を変えたら
-  両方を直す。詳細は CONTRIBUTING.ja.md「ドキュメント」。
+  `examples`、機能と制限は `features`、引数は `reference`、照合の結果は `accuracy`）。英日 2 言語。
+  README と CONTRIBUTING は `X.md` と `X.ja.md` の両方を直す。`docs/` は英語（`docs/X.md`）が原本で、`X.ja.md` は
+  置かない。英語を直したら `scripts/docs_i18n.py sync` で `locale/ja/X.po` に空のエントリを作り、`msgstr` に訳を
+  書く。詳細は CONTRIBUTING.ja.md「ドキュメント」。
 - `docs/` は MkDocs のサイト（`mkdocs.yml`）にもなる。`uv run --group docs mkdocs build --strict` が CI と同じ検査。
 
 ## コーディング規約

@@ -1,6 +1,6 @@
 # Accuracy and validation
 
-English | [日本語](accuracy.ja.md)
+English | [日本語](https://takuizum.github.io/flexpydcm/ja/accuracy/)
 
 How flexpydcm's results are checked, how closely they agree with R, and where the programs differ.
 
