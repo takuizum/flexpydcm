@@ -20,6 +20,9 @@ msgstr ""
 "引数のほとんどはキーワード専用である（`*` より後ろ）。`data` は、どの関数でも反応データの DataFrame（受検者 × 項目、\n"
 "欠測は NaN）か、列名を `item_names` で渡した配列である。"
 
+msgid "A polars DataFrame may be given wherever a DataFrame is expected (see the [user guide](guide.md#polars-dataframes))."
+msgstr "DataFrame を受け取る場所には polars の DataFrame も渡せる（[ユーザーガイド](guide.md#polars-dataframes)を参照）。"
+
 msgid "Model: [`Model`](#model), [item models](#item-models), [attribute distributions](#attribute-distributions)"
 msgstr "モデル: [`Model`](#model)、[項目モデル](#item-models)、[属性の分布](#attribute-distributions)"
 

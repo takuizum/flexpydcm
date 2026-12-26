@@ -96,6 +96,18 @@ msgstr "真の属性パターン"
 msgid "`simulate()` also generates data for sequential, MC-DINA and longitudinal models."
 msgstr "`simulate()` は sequential モデル、MC-DINA モデル、縦断モデルのデータも作れる。"
 
+msgid "polars DataFrames"
+msgstr "polars の DataFrame"
+
+msgid "polars DataFrames are accepted wherever a DataFrame is (`pip install \"flexpydcm[polars]\"`); results are pandas. polars has no row labels, so persons are matched by their position, and a Q-matrix is read as follows:"
+msgstr "DataFrame を受け取る場所には polars の DataFrame も渡せる（`pip install \"flexpydcm[polars]\"`）。結果は pandas。polars には行ラベルがないので、受検者は位置で対応づける。Q 行列は次のように読む。"
+
+msgid "one row per item: a first string column gives the item names; without one, the rows are in item order, as for an array;"
+msgstr "1 項目 1 行: 先頭が文字列の列ならそれが項目名。そうでなければ、配列と同じく行は項目の順。"
+
+msgid "one row per (item, option) or (item, step): the first two columns are those two."
+msgstr "（項目, 選択肢）または（項目, 段階）ごとに 1 行: 先頭の 2 列がその 2 つ。"
+
 msgid "Item analysis before fitting"
 msgstr "推定の前の項目分析"
 

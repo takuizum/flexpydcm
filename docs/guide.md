@@ -64,6 +64,13 @@ data.attributes  # the true attribute patterns
 
 `simulate()` also generates data for sequential, MC-DINA and longitudinal models.
 
+### polars DataFrames
+
+polars DataFrames are accepted wherever a DataFrame is (`pip install "flexpydcm[polars]"`); results are pandas. polars has no row labels, so persons are matched by their position, and a Q-matrix is read as follows:
+
+- one row per item: a first string column gives the item names; without one, the rows are in item order, as for an array;
+- one row per (item, option) or (item, step): the first two columns are those two.
+
 ### Item analysis before fitting
 
 Before specifying a model, the items can be checked without one. These functions come from [flexpyctt](https://pypi.org/project/flexpyctt/), which is installed with flexpydcm (it needs only NumPy, SciPy and pandas); flexpydcm re-exports them as they are, as flexpyirt does. They take a pandas DataFrame or a NumPy array.

@@ -43,6 +43,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import maximum_bipartite_matching
 
+from flexpydcm._polars import q_to_pandas
 from flexpydcm.errors import SpecificationError
 
 __all__ = ["QMatrixIdentifiability", "check_identifiability"]
@@ -203,7 +204,7 @@ def check_identifiability(
     """
     if model not in get_args(IdentifiabilityModel):
         raise SpecificationError(f"Unknown model={model!r}; use 'dina' or 'general'.")
-    q = np.asarray(q_matrix)
+    q = np.asarray(q_to_pandas(q_matrix))
     if q.ndim != 2 or q.shape[1] == 0 or not np.isin(q, (0, 1)).all():
         raise SpecificationError("q_matrix must be a matrix of 0 and 1 with attributes.")
     q = q.astype(int)

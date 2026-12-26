@@ -46,6 +46,7 @@ Issues = "https://github.com/takuizum/flexpydcm/issues"
 Releases = "https://github.com/takuizum/flexpydcm/releases"
 
 [project.optional-dependencies]
+polars = ["polars>=1.0"]
 plot = [
     "matplotlib>=3.8",
 ]
@@ -60,6 +61,7 @@ dev = [
     "pytest-timeout>=2.3",
     "polib>=1.2.0",
     "types-polib>=1.2.0.20261202",
+    "polars>=1.0",
 ]
 docs = [
     "mkdocs-material>=9.5",
