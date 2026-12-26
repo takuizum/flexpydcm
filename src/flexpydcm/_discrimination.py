@@ -4,6 +4,8 @@ The G-DINA discrimination index (GDI; de la Torre & Chiu, 2016) is the variance 
 probabilities over the classes, the quantity that the PVAF of :mod:`flexpydcm._qmatrix` divides.
 The cognitive diagnostic index (CDI; Henson & Douglas, 2005) and its attribute-level version
 (Henson, Roussos, Douglas & He, 2008) average the Kullback-Leibler information between classes.
+The formulas of the CDI were checked against the source of R CDM's ``cdi.kli()``, not against
+the text of the two articles.
 """
 
 from __future__ import annotations

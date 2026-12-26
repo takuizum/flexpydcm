@@ -554,7 +554,8 @@ class _BaseResult:
         the test is the sum over the items.
 
         These are the ``GDI`` and ``P(1)-P(0)`` of R GDINA's ``extract(fit, "discrim")`` and
-        the values of R CDM's ``cdi.kli()``. As in CDM, the success probabilities enter
+        the values of R CDM's ``cdi.kli()``, whose source the formulas of the CDI were checked
+        against (not the text of the articles). As in CDM, the success probabilities enter
         :math:`D` as :math:`(P + \epsilon)/(1 + 2\epsilon)` with :math:`\epsilon = 10^{-7}`, so
         that it is finite at 0 and 1: the CDI of an item with an estimate on the boundary is
         large and reflects :math:`\epsilon`. Under an attribute hierarchy only the permitted
