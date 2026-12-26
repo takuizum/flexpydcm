@@ -10,6 +10,7 @@ from typing import Any, Literal, get_args
 import numpy as np
 import pandas as pd
 
+from flexpydcm._polars import q_to_pandas
 from flexpydcm.errors import SpecificationError
 from flexpydcm.items import ItemModel, OptionGroups, OptionUtilities
 from flexpydcm.latent import (
@@ -484,6 +485,7 @@ class Model:
         Model
         """
         names = [str(name) for name in items]
+        q_matrix = q_to_pandas(q_matrix, items=names)
         if isinstance(q_matrix, pd.DataFrame):
             missing = [name for name in names if name not in q_matrix.index.astype(str)]
             if missing or len(names) != len(q_matrix):
@@ -550,6 +552,7 @@ class Model:
         ... )
         >>> spec = Model.sequential(GDINA(), q_matrix=q)  # doctest: +SKIP
         """
+        q_matrix = q_to_pandas(q_matrix, levels=2)
         if not isinstance(q_matrix, pd.DataFrame) or q_matrix.index.nlevels != 2:
             raise SpecificationError(
                 "q_matrix of a sequential model must be a DataFrame indexed by (item, step)."
@@ -1341,6 +1344,9 @@ def _resolve_q_matrix(
     q_matrix: Any, items: Iterable[Any] | None, attribute_names: Iterable[Any] | None
 ) -> tuple[np.ndarray, tuple[str, ...], tuple[str, ...]]:
     """Return the Q-matrix as an integer array with item and attribute names."""
+    if items is not None:
+        items = list(items)
+    q_matrix = q_to_pandas(q_matrix, items=items)
     frame = q_matrix if isinstance(q_matrix, pd.DataFrame) else None
     try:
         q = np.asarray(q_matrix, dtype=float)
@@ -1374,6 +1380,7 @@ def _multiple_choice_items(
     the q-vectors of its options in that order and the key's q-vector; and the attribute
     names.
     """
+    q_matrix = q_to_pandas(q_matrix, levels=2)
     if not isinstance(q_matrix, pd.DataFrame) or q_matrix.index.nlevels != 2:
         raise SpecificationError(
             f"q_matrix of an {model_name} model must be a DataFrame indexed by (item, option)."

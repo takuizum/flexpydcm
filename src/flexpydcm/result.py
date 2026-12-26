@@ -30,6 +30,7 @@ from flexpydcm._mixture import component_sums, pattern_sums
 from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
 from flexpydcm._params import FreeParameterization
 from flexpydcm._personfit import appropriateness, lz_statistic
+from flexpydcm._polars import frame_to_pandas
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem
 from flexpydcm._qmatrix import QMatrixValidation
@@ -966,6 +967,7 @@ class FitResult(_BaseResult):
         """
         if self._covariates is None:
             raise SpecificationError("prior_class_probs() needs a model with covariates.")
+        covariates = frame_to_pandas(covariates)
         if not isinstance(covariates, pd.DataFrame):
             raise SpecificationError(
                 f"covariates must be a DataFrame, got {type(covariates).__name__}."
