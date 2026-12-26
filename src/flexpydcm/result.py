@@ -662,7 +662,9 @@ class _BaseResult:
         the agreement beyond chance (Cohen, 1960) and beyond assigning everybody the more
         frequent status (Goodman & Kruskal, 1954).
 
-        For :class:`VBFitResult` the posterior uses the variational expectations.
+        The formulas were checked against the source of the R package measr 2.1.0, not against
+        the text of the two articles. For :class:`VBFitResult` the posterior uses the variational
+        expectations.
 
         Parameters
         ----------

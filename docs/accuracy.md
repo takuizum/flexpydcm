@@ -423,7 +423,8 @@ the other models, because CDM computes a different quantity in two ways:
   G-DINA models; no model is fitted with measr. The agreement, kappa, lambda, Youden's index,
   sensitivity and specificity agree to 4e-10, and the tetrachoric correlations (including the
   test-retest reliability) to 2e-5, within the tolerance of measr's optimiser. measr squares the
-  tetrachoric correlation of the accuracy, flexpydcm does not
+  tetrachoric correlation of the accuracy, flexpydcm does not. The formulas were checked against
+  the source of measr, not the text of the articles
 - [`tests/test_reliability.py`](../tests/test_reliability.py) also checks a test of one item calculated by hand, and that
   the measures agree within 0.025 with 40,000 simulated persons who take the test twice
 

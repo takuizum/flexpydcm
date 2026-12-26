@@ -2,7 +2,8 @@ r"""Attribute-level reliability (Shell layer).
 
 Measures of agreement of a 2 x 2 table of two classifications of an attribute (Johnson &
 Sinharay, 2018) and the test-retest reliability of Templin & Bradshaw (2013), from the
-posterior class probabilities of the persons.
+posterior class probabilities of the persons. The formulas were checked against the source of the
+R package measr 2.1.0, not against the text of the two articles.
 """
 
 from __future__ import annotations
