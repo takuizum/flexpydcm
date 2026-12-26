@@ -11,6 +11,7 @@ __all__ = [
     "FlexpydcmError",
     "FlexpydcmWarning",
     "IdentificationWarning",
+    "MissingDependencyError",
     "PrecisionError",
     "SpecificationError",
 ]
@@ -34,6 +35,10 @@ class PrecisionError(FlexpydcmError, RuntimeError):
     flexpydcm requires ``jax_enable_x64``. It never changes this global setting on the user's
     behalf.
     """
+
+
+class MissingDependencyError(FlexpydcmError, ImportError):
+    """An optional dependency is not installed (matplotlib for :mod:`flexpydcm.plotting`)."""
 
 
 class FlexpydcmWarning(UserWarning):
