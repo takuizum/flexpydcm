@@ -51,6 +51,13 @@ class EM:
         Record the log-likelihood and the parameters after every iteration in the result's
         ``history`` (:class:`~flexpydcm.History`). The kernel holds ``max_iter + 1`` copies
         of the parameters, so keep ``max_iter`` moderate for large models.
+    squarem : bool
+        Accelerate EM by SQUAREM (Varadhan & Roland, 2008, scheme S3) with a safeguard that
+        keeps the log-likelihood from decreasing. Helps where plain EM converges slowly (the
+        G-DINA model on many classes). The convergence criterion is the same (the change of one
+        EM step), ``max_iter``, ``screen_iter`` and ``n_iter`` count SQUAREM iterations (three or
+        four EM steps each), and ``track=True`` records one row per SQUAREM iteration. Not for
+        monotone items, mixture, multilevel and longitudinal models, or covariates.
     """
 
     tol: float = 1e-5
@@ -62,6 +69,7 @@ class EM:
     screen_iter: int = 100
     n_refine: int = 3
     track: bool = False
+    squarem: bool = False
 
     def __post_init__(self) -> None:
         """Validate settings."""
@@ -77,6 +85,8 @@ class EM:
         for name in ("n_starts", "screen_iter", "n_refine"):
             if getattr(self, name) < 1:
                 raise SpecificationError(f"{name} must be >= 1, got {getattr(self, name)}.")
+        if not isinstance(self.squarem, bool):
+            raise SpecificationError(f"squarem must be a bool, got {self.squarem!r}.")
 
 
 @dataclass(frozen=True)
