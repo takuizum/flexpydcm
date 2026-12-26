@@ -198,6 +198,19 @@ within the cluster classes is checked against R glca.
   with G-DINA, 140 iterations instead of 1181, at the maximum of plain EM run to
   `tol=1e-9`. Not for monotone items, mixture, multilevel and longitudinal models, or
   covariates
+- Posterior modes in `EM`: `EM(item_prior=BetaPrior(a, b))` (one prior, or a mapping from items
+  to priors) and `EM(class_prior=DirichletPrior(alpha))` give the posterior mode (MAP) instead
+  of the maximum likelihood, with closed-form M-steps (shapes of at least 1). `loglik` stays the
+  log-likelihood; the standard errors use the Hessian of the log posterior, and SQUAREM and the
+  choice between several starts use the log posterior. Item priors are for G-DINA, DINA and DINO
+  items without fixed or equal parameters, the class prior for the saturated distribution
+- Starting values: `EM(init=res)` starts from an earlier fit of the same model
+- Fixed mastery proportion: `EM(fixed_mastery={"A1": 0.4})` fixes the mastery proportion of one
+  attribute, so that fits over a grid give its profile likelihood. Single group, saturated
+  distribution and binary attributes; no standard errors (`se=None`)
+- `item_prior`, `class_prior`, `init` and `fixed_mastery` can be combined with each other and with
+  `squarem=True`; not yet with covariates, multilevel or longitudinal models, and `item_prior`
+  not with the MC-DINA model
 - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
   and `DINO`, for the MC-DINA model and for longitudinal models (where the class
   memberships of a person stay dependent across the time points); for the MC-rDINA model
@@ -213,10 +226,10 @@ within the cluster classes is checked against R glca.
 `FitResult.bootstrap()` with standard errors and percentile intervals (Efron & Tibshirani, 1993) of
 the item parameters, class proportions and attribute prevalences, by resampling persons
 (nonparametric) or simulating from the fitted model (parametric). Multiple groups, sequential
-models, polytomous attributes, the structural models without covariates, and monotone, fixed or
-equal parameters are supported. Not for `VB`, covariates, mixtures, MC-DINA, longitudinal or
-multilevel models, nor when the labels of two attributes are interchangeable (the same items
-require them). The parameters of a structural model are not in the result, and there are no
+models, polytomous attributes, the structural models without covariates, monotone, fixed or equal
+parameters, and the priors and fixed mastery proportion of `EM` are supported. Not for
+`VB`, covariates, mixtures, MC-DINA, longitudinal or multilevel models, nor when the labels of two
+attributes are interchangeable (the same items require them). The parameters of a structural model are not in the result, and there are no
 bootstrap p-values of fit statistics. At the boundary of the parameter space (a proportion of 0,
 an active order constraint) the intervals are only a rough guide (Andrews, 2000).
 
@@ -240,6 +253,8 @@ probabilities, and there are no observed proportions per latent group to overlay
 
 M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen et al., 2016), for a
 sequential model from the means and cross-products of the item scores (Maydeu-Olivares & Joe, 2014);
+TLI and CFI against the model of mutually independent items, for binary responses only (NaN for a
+sequential model with an item of more than two categories);
 item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013).
 
 ### Model comparison
@@ -247,6 +262,16 @@ item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)
 Wald and likelihood ratio tests of reduced models per item with `item_model_tests()` (de la Torre &
 Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017), and likelihood ratio tests of
 nested models with `lr_test()`.
+
+`FitResult.wald()` tests a linear or nonlinear hypothesis about the free parameters (Wald, 1943) with
+the covariance chosen by `se=`. It returns NaN with a warning when the hypothesis involves an
+estimate at the boundary, where the test is not valid.
+
+`FitResult.lagrange()` gives score (Lagrange multiplier) tests (Rao, 1948) of releasing fixed item
+parameters, parameters equal across items, items shared across groups (DIF) and reduced item models,
+without fitting again, and the change of the parameters expected on release. In small samples it
+rejects somewhat too often (see [accuracy](accuracy.md#item-level-model-tests-and-dif)). Not yet
+available for MC-DINA models, mixture models, covariates and monotone items.
 
 ### Differential item functioning (DIF)
 

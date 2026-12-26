@@ -18,7 +18,9 @@ from flexpydcm import (
     EM,
     GDINA,
     VB,
+    BetaPrior,
     BootstrapResult,
+    DirichletPrior,
     Independent,
     Model,
     Saturated,
@@ -236,10 +238,37 @@ def test_starting_proportions_leave_zero():
     assert np.allclose(values[largest], refit.classes["proportion"], atol=2e-4)
 
 
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"item_prior": BetaPrior(4, 4), "class_prior": DirichletPrior(20)},
+        {"fixed_mastery": {"B": 0.4}},
+    ],
+    ids=["priors", "fixed mastery"],
+)
+def test_replicates_keep_the_em_options(options):
+    spec = Model.uniform(DINA(), q_matrix=Q)
+    data = _with_missing(simulate(spec, 200, seed=2).responses)
+    method = dataclasses.replace(TIGHT, **options)
+    result = fit(spec, data, method=method, se=None)
+    boot = result.bootstrap(data, n_replicates=2, key=KEY)
+    rows = _resampled_rows(jax.random.split(KEY, 2), np.zeros(200, dtype=int))
+    sample = data.iloc[rows[0]]
+    refit = fit(spec, sample, method=method, se=None)
+    plain = fit(spec, sample, method=TIGHT, se=None)
+    for table, column in (("parameters", "estimate"), ("classes", "proportion")):
+        ours = boot.replicates[table].iloc[0]
+        assert np.allclose(ours, getattr(refit, table)[column], atol=2e-4)
+        assert not np.allclose(ours, getattr(plain, table)[column], atol=2e-3)
+    if "fixed_mastery" in options:
+        assert np.allclose(boot.replicates["attributes"]["B"], 0.4)
+
+
 def test_every_em_setting_is_handled():
     """bootstrap() calls the EM kernel itself: a new setting of ``EM`` must be passed on there."""
     passed_on = {"tol", "max_iter", "m_step_newton_steps", "probability_bound", "squarem"}
-    irrelevant = {"n_starts", "seed", "screen_iter", "n_refine", "track"}
+    passed_on |= {"item_prior", "class_prior", "fixed_mastery"}
+    irrelevant = {"n_starts", "seed", "screen_iter", "n_refine", "track", "init"}
     assert {f.name for f in dataclasses.fields(EM)} == passed_on | irrelevant
 
 

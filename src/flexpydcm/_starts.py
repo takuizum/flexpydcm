@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from typing import Any
 
 import jax.numpy as jnp
@@ -132,13 +133,14 @@ def multi_start(
     draw: Any,
     restart: Any,
     *,
+    objective: Callable[[Any], Any] = lambda out: out.loglik,
     progress: bool = False,
 ) -> tuple[Any, pd.DataFrame, Any]:
     """Run EM from ``method.n_starts`` starting points and keep the highest maximum.
 
     Start 0 is the default start ``first``; the others come from ``draw(rng)`` (see
     :func:`random_start`). Every start runs ``method.screen_iter`` iterations, and the
-    ``method.n_refine`` with the highest log-likelihood continue from there to convergence.
+    ``method.n_refine`` with the highest ``objective`` continue from there to convergence.
 
     Parameters
     ----------
@@ -153,6 +155,9 @@ def multi_start(
         ``draw(rng)`` returns a random starting point.
     restart : callable
         ``restart(out)`` returns the starting point that continues an output.
+    objective : callable, optional
+        ``objective(out)`` returns the value that ranks and selects the starts: the
+        log-likelihood by default, the log posterior of an EM with priors.
     progress : bool, default False
         Show one status line with the start that is running (the iterations of the starts are
         not shown); at verbose level 2 every start is reported as it finishes.
@@ -177,7 +182,8 @@ def multi_start(
                 f"{int(screened[k].n_iter)} iterations"
             )
         screen_loglik = np.array([float(out.loglik) for out in screened])
-        ranked = np.argsort(-np.nan_to_num(screen_loglik, nan=-np.inf), kind="stable")
+        screen_objective = np.array([float(objective(out)) for out in screened])
+        ranked = np.argsort(-np.nan_to_num(screen_objective, nan=-np.inf), kind="stable")
         refined: dict[int, Any] = {}
         for i, k in enumerate(ranked[: method.n_refine]):
             screen = screened[k]
@@ -192,7 +198,7 @@ def multi_start(
                 f"{int(refined[int(k)].n_iter)} more iterations"
             )
     final = {k: float(out.loglik) for k, out in refined.items()}
-    best = max(final, key=lambda k: np.nan_to_num(final[k], nan=-np.inf))
+    best = max(refined, key=lambda k: np.nan_to_num(float(objective(refined[k])), nan=-np.inf))
     starts = pd.DataFrame(
         {
             "start": np.arange(method.n_starts),

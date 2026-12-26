@@ -21,6 +21,7 @@ from flexpydcm._design import Design
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem, is_complete
 from flexpydcm.errors import ConvergenceWarning, SpecificationError
+from flexpydcm.fit import _item_pseudo_counts, _mastery_constraint
 from flexpydcm.result import FitResult
 
 __all__ = ["BootstrapMethod", "BootstrapResult", "bootstrap"]
@@ -337,6 +338,11 @@ def bootstrap(
     # The steps of a simulated sequential item that were reached differ from those in the data.
     complete = is_complete(problem) and not design.sequential
     delta0, latent0 = jnp.asarray(result._delta), jnp.asarray(_starting_latent(result))
+    class_prior = em_method.class_prior
+    class_pseudo_count = None if class_prior is None else jnp.asarray(class_prior.concentration - 1)
+    mastery = _mastery_constraint(spec, design, em_method)
+    if mastery is not None:
+        latent0 = _core.fix_mastery(latent0, *mastery)
     keys = jax.random.split(key, n_replicates)
     group_probs = np.atleast_2d(np.asarray(result.class_probs))
 
@@ -388,6 +394,9 @@ def bootstrap(
                     constrained=design.has_constraints,
                     monotone=bool(design.monotone.any()),
                     squarem=em_method.squarem,
+                    item_pseudo_counts=_item_pseudo_counts(spec, design, em_method),
+                    class_pseudo_count=class_pseudo_count,
+                    mastery=mastery,
                 )
             )
             deltas[numbers], proportions[numbers] = delta, class_probs

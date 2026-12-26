@@ -939,6 +939,8 @@ class FitResult(_BaseResult):
     """:func:`flexpydcm.fit`, which made this result; the tests that fit a model again
     (:meth:`item_model_tests`, :meth:`dif`) call it. Passed in so that this module does not
     import :mod:`flexpydcm.fit`, which imports this one."""
+    _n_fixed_latent: int = field(default=0, kw_only=True)
+    """Latent parameters fixed by ``EM(fixed_mastery=...)``, left out of :attr:`n_params`."""
 
     def _covariate_log_priors(self, covariates: Any, n_persons: int, index: pd.Index | None) -> Any:
         if self._covariates is None:
@@ -979,9 +981,10 @@ class FitResult(_BaseResult):
     def n_params(self) -> int:
         """Number of free parameters (item parameters and latent distribution).
 
-        A fixed item parameter is not counted and equal item parameters count once.
+        A fixed item parameter is not counted and equal item parameters count once, nor is the
+        class proportion that ``EM(fixed_mastery=...)`` fixes.
         """
-        return self._parameterization.n_params
+        return self._parameterization.n_params - self._n_fixed_latent
 
     @property
     def deviance(self) -> float:
@@ -1001,7 +1004,7 @@ class FitResult(_BaseResult):
     def m2(
         self, data: Any, *, item_names: Sequence[str] | None = None, ci: float = 0.90
     ) -> pd.DataFrame:
-        r"""Limited-information fit: :math:`M_2`, RMSEA2 and SRMSR.
+        r"""Limited-information fit: :math:`M_2`, RMSEA2, SRMSR, TLI and CFI.
 
         .. math::
 
@@ -1023,6 +1026,17 @@ class FitResult(_BaseResult):
         estimated class proportions of the latent model (R GDINA uses the posterior mean class
         proportions, which differ for structured latent distributions). With missing responses
         each sample margin and correlation uses the persons who answered its items.
+
+        TLI and CFI compare :math:`M_2` with its value :math:`M_{2,0}` for the model of mutually
+        independent items fitted to the same data, with :math:`df_0 = J(J - 1)/2`:
+
+        .. math::
+
+            \mathrm{TLI} = \frac{M_{2,0}/df_0 - M_2/df}{M_{2,0}/df_0 - 1}, \qquad
+            \mathrm{CFI} = 1 - \frac{M_2 - df}{M_{2,0} - df_0}
+
+        (Tucker & Lewis, 1973; Bentler, 1990; Maydeu-Olivares & Joe, 2014), with CFI truncated
+        to :math:`[0, 1]`. They are computed for binary responses only.
 
         For a sequential model (:meth:`Model.sequential`; Ma & de la Torre, 2016) the statistic
         is the one for polytomous scores :math:`X_j \in \{0, \dots, H_j\}` of Maydeu-Olivares
@@ -1047,7 +1061,8 @@ class FitResult(_BaseResult):
         -------
         DataFrame
             One row with columns ``m2``, ``df``, ``p``, ``rmsea``, the interval limits (named
-            by percentile, ``rmsea_5`` and ``rmsea_95`` for ``ci=0.90``) and ``srmsr``.
+            by percentile, ``rmsea_5`` and ``rmsea_95`` for ``ci=0.90``), ``srmsr``, ``tli`` and
+            ``cfi`` (NaN for a sequential model with an item of more than two categories).
 
         Raises
         ------
@@ -1058,8 +1073,9 @@ class FitResult(_BaseResult):
         Warns
         -----
         FlexpydcmWarning
-            If the degrees of freedom are not positive; ``m2``, ``p`` and the RMSEA2 columns are
-            then NaN.
+            If the degrees of freedom are not positive; ``m2``, ``p``, ``tli``, ``cfi`` and the
+            RMSEA2 columns are then NaN. If :math:`M_{2,0}` is not above both :math:`M_2` and
+            :math:`df_0`; ``tli`` and ``cfi`` are then NaN.
         """
         from flexpydcm import _m2
 
@@ -1088,6 +1104,8 @@ class FitResult(_BaseResult):
                 lower: [values.rmsea_lower],
                 upper: [values.rmsea_upper],
                 "srmsr": [values.srmsr],
+                "tli": [values.tli],
+                "cfi": [values.cfi],
             }
         )
 
@@ -1116,7 +1134,8 @@ class FitResult(_BaseResult):
           responses from the estimated item probabilities, as :func:`flexpydcm.simulate` does,
           with the missing responses of the data.
 
-        The model is estimated on every replicate with the settings of the fit (one start),
+        The model is estimated on every replicate with the settings of the fit (one start; the
+        priors and the fixed mastery proportion of :class:`~flexpydcm.EM` included),
         from the estimates of the fit so that the replicates stay at the same maximum. The
         proportions of the saturated distribution start with a weight of 0.01 on the uniform
         distribution, because EM cannot move a proportion away from 0. With :math:`B`
@@ -1291,6 +1310,198 @@ class FitResult(_BaseResult):
                 "item_2": names[tables.second_item],
                 **tables.pairs,
             }
+        )
+
+    def free_parameter_names(self) -> list[str]:
+        r"""Names of the free parameters, in the order of :attr:`vcov`.
+
+        The names follow a fixed convention, which :meth:`wald` accepts:
+
+        - ``item.param`` for an item parameter, with ``param`` as in :attr:`free_parameters`
+          (``intercept``, ``A1``, ``A1:A2``, ``A1|A2``): ``"q3.A1:A2"``.
+        - ``item.step2.param`` for step 2 of an item of a sequential or MC-DINA model.
+        - ``group.item.param`` for an item freed across groups (or mixture components). An item
+          shared by the groups has no group: ``item.param``.
+        - ``latent.param`` for the latent distribution: ``"latent.slope[A1]"``. For
+          ``Saturated`` the log-odds against the largest estimated class,
+          ``"latent.log(101/000)"``; the reference class, and so the name, depends on the
+          estimates. In a mixture model a class is a pattern of a component,
+          ``101[component]``.
+        - ``group.latent.param`` in a multiple-group model.
+
+        A fixed parameter has no name here, as it is not free. Equal parameters
+        (:meth:`Model.equal_across_items`) are one free parameter, named by the first item that
+        has it.
+
+        Returns
+        -------
+        list of str
+            One name per row of :attr:`free_parameters`.
+        """
+        from flexpydcm._hypothesis import free_parameter_names
+
+        return free_parameter_names(self)
+
+    def wald(self, hypothesis: Any, *, rhs: Any = None) -> pd.DataFrame:
+        r"""Wald test of a linear or nonlinear hypothesis about the free parameters.
+
+        .. math::
+
+            H_0:\ g(\theta) = c, \qquad
+            W = \bigl(g(\hat\theta) - c\bigr)^\top \bigl(G \hat V G^\top\bigr)^{-1}
+            \bigl(g(\hat\theta) - c\bigr) \sim \chi^2_r, \qquad
+            G = \frac{\partial g}{\partial\theta^\top}(\hat\theta)
+
+        with :math:`\hat V` = :attr:`vcov`, computed as ``se=`` of :func:`~flexpydcm.fit` asked
+        (Wald, 1943). A linear hypothesis has :math:`g(\theta) = L\theta` and :math:`G = L`;
+        for a function, :math:`G` comes from automatic differentiation (the delta method). The
+        tests of :meth:`item_model_tests` (de la Torre & Lee, 2013) and :meth:`dif` are special
+        cases.
+
+        Parameters
+        ----------
+        hypothesis : array-like, mapping, list of mappings or callable
+            - an ``(r, n_params)`` matrix :math:`L`, with the columns in the order of
+              :meth:`free_parameter_names` (a vector is one row);
+            - ``{"q1.intercept": 1, "q2.intercept": -1}``: one linear combination, by name;
+            - a list of such mappings: the rows of :math:`L`, tested jointly;
+            - a function of the parameters, called with a mapping from name to value (a JAX
+              scalar) and returning a value or a 1-D array, written with ``jax.numpy``: for
+              example ``lambda p: p["q1.A1"] / p["q1.A2"]``.
+
+            Any item with an equal parameter can name it (:meth:`Model.equal_across_items`).
+        rhs : float or array-like of shape (r,), optional
+            The value :math:`c` (default 0).
+
+        Returns
+        -------
+        DataFrame
+            One row: ``x2``, ``df`` (:math:`r`) and ``p``. ``x2`` and ``p`` are NaN, with a
+            warning, if the hypothesis involves an item with a success probability at the bound
+            of the EM (``probability_bound``), a latent class estimated with proportion 0, or
+            parameters whose covariance is not positive definite. Compare the models with
+            :func:`lr_test` then.
+
+        Warns
+        -----
+        FlexpydcmWarning
+            If the statistic is NaN for this reason.
+
+        Raises
+        ------
+        SpecificationError
+            Without :attr:`vcov`, for an unknown name, a matrix or ``rhs`` of the wrong shape,
+            redundant restrictions, or a hypothesis that is not finite at the estimates.
+        """
+        from flexpydcm._hypothesis import wald_test
+
+        check_x64()
+        x2, df, p, reason = wald_test(self, hypothesis, rhs)
+        if reason is not None:
+            warnings.warn(
+                f"The Wald statistic of the hypothesis is not valid: {reason}. x2 and p are NaN; "
+                "fit the restricted model and use lr_test() instead.",
+                FlexpydcmWarning,
+                stacklevel=2,
+            )
+        return pd.DataFrame({"x2": [x2], "df": [df], "p": [p]})
+
+    def lagrange(
+        self,
+        data: Any,
+        *,
+        release: Literal["fixed", "equal", "group", "item_model"] | Sequence[str | Sequence[str]],
+        items: Sequence[str] | None = None,
+        group: Any = None,
+        item_names: Sequence[str] | None = None,
+        information: Literal["hessian", "opg"] = "opg",
+        p_adjust: PAdjust = "holm",
+    ) -> pd.DataFrame:
+        r"""Lagrange multiplier (score) tests of releasing constraints, without fitting again.
+
+        With the score :math:`s` and the information :math:`I` of the model in which the
+        constraint is released, both at the estimates of this fit,
+
+        .. math::
+
+            LM = s^\top I^{-1} s \sim \chi^2_{df}
+
+        with :math:`df` the number of parameters the release adds (Rao, 1948). In large samples
+        and under small violations it agrees with the likelihood ratio and Wald tests of the
+        same constraint, which need the released model to be fitted. What is left of the score
+        of the other parameters when EM stops is removed to first order.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to.
+        release : {"fixed", "equal", "group", "item_model"} or list
+            The constraints to release, one test each:
+
+            - ``"fixed"``: every fixed item parameter (:meth:`Model.fix`);
+            - ``"equal"``: every item parameter equal to another one
+              (:meth:`Model.equal_across_items`), which gets a value of its own;
+            - ``"group"``: every item shared across groups, freed with all its parameters (DIF,
+              as :meth:`dif`);
+            - ``"item_model"``: every reduced item model (DINA, DINO, ACDM, LLM, RRUM),
+              replaced by the G-DINA model with the same link. In a sequential model, every
+              step by itself.
+            - a list of names of fixed or equal parameters (``"q3.intercept"``, as in
+              :meth:`free_parameter_names`). A list of names in the list releases them together
+              in one test: all parameters of an equality constraint give the test of the whole
+              constraint.
+        items : sequence of str, optional
+            With one of the four kinds, the items whose constraints are tested (default: all).
+        group : array-like of shape (n_persons,), optional
+            The persons' groups, for a multiple-group fit.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        information : {"opg", "hessian"}
+            The outer product of the persons' scores (default), or the observed information.
+            Both agree when the constraint nearly holds. When it is clearly wrong, the observed
+            information at the restricted estimates can be far too small in the released
+            directions, or indefinite, and the statistic is then inflated or NaN (Freedman,
+            2007; Morgan, Palmer & Ridout, 2007).
+        p_adjust : {"holm", "BH", "none"}
+            Adjustment of the p-values for multiple tests, over all rows.
+
+        Returns
+        -------
+        DataFrame
+            One row per test: ``released`` (the parameter names, or the item, with
+            ``.step2`` for step 2 of a sequential item), ``x2``, ``df``, ``p``, ``adj_p`` and
+            ``expected_change``, a dictionary from the name of every released parameter to the
+            change of its value expected on release (one Newton step from this fit's
+            estimates; Saris, Satorra & Sörbom, 1987). For ``"group"`` and ``"item_model"``
+            it has all parameters of the item in the released model.
+
+            ``x2``, ``p`` and the changes are NaN, with a warning, for an item with a success
+            probability at the bound of the EM (``probability_bound``) or an information matrix
+            that is not positive definite. Other probabilities at the bound are held there.
+
+        Warns
+        -----
+        FlexpydcmWarning
+            If a statistic is NaN for this reason.
+
+        Raises
+        ------
+        SpecificationError
+            If the model has no such constraint, a name is not a constrained parameter, or
+            ``data`` are not those of the fit. Not available yet for MC-DINA models, mixture
+            models, covariates and monotone items.
+        """
+        from flexpydcm.lagrange import lagrange
+
+        return lagrange(
+            self,
+            data,
+            release=release,
+            items=items,
+            group=group,
+            item_names=item_names,
+            information=information,
+            p_adjust=p_adjust,
         )
 
     def item_model_tests(
@@ -1490,7 +1701,7 @@ class FitResult(_BaseResult):
                     replace(self.spec, items=items),
                     data,
                     item_names=item_names,
-                    method=replace(self._method, track=False),
+                    method=replace(self._method, track=False, init=None),
                     se=None,
                 )
                 x2 = 2 * (self.loglik - reduced.loglik)
@@ -1606,7 +1817,7 @@ class FitResult(_BaseResult):
                 data,
                 group=group,
                 item_names=item_names,
-                method=replace(self._method, track=False),
+                method=replace(self._method, track=False, init=None),
                 se=se,
             )
             if test == "wald":
