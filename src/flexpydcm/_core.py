@@ -983,6 +983,10 @@ def _m_step_latent(
     return params
 
 
+SQUAREM_MAX_BACKTRACK = 10
+"""Halvings of the SQUAREM step before falling back to the plain double EM step."""
+
+
 def em(
     problem: Problem,
     delta0: Array,
@@ -998,6 +1002,7 @@ def em(
     monotone: bool = False,
     on_iteration: Callable[..., None] | None = None,
     history_size: int = 0,
+    squarem: bool = False,
 ) -> EMOutput:
     r"""Marginal maximum likelihood by EM.
 
@@ -1024,6 +1029,29 @@ def em(
     after ``t`` iterations and the convergence criterion of iteration ``t`` (NaN for
     ``t = 0`` and beyond ``n_iter``). Pass ``max_iter + 1`` to record every iteration, 0 to
     record none.
+
+    ``squarem`` (static) accelerates EM by SQUAREM (Varadhan & Roland, 2008, scheme S3). With
+    the EM map :math:`F` and :math:`x = (\delta, \lambda)`, an iteration computes
+    :math:`x_1 = F(x_0)`, :math:`x_2 = F(x_1)`, :math:`r = x_1 - x_0`, :math:`v = x_2 - 2x_1 + x_0`
+    and the step length :math:`\alpha = \min(-\lVert r\rVert / \lVert v\rVert, -1)`, and
+    extrapolates
+
+    .. math::
+
+        x'(\alpha) = x_0 - 2\alpha r + \alpha^2 v
+        = x_2 - 2\eta s + \eta^2 v,\qquad \eta = \alpha + 1 \le 0,\ s = x_2 - x_1 .
+
+    Saturated log proportions are renormalised after the extrapolation (classes at
+    :math:`-\infty` stay there). The candidate is accepted when its log-likelihood is finite
+    and at least :math:`\ell(x_1)`; otherwise :math:`\eta` is halved (towards
+    :math:`x'(-1) = x_2`, accepted without the comparison, so the log-likelihood never
+    decreases) up to :data:`SQUAREM_MAX_BACKTRACK` times. The iteration ends with the
+    stabilising EM step :math:`x_{\text{new}} = F(x')` from the E-step at the accepted
+    :math:`x'`, so every iterate is an M-step output (within the probability bounds and the
+    fixed and equal constraints, which the extrapolation of affine combinations keeps). The
+    convergence criterion is the change of that last EM step, as for plain EM, and ``n_iter``
+    counts SQUAREM iterations (three or four EM maps each). Not for ``monotone`` items, whose
+    order the extrapolation can break, nor for mixture latent distributions.
     """
     X, W = problem.X, problem.W
     membership = jax.nn.one_hot(problem.group, latent_params0.shape[0], dtype=X.dtype)
@@ -1044,12 +1072,7 @@ def em(
         )
         return P, log_class_probs, posterior, loglik
 
-    def iterate(
-        state: tuple[Array, Array, Array, Array, _History],
-    ) -> tuple[Array, Array, Array, Array, _History]:
-        delta, latent_params, n_iter, _, history = state
-        P, log_class_probs, posterior, loglik = e_step(delta, latent_params)
-        history = _record(history, n_iter, loglik, delta, latent_params, log_class_probs)
+    def m_step(delta: Array, latent_params: Array, posterior: Array) -> tuple[Array, Array]:
         R, N = expected_counts(posterior, X, W, complete=complete)
         R, N = R * problem.relevance, N * problem.relevance
         delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained, monotone)
@@ -1057,15 +1080,90 @@ def em(
         latent_params_new = jax.vmap(
             lambda params, means: _m_step_latent(latent_kind, params, means, problem, n_newton)
         )(latent_params, group_means)
+        return delta_new, latent_params_new
+
+    def em_change(
+        P: Array, log_class_probs: Array, delta_new: Array, latent_params_new: Array
+    ) -> Array:
         P_new = item_probabilities(delta_new, problem.M, problem.link_id, bound)
         log_class_probs_new = group_latent_log_probs(latent_kind, latent_params_new, problem)
-        change = jnp.maximum(
+        return jnp.maximum(
             jnp.max(jnp.abs(P_new - P) * problem.relevance),
             jnp.max(jnp.abs(jnp.exp(log_class_probs_new) - jnp.exp(log_class_probs))),
         )
+
+    def iterate(
+        state: tuple[Array, Array, Array, Array, _History],
+    ) -> tuple[Array, Array, Array, Array, _History]:
+        delta, latent_params, n_iter, _, history = state
+        P, log_class_probs, posterior, loglik = e_step(delta, latent_params)
+        history = _record(history, n_iter, loglik, delta, latent_params, log_class_probs)
+        delta_new, latent_params_new = m_step(delta, latent_params, posterior)
+        change = em_change(P, log_class_probs, delta_new, latent_params_new)
         history = _record_change(history, n_iter + 1, change)
         _report(on_iteration, n_iter + 1, loglik, change)
         return delta_new, latent_params_new, n_iter + 1, change, history
+
+    def project_latent(candidate: Array, reference: Array) -> Array:
+        """Keep the classes at -inf there and renormalise saturated log proportions."""
+        candidate = jnp.where(jnp.isfinite(reference), candidate, reference)
+        if latent_kind == "saturated":
+            candidate = candidate - logsumexp(candidate, axis=-1, keepdims=True)
+        return candidate
+
+    def finite_difference(a: Array, b: Array) -> Array:
+        return jnp.where(jnp.isfinite(a) & jnp.isfinite(b), a - b, 0.0)
+
+    def accelerated(
+        state: tuple[Array, Array, Array, Array, _History],
+    ) -> tuple[Array, Array, Array, Array, _History]:
+        delta0, latent0, n_iter, _, history = state
+        _, log_class_probs0, posterior0, loglik0 = e_step(delta0, latent0)
+        history = _record(history, n_iter, loglik0, delta0, latent0, log_class_probs0)
+        delta1, latent1 = m_step(delta0, latent0, posterior0)
+        _, _, posterior1, loglik1 = e_step(delta1, latent1)
+        delta2, latent2 = m_step(delta1, latent1, posterior1)
+        r = (delta1 - delta0, finite_difference(latent1, latent0))
+        s = (delta2 - delta1, finite_difference(latent2, latent1))
+        v = (s[0] - r[0], s[1] - r[1])
+        r_norm = jnp.sqrt(jnp.sum(r[0] ** 2) + jnp.sum(r[1] ** 2))
+        v_norm = jnp.sqrt(jnp.sum(v[0] ** 2) + jnp.sum(v[1] ** 2))
+        alpha = jnp.where(v_norm > 0, -r_norm / jnp.where(v_norm > 0, v_norm, 1.0), -1.0)
+        alpha = jnp.where(jnp.isfinite(alpha), jnp.minimum(alpha, -1.0), -1.0)
+
+        def candidate(eta: Array) -> tuple[Array, Array]:
+            delta = delta2 - 2 * eta * s[0] + eta**2 * v[0]
+            latent = project_latent(latent2 - 2 * eta * s[1] + eta**2 * v[1], latent2)
+            return delta, latent
+
+        Trial = tuple[Array, Array, Array, Array, Array, Array]
+
+        def trial(eta: Array) -> Trial:
+            delta, latent = candidate(eta)
+            P, log_class_probs, posterior, loglik = e_step(delta, latent)
+            ok = (eta == 0.0) | (jnp.isfinite(loglik) & (loglik >= loglik1))
+            return ok, delta, latent, P, log_class_probs, posterior
+
+        def backtrack_cond(carry: tuple[Array, Array, Trial]) -> Array:
+            k, _, accepted = carry
+            return ~accepted[0] & (k <= SQUAREM_MAX_BACKTRACK)
+
+        def backtrack_body(carry: tuple[Array, Array, Trial]) -> tuple[Array, Array, Trial]:
+            k, eta, _ = carry
+            # The last try is eta = 0, x_2 itself, which is always accepted.
+            eta = jnp.where(k == SQUAREM_MAX_BACKTRACK, 0.0, 0.5 * eta)
+            return k + 1, eta, trial(eta)
+
+        eta0 = alpha + 1.0
+        _, _, accepted = jax.lax.while_loop(
+            backtrack_cond, backtrack_body, (jnp.asarray(0), eta0, trial(eta0))
+        )
+        _, delta_c, latent_c, P_c, log_class_probs_c, posterior_c = accepted
+        delta_new, latent_new = m_step(delta_c, latent_c, posterior_c)
+        change = em_change(P_c, log_class_probs_c, delta_new, latent_new)
+        history = _record_change(history, n_iter + 1, change)
+        _report(on_iteration, n_iter + 1, loglik0, change)
+        return delta_new, latent_new, n_iter + 1, change, history
 
     def not_converged(state: tuple[Array, Array, Array, Array, _History]) -> Array:
         return (state[2] < max_iter) & (state[3] > tol)
@@ -1078,7 +1176,7 @@ def em(
         _empty_history(history_size, delta0, latent_params0, log_class_probs0),
     )
     delta, latent_params, n_iter, change, history = jax.lax.while_loop(
-        not_converged, iterate, initial
+        not_converged, accelerated if squarem else iterate, initial
     )
     P, log_class_probs, posterior, loglik = e_step(delta, latent_params)
     history = _record(history, n_iter, loglik, delta, latent_params, log_class_probs)
