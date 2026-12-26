@@ -101,6 +101,7 @@ def test_diagnostics() -> None:
     )
     same(left.validate_q_matrix(RESPONSES).q_matrix, right.validate_q_matrix(polars).q_matrix)
     same(left.item_model_tests(RESPONSES, test="lr"), right.item_model_tests(polars, test="lr"))
+    same(left.reliability(RESPONSES), right.reliability(polars))
 
 
 @pytest.mark.slow
