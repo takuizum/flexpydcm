@@ -106,7 +106,8 @@ def main() -> None:
         print(f"{name:16s} mean rank {ranks[:, i].mean():5.1f} (49.5)  p {p_values[-1]:.3f}")
     fisher = chi2.sf(-2 * np.log(p_values).sum(), 2 * len(p_values))
     print(
-        f"{args.model}, seed {args.seed}: {n_sets} data sets, smallest p {min(p_values):.3f} of {len(p_values)}, "
+        f"{args.model}, seed {args.seed}: {n_sets} data sets, "
+        f"smallest p {min(p_values):.3f} of {len(p_values)}, "
         f"Fisher's combined p {fisher:.3f}, uniformity of the p-values (KS) "
         f"{kstest(p_values, 'uniform').pvalue:.3f}; {time.perf_counter() - begin:.0f} s"
     )
