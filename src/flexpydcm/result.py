@@ -18,6 +18,12 @@ from flexpydcm._classification import ClassificationAccuracy, classification_sta
 from flexpydcm._covariates import CovariateDesign, prepare_covariates
 from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
 from flexpydcm._design import Design, pattern_labels
+from flexpydcm._discrimination import (
+    attribute_kl_discrimination,
+    gdina_discrimination,
+    kl_discrimination,
+    probability_difference,
+)
 from flexpydcm._history import History
 from flexpydcm._itemfit import ItemFitTables, item_fit_tables
 from flexpydcm._mixture import component_sums, pattern_sums
@@ -518,6 +524,88 @@ class _BaseResult:
                 index=pd.Index(labels, name="true"),
                 columns=pd.Index(labels, name="classified"),
             ),
+        )
+
+    def discrimination(self) -> pd.DataFrame:
+        r"""Discrimination indices of the items and the test.
+
+        **GDI**, the variance of the success probabilities over the classes with the estimated
+        class proportions :math:`\pi_c` (de la Torre & Chiu, 2016),
+
+        .. math::
+
+            \varsigma^2_j = \sum_c \pi_c \bigl(P_{jc} - \bar P_j\bigr)^2, \qquad
+            \bar P_j = \sum_c \pi_c P_{jc}.
+
+        **CDI**, the mean Kullback-Leibler information between two classes, weighted by the
+        inverse of the Hamming distance :math:`h_{uv}` of their patterns (Henson & Douglas,
+        2005),
+
+        .. math::
+
+            \mathrm{CDI}_j = \frac{\sum_{u \ne v} h_{uv}^{-1} D_{juv}}
+                                 {\sum_{u \ne v} h_{uv}^{-1}}, \qquad
+            D_{juv} = P_{ju}\log\frac{P_{ju}}{P_{jv}}
+                + (1 - P_{ju})\log\frac{1 - P_{ju}}{1 - P_{jv}},
+
+        and for every attribute the unweighted mean of :math:`D_{juv}` over the ordered pairs
+        of classes that differ in that attribute only (Henson, Roussos, Douglas & He, 2008; the
+        first of their two indices, which does not depend on the class proportions). The CDI of
+        the test is the sum over the items.
+
+        These are the ``GDI`` and ``P(1)-P(0)`` of R GDINA's ``extract(fit, "discrim")`` and
+        the values of R CDM's ``cdi.kli()``. As in CDM, the success probabilities enter
+        :math:`D` as :math:`(P + \epsilon)/(1 + 2\epsilon)` with :math:`\epsilon = 10^{-7}`, so
+        that it is finite at 0 and 1: the CDI of an item with an estimate on the boundary is
+        large and reflects :math:`\epsilon`. Under an attribute hierarchy only the permitted
+        classes count. For :class:`VBFitResult` the posterior means are used.
+
+        Returns
+        -------
+        DataFrame
+            One row per item and a last row ``"(test)"``: ``item``; ``gdi``;
+            ``probability_difference``, :math:`P_j(\mathbf 1) - P_j(\mathbf 0)`, which is
+            :math:`1 - s_j - g_j` for DINA and DINO items; ``cdi``; and ``cdi_<attribute>``
+            for every attribute (0 when the item does not require it, NaN when a hierarchy
+            permits no two classes that differ in it only). The test has no ``gdi`` and
+            ``probability_difference`` (NaN).
+
+        Raises
+        ------
+        SpecificationError
+            For sequential, MC-DINA and MC-rDINA models, polytomous attributes, multiple
+            groups, mixtures and models with covariates.
+
+        References
+        ----------
+        de la Torre, J., & Chiu, C.-Y. (2016). A general method of empirical Q-matrix
+        validation. *Psychometrika*, 81(2), 253-273.
+
+        Henson, R., & Douglas, J. (2005). Test construction for cognitive diagnosis. *Applied
+        Psychological Measurement*, 29(4), 262-277.
+
+        Henson, R., Roussos, L., Douglas, J., & He, X. (2008). Cognitive diagnostic
+        attribute-level discrimination indices. *Applied Psychological Measurement*, 32(4),
+        275-288.
+        """
+        self._binary("discrimination()")
+        self._single_group("discrimination()")
+        permitted = self._design.class_mask
+        probs = self.item_class_probs[:, permitted]
+        patterns = self._design.patterns[permitted]
+        cdi = np.column_stack(
+            [kl_discrimination(probs, patterns), attribute_kl_discrimination(probs, patterns)]
+        )
+        names = ["cdi", *(f"cdi_{name}" for name in self.spec.attribute_names)]
+        return pd.DataFrame(
+            {
+                "item": [*self.spec.item_names, "(test)"],
+                "gdi": np.append(gdina_discrimination(probs, self.class_probs[permitted]), np.nan),
+                "probability_difference": np.append(
+                    probability_difference(probs, patterns), np.nan
+                ),
+                **dict(zip(names, np.vstack([cdi, cdi.sum(axis=0)]).T, strict=True)),
+            }
         )
 
     def person_fit(
