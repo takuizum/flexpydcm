@@ -978,6 +978,100 @@ class FitResult(_BaseResult):
             }
         )
 
+    def free_parameter_names(self) -> list[str]:
+        r"""Names of the free parameters, in the order of :attr:`vcov`.
+
+        The names follow a fixed convention, which :meth:`wald` accepts:
+
+        - ``item.param`` for an item parameter, with ``param`` as in :attr:`free_parameters`
+          (``intercept``, ``A1``, ``A1:A2``, ``A1|A2``): ``"q3.A1:A2"``.
+        - ``item.step2.param`` for step 2 of an item of a sequential or MC-DINA model.
+        - ``group.item.param`` for an item freed across groups (or mixture components). An item
+          shared by the groups has no group: ``item.param``.
+        - ``latent.param`` for the latent distribution: ``"latent.slope[A1]"``. For
+          ``Saturated`` the log-odds against the largest estimated class,
+          ``"latent.log(101/000)"``; the reference class, and so the name, depends on the
+          estimates. In a mixture model a class is a pattern of a component,
+          ``101[component]``.
+        - ``group.latent.param`` in a multiple-group model.
+
+        A fixed parameter has no name here, as it is not free. Equal parameters
+        (:meth:`Model.equal_across_items`) are one free parameter, named by the first item that
+        has it.
+
+        Returns
+        -------
+        list of str
+            One name per row of :attr:`free_parameters`.
+        """
+        from flexpydcm._hypothesis import free_parameter_names
+
+        return free_parameter_names(self)
+
+    def wald(self, hypothesis: Any, *, rhs: Any = None) -> pd.DataFrame:
+        r"""Wald test of a linear or nonlinear hypothesis about the free parameters.
+
+        .. math::
+
+            H_0:\ g(\theta) = c, \qquad
+            W = \bigl(g(\hat\theta) - c\bigr)^\top \bigl(G \hat V G^\top\bigr)^{-1}
+            \bigl(g(\hat\theta) - c\bigr) \sim \chi^2_r, \qquad
+            G = \frac{\partial g}{\partial\theta^\top}(\hat\theta)
+
+        with :math:`\hat V` = :attr:`vcov`, computed as ``se=`` of :func:`~flexpydcm.fit` asked
+        (Wald, 1943). A linear hypothesis has :math:`g(\theta) = L\theta` and :math:`G = L`;
+        for a function, :math:`G` comes from automatic differentiation (the delta method). The
+        tests of :meth:`item_model_tests` (de la Torre & Lee, 2013) and :meth:`dif` are special
+        cases.
+
+        Parameters
+        ----------
+        hypothesis : array-like, mapping, list of mappings or callable
+            - an ``(r, n_params)`` matrix :math:`L`, with the columns in the order of
+              :meth:`free_parameter_names` (a vector is one row);
+            - ``{"q1.intercept": 1, "q2.intercept": -1}``: one linear combination, by name;
+            - a list of such mappings: the rows of :math:`L`, tested jointly;
+            - a function of the parameters, called with a mapping from name to value (a JAX
+              scalar) and returning a value or a 1-D array, written with ``jax.numpy``: for
+              example ``lambda p: p["q1.A1"] / p["q1.A2"]``.
+
+            Any item with an equal parameter can name it (:meth:`Model.equal_across_items`).
+        rhs : float or array-like of shape (r,), optional
+            The value :math:`c` (default 0).
+
+        Returns
+        -------
+        DataFrame
+            One row: ``x2``, ``df`` (:math:`r`) and ``p``. ``x2`` and ``p`` are NaN, with a
+            warning, if the hypothesis involves an item with a success probability at the bound
+            of the EM (``probability_bound``), a latent class estimated with proportion 0, or
+            parameters whose covariance is not positive definite. Compare the models with
+            :func:`lr_test` then.
+
+        Warns
+        -----
+        FlexpydcmWarning
+            If the statistic is NaN for this reason.
+
+        Raises
+        ------
+        SpecificationError
+            Without :attr:`vcov`, for an unknown name, a matrix or ``rhs`` of the wrong shape,
+            redundant restrictions, or a hypothesis that is not finite at the estimates.
+        """
+        from flexpydcm._hypothesis import wald_test
+
+        check_x64()
+        x2, df, p, reason = wald_test(self, hypothesis, rhs)
+        if reason is not None:
+            warnings.warn(
+                f"The Wald statistic of the hypothesis is not valid: {reason}. x2 and p are NaN; "
+                "fit the restricted model and use lr_test() instead.",
+                FlexpydcmWarning,
+                stacklevel=2,
+            )
+        return pd.DataFrame({"x2": [x2], "df": [df], "p": [p]})
+
     def item_model_tests(
         self,
         data: Any | None = None,
