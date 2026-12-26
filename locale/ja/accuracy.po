@@ -628,6 +628,12 @@ msgstr ""
 "共分散から R で同じ二次形式を計算した値と相対 2.5e-7 で一致する。尤度比検定は項目 14 を検出する（DINA では項目 16 も）\n"
 "（[`tests/test_sequential_dif.py`](../tests/test_sequential_dif.py)）"
 
+msgid "[`benchmarks/compare_dif_screen.py`](../benchmarks/compare_dif_screen.py): the likelihood ratio tests of `dif(anchors=)` with six anchors and with none agree with R GDINA `dif(method = \"LR\", anchor.items =)` to 3e-4 (GDINA at its default convergence criterion; DINA, two groups, 10 items of which four have DIF). On these data `dif_screen(scheme=\"add_sequential\", p_adjust=\"none\")` ends with the same anchors and tests as GDINA's forward anchor item search (Ma, Terzi & de la Torre, 2021), though the search tests every item again in every round. The Wald tests with given anchors, `\"drop_sequential\"` and the adjusted p-values within the rounds have not been compared with R: the rounds are checked against `dif()` and against models fitted one by one ([`tests/test_dif_screen.py`](../tests/test_dif_screen.py))"
+msgstr "[`benchmarks/compare_dif_screen.py`](../benchmarks/compare_dif_screen.py): `dif(anchors=)` の尤度比検定が、アンカーが 6 項目の場合もない場合も、R の GDINA の `dif(method = \"LR\", anchor.items =)` と 3e-4 以内で一致する（GDINA は既定の収束基準。DINA、2 群、10 項目のうち 4 項目に DIF）。このデータでは `dif_screen(scheme=\"add_sequential\", p_adjust=\"none\")` の最終的なアンカーと検定が、GDINA の前向きのアンカー探索（Ma, Terzi & de la Torre, 2021）と同じになる。ただし、この探索は毎ラウンド全項目を検定し直す点が異なる。アンカーを指定した Wald 検定、`\"drop_sequential\"`、ラウンドの中で補正した p 値は R と照合していない。ラウンドの手順は、`dif()` と、1 つずつ推定したモデルとで確かめた（[`tests/test_dif_screen.py`](../tests/test_dif_screen.py)）"
+
+msgid "[`benchmarks/simulate_dif_screen.py`](../benchmarks/simulate_dif_screen.py): the same design in 100 simulated data sets, with unadjusted likelihood ratio tests at level 0.05. Without purification (`\"drop\"`) 42% of the items without DIF are flagged; with `\"add_sequential\"` 4.3%. `\"drop_sequential\"` never removes a flag, so 44% stay flagged, but its tests against the final anchors reject 5.0% (5.3% for `\"add_sequential\"`). Every item with DIF is found by all schemes"
+msgstr "[`benchmarks/simulate_dif_screen.py`](../benchmarks/simulate_dif_screen.py): 同じ設計の模擬データ 100 組に、補正なしの尤度比検定を水準 0.05 で適用した。純化しない `\"drop\"` では DIF のない項目の 42% が検出され、`\"add_sequential\"` では 4.3% になる。`\"drop_sequential\"` は検出を外さないので 44% が検出されたまま残るが、最終的なアンカーに対する検定で棄却されるのは 5.0%（`\"add_sequential\"` は 5.3%）。DIF のある項目はどの方式でもすべて検出された"
+
 msgid "Q-matrix and number of attributes"
 msgstr "Q 行列と属性数"
 

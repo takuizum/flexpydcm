@@ -496,8 +496,11 @@ msgstr "多母集団の推定について、ほかの項目をアンカーにし
 msgid "Group of every person, as in `fit`."
 msgstr "受検者ごとの群。`fit` と同じ。"
 
-msgid "Items to test; default: all shared items."
-msgstr "検定する項目。既定は群の間で共通の全項目。"
+msgid "Items to test; default: all shared items, or with `anchors` those that are not anchors."
+msgstr "検定する項目。既定は群の間で共通の全項目、`anchors` を指定したときはアンカー以外の項目。"
+
+msgid "Items shared across groups; all others are free. Default: all but the tested item. The list may be empty."
+msgstr "群の間で共通にする項目。ほかはすべて群別になる。既定は検定する項目以外の全項目。空のリストでもよい。"
 
 msgid "`\"wald\"` or `\"lr\"`."
 msgstr "`\"wald\"` か `\"lr\"`。"
@@ -633,6 +636,60 @@ msgstr "正答を知っているときと知らないときの、選択肢の確
 
 msgid "Option codes in stick-breaking order."
 msgstr "stick-breaking の順に並べた選択肢のコード。"
+
+msgid "Differential item functioning"
+msgstr "特異項目機能（DIF）"
+
+msgid "[`FitResult.dif`](#fitresultdif) tests the items with given anchors."
+msgstr "指定したアンカーによる検定は [`FitResult.dif`](#fitresultdif)。"
+
+msgid "Test the items of a multiple-group model for DIF and purify the anchors. Returns a [`DIFScreenResult`](#difscreenresult)."
+msgstr "多母集団モデルの項目の DIF を検定し、アンカーを純化する。[`DIFScreenResult`](#difscreenresult) を返す。"
+
+msgid "Multiple-group model (`Model.with_groups`). Items it frees across groups stay free."
+msgstr "多母集団モデル（`Model.with_groups`）。すでに群別の項目は群別のまま。"
+
+msgid "Items to test; default: all shared items that are not in `anchors`. The others are always shared."
+msgstr "検定する項目。既定は `anchors` 以外の共通の全項目。検定しない項目は常に群の間で共通。"
+
+msgid "Items that are never tested and always shared across groups."
+msgstr "検定せず、常に群の間で共通にする項目。"
+
+msgid "`\"drop\"`: one round, as `FitResult.dif`. `\"drop_sequential\"`: frees the flagged items and tests the others again, until the flags repeat; a flag is never removed. `\"add_sequential\"`: starts with all tested items free, then tests the flagged ones again, until the flags repeat."
+msgstr "`\"drop\"`: 1 ラウンドのみ。`FitResult.dif` と同じ。`\"drop_sequential\"`: 検出された項目を群別にし、残りを検定し直す。検出が前のラウンドと同じになるまで繰り返す。一度付いた検出は外れない。`\"add_sequential\"`: 検定する全項目を群別にして始め、検出された項目だけを検定し直す。検出が前のラウンドと同じになるまで繰り返す。"
+
+msgid "`\"BH\"`, `\"holm\"` or `\"none\"`, over the tested items."
+msgstr "`\"BH\"`、`\"holm\"`、`\"none\"`。検定する項目の全体で補正する。"
+
+msgid "Level of the flags."
+msgstr "検出の有意水準。"
+
+msgid "Largest number of rounds."
+msgstr "ラウンド数の上限。"
+
+msgid "Standard errors of the final fit and of the Wald tests."
+msgstr "最終的な推定と Wald 検定の標準誤差。"
+
+msgid "Result of `dif_screen`."
+msgstr "`dif_screen` の結果。"
+
+msgid "Tests given the final flags: `item`, `converged`, `x2`, `df`, `p`, `adj_p`, `flagged`."
+msgstr "最終的な検出のもとでの検定: `item`, `converged`, `x2`, `df`, `p`, `adj_p`, `flagged`。"
+
+msgid "Items with DIF, and items shared across groups in the final model."
+msgstr "DIF が検出された項目と、最終的なモデルで群の間で共通の項目。"
+
+msgid "One row per round and item: the columns of `table`, `round` and `retested`."
+msgstr "ラウンドと項目ごとに 1 行。`table` の列と `round`、`retested`。"
+
+msgid "`FitResult` of the final model, with the flagged items free."
+msgstr "最終的なモデルの `FitResult`。検出された項目は群別。"
+
+msgid "As given."
+msgstr "指定した値。"
+
+msgid "Number of rounds, and whether the flags repeated."
+msgstr "ラウンド数と、検出が前のラウンドと同じになったか。"
 
 msgid "Q-matrix"
 msgstr "Q 行列"
