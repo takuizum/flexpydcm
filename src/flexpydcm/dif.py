@@ -157,7 +157,8 @@ def dif_screen(
     max_iter : int
         Largest number of rounds of the sequential schemes.
     method : EM, optional
-        Settings of every fit (default ``EM()``).
+        Settings of every fit (default ``EM()``). ``init`` is not used, as the fits free
+        different items.
     se : {"hessian", "opg", "sandwich"} or None
         Standard errors of the final fit and of the Wald tests (which take ``"opg"`` for
         ``None``).
@@ -231,7 +232,7 @@ def dif_screen(
     if not tested:
         raise SpecificationError("No item shared across groups to test.")
 
-    settings = replace(method or EM(), track=False)
+    settings = replace(method or EM(), track=False, init=None)  # every fit is another model
 
     def refit(model: Model, covariance: SEMethod | None) -> FitResult:
         with warnings.catch_warnings():  # recorded in the column ``converged``

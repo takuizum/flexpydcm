@@ -45,13 +45,13 @@ AIC, BIC and the likelihood ratio test all prefer G-DINA. Its limited-informatio
 classification accuracy:
 
 ```python
-res.m2(df).round(3)  # M2, RMSEA2 with its 90% interval, SRMSR
+res.m2(df).round(3)  # M2, RMSEA2 with its 90% interval, SRMSR, TLI, CFI
 res.classification_accuracy(df)  # classification accuracy and consistency
 ```
 
 ```text
-        m2   df    p  rmsea  rmsea_5  rmsea_95  srmsr
-0  508.943  325  0.0  0.014    0.012     0.016  0.032
+        m2   df    p  rmsea  rmsea_5  rmsea_95  srmsr    tli    cfi
+0  508.943  325  0.0  0.014    0.012     0.016  0.032  0.986  0.988
 
 Classification accuracy and consistency
       attribute  accuracy  consistency
@@ -61,8 +61,8 @@ morphosyntactic  0.898479     0.832105
         lexical  0.916607     0.854394
 ```
 
-M2 is significant, but RMSEA2 = 0.014 and SRMSR = 0.032 indicate good approximate fit. The
-attribute-level classification accuracy is 0.86 to 0.92.
+M2 is significant, but RMSEA2 = 0.014, SRMSR = 0.032, TLI = 0.986 and CFI = 0.988 indicate good
+approximate fit. The attribute-level classification accuracy is 0.86 to 0.92.
 
 Wald tests of whether G-DINA can be replaced by a reduced model (DINA, DINO, ACDM, LLM or RRUM)
 item by item (with the outer-product-of-scores standard errors, the default of R GDINA):

@@ -79,8 +79,18 @@ def test_end_to_end_matches_gdina():
     result = fit(spec, responses, method=EM(tol=1e-9), se=None)
     assert np.isclose(result.loglik, case["loglik"], rtol=1e-8)
     table = result.m2(responses)
-    assert list(table.columns) == ["m2", "df", "p", "rmsea", "rmsea_5", "rmsea_95", "srmsr"]
-    for key in table.columns:
+    assert list(table.columns) == [
+        "m2",
+        "df",
+        "p",
+        "rmsea",
+        "rmsea_5",
+        "rmsea_95",
+        "srmsr",
+        "tli",
+        "cfi",
+    ]
+    for key in case["statistics"]:
         assert np.isclose(table[key].iloc[0], case["statistics"][key], rtol=1e-4, atol=1e-6), key
 
 
@@ -143,7 +153,7 @@ def test_no_degrees_of_freedom_warns():
     result = fit(spec, data, se=None)
     with pytest.warns(FlexpydcmWarning, match="degrees of freedom"):
         table = result.m2(data)
-    assert table[["m2", "p", "rmsea"]].isna().all(axis=None)
+    assert table[["m2", "p", "rmsea", "tli", "cfi"]].isna().all(axis=None)
     assert table["df"].iloc[0] <= 0
     assert np.isfinite(table["srmsr"].iloc[0])
 
