@@ -50,8 +50,15 @@ print(json.dumps({
 
 @pytest.fixture
 def restore_jax_config() -> Iterator[None]:
-    names = ("jax_compilation_cache_dir", "jax_persistent_cache_min_compile_time_secs")
+    names = (
+        "jax_compilation_cache_dir",
+        "jax_persistent_cache_min_compile_time_secs",
+        "jax_compilation_cache_max_size",
+    )
     before = {name: getattr(jax.config, name) for name in names}
+    # CI sets a size limit, with which JAX needs the `filelock` package to write any entry.
+    jax.config.update("jax_compilation_cache_max_size", -1)
+    compilation_cache.reset_cache()
     yield
     for name, value in before.items():
         jax.config.update(name, value)
