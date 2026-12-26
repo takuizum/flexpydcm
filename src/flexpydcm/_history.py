@@ -49,7 +49,8 @@ class History:
     """Columns ``iter``, ``loglik`` (EM; ``elbo`` for VB) at the parameters after ``iter``
     iterations, and ``max_change``, the convergence criterion of iteration ``iter``: the
     largest absolute change of the item success probabilities and class proportions (NaN for
-    ``iter = 0``). EM never decreases ``loglik`` and VB never decreases ``elbo``."""
+    ``iter = 0``). EM never decreases ``loglik`` (with priors, the log posterior instead) and
+    VB never decreases ``elbo``."""
     items: pd.DataFrame
     """Success probability of every reduced pattern of every item: ``iter`` and the columns of
     the result's ``item_probabilities`` without ``sd`` (posterior means for VB)."""

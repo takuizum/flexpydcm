@@ -102,6 +102,18 @@ msgstr "真の属性パターン"
 msgid "`simulate()` also generates data for sequential, MC-DINA and longitudinal models."
 msgstr "`simulate()` は sequential モデル、MC-DINA モデル、縦断モデルのデータも作れる。"
 
+msgid "polars DataFrames"
+msgstr "polars の DataFrame"
+
+msgid "polars DataFrames are accepted wherever a DataFrame is (`pip install \"flexpydcm[polars]\"`); results are pandas. polars has no row labels, so persons are matched by their position, and a Q-matrix is read as follows:"
+msgstr "DataFrame を受け取る場所には polars の DataFrame も渡せる（`pip install \"flexpydcm[polars]\"`）。結果は pandas。polars には行ラベルがないので、受検者は位置で対応づける。Q 行列は次のように読む。"
+
+msgid "one row per item: a first string column gives the item names; without one, the rows are in item order, as for an array;"
+msgstr "1 項目 1 行: 先頭が文字列の列ならそれが項目名。そうでなければ、配列と同じく行は項目の順。"
+
+msgid "one row per (item, option) or (item, step): the first two columns are those two."
+msgstr "（項目, 選択肢）または（項目, 段階）ごとに 1 行: 先頭の 2 列がその 2 つ。"
+
 msgid "2. Specifying a model"
 msgstr "2. モデルの指定"
 
@@ -168,6 +180,18 @@ msgstr ""
 msgid "log-likelihood of every start"
 msgstr "初期値ごとの対数尤度"
 
+msgid "Posterior modes, starting values and a fixed mastery proportion"
+msgstr "事後モード、初期値、習得率の固定"
+
+msgid "With priors, `EM` finds the posterior mode instead of the maximum of the likelihood, which keeps the estimates of small samples away from 0 and 1. The priors add pseudo-counts to the M-step, so their shapes must be at least 1:"
+msgstr "事前分布を与えると、`EM` は尤度の最大値の代わりに事後モードを求める。小さな標本でも推定値が 0 や 1 に張り付きにくくなる。事前分布は M ステップに擬似度数を足すので、形状母数は 1 以上にする:"
+
+msgid "the log-likelihood at the posterior mode"
+msgstr "事後モードでの対数尤度"
+
+msgid "`item_prior` also takes a mapping from item names to priors; items left out get none. `init` starts from an earlier fit of the same model, and `fixed_mastery` fixes the mastery proportion of one attribute. Fits over a grid of values give its profile likelihood:"
+msgstr "`item_prior` には項目名から事前分布への対応も渡せる。含めなかった項目には事前分布を置かない。`init` は同じモデルの前の推定結果から始め、`fixed_mastery` は 1 つの属性の習得率を固定する。値を変えて推定すればプロファイル尤度になる:"
+
 msgid "Watching a fit"
 msgstr "推定の経過を見る"
 
@@ -181,6 +205,12 @@ msgstr "iter, loglik, max_change"
 
 msgid "iter, item, param, estimate"
 msgstr "iter, item, param, estimate"
+
+msgid "Reusing compiled programs"
+msgstr "コンパイル結果の再利用"
+
+msgid "`fit()` compiles its programs with JAX the first time a process sees a model of a given size. For scripts that are run again and again (simulation studies), `fd.enable_compilation_cache()` (with `import flexpydcm as fd`), called before the first fit, keeps the compiled programs on disk for later processes. It is off unless you call it, because it changes JAX's configuration for the whole process. Estimates do not change. The default directory is `~/.cache/flexpydcm/jax` on Linux."
+msgstr "`fit()` は、あるサイズのモデルをプロセスで初めて推定するときに JAX でプログラムをコンパイルする。同じスクリプトを何度も流す場合（シミュレーションなど）は、最初の推定の前に `fd.enable_compilation_cache()`（`import flexpydcm as fd`）を呼ぶと、コンパイル結果がディスクに残り、後のプロセスで使われる。JAX の設定をプロセス全体で変えるので、呼ばない限り無効。推定値は変わらない。既定の場所は Linux では `~/.cache/flexpydcm/jax`。"
 
 msgid "4. Reading the results"
 msgstr "4. 結果の読み方"
@@ -232,8 +262,8 @@ msgstr "item, pattern, probability, sd"
 msgid "6. Fit and classification accuracy"
 msgstr "6. 適合度と分類精度"
 
-msgid "M2, RMSEA2 with its 90% interval, SRMSR"
-msgstr "M2、RMSEA2 と 90% 区間、SRMSR"
+msgid "M2, RMSEA2 with its 90% interval, SRMSR, TLI, CFI"
+msgstr "M2, RMSEA2 と 90% 区間, SRMSR, TLI, CFI"
 
 msgid "per item: proportion-correct residual, largest |z| with other items"
 msgstr "項目ごと: 正答率の残差と、ほかの項目との最大の |z|"
@@ -269,6 +299,27 @@ msgstr "Wald 検定: item, model, x2, df, p, adj_p"
 
 msgid "likelihood ratio tests, refitting the item"
 msgstr "推定し直す尤度比検定"
+
+msgid "`wald()` tests your own hypotheses about the free parameters, linear or not:"
+msgstr "`wald()` は、自由パラメタについて自分で立てた仮説（線形でも非線形でもよい）を検定する:"
+
+msgid "[\"q1.intercept\", \"q1.A1\", ..., \"latent.log(001/111)\", ...]"
+msgstr "[\"q1.intercept\", \"q1.A1\", ..., \"latent.log(001/111)\", ...]"
+
+msgid "equal intercepts: x2, df, p"
+msgstr "切片が等しい: x2, df, p"
+
+msgid "equal effects, by the delta method"
+msgstr "効果が等しい（デルタ法）"
+
+msgid "`lagrange()` tests whether to release a constraint from the restricted fit alone, which is quick when there are many candidates:"
+msgstr "`lagrange()` は、制約付きの推定だけを使って、制約を外すべきかを検定する。候補が多いときに速い:"
+
+msgid "G-DINA instead of DINA, item by item"
+msgstr "項目ごとに DINA を G-DINA に替える"
+
+msgid "released, x2, df, p, adj_p, expected_change"
+msgstr "released, x2, df, p, adj_p, expected_change"
 
 msgid "8. The distribution of the attributes"
 msgstr "8. 属性の分布"

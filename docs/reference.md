@@ -10,6 +10,8 @@ sources (`help(flexpydcm.fit)` and so on).
 Most arguments are keyword-only (after `*`). Wherever a function takes `data`, it is a DataFrame of
 responses (persons x items, NaN for missing) or an array with the column names in `item_names`.
 
+A polars DataFrame may be given wherever a DataFrame is expected (see the [user guide](guide.md#polars-dataframes)).
+
 - Model: [`Model`](#model), [item models](#item-models), [attribute distributions](#attribute-distributions)
 - Fitting: [`fit`](#fit), [`EM`](#em), [`VB`](#vb), [priors](#priors), [`fit_mc_sdt`](#fit_mc_sdt)
 - Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test)
@@ -428,7 +430,8 @@ Estimate a model. Returns a [`FitResult`](#fitresult) for `EM` and a [`VBFitResu
 
 ```text
 EM(tol=1e-05, max_iter=2000, m_step_newton_steps=5, probability_bound=0.0001, n_starts=1,
-    seed=0, screen_iter=100, n_refine=3, track=False, squarem=False)
+    seed=0, screen_iter=100, n_refine=3, track=False, squarem=False, item_prior=None,
+    class_prior=None, init=None, fixed_mastery=None)
 ```
 
 Settings of marginal maximum likelihood estimation.
@@ -442,6 +445,10 @@ Settings of marginal maximum likelihood estimation.
 | `screen_iter`, `n_refine` | Iterations of every start before the selection, and number of starts that continue. |
 | `track` | Record every iteration in `res.history`. |
 | `squarem` | Accelerate EM by SQUAREM; `max_iter` and `n_iter` then count SQUAREM iterations. |
+| `item_prior` | `BetaPrior` on the success probabilities of the items (one for all, or a mapping from item names), for the posterior mode. Shapes of at least 1. |
+| `class_prior` | `DirichletPrior` on the class proportions of the saturated distribution, for the posterior mode. Concentration of at least 1. |
+| `init` | `FitResult` of an earlier EM fit of the same model, whose estimates are the starting values. |
+| `fixed_mastery` | Mapping of one attribute to its fixed mastery proportion, e.g. `{"A1": 0.4}`. Needs `se=None`. |
 
 ### `VB`
 
@@ -465,6 +472,19 @@ Settings of mean-field variational Bayes by coordinate ascent.
 | `transition_prior` | Prior on the rows of the transition matrices (longitudinal). |
 | `track` | Record every iteration in `res.history`. |
 | `intercept_prior`, `discrimination_prior` | Priors on `b` and `d` (MC-rDINA, MC-SDT). |
+
+### `enable_compilation_cache`
+
+```text
+enable_compilation_cache(path=None, *, min_compile_time=0.0)
+```
+
+Write JAX's compiled programs to `path` and read them back in later processes; returns the directory in use. It changes JAX's global configuration, and nothing is changed on import.
+
+| Argument | Description |
+|---|---|
+| `path` | Cache directory, created if needed; default `flexpydcm/jax` under the user's cache directory. Do not share it with users you do not trust: whoever can write to it can run code in your process. |
+| `min_compile_time` | Only programs that took at least this many seconds to compile are written. |
 
 ### `fit_mc_sdt`
 
@@ -551,7 +571,7 @@ Attribute profile of every person, for the fitted or for new persons.
 FitResult.m2(data, *, item_names=None, ci=0.9)
 ```
 
-Limited-information fit. Returns one row: `m2`, `df`, `p`, `rmsea`, its interval and `srmsr`.
+Limited-information fit. Returns one row: `m2`, `df`, `p`, `rmsea`, its interval, `srmsr`, `tli` and `cfi`. TLI and CFI compare M2 with that of the model of mutually independent items; they are NaN for polytomous responses, and when the independence model fits no worse than the fitted model or than a true model would.
 
 | Argument | Description |
 |---|---|
@@ -639,6 +659,52 @@ Test item by item (step by step in a sequential model) whether a reduced model c
 | `data` | Needed for `test="lr"` only. |
 | `test` | `"wald"`, or `"lr"`, which refits the model for every test. |
 | `items`, `models` | Items and reduced models to test. |
+| `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
+
+#### `FitResult.free_parameter_names`
+
+```text
+FitResult.free_parameter_names()
+```
+
+Names of the free parameters, in the order of `vcov` and `free_parameters`. A fixed parameter is left out, and equal parameters have the name of the first item. The names follow a fixed convention:
+
+| Name | Parameter |
+|---|---|
+| `item.param` | Item parameter, with `param` as in `parameters`: `q3.A1:A2`. |
+| `item.step2.param` | Step 2 of an item of a sequential or MC-DINA model. |
+| `group.item.param` | Item freed across groups or mixture components. |
+| `latent.param` | Attribute distribution: `latent.slope[A1]`. For `Saturated`, log-odds against the largest estimated class: `latent.log(101/000)`. |
+| `group.latent.param` | Attribute distribution of a group. |
+
+#### `FitResult.wald`
+
+```text
+FitResult.wald(hypothesis, *, rhs=None)
+```
+
+Wald test of a hypothesis about the free parameters, with the covariance `vcov`. Returns one row: `x2`, `df`, `p`.
+
+| Argument | Description |
+|---|---|
+| `hypothesis` | A matrix with one column per free parameter; a mapping from names to coefficients, or a list of mappings tested jointly; or a function of the parameters (a mapping from names to values), written with `jax.numpy`. |
+| `rhs` | Value of the hypothesis; default 0. |
+
+#### `FitResult.lagrange`
+
+```text
+FitResult.lagrange(data, *, release, items=None, group=None, item_names=None,
+    information="opg", p_adjust="holm")
+```
+
+Score (Lagrange multiplier) tests of releasing constraints, without fitting again. Returns `released`, `x2`, `df`, `p`, `adj_p` and `expected_change`, a dictionary with the expected change of every released parameter.
+
+| Argument | Description |
+|---|---|
+| `data`, `group` | The responses and groups the model was fitted to. |
+| `release` | `"fixed"`, `"equal"`, `"group"` (items shared across groups) or `"item_model"` (reduced item models): one test per constraint of this kind. Or a list of names of fixed or equal parameters; a list inside the list is one joint test. |
+| `items` | Items whose constraints are tested; default: all. |
+| `information` | `"opg"`: outer product of the scores; `"hessian"`: observed information, which can inflate the statistic when a constraint is clearly wrong. |
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
 
 #### `FitResult.dif`

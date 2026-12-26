@@ -128,6 +128,12 @@ the other models, because CDM computes a different quantity in two ways:
   not offer, checked without a reference: it reaches the maximum of plain EM run to
   `tol=1e-9` (ECPE with G-DINA, constrained and additive items, a log-linear structural
   model, an attribute hierarchy and multiple groups), and its log-likelihood never decreases
+- [`tests/test_em_options.py`](../tests/test_em_options.py): the posterior modes (`EM(item_prior=..., class_prior=...)`) and the
+  fixed mastery proportion (`EM(fixed_mastery=...)`), which no R package fits, checked without a
+  reference against an EM written in NumPy from the M-step formulas: the estimates are a fixed
+  point of it to 1e-8 with the same log-likelihood. Flat priors, and a mastery proportion fixed at
+  its estimate, give back the maximum likelihood. With `squarem=True` the fits reach the same
+  estimates, the log posterior never decreases and the mastery proportion stays fixed
 
 ### Distribution of the attributes
 
@@ -404,6 +410,12 @@ the other models, because CDM computes a different quantity in two ways:
   counts the degrees of freedom from the rank of the Jacobian while GDINA counts parameters, so
   M2 differs. With structural models GDINA uses the mean of the posterior probabilities for the
   marginal probabilities, so the values differ as well
+- [`benchmarks/compare_relative_fit.py`](../benchmarks/compare_relative_fit.py): TLI and CFI of `m2()`.
+  R GDINA and CDM do not report them, so they are not compared with a DCM package end to end. The
+  M2 of the independence model agrees with R mirt (relative 1e-8) and flexpyirt (1e-12), and with
+  the general quadratic form computed from the margins, also with missing responses. TLI and CFI
+  at GDINA's estimates of DINA, DINO, LLM and RRUM agree with mirt's formulas applied to GDINA's
+  M2 (relative 1e-7; complete data) ([`tests/test_relative_fit.py`](../tests/test_relative_fit.py))
 - [`benchmarks/compare_sequential_m2.py`](../benchmarks/compare_sequential_m2.py): `m2()` of the sequential DINA, G-DINA and A-CDM (DINA
   and G-DINA also with 5% missing responses) on `sim21seqDINA` against R GDINA `modelfit()`.
   SRMSR agrees to a relative 1e-8. GDINA's M2 and RMSEA2 do not: the means and cross-products
@@ -478,6 +490,19 @@ the other models, because CDM computes a different quantity in two ways:
   and Holm-adjusted p-values; the likelihood ratio statistics agree to 1.5e-10 with the
   deviance differences of the steps refitted in GDINA
   ([`tests/test_sequential_item_model_tests.py`](../tests/test_sequential_item_model_tests.py))
+- `FitResult.wald()` is not compared with R directly. Its linear hypotheses reproduce the
+  statistics of `item_model_tests()` (which agree with R GDINA, above) and `dif()`, and its
+  nonlinear ones a delta method worked out by hand ([`tests/test_wald.py`](../tests/test_wald.py))
+- `FitResult.lagrange()` has no reference implementation in R for diagnostic models. The score agrees
+  with numerical derivatives of a likelihood in plain NumPy, and the observed information with those
+  of the score ([`tests/test_lagrange.py`](../tests/test_lagrange.py)). In simulated samples of 10000
+  to 20000 persons the statistics agree with the likelihood ratio and Wald tests of the released
+  models within 3 to 10% ([`tests/test_lagrange_lr.py`](../tests/test_lagrange_lr.py)). When the DINA
+  model holds, 5% tests of the item models reject in 8.0% of the cases with 500 persons and 6.5% with
+  2000 ([`benchmarks/lagrange_size.py`](../benchmarks/lagrange_size.py)), so p-values are somewhat too
+  small in small samples. For items of the ECPE data that the DINA model does not fit, the default
+  (`information="opg"`) stays close to the likelihood ratio, while the observed information gives a
+  statistic several times larger (E7) or none (E12)
 - [`benchmarks/compare_dif.py`](../benchmarks/compare_dif.py): the DIF Wald test agrees with R GDINA `dif(SE.type = 3)` (when the
   covariance between groups is left out as in GDINA; flexpydcm includes it by default, which
   gives larger values), and the likelihood ratio test agrees with the log-likelihood difference
