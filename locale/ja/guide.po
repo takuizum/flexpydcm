@@ -1,0 +1,697 @@
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: flexpydcm docs\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "User guide"
+msgstr "ユーザーガイド"
+
+msgid "How to specify, fit and interpret diagnostic classification models with flexpydcm. The code on this page runs top to bottom as one script, on simulated data. For analyses of real data with their output, see the [examples](examples.md); for the limits of each feature, [features](features.md); for the arguments of each function, the [API reference](reference.md)."
+msgstr ""
+"flexpydcm で診断分類モデルを指定し、推定し、結果を読む方法をまとめる。このページのコードは、シミュレーションデータを\n"
+"使い、上から順に 1 つのスクリプトとして動く。実データの分析と出力は[分析例](examples.md)、機能ごとの制限は\n"
+"[機能一覧](features.md)、関数の引数は [API リファレンス](reference.md)を参照。"
+
+msgid "[Setup and data](#1-setup-and-data)"
+msgstr "[準備とデータ](#1-setup-and-data)"
+
+msgid "[Specifying a model](#2-specifying-a-model)"
+msgstr "[モデルの指定](#2-specifying-a-model)"
+
+msgid "[Fitting](#3-fitting)"
+msgstr "[推定](#3-fitting)"
+
+msgid "[Reading the results](#4-reading-the-results)"
+msgstr "[結果の読み方](#4-reading-the-results)"
+
+msgid "[Variational Bayes](#5-variational-bayes)"
+msgstr "[変分ベイズ](#5-variational-bayes)"
+
+msgid "[Fit and classification accuracy](#6-fit-and-classification-accuracy)"
+msgstr "[適合度と分類精度](#6-fit-and-classification-accuracy)"
+
+msgid "[Comparing models](#7-comparing-models)"
+msgstr "[モデルの比較](#7-comparing-models)"
+
+msgid "[The distribution of the attributes](#8-the-distribution-of-the-attributes)"
+msgstr "[属性の分布](#8-the-distribution-of-the-attributes)"
+
+msgid "[The Q-matrix](#9-the-q-matrix)"
+msgstr "[Q 行列](#9-the-q-matrix)"
+
+msgid "[Groups, mixtures and clusters](#10-groups-mixtures-and-clusters)"
+msgstr "[多母集団・混合・マルチレベル](#10-groups-mixtures-and-clusters)"
+
+msgid "[Polytomous responses](#11-polytomous-responses)"
+msgstr "[多値反応](#11-polytomous-responses)"
+
+msgid "[Multiple-choice responses](#12-multiple-choice-responses)"
+msgstr "[多肢選択の反応](#12-multiple-choice-responses)"
+
+msgid "[Longitudinal data](#13-longitudinal-data)"
+msgstr "[縦断データ](#13-longitudinal-data)"
+
+msgid "[Polytomous attributes](#14-polytomous-attributes)"
+msgstr "[多値属性](#14-polytomous-attributes)"
+
+msgid "[Nonparametric classification](#15-nonparametric-classification)"
+msgstr "[ノンパラメトリックな分類](#15-nonparametric-classification)"
+
+msgid "[Errors and warnings](#16-errors-and-warnings)"
+msgstr "[エラーと警告](#16-errors-and-warnings)"
+
+msgid "1. Setup and data"
+msgstr "1. 準備とデータ"
+
+msgid "flexpydcm needs 64-bit floating point. `jax_enable_x64` is a global JAX setting, so the library leaves it to you: enable it once, before the first fit. Otherwise `fit()` raises `PrecisionError`."
+msgstr ""
+"flexpydcm は 64 bit 浮動小数点で計算する。`jax_enable_x64` は JAX のグローバル設定なので、ライブラリは変更しない。\n"
+"最初の推定の前に一度有効にする。無効のままだと `fit()` が `PrecisionError` を出す。"
+
+msgid "**Responses**: a DataFrame with one row per person and one column per item. Values are 0/1, and missing responses are NaN (missing at random; they are left out of the likelihood)."
+msgstr ""
+"**反応データ**: 1 行 1 受検者、1 列 1 項目の DataFrame。値は 0/1 で、欠測は NaN（ランダムな欠測とみなし、尤度に\n"
+"入れない）。"
+
+msgid "**Q-matrix**: a DataFrame with items as rows and attributes as columns; 1 means that the item requires the attribute. Its index and columns give the item and attribute names, and the columns of the responses must be exactly the items of the model."
+msgstr ""
+"**Q 行列**: 行が項目、列が属性の DataFrame。1 は、その項目がその属性を必要とすることを表す。インデックスと列名が\n"
+"項目名と属性名になる。反応データの列は、モデルの項目と過不足なく一致していなければならない。"
+
+msgid "NumPy arrays also work; name the items and attributes with `items=` and `attribute_names=` when you build the model. The data of this page are 1000 persons who answer 15 items on 3 attributes:"
+msgstr ""
+"NumPy の配列も使える。そのときはモデルを作るときに `items=` と `attribute_names=` で名前を付ける。このページの\n"
+"データは、1000 人が 3 属性・15 項目に答えたものである。"
+
+msgid "persons x items"
+msgstr "受検者 × 項目"
+
+msgid "the true attribute patterns"
+msgstr "真の属性パターン"
+
+msgid "`simulate()` also generates data for sequential, MC-DINA and longitudinal models."
+msgstr "`simulate()` は sequential モデル、MC-DINA モデル、縦断モデルのデータも作れる。"
+
+msgid "2. Specifying a model"
+msgstr "2. モデルの指定"
+
+msgid "A `Model` holds the item models, the Q-matrix and the distribution of the attributes. It is immutable: every method returns a new model."
+msgstr "`Model` は、項目モデル、Q 行列、属性の分布を持つ。変更できないオブジェクトで、どのメソッドも新しいモデルを返す。"
+
+msgid "the same model for every item"
+msgstr "全項目に同じモデル"
+
+msgid "one model per item"
+msgstr "項目ごとにモデルを指定"
+
+msgid "The item models for binary attributes are `GDINA` (saturated; link `\"identity\"`, `\"logit\"` or `\"log\"`), `DINA`, `DINO`, `ACDM`, `LLM` and `RRUM`."
+msgstr ""
+"2 値属性の項目モデルは `GDINA`（飽和モデル。リンク関数は `\"identity\"`・`\"logit\"`・`\"log\"`）、`DINA`、`DINO`、\n"
+"`ACDM`、`LLM`、`RRUM` である。"
+
+msgid "Monotone items"
+msgstr "単調な項目"
+
+msgid "With `monotone=True` the success probability never decreases when an attribute is added (for DINA, guessing stays below one minus slip):"
+msgstr "`monotone=True` にすると、属性が増えても正答確率が下がらない（DINA では当て推量が 1 − slip を超えない）。"
+
+msgid "Fixed and equal parameters"
+msgstr "パラメタの固定と等値"
+
+msgid "Parameters have the names of `res.parameters` and values on the scale of the item's link:"
+msgstr "パラメタの名前は `res.parameters` と同じで、値は項目のリンク関数の尺度で渡す。"
+
+msgid "fix the intercept of q4 at 0.2"
+msgstr "q4 の切片を 0.2 に固定"
+
+msgid "drop an interaction"
+msgstr "交互作用を除く"
+
+msgid "one guessing for all"
+msgstr "当て推量を全項目で共通に"
+
+msgid "3. Fitting"
+msgstr "3. 推定"
+
+msgid "`fit()` estimates by marginal maximum likelihood with the EM algorithm unless told otherwise."
+msgstr "`fit()` は、指定がなければ EM アルゴリズムによる周辺最尤法で推定する。"
+
+msgid "The settings of the algorithm are in `EM`, and `se` selects the standard errors:"
+msgstr "アルゴリズムの設定は `EM` に、標準誤差の種類は `se` に渡す。"
+
+msgid "\"hessian\" (default), \"opg\", \"sandwich\" or None"
+msgstr "\"hessian\"（既定）, \"opg\", \"sandwich\", None"
+
+msgid "`\"hessian\"` inverts the observed information, `\"opg\"` uses the outer product of the scores (the default of R GDINA for Wald tests), and `\"sandwich\"` combines both."
+msgstr ""
+"`\"hessian\"` は観測情報行列の逆行列、`\"opg\"` はスコアの外積（R の GDINA の Wald 検定の既定）、`\"sandwich\"` は両方を\n"
+"組み合わせたものである。"
+
+msgid "Several starting points"
+msgstr "複数の初期値"
+
+msgid "The likelihood of some models has several local maxima. `EM(n_starts=...)` runs a short EM from random starting points, continues the best ones to convergence and keeps the highest maximum:"
+msgstr ""
+"尤度に局所最大が複数あるモデルもある。`EM(n_starts=...)` は、乱数の初期値から短い EM を回し、よいものだけ収束まで\n"
+"続けて、最も高い最大値を採る。"
+
+msgid "log-likelihood of every start"
+msgstr "初期値ごとの対数尤度"
+
+msgid "Watching a fit"
+msgstr "推定の経過を見る"
+
+msgid "`fit(..., progress=True)` shows one status line on `stderr`, and `verbose=1` or `2` logs through the `flexpydcm` logger. `track=True` records every iteration (also in `VB`):"
+msgstr ""
+"`fit(..., progress=True)` は `stderr` に状態を 1 行で表示し、`verbose=1`・`2` は `flexpydcm` ロガーに記録を出す。\n"
+"`track=True` は反復ごとの値を記録する（`VB` でも使える）。"
+
+msgid "iter, loglik, max_change"
+msgstr "iter, loglik, max_change"
+
+msgid "iter, item, param, estimate"
+msgstr "iter, item, param, estimate"
+
+msgid "4. Reading the results"
+msgstr "4. 結果の読み方"
+
+msgid "item, param, estimate, se"
+msgstr "item, param, estimate, se"
+
+msgid "item, pattern, probability"
+msgstr "item, pattern, probability"
+
+msgid "pattern, proportion"
+msgstr "pattern, proportion"
+
+msgid "attribute, prevalence"
+msgstr "attribute, prevalence"
+
+msgid "covariance matrix of the free parameters, in the order of res.free_parameters"
+msgstr "自由パラメタの共分散行列。順序は res.free_parameters と同じ"
+
+msgid "Attribute mastery comes from `score()`, for the fitted persons or for new ones:"
+msgstr "属性の習得状態は `score()` で推定する。推定に使った受検者にも、新しい受検者にも使える。"
+
+msgid "\"EAP\": posterior mastery probability of each attribute"
+msgstr "\"EAP\": 属性ごとの事後習得確率"
+
+msgid "0/1 pattern with the highest posterior probability"
+msgstr "事後確率が最も高い 0/1 のパターン"
+
+msgid "0/1 pattern with the highest likelihood"
+msgstr "尤度が最も高い 0/1 のパターン"
+
+msgid "5. Variational Bayes"
+msgstr "5. 変分ベイズ"
+
+msgid "`VB` is a deterministic coordinate ascent with conjugate priors, for `GDINA`, `DINA` and `DINO` items, multiple-choice models and longitudinal models:"
+msgstr ""
+"`VB` は共役事前分布を使う決定論的な座標上昇法である。`GDINA`・`DINA`・`DINO` の項目、多肢選択のモデル、縦断モデルに\n"
+"使える。"
+
+msgid "lower bound of the log marginal likelihood, for model comparison"
+msgstr "対数周辺尤度の下限。モデル比較に使える"
+
+msgid "item, param, mean, sd"
+msgstr "item, param, mean, sd"
+
+msgid "item, pattern, probability, sd"
+msgstr "item, pattern, probability, sd"
+
+msgid "6. Fit and classification accuracy"
+msgstr "6. 適合度と分類精度"
+
+msgid "M2, RMSEA2 with its 90% interval, SRMSR"
+msgstr "M2、RMSEA2 と 90% 区間、SRMSR"
+
+msgid "per item: proportion-correct residual, largest |z| with other items"
+msgstr "項目ごと: 正答率の残差と、ほかの項目との最大の |z|"
+
+msgid "residual correlations and log odds ratios of item pairs"
+msgstr "項目対ごとの相関・対数オッズ比の残差"
+
+msgid "per person: lz, and LR tests of spuriously high / low responding"
+msgstr "受検者ごと: lz と、異常に高い・低い反応の尤度比検定"
+
+msgid "accuracy and consistency of the classification"
+msgstr "分類の精度と一貫性"
+
+msgid "7. Comparing models"
+msgstr "7. モデルの比較"
+
+msgid "`lr_test()` compares nested models fitted to the same data, and `item_model_tests()` tests item by item whether G-DINA can be replaced by a reduced model:"
+msgstr ""
+"`lr_test()` は同じデータに当てはめた入れ子のモデルを比べる。`item_model_tests()` は、G-DINA を縮約モデルに\n"
+"置き換えられるかを項目ごとに検定する。"
+
+msgid "restricted model first"
+msgstr "制約の強いモデルを先に渡す"
+
+msgid "Wald tests: item, model, x2, df, p, adj_p"
+msgstr "Wald 検定: item, model, x2, df, p, adj_p"
+
+msgid "likelihood ratio tests, refitting the item"
+msgstr "推定し直す尤度比検定"
+
+msgid "8. The distribution of the attributes"
+msgstr "8. 属性の分布"
+
+msgid "By default every attribute pattern has a free proportion (`Saturated`), which takes $2^K - 1$ parameters. `with_latent()` selects a structural model with fewer:"
+msgstr ""
+"既定では、属性パターンごとに自由な割合を推定する（`Saturated`、$2^K - 1$ 個のパラメタ）。`with_latent()` で、\n"
+"パラメタの少ない構造モデルを選べる。"
+
+msgid "param, estimate, se (intercepts and slopes)"
+msgstr "param, estimate, se（切片と傾き）"
+
+msgid "independent attributes"
+msgstr "属性が独立"
+
+msgid "log-linear, up to two-way interactions"
+msgstr "対数線形（2 次の交互作用まで）"
+
+msgid "dichotomised multivariate normal: thresholds and correlations (corr[A1,A2], ...)"
+msgstr "多変量正規を二値化したモデル: 閾値と相関（corr[A1,A2], ...）"
+
+msgid "its standard errors take long to compute"
+msgstr "このモデルの標準誤差は計算に時間がかかる"
+
+msgid "Bayesian network (soft hierarchy): P(mastery | parents), rows A2|A1=0, A2|A1=1, ..."
+msgstr "ベイジアンネットワーク（ソフトな階層）: P(習得 | 親)、行は A2|A1=0, A2|A1=1, ..."
+
+msgid "`Tetrachoric(structure=\"one_factor\")` reports loadings on one factor instead of correlations."
+msgstr "`Tetrachoric(structure=\"one_factor\")` は、相関の代わりに 1 因子への負荷量を返す。"
+
+msgid "Attribute hierarchies"
+msgstr "属性階層"
+
+msgid "A hierarchy removes the patterns it forbids. It combines with any of the distributions above:"
+msgstr "属性階層は、許されないパターンを除く。上のどの分布とも組み合わせられる。"
+
+msgid "no A2 without A1, no A3 without A2"
+msgstr "A1 なしに A2 は、A2 なしに A3 は習得できない"
+
+msgid "Person covariates"
+msgstr "受検者の共変量"
+
+msgid "The attribute distribution can depend on numeric covariates (latent class regression). The table of covariates has one row per person, in the order of the responses:"
+msgstr "属性の分布を数値の共変量で説明できる（潜在クラス回帰）。共変量の表は受検者ごとに 1 行で、反応データと同じ順に並べる。"
+
+msgid "param, covariate, estimate, se (a logistic regression per attribute)"
+msgstr "param, covariate, estimate, se（属性ごとのロジスティック回帰）"
+
+msgid "class proportions of every person"
+msgstr "受検者ごとのクラスの割合"
+
+msgid "the persons' own priors"
+msgstr "受検者ごとの事前分布で推定"
+
+msgid "With `HigherOrder` the ability is regressed on the covariates, $\\theta_i \\sim N(x_i^\\top\\gamma, 1)$."
+msgstr "`HigherOrder` では、能力を共変量に回帰する（$\\theta_i \\sim N(x_i^\\top\\gamma, 1)$）。"
+
+msgid "9. The Q-matrix"
+msgstr "9. Q 行列"
+
+msgid "Validation"
+msgstr "検証"
+
+msgid "`validate_q_matrix()` suggests corrections of the Q-matrix from a G-DINA fit:"
+msgstr "`validate_q_matrix()` は、G-DINA の推定結果から Q 行列の修正を提案する。"
+
+msgid "PVAF"
+msgstr "PVAF"
+
+msgid "suggested Q-matrix"
+msgstr "提案する Q 行列"
+
+msgid "entries that differ: item, attribute, original, suggested"
+msgstr "変わった要素: item, attribute, original, suggested"
+
+msgid "the Hull method and its table"
+msgstr "Hull 法とその表"
+
+msgid "`check_identifiability()` checks whether a Q-matrix can be identified (Gu & Xu, 2021):"
+msgstr "`check_identifiability()` は、Q 行列が識別できる条件を調べる（Gu & Xu, 2021）。"
+
+msgid "strict, generic, conditions"
+msgstr "strict, generic, conditions"
+
+msgid "`refine_q_matrix()` corrects a provisional Q-matrix without a parametric model (Chiu, 2013). It replaces the q-vector of the item with the largest residual sum of squares under the [NPC](#15-nonparametric-classification) classification by the one that minimises it, item by item:"
+msgstr ""
+"`refine_q_matrix()` は、パラメトリックなモデルを使わずに暫定の Q 行列を修正する（Chiu, 2013）。\n"
+"[NPC](#15-nonparametric-classification) の分類のもとで残差平方和が最も大きい項目の q ベクトルを、それを最小にするものに\n"
+"置き換えることを、項目ごとに繰り返す。"
+
+msgid "refined Q-matrix"
+msgstr "修正した Q 行列"
+
+msgid "changed entries: item, attribute, initial, refined"
+msgstr "変わった要素: item, attribute, initial, refined"
+
+msgid "Estimation from the responses"
+msgstr "反応データからの推定"
+
+msgid "`estimate_q_matrix()` needs only the responses and the number of attributes. The order of the attributes it returns is arbitrary; `align_q_matrix()` puts them in the order of a reference."
+msgstr ""
+"`estimate_q_matrix()` に必要なのは、反応データと属性数だけである。返ってくる属性の順序は任意なので、\n"
+"`align_q_matrix()` で参照の Q 行列の順に並べる。"
+
+msgid "`FactorLoading` dichotomises the loadings of an exploratory factor analysis (Wang, Song & Ding, 2018). It is fast and deterministic, and gives a first guess:"
+msgstr ""
+"`FactorLoading` は、探索的因子分析の負荷量を二値化する（Wang, Song & Ding, 2018）。高速で決定論的なので、最初の\n"
+"見当をつけるのに向く。"
+
+msgid "quartimin-rotated loadings (tetrachoric correlations, least squares)"
+msgstr "quartimin 回転後の負荷量（四分相関、最小二乗法）"
+
+msgid "`StochasticVB` estimates the Q-matrix of the DINA model (Oka & Okada, 2023). The mini-batches and the initial Q-matrices are random, so a seed is required; the same seed gives the same result. The settings below are smaller than the defaults, to keep the example short:"
+msgstr ""
+"`StochasticVB` は DINA モデルの Q 行列を推定する（Oka & Okada, 2023）。ミニバッチと Q 行列の初期値に乱数を使うので\n"
+"シードが必須で、同じシードなら同じ結果になる。下の設定は、例を短くするために既定値より小さくしている。"
+
+msgid "average over the iterations, before rounding"
+msgstr "反復の平均（丸める前）"
+
+msgid "`PenalizedEM` does not assume the DINA model (Chen, Liu, Xu & Ying, 2015). Every item gets the saturated logit model over all attributes, and the Q-matrix is read from the coefficients that a SCAD, lasso or truncated lasso penalty leaves non-zero. BIC chooses the penalty weight. The starting values are random, so a seed is required:"
+msgstr ""
+"`PenalizedEM` は DINA モデルを仮定しない（Chen, Liu, Xu & Ying, 2015）。各項目に全属性の飽和ロジットモデルを当て、\n"
+"SCAD・lasso・truncated lasso の罰則で 0 にならなかった係数から Q 行列を読み取る。罰則の重みは BIC で選ぶ。初期値に\n"
+"乱数を使うので、シードが必須である。"
+
+msgid "intercept, A1, ..., A1:A2, ... of the refit without a penalty"
+msgstr "罰則なしで推定し直した intercept, A1, ..., A1:A2, ..."
+
+msgid "per penalty weight: non-zero coefficients, log-likelihood, BIC"
+msgstr "罰則の重みごとの非ゼロ係数の数・対数尤度・BIC"
+
+msgid "Number of attributes"
+msgstr "属性数"
+
+msgid "eigenvalues against permuted data"
+msgstr "固有値を並べ替えたデータと比べる"
+
+msgid "AIC of the fitted models"
+msgstr "当てはめたモデルの AIC"
+
+msgid "Read these suggestions with care: with the default G-DINA model `compare_n_attributes()` can favour too many attributes (see [accuracy and validation](accuracy.md#q-matrix-and-number-of-attributes))."
+msgstr ""
+"これらの提案は慎重に読む。既定の G-DINA モデルでは、`compare_n_attributes()` が多すぎる属性数を選ぶことがある\n"
+"（[精度と検証](accuracy.md#q-matrix-and-number-of-attributes)）。"
+
+msgid "10. Groups, mixtures and clusters"
+msgstr "10. 多母集団・混合・マルチレベル"
+
+msgid "Multiple groups and DIF"
+msgstr "多母集団と DIF"
+
+msgid "Every group has its own attribute distribution; the item parameters are shared unless freed:"
+msgstr "群ごとに属性の分布を推定する。項目パラメタは、指定した項目を除いて群の間で共通である。"
+
+msgid "group label of each person"
+msgstr "受検者ごとの群"
+
+msgid "group, pattern, proportion"
+msgstr "group, pattern, proportion"
+
+msgid "q3, q7 per group"
+msgstr "q3, q7 は群ごとに推定"
+
+msgid "DIF tests: item, converged, x2, df, p, adj_p"
+msgstr "DIF 検定: item, converged, x2, df, p, adj_p"
+
+msgid "Mixture models"
+msgstr "混合モデル"
+
+msgid "The groups are not observed. Use several starts, because the likelihood can have several maxima:"
+msgstr "群が観測されていない場合に使う。尤度に局所最大が複数ありうるので、複数の初期値を試す。"
+
+msgid "q3, q7 per component"
+msgstr "q3, q7 は成分ごとに推定"
+
+msgid "use more starts and the default tol in practice"
+msgstr "実際の分析では初期値を増やし、tol は既定値にする"
+
+msgid "component, proportion (decreasing)"
+msgstr "component, proportion（大きい順）"
+
+msgid "posterior probability of each component, per person"
+msgstr "受検者ごとの成分の事後確率"
+
+msgid "Multilevel models"
+msgstr "マルチレベルモデル"
+
+msgid "Persons are nested in clusters such as schools. Every cluster belongs to a latent cluster class with its own attribute distribution:"
+msgstr ""
+"受検者が学校などのクラスタに属する場合に使う。各クラスタは潜在的なクラスタクラスのどれかに属し、クラスタクラスごとに\n"
+"属性の分布が違う。"
+
+msgid "cluster of each person"
+msgstr "受検者ごとのクラスタ"
+
+msgid "cluster_class, proportion (decreasing)"
+msgstr "cluster_class, proportion（大きい順）"
+
+msgid "posterior probability of each cluster class, per cluster"
+msgstr "クラスタごとの、クラスタクラスの事後確率"
+
+msgid "cluster_class, pattern, proportion"
+msgstr "cluster_class, pattern, proportion"
+
+msgid "11. Polytomous responses"
+msgstr "11. 多値反応"
+
+msgid "Responses `0, 1, ..., H` follow the sequential model (Ma & de la Torre, 2016). The Q-matrix has one row per step, indexed by (item, step):"
+msgstr ""
+"反応 `0, 1, ..., H` は sequential モデルで扱う（Ma & de la Torre, 2016）。Q 行列は 1 行が 1 段階で、インデックスは\n"
+"(item, step) である。"
+
+msgid "values 0, 1, 2"
+msgstr "値は 0, 1, 2"
+
+msgid "item, step, param, estimate, se"
+msgstr "item, step, param, estimate, se"
+
+msgid "P(X_j = h | class), index (item, category)"
+msgstr "P(X_j = h | クラス)。インデックスは (item, category)"
+
+msgid "per step: item, step, model, x2, df, p, adj_p"
+msgstr "段階ごと: item, step, model, x2, df, p, adj_p"
+
+msgid "one row per (item, step)"
+msgstr "1 行が (item, step)"
+
+msgid "The steps of an item may require different attributes, and items may have different numbers of steps."
+msgstr "1 つの項目の中で段階ごとに必要な属性が違ってもよく、段階の数も項目ごとに違ってよい。"
+
+msgid "12. Multiple-choice responses"
+msgstr "12. 多肢選択の反応"
+
+msgid "The responses are option codes, and the Q-matrix has one row per option, indexed by (item, option)."
+msgstr "反応は選択肢のコードで、Q 行列は 1 行が 1 選択肢、インデックスは (item, option) である。"
+
+msgid "MC-DINA"
+msgstr "MC-DINA"
+
+msgid "In the MC-DINA model (de la Torre, 2009) distractors can be coded to attributes too. Uncoded distractors have a row of zeros, and the key's q-vector contains those of the other options:"
+msgstr ""
+"MC-DINA モデル（de la Torre, 2009）では、錯乱肢も属性に対応づけられる。対応づけない錯乱肢は 0 の行にし、正答（key）の\n"
+"q ベクトルは、ほかの選択肢の q ベクトルを含むようにする。"
+
+msgid "option 1 is the key, 2 a coded distractor, 3 uncoded"
+msgstr "1 が正答、2 は対応づけた錯乱肢、3 は対応づけない錯乱肢"
+
+msgid "values 1, 2, 3"
+msgstr "値は 1, 2, 3"
+
+msgid "item, group (options coded for the group), option, estimate, se"
+msgstr "item, group（グループに対応する選択肢）, option, estimate, se"
+
+msgid "P(X_j = option | class)"
+msgstr "P(X_j = 選択肢 | クラス)"
+
+msgid "Dirichlet priors: item, group, option, mean, sd"
+msgstr "Dirichlet 事前分布: item, group, option, mean, sd"
+
+msgid "MC-rDINA"
+msgstr "MC-rDINA"
+
+msgid "The MC-rDINA model (DeCarlo, 2025) puts the item parameters on the logit scale: every distractor has a utility relative to the key, `b + d * eta`, where `eta` is 1 for the persons who master the key's attributes and 0 for the others. flexpydcm writes it by stick-breaking on the differences of the utilities of consecutive options, which gives normal posteriors under Pólya-Gamma augmentation (`VB` only). This is DeCarlo's softmax model in other coordinates only when the distractors are not coded to attributes, so only such items are allowed:"
+msgstr ""
+"MC-rDINA モデル（DeCarlo, 2025）は項目パラメタを logit 尺度で持つ。錯乱肢ごとに、正答に対する効用\n"
+"`b + d * eta`（`eta` は正答の属性を持つ受検者で 1、ほかは 0）がある。flexpydcm は、隣り合う選択肢の効用の差による stick-breaking でこのモデルを書き、\n"
+"Pólya-Gamma 拡張でパラメタの事後分布を正規分布で求める（`VB` のみ）。これが DeCarlo の softmax のモデルを座標を変えて\n"
+"書いたものになるのは、錯乱肢を属性に対応づけないときだけなので、そうした項目だけを受け付ける。"
+
+msgid "only the keys are coded"
+msgstr "属性に対応づけるのは正答だけ"
+
+msgid "item, param (intercept, discrimination), option, mean, sd"
+msgstr "item, param (intercept, discrimination), option, mean, sd"
+
+msgid "do masters choose the key more often? (not enforced)"
+msgstr "習得者のほうが正答を選ぶか（強制はしない）"
+
+msgid "one d for all distractors of an item; per item: {\"q1\": \"equal\"}"
+msgstr "項目の錯乱肢すべてに共通の d。項目ごとなら {\"q1\": \"equal\"}"
+
+msgid "Signal detection (MC-SDT)"
+msgstr "信号検出（MC-SDT）"
+
+msgid "The multiple-choice signal detection model (DeCarlo, 2021) has no attributes: a person knows the answer to an item or not, with a probability `lambda` of their own, and knowing it raises the key's utility by `d`:"
+msgstr ""
+"多肢選択の信号検出モデル（DeCarlo, 2021）は属性を持たない。受検者は項目の正答を知っているかいないかのどちらかで、\n"
+"知っている確率 `lambda` を受検者ごとに持つ。知っていると、正答の効用が `d` だけ上がる。"
+
+msgid "posterior of lambda per person: mean, sd, a, b"
+msgstr "受検者ごとの lambda の事後分布: mean, sd, a, b"
+
+msgid "q(knows the answer) per person and item"
+msgstr "受検者と項目ごとの q(正答を知っている)"
+
+msgid "P(option | does not know, knows)"
+msgstr "P(選択肢 | 知らない, 知っている)"
+
+msgid "The estimates of `d` are biased upwards, above all with few items; see [features](features.md#mc-sdt-model) for the size of the bias."
+msgstr "`d` は、特に項目が少ないときに、過大に推定される。偏りの大きさは[機能一覧](features.md#mc-sdt-model)を参照。"
+
+msgid "13. Longitudinal data"
+msgstr "13. 縦断データ"
+
+msgid "In the hidden Markov DCM the attribute patterns follow a first-order Markov chain over the time points (with two time points, the transition DCM). The data have one column per item and time point, named `f\"{item}_{time}\"`:"
+msgstr ""
+"隠れマルコフ DCM では、時点の間で属性パターンが 1 次マルコフ連鎖に従う（2 時点なら遷移 DCM と同じ）。データは項目と\n"
+"時点ごとに 1 列で、列名は `f\"{item}_{time}\"` である。"
+
+msgid "q1_pre, ..., q1_post, ..."
+msgstr "q1_pre, ..., q1_post, ..."
+
+msgid "from_time, to_time, from, to, probability"
+msgstr "from_time, to_time, from, to, probability"
+
+msgid "P(attribute at t + 1 | attribute at t)"
+msgstr "P(t + 1 時点の属性 | t 時点の属性)"
+
+msgid "time, attribute, prevalence"
+msgstr "time, attribute, prevalence"
+
+msgid "mastery per person; columns (time, attribute)"
+msgstr "受検者ごとの習得確率。列は (time, attribute)"
+
+msgid "Dirichlet priors on the transition rows"
+msgstr "遷移行列の各行に Dirichlet 事前分布"
+
+msgid "The item parameters are the same at every time point; `invariant=False` estimates them per time point. The transitions can be restricted (EM only):"
+msgstr "項目パラメタは全時点で共通で、`invariant=False` にすると時点ごとに推定する。遷移には制約を置ける（EM のみ）。"
+
+msgid "A1 is never lost once mastered"
+msgstr "A1 は一度習得したら失わない"
+
+msgid "the same transitions between all time points"
+msgstr "すべての時点の間で同じ遷移"
+
+msgid "learn and forget probabilities, se"
+msgstr "習得と忘却の確率、se"
+
+msgid "14. Polytomous attributes"
+msgstr "14. 多値属性"
+
+msgid "Attributes can have levels `0, ..., M_k - 1`. A Q-matrix entry is then the level that the item requires:"
+msgstr "属性は水準 `0, ..., M_k - 1` を持てる。このとき Q 行列の要素は、項目が求める水準である。"
+
+msgid "attribute, level, proportion"
+msgstr "attribute, level, proportion"
+
+msgid "P(level) per person; columns (attribute, level)"
+msgstr "受検者ごとの各水準の確率。列は (attribute, level)"
+
+msgid "levels"
+msgstr "水準"
+
+msgid "Item model"
+msgstr "項目モデル"
+
+msgid "Use of the levels"
+msgstr "水準の使い方"
+
+msgid "Indicators \"level >= required level\" (pG-DINA; Chen & de la Torre, 2013)"
+msgstr "「水準が求める水準以上」の指示変数（pG-DINA; Chen & de la Torre, 2013）"
+
+msgid "An effect for every level and every combination of levels of the required attributes (de la Torre, Qiu & Santos, 2025)"
+msgstr "必要な属性の水準と、その組み合わせごとに効果を持つ（de la Torre, Qiu & Santos, 2025）"
+
+msgid "The main effects of `SPCDM` only; `required_level=\"maximum\"` or `\"minimum\"` uses the required level as a bound"
+msgstr "`SPCDM` の主効果だけ。`required_level=\"maximum\"`・`\"minimum\"` で、求める水準を上限・下限に使う"
+
+msgid "The levels themselves on the logit scale (von Davier, 2008)"
+msgstr "水準そのものを logit 尺度で使う（von Davier, 2008）"
+
+msgid "several local maxima are common: try more starts (for example 20)"
+msgstr "局所最大が複数あることが多いので、初期値を増やす（20 個など）"
+
+msgid "15. Nonparametric classification"
+msgstr "15. ノンパラメトリックな分類"
+
+msgid "`classify()` estimates no item parameters and no distribution of the attribute patterns, so it suits samples too small for EM. Every person is assigned to the pattern whose ideal responses are closest to the person's responses. Ties are broken at random, reproducibly for a seed."
+msgstr ""
+"`classify()` は項目パラメタも属性パターンの分布も推定しないので、EM には小さすぎる標本でも使える。受検者を、理想反応が\n"
+"受検者の反応に最も近い属性パターンに分類する。距離が同じパターンからは乱数で選び、シードで再現できる。"
+
+msgid "`NPC` uses the ideal responses of the DINA (`gate=\"and\"`) or DINO (`gate=\"or\"`) model and the Hamming distance (Chiu & Douglas, 2013)."
+msgstr "`NPC` は、DINA（`gate=\"and\"`）または DINO（`gate=\"or\"`）モデルの理想反応とハミング距離を使う（Chiu & Douglas, 2013）。"
+
+msgid "`GNPC` estimates the ideal responses of partial mastery from the data, alternately with the classification, and so suits any model of the G-DINA family (Chiu, Sun & Bian, 2018)."
+msgstr ""
+"`GNPC` は、一部の属性だけを習得したパターンの理想反応を、分類と交互にデータから推定する。G-DINA 族のどのモデルにも\n"
+"合う（Chiu, Sun & Bian, 2018）。"
+
+msgid "`MCNPC` classifies multiple-choice responses whose distractors are coded to attributes (Wang, Chiu & Köhn, 2023). The coded distractors need not be nested in the key."
+msgstr ""
+"`MCNPC` は、錯乱肢を属性に対応づけた多肢選択の反応を分類する（Wang, Chiu & Köhn, 2023）。対応づけた錯乱肢が正答に\n"
+"入れ子になっている必要はない。"
+
+msgid "persons x attributes (0/1)"
+msgstr "受検者 × 属性（0/1）"
+
+msgid "distance of every person to every pattern"
+msgstr "受検者と各パターンの距離"
+
+msgid "patterns at the smallest distance (above 1: drawn at random)"
+msgstr "最小の距離をとるパターンの数（2 以上なら乱数で選んだ）"
+
+msgid "estimated ideal responses: patterns x items"
+msgstr "推定した理想反応: パターン × 項目"
+
+msgid "iteration, changed (proportion of persons), total_distance"
+msgstr "iteration, changed（受検者の割合）, total_distance"
+
+msgid "ideal option: patterns x items (NaN: any non-coded option)"
+msgstr "理想の選択肢: パターン × 項目（NaN は対応づけていないどの選択肢でもよい）"
+
+msgid "16. Errors and warnings"
+msgstr "16. エラーと警告"
+
+msgid "All errors derive from `flexpydcm.errors.FlexpydcmError` and all warnings from `flexpydcm.errors.FlexpydcmWarning`."
+msgstr "エラーはすべて `flexpydcm.errors.FlexpydcmError` の、警告はすべて `flexpydcm.errors.FlexpydcmWarning` の派生クラスである。"
+
+msgid "Class"
+msgstr "クラス"
+
+msgid "Meaning"
+msgstr "意味"
+
+msgid "The model, the data and the method do not fit together. Raised before estimation starts"
+msgstr "モデル・データ・推定法が合っていない。推定を始める前に出る"
+
+msgid "`jax_enable_x64` is off"
+msgstr "`jax_enable_x64` が無効"
+
+msgid "`max_iter` was reached. Raise it, or check whether the model is identified"
+msgstr "`max_iter` に達した。値を増やすか、モデルが識別されているかを確かめる"
+
+msgid "Some standard errors cannot be computed, or structural parameters diverge"
+msgstr "標準誤差を計算できないパラメタがあるか、構造モデルのパラメタが発散している"

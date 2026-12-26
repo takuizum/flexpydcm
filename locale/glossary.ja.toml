@@ -1,0 +1,35 @@
+# Glossary for the machine drafts of the Japanese documentation (scripts/docs_i18n.py).
+# [terms]: the Japanese term to use for an English term, as in the existing Japanese pages.
+# [keep]: words that stay in English.
+
+[terms]
+"diagnostic classification model" = "診断分類モデル"
+"cognitive diagnosis model" = "認知診断モデル"
+"attribute" = "属性"
+"attribute profile" = "属性パターン"
+"polytomous attribute" = "多値属性"
+"polytomous response" = "多値反応"
+"Q-matrix" = "Q 行列"
+"item parameter" = "項目パラメタ"
+"structural model" = "構造モデル"
+"class proportion" = "クラスの割合"
+"mixture model" = "混合モデル"
+"multilevel model" = "マルチレベルモデル"
+"multiple groups" = "多母集団"
+"longitudinal data" = "縦断データ"
+"prior" = "事前分布"
+"posterior" = "事後分布"
+"likelihood" = "尤度"
+"marginal maximum likelihood" = "周辺最尤推定"
+"variational Bayes" = "変分ベイズ"
+"standard error" = "標準誤差"
+"information matrix" = "情報行列"
+"starting value" = "初期値"
+"goodness of fit" = "適合度"
+"classification accuracy" = "分類精度"
+"distractor" = "錯乱肢"
+"recovery" = "回復"
+"bias" = "偏り"
+
+[keep]
+words = ["flexpydcm", "JAX", "GDINA", "CDM", "variationalDCM", "G-DINA", "DINA", "DINO", "ACDM", "LLM", "RRUM", "EM", "VB", "EAP", "MAP", "ELBO", "NPC", "GNPC", "jit", "pytree", "DataFrame", "NumPy", "float64"]
