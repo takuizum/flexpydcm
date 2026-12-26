@@ -634,6 +634,13 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
     （`"opg"`）またはサンドイッチ型（`"sandwich"`）。多重初期値（`EM(n_starts=..., seed=...)`）: ランダムな初期値から
     短い EM を回し、よいものだけ収束まで続けて最も高い最大値を採る（`res.starts`）。縦断モデルでは遷移行列の各行も
     ランダムに引く
+  - `EM` の事後モード・初期値・習得率の固定: `EM(item_prior=BetaPrior(a, b))`（全項目に 1 つ、または項目名から
+    事前分布への対応）と `EM(class_prior=DirichletPrior(alpha))` で、最尤推定値の代わりに事後モード（MAP）を求める。
+    M ステップは閉形式（形状母数は 1 以上。項目の事前分布は G-DINA・DINA・DINO の項目、クラスの事前分布は飽和モデル）で、
+    標準誤差は対数事後分布の Hessian から求める。`EM(init=res)` は同じモデルの前の推定結果から始める。
+    `EM(fixed_mastery={"A4": 0.4})` は 1 つの属性の習得率を固定する（単一母集団・飽和モデル・`se=None`）。値を変えて
+    推定すればプロファイル尤度になる。この事後モードを推定する R のパッケージはないので、M ステップの式から NumPy で
+    書いた EM と比べて確かめた（1e-8 で不動点になり、対数尤度が一致する）
   - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO`、MC-DINA モデル、
     縦断モデル（受検者の時点間のクラスの依存は近似に残す）に対応。MC-rDINA モデルでは効用に正規事前分布を置き、stick-breaking と
     Pólya-Gamma 拡張で推定する

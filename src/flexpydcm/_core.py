@@ -832,10 +832,22 @@ def _m_step_items(
     n_newton: int,
     constrained: bool = False,
     monotone: bool = False,
+    pseudo_counts: Array | None = None,
 ) -> Array:
+    r"""Item M-step of EM (closed form, or Newton steps for additive items).
+
+    ``pseudo_counts`` (J, 2) adds :math:`a_j - 1` successes and :math:`b_j - 1` failures to
+    every success probability of item :math:`j`, giving the mode of its Beta posterior. Only
+    the closed-form M-step uses ``pseudo_counts``; :func:`flexpydcm.fit` rejects item priors
+    for the items with Newton steps.
+    """
     # Closed form: classes sharing a success probability are pooled (proportion correct).
     R_group = jnp.einsum("jl,jlg->jg", R, problem.H)
     N_group = jnp.einsum("jl,jlg->jg", N, problem.H)
+    if pseudo_counts is not None:
+        present = (problem.H.sum(axis=1) > 0).astype(R_group.dtype)
+        R_group = R_group + pseudo_counts[:, :1] * present
+        N_group = N_group + (pseudo_counts[:, :1] + pseudo_counts[:, 1:]) * present
     weights = N_group + 2 * EMPTY_GROUP_COUNT
     proportions = (R_group + EMPTY_GROUP_COUNT) / weights
     if monotone:
@@ -983,6 +995,44 @@ def _m_step_latent(
     return params
 
 
+def class_log_prior(log_class_probs: Array, problem: Problem, pseudo_count: Array) -> Array:
+    r""":math:`(\alpha - 1)\sum_c \log\pi_c` over the permitted classes (every group)."""
+    return pseudo_count * jnp.sum(jnp.where(problem.class_mask, log_class_probs, 0.0))
+
+
+def item_log_prior(delta: Array, problem: Problem, pseudo_counts: Array) -> Array:
+    r"""Log density of Beta item priors, up to a constant (see :func:`_m_step_items`).
+
+    :math:`\sum_j\sum_g (a_j - 1)\log p_{jg} + (b_j - 1)\log(1 - p_{jg})` over the success
+    probabilities :math:`p_{jg}` that item :math:`j` estimates (its latent groups), without
+    the probability bound, as in the standard errors.
+    """
+    P = _inverse_link(jnp.einsum("jlp,jp->jl", problem.M, delta), problem.link_id[:, None])
+    sizes = problem.H.sum(axis=1)
+    present = sizes > 0
+    p_group = jnp.einsum("jl,jlg->jg", P, problem.H) / jnp.where(present, sizes, 1.0)
+    p_group = jnp.where(present, p_group, 0.5)
+    terms = pseudo_counts[:, :1] * jnp.log(p_group) + pseudo_counts[:, 1:] * jnp.log1p(-p_group)
+    return jnp.sum(jnp.where(present, terms, 0.0))
+
+
+def fix_mastery(log_class_probs: Array, in_set: Array, value: Array | float) -> Array:
+    r"""Rescale saturated log class proportions so that the classes in ``in_set`` sum to ``value``.
+
+    For :math:`\max_\pi \sum_c \bar r_c\log\pi_c` subject to :math:`\sum_{c\in S}\pi_c = p`
+    and :math:`\sum_c \pi_c = 1`, the Lagrange conditions give
+    :math:`\pi_c = p\,\bar r_c / \sum_{c' \in S}\bar r_{c'}` in :math:`S` and
+    :math:`(1 - p)\,\bar r_c / \sum_{c' \notin S}\bar r_{c'}` outside, so rescaling the
+    unconstrained M-step :math:`\pi_c \propto \bar r_c` within the two sets is the constrained
+    M-step. Classes at :math:`-\infty` stay there.
+    """
+    probs = jnp.exp(log_class_probs)
+    inside = jnp.sum(probs * in_set, axis=-1, keepdims=True)
+    outside = jnp.sum(probs * (1 - in_set), axis=-1, keepdims=True)
+    scale = jnp.where(in_set > 0, value / inside, (1 - value) / outside)
+    return log_class_probs + jnp.log(scale)
+
+
 def em(
     problem: Problem,
     delta0: Array,
@@ -998,6 +1048,9 @@ def em(
     monotone: bool = False,
     on_iteration: Callable[..., None] | None = None,
     history_size: int = 0,
+    item_pseudo_counts: Array | None = None,
+    class_pseudo_count: Array | None = None,
+    mastery: tuple[Array, Array] | None = None,
 ) -> EMOutput:
     r"""Marginal maximum likelihood by EM.
 
@@ -1024,6 +1077,17 @@ def em(
     after ``t`` iterations and the convergence criterion of iteration ``t`` (NaN for
     ``t = 0`` and beyond ``n_iter``). Pass ``max_iter + 1`` to record every iteration, 0 to
     record none.
+
+    ``item_pseudo_counts`` (J, 2), when given, turns the item M-step into the mode of the
+    Beta posteriors (see :func:`_m_step_items`); ``loglik`` stays the log-likelihood.
+    ``class_pseudo_count`` (:math:`\alpha - 1` of a symmetric Dirichlet prior, saturated
+    distribution only) adds :math:`\alpha - 1` to the expected count of every permitted class:
+    :math:`\pi_c = (n_c + \alpha - 1) / (N + C^{*}(\alpha - 1))` with :math:`C^*` permitted
+    classes.
+    ``mastery`` = ``(in_set, p)``, for the saturated distribution only, fixes
+    :math:`\sum_{c \in S}\pi_c = p` for the classes :math:`S` marked by ``in_set`` (L,):
+    the latent M-step maximises :math:`\sum_c \bar r_c \log\pi_c` under the constraint by
+    :func:`fix_mastery`.
     """
     X, W = problem.X, problem.W
     membership = jax.nn.one_hot(problem.group, latent_params0.shape[0], dtype=X.dtype)
@@ -1052,11 +1116,20 @@ def em(
         history = _record(history, n_iter, loglik, delta, latent_params, log_class_probs)
         R, N = expected_counts(posterior, X, W, complete=complete)
         R, N = R * problem.relevance, N * problem.relevance
-        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained, monotone)
+        delta_new = _m_step_items(
+            delta, R, N, problem, bound, n_newton, constrained, monotone, item_pseudo_counts
+        )
         group_means = (membership.T @ posterior) / group_sizes[:, None]
         latent_params_new = jax.vmap(
             lambda params, means: _m_step_latent(latent_kind, params, means, problem, n_newton)
         )(latent_params, group_means)
+        if class_pseudo_count is not None:
+            # Saturated only (checked by fit): the Dirichlet mode in every group.
+            counts = membership.T @ posterior + class_pseudo_count * problem.class_mask
+            totals = counts.sum(axis=1, keepdims=True)
+            latent_params_new = jnp.where(problem.class_mask, jnp.log(counts / totals), -jnp.inf)
+        if mastery is not None:
+            latent_params_new = fix_mastery(latent_params_new, *mastery)
         P_new = item_probabilities(delta_new, problem.M, problem.link_id, bound)
         log_class_probs_new = group_latent_log_probs(latent_kind, latent_params_new, problem)
         change = jnp.maximum(

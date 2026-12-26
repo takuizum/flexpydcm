@@ -48,6 +48,7 @@ from flexpydcm.errors import ConvergenceWarning, IdentificationWarning, Specific
 from flexpydcm.latent import Saturated
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
+from flexpydcm.priors import BetaPrior
 from flexpydcm.result import FitResult, VBFitResult
 
 __all__ = ["fit"]
@@ -213,6 +214,8 @@ def fit(
         raise SpecificationError("VB does not support covariates yet; use EM.")
     if spec.has_covariates and method.track:
         raise SpecificationError("EM(track=True) does not support covariates yet.")
+    if isinstance(method, EM):
+        _check_em_options(spec, method, se)
     if spec.is_longitudinal:
         if group is not None:
             raise SpecificationError("group is given, but the model has no groups.")
@@ -394,6 +397,130 @@ def _warn_identification(result: FitResult, covariate_scales: np.ndarray | None 
             )
 
 
+def _check_em_options(spec: Model, method: EM, se: SEMethod | None) -> None:
+    """Reject ``EM(item_prior=..., init=..., fixed_mastery=...)`` where they do not apply."""
+    options = [
+        (method.item_prior is not None, "item_prior"),
+        (method.class_prior is not None, "class_prior"),
+        (method.init is not None, "init"),
+        (method.fixed_mastery is not None, "fixed_mastery"),
+    ]
+    for given, name in options:
+        if not given:
+            continue
+        for unsupported, what in (
+            (spec.is_longitudinal, "longitudinal models"),
+            (bool(spec.cluster_classes), "multilevel models"),
+            (spec.has_covariates, "covariates"),
+        ):
+            if unsupported:
+                raise SpecificationError(f"EM({name}=...) does not support {what} yet.")
+    if method.item_prior is not None and spec.is_mc:
+        raise SpecificationError("EM(item_prior=...) does not support MC-DINA models yet.")
+    latents = [spec.latent] + [latent for _, latent in spec.groups or ()]
+    if method.class_prior is not None and (
+        spec.components or not all(isinstance(latent, Saturated) for latent in latents)
+    ):
+        raise SpecificationError(
+            "EM(class_prior=...) needs the saturated distribution (in every group)."
+        )
+    if method.fixed_mastery is not None:
+        (attribute,) = method.fixed_mastery
+        if attribute not in spec.attribute_names:
+            raise SpecificationError(
+                f"fixed_mastery names {attribute!r}, which is not an attribute "
+                f"({list(spec.attribute_names)})."
+            )
+        if (
+            spec.groups is not None
+            or spec.components
+            or spec.has_polytomous_attributes
+            or not isinstance(spec.latent, Saturated)
+        ):
+            raise SpecificationError(
+                "EM(fixed_mastery=...) needs a single group with the saturated distribution and "
+                "binary attributes."
+            )
+        if se is not None:
+            raise SpecificationError(
+                "EM(fixed_mastery=...) gives no standard errors yet; pass se=None."
+            )
+
+
+def _item_pseudo_counts(spec: Model, design: Design, method: EM) -> jax.Array | None:
+    """Return the Beta prior pseudo-counts (a - 1, b - 1) of every design row, or ``None``."""
+    prior = method.item_prior
+    if prior is None:
+        return None
+    names = [row[0] for row in design.item_rows]
+    if isinstance(prior, BetaPrior):
+        priors: dict[str, BetaPrior] = dict.fromkeys(names, prior)
+    else:
+        unknown = sorted(set(prior) - set(names))
+        if unknown:
+            raise SpecificationError(f"item_prior names unknown items: {unknown}.")
+        priors = dict(prior)
+    counts = np.zeros((len(names), 2))
+    for j, name in enumerate(names):
+        if name not in priors:
+            continue
+        if not design.closed_form[j] or design.constrained[j]:
+            raise SpecificationError(
+                f"EM(item_prior=...) needs items with a closed-form M-step (G-DINA, DINA, DINO) "
+                f"without fixed or equal parameters; {name!r} is not one."
+            )
+        counts[j] = priors[name].a - 1, priors[name].b - 1
+    return jnp.asarray(counts)
+
+
+def _mastery_constraint(
+    spec: Model, design: Design, method: EM
+) -> tuple[jax.Array, jax.Array] | None:
+    """Return ``(in_set, p)`` of ``EM(fixed_mastery=...)`` (see :func:`_core.fix_mastery`)."""
+    if method.fixed_mastery is None:
+        return None
+    ((attribute, value),) = method.fixed_mastery.items()
+    k = spec.attribute_names.index(attribute)
+    in_set = np.asarray(design.patterns)[:, k] == 1
+    permitted = np.asarray(design.class_mask)
+    if not (in_set & permitted).any() or not (~in_set & permitted).any():
+        raise SpecificationError(
+            f"fixed_mastery: the attribute hierarchy leaves {attribute!r} always or never "
+            "mastered, so its mastery proportion cannot be fixed."
+        )
+    return jnp.asarray(in_set, dtype=float), jnp.asarray(float(value))
+
+
+def _initial_values(design: Design, init: Any, bound: float) -> tuple[np.ndarray, np.ndarray]:
+    """Return the item and latent parameters of ``EM(init=...)`` for this design."""
+    if not isinstance(init, FitResult):
+        raise SpecificationError(
+            f"EM(init=...) needs a FitResult of an EM fit, got {type(init).__name__}."
+        )
+    other = init._design
+    same = (
+        other.item_rows == design.item_rows
+        and other.param_names == design.param_names
+        and other.latent_kind == design.latent_kind
+        and np.array_equal(other.patterns, design.patterns)
+        and np.array_equal(other.class_mask, design.class_mask)
+        and other.group_names == design.group_names
+        and other.component_names == design.component_names
+        and init._covariates is None
+    )
+    if not same:
+        raise SpecificationError(
+            "EM(init=...) needs the fit of a model with the same items, parameters, attributes, "
+            "groups and structural model."
+        )
+    delta = np.asarray(init._delta, dtype=float)
+    latent = np.asarray(init._latent_params, dtype=float).reshape(design.n_groups, -1)
+    if design.has_constraints:
+        # Fixed and equal parameters of this model, the rest from the earlier fit.
+        delta = constrained_start(design, delta, bound)
+    return delta, latent
+
+
 def _fit_em(
     spec: Model,
     design: Design,
@@ -413,6 +540,15 @@ def _fit_em(
     delta0 = starting_delta(design)
     if design.has_constraints:
         delta0 = constrained_start(design, delta0, method.probability_bound)
+    pseudo_counts = _item_pseudo_counts(spec, design, method)
+    class_pseudo = (
+        None if method.class_prior is None else jnp.asarray(method.class_prior.concentration - 1.0)
+    )
+    mastery = _mastery_constraint(spec, design, method)
+    if method.init is not None:
+        delta0, latent0 = _initial_values(design, method.init, method.probability_bound)
+    if mastery is not None:
+        latent0 = np.asarray(_core.fix_mastery(jnp.asarray(latent0), *mastery))
 
     def run(
         delta: Any, latent_params: Any, max_iter: int, on_iteration: Any = None
@@ -428,6 +564,10 @@ def _fit_em(
             "on_iteration": on_iteration,
         }
         out: _core.EMOutput
+        if covariate is None:
+            settings["item_pseudo_counts"] = pseudo_counts
+            settings["class_pseudo_count"] = class_pseudo
+            settings["mastery"] = mastery
         if covariate is not None:
             out = _regression_em(
                 problem,
@@ -451,6 +591,8 @@ def _fit_em(
 
     def draw(rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
         delta, latent = random_start(design, rng, delta0, group_latent0, method.probability_bound)
+        if mastery is not None:
+            latent = np.asarray(_core.fix_mastery(jnp.asarray(latent), *mastery))
         return (delta, latent) if covariate is None else (delta, covariate.start(latent[0]))
 
     if covariate is not None:
@@ -509,7 +651,14 @@ def _fit_em(
         vcov = None
     else:
         with stage(f"Standard errors ({se})", progress=progress):
-            vcov = covariance(parameterization, problem, theta, se)
+            vcov = covariance(
+                parameterization,
+                problem,
+                theta,
+                se,
+                pseudo_counts=pseudo_counts,
+                class_pseudo_count=class_pseudo,
+            )
     delta_se, latent_se = _standard_errors(parameterization, vcov)
     if covariate is not None:
         latent = covariate_frame(covariate, latent_params, latent_se[0])
@@ -550,6 +699,7 @@ def _fit_em(
         _method=method,
         _refit=fit,
         _expected_logs=(np.asarray(log_p), np.asarray(log_1mp), log_class_probs),
+        _n_fixed_latent=0 if mastery is None else 1,
     )
 
 
@@ -558,6 +708,9 @@ def covariance(
     problem: _core.Problem,
     theta: np.ndarray,
     kind: SEMethod,
+    *,
+    pseudo_counts: jax.Array | None = None,
+    class_pseudo_count: jax.Array | None = None,
 ) -> np.ndarray:
     r"""Return the asymptotic covariance of the free parameters.
 
@@ -577,10 +730,25 @@ def covariance(
     clipped to the probability bound of :class:`EM` while differentiating, so that a parameter whose
     probability sits at the bound is treated as an interior point (as R GDINA does) instead
     of losing its derivative; its standard error then ignores the bound.
+
+    With Beta item priors or a Dirichlet class prior (``pseudo_counts``,
+    ``class_pseudo_count``; see :class:`EM`) :math:`H` is the negative Hessian of the log
+    posterior :math:`\ell(\theta) + \log p(\theta)` at the mode; the scores stay those of the
+    likelihood.
     """
     complete = is_complete(problem)
+
+    def objective(values: jax.Array) -> jax.Array:
+        loglik = parameterization.log_likelihood(values, problem, 0.0, complete=complete)
+        delta, log_class_probs = parameterization.unpack(values, problem)
+        if pseudo_counts is not None:
+            loglik = loglik + _core.item_log_prior(delta, problem, pseudo_counts)
+        if class_pseudo_count is not None:
+            loglik = loglik + _core.class_log_prior(log_class_probs, problem, class_pseudo_count)
+        return loglik
+
     return _se.covariance(
-        lambda values: parameterization.log_likelihood(values, problem, 0.0, complete=complete),
+        objective,
         lambda values: parameterization.person_log_likelihoods(
             values, problem, 0.0, complete=complete
         ),

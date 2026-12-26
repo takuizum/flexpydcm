@@ -698,6 +698,16 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
     seed=...)`): random starting points run a short EM, the best continue to convergence and
     the highest maximum is kept (`res.starts`); a longitudinal model also draws every row of
     its transition matrices
+  - Posterior modes, starting values and a fixed mastery proportion in `EM`:
+    `EM(item_prior=BetaPrior(a, b))` (one prior, or a mapping from items to priors) and
+    `EM(class_prior=DirichletPrior(alpha))` give the posterior mode (MAP) instead of the maximum
+    likelihood, with closed-form M-steps (shapes of at least 1; item priors for G-DINA, DINA and
+    DINO items, the class prior for the saturated distribution). The standard errors use the
+    Hessian of the log posterior. `EM(init=res)` starts from an earlier fit of the same model.
+    `EM(fixed_mastery={"A4": 0.4})` fixes one attribute's mastery proportion (single group,
+    saturated distribution, `se=None`), so that fits over a grid give its profile likelihood.
+    No R package fits these posterior modes; they are checked against an EM written in NumPy
+    from the M-step formulas (a fixed point to 1e-8, the same log-likelihood)
   - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
     and `DINO`, for the MC-DINA model and for longitudinal models (where the class
     memberships of a person stay dependent across the time points); for the MC-rDINA model
