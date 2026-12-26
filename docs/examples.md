@@ -41,7 +41,25 @@ restricted -42841.496        63  85808.993  86185.734      NaN   NaN  NaN
 full       -42738.561        81  85639.121  86123.503  205.871  18.0  0.0
 ```
 
-AIC, BIC and the likelihood ratio test all prefer G-DINA. Its limited-information fit and
+AIC, BIC and the likelihood ratio test all prefer G-DINA. `compare_fits()` puts several models in
+one table, with CAIC and SABIC, and tests each model against the one before it. The additive ACDM,
+which lies between DINA and G-DINA, fits about as well as G-DINA with fewer parameters:
+
+```python
+from flexpydcm import ACDM, compare_fits
+
+acdm = fit(Model.uniform(ACDM(), q_matrix=q_matrix), df)
+compare_fits(dina, acdm, res, names=["DINA", "ACDM", "G-DINA"]).round(3)
+```
+
+```text
+        n_params     loglik   deviance        aic        bic       caic      sabic       x2   df      p
+DINA          63 -42841.496  85682.993  85808.993  86185.734  86248.734  85985.560      NaN  NaN    NaN
+ACDM          72 -42745.489  85490.977  85634.977  86065.539  86137.539  85836.768  192.015  9.0  0.000
+G-DINA        81 -42738.561  85477.121  85639.121  86123.503  86204.503  85866.136   13.856  9.0  0.128
+```
+
+The G-DINA model's limited-information fit and
 classification accuracy:
 
 ```python

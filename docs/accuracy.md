@@ -370,6 +370,11 @@ the other models, because CDM computes a different quantity in two ways:
 
 ### Model, item and person fit
 
+- [`benchmarks/compare_model_comparison.py`](../benchmarks/compare_model_comparison.py): `compare_fits()` of DINA, DINO, ACDM and
+  G-DINA on the ECPE data against R GDINA `anova()` (AIC, BIC, CAIC, SABIC and the tests against
+  G-DINA) and R CDM `IRT.compareModels()` (all pairs with different numbers of parameters; no
+  SABIC). The deviances agree within 0.001 with GDINA and within 0.04 with CDM, whose ACDM fit
+  stops slightly below the maximum of the likelihood ([`tests/test_compare.py`](../tests/test_compare.py))
 - [`benchmarks/compare_m2.py`](../benchmarks/compare_m2.py): M2, RMSEA2 and SRMSR against R GDINA `modelfit()`. For DINA, DINO,
   LLM and RRUM (including missing data) the values evaluated at GDINA's estimates agree
   ([`tests/test_m2.py`](../tests/test_m2.py)). When the marginal probabilities do not locally identify the model (ACDM

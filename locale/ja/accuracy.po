@@ -529,6 +529,13 @@ msgstr ""
 msgid "Model, item and person fit"
 msgstr "モデル・項目・個人の適合度"
 
+msgid "[`benchmarks/compare_model_comparison.py`](../benchmarks/compare_model_comparison.py): `compare_fits()` of DINA, DINO, ACDM and G-DINA on the ECPE data against R GDINA `anova()` (AIC, BIC, CAIC, SABIC and the tests against G-DINA) and R CDM `IRT.compareModels()` (all pairs with different numbers of parameters; no SABIC). The deviances agree within 0.001 with GDINA and within 0.04 with CDM, whose ACDM fit stops slightly below the maximum of the likelihood ([`tests/test_compare.py`](../tests/test_compare.py))"
+msgstr ""
+"[`benchmarks/compare_model_comparison.py`](../benchmarks/compare_model_comparison.py): ECPE データの DINA・DINO・ACDM・G-DINA の\n"
+"`compare_fits()` を、R の GDINA `anova()`（AIC・BIC・CAIC・SABIC と G-DINA に対する検定）と CDM\n"
+"`IRT.compareModels()`（パラメタ数の異なるすべての組。SABIC はない）と比較。逸脱度は GDINA と 0.001 以内、CDM と\n"
+"0.04 以内で一致する（CDM の ACDM は尤度の最大値のわずか手前で止まる）（[`tests/test_compare.py`](../tests/test_compare.py)）"
+
 msgid "[`benchmarks/compare_m2.py`](../benchmarks/compare_m2.py): M2, RMSEA2 and SRMSR against R GDINA `modelfit()`. For DINA, DINO, LLM and RRUM (including missing data) the values evaluated at GDINA's estimates agree ([`tests/test_m2.py`](../tests/test_m2.py)). When the marginal probabilities do not locally identify the model (ACDM with the saturated distribution, G-DINA items requiring all three attributes, ...), flexpydcm counts the degrees of freedom from the rank of the Jacobian while GDINA counts parameters, so M2 differs. With structural models GDINA uses the mean of the posterior probabilities for the marginal probabilities, so the values differ as well"
 msgstr ""
 "[`benchmarks/compare_m2.py`](../benchmarks/compare_m2.py): R の GDINA `modelfit()` と M2・RMSEA2・SRMSR を比較。\n"

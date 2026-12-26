@@ -10,6 +10,7 @@ from flexpydcm._identifiability import QMatrixIdentifiability, check_identifiabi
 from flexpydcm._longitudinal import LongitudinalFitResult, LongitudinalVBFitResult
 from flexpydcm._mc_rdina import UtilityVBFitResult
 from flexpydcm._multilevel import MultilevelFitResult
+from flexpydcm.compare import compare_fits
 from flexpydcm.dimensionality import (
     AttributeNumberComparison,
     ParallelAnalysis,
@@ -123,6 +124,7 @@ __all__ = [
     "align_q_matrix",
     "check_identifiability",
     "classify",
+    "compare_fits",
     "compare_n_attributes",
     "datasets",
     "errors",

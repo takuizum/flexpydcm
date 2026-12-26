@@ -197,6 +197,19 @@ opg.item_model_tests()  # Wald tests: item, model, x2, df, p, adj_p
 opg.item_model_tests(df, test="lr", items=["q4"])  # likelihood ratio tests, refitting the item
 ```
 
+`compare_fits()` puts any number of models in one table: the information criteria (AIC, BIC, CAIC,
+SABIC) and the likelihood ratio test of each model against the one before it. Give nested models
+from the most restricted to the least restricted. The test is left out (NaN) when a model does not
+have more parameters than the one before it. As in `lr_test()`, nothing else about the nesting is
+checked, so read the test only for models that are nested:
+
+```python
+from flexpydcm import ACDM, compare_fits
+
+acdm = fit(Model.uniform(ACDM(), q_matrix=q_matrix), df)
+compare_fits(dina, acdm, res, names=["DINA", "ACDM", "G-DINA"])
+```
+
 ## 8. The distribution of the attributes
 
 By default every attribute pattern has a free proportion (`Saturated`), which takes $2^K - 1$

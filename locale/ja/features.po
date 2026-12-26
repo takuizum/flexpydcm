@@ -265,10 +265,11 @@ msgstr ""
 msgid "Model comparison"
 msgstr "モデル比較"
 
-msgid "Wald and likelihood ratio tests of reduced models per item with `item_model_tests()` (de la Torre & Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017), and likelihood ratio tests of nested models with `lr_test()`."
+msgid "Wald and likelihood ratio tests of reduced models per item with `item_model_tests()` (de la Torre & Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017), likelihood ratio tests of nested models with `lr_test()`, and a table of AIC, BIC, CAIC, SABIC and the likelihood ratio tests of adjacent models with `compare_fits()`."
 msgstr ""
 "`item_model_tests()` による項目ごとの縮約モデルの Wald 検定・尤度比検定（de la Torre & Lee, 2013;\n"
-"Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017）、`lr_test()` による入れ子のモデルの尤度比検定。"
+"Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017）、`lr_test()` による入れ子のモデルの尤度比検定、\n"
+"`compare_fits()` による AIC・BIC・CAIC・SABIC と隣り合うモデルの尤度比検定の表。"
 
 msgid "Differential item functioning (DIF)"
 msgstr "特異項目機能（DIF）"

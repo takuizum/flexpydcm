@@ -26,8 +26,8 @@ msgstr "モデル: [`Model`](#model)、[項目モデル](#item-models)、[属性
 msgid "Fitting: [`fit`](#fit), [`EM`](#em), [`VB`](#vb), [priors](#priors), [`fit_mc_sdt`](#fit_mc_sdt)"
 msgstr "推定: [`fit`](#fit)、[`EM`](#em)、[`VB`](#vb)、[事前分布](#priors)、[`fit_mc_sdt`](#fit_mc_sdt)"
 
-msgid "Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test)"
-msgstr "結果: [`FitResult`](#fitresult)、[`VBFitResult`](#vbfitresult)、[そのほかのモデルの結果](#results-of-other-models)、[`lr_test`](#lr_test)"
+msgid "Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test), [`compare_fits`](#compare_fits)"
+msgstr "結果: [`FitResult`](#fitresult)、[`VBFitResult`](#vbfitresult)、[そのほかのモデルの結果](#results-of-other-models)、[`lr_test`](#lr_test)、[`compare_fits`](#compare_fits)"
 
 msgid "Q-matrix: [`check_identifiability`](#check_identifiability), [`estimate_q_matrix`](#estimate_q_matrix), [`refine_q_matrix`](#refine_q_matrix), [number of attributes](#number-of-attributes)"
 msgstr "Q 行列: [`check_identifiability`](#check_identifiability)、[`estimate_q_matrix`](#estimate_q_matrix)、[`refine_q_matrix`](#refine_q_matrix)、[属性数](#number-of-attributes)"
@@ -531,6 +531,15 @@ msgstr "同じデータに当てはめた入れ子の 2 つのモデルの尤度
 
 msgid "The `FitResult` with fewer and with more parameters."
 msgstr "パラメタの少ない方と多い方の `FitResult`。"
+
+msgid "Compare two or more models fitted to the same data. Returns one row per model: `n_params`, `loglik`, `deviance`, `aic`, `bic`, `caic`, `sabic`, and `x2`, `df`, `p` of the likelihood ratio test against the previous row (NaN unless the model has more parameters than that one). Whether the models are nested is not checked otherwise."
+msgstr "同じデータに当てはめた 2 つ以上のモデルを比べる。モデルごとに 1 行で、`n_params`, `loglik`, `deviance`, `aic`, `bic`, `caic`, `sabic` と、1 つ前の行に対する尤度比検定の `x2`, `df`, `p`（1 つ前のモデルよりパラメタ数が多くなければ NaN）を返す。入れ子かどうかをそれ以上は確かめない。"
+
+msgid "The `FitResult` objects, nested models from the most restricted to the least restricted."
+msgstr "`FitResult`。入れ子のモデルは制約の強い順に渡す。"
+
+msgid "Distinct labels of the rows. Default `model1`, `model2`, ..."
+msgstr "行の名前（重複不可）。既定は `model1`, `model2`, ..."
 
 msgid "Result of `classification_accuracy()`."
 msgstr "`classification_accuracy()` の結果。"

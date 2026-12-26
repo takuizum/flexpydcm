@@ -53,8 +53,14 @@ msgstr "G-DINA"
 msgid "likelihood ratio test of nested models"
 msgstr "入れ子のモデルの尤度比検定"
 
-msgid "AIC, BIC and the likelihood ratio test all prefer G-DINA. Its limited-information fit and classification accuracy:"
-msgstr "AIC・BIC・尤度比検定のいずれも G-DINA を選ぶ。G-DINA の限定情報適合度と分類の精度:"
+msgid "AIC, BIC and the likelihood ratio test all prefer G-DINA. `compare_fits()` puts several models in one table, with CAIC and SABIC, and tests each model against the one before it. The additive ACDM, which lies between DINA and G-DINA, fits about as well as G-DINA with fewer parameters:"
+msgstr ""
+"AIC・BIC・尤度比検定のいずれも G-DINA を選ぶ。`compare_fits()` は複数のモデルを 1 つの表に並べ、CAIC・SABIC も出し、\n"
+"各モデルを 1 つ前のモデルに対して検定する。DINA と G-DINA の中間にある加法的な ACDM は、少ないパラメタ数で\n"
+"G-DINA と同程度に適合する:"
+
+msgid "The G-DINA model's limited-information fit and classification accuracy:"
+msgstr "G-DINA の限定情報適合度と分類の精度:"
 
 msgid "M2, RMSEA2 with its 90% interval, SRMSR"
 msgstr "M2, RMSEA2 と 90% 区間, SRMSR"
