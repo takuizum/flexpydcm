@@ -73,6 +73,13 @@ class EM:
         Record the log-likelihood and the parameters after every iteration in the result's
         ``history`` (:class:`~flexpydcm.History`). The kernel holds ``max_iter + 1`` copies
         of the parameters, so keep ``max_iter`` moderate for large models.
+    squarem : bool
+        Accelerate EM by SQUAREM (Varadhan & Roland, 2008, scheme S3) with a safeguard that
+        keeps the log-likelihood from decreasing. Helps where plain EM converges slowly (the
+        G-DINA model on many classes). The convergence criterion is the same (the change of one
+        EM step), ``max_iter``, ``screen_iter`` and ``n_iter`` count SQUAREM iterations (three or
+        four EM steps each), and ``track=True`` records one row per SQUAREM iteration. Not for
+        monotone items, mixture, multilevel and longitudinal models, or covariates.
     item_prior : BetaPrior or mapping of str to BetaPrior, optional
         Beta prior on every success probability of an item (each probability that the item's
         model estimates: one per reduced attribute pattern for G-DINA, the guessing and
@@ -119,6 +126,7 @@ class EM:
     screen_iter: int = 100
     n_refine: int = 3
     track: bool = False
+    squarem: bool = False
     item_prior: BetaPrior | Mapping[str, BetaPrior] | None = None
     class_prior: DirichletPrior | None = None
     init: FitResult | None = field(default=None, compare=False)
@@ -138,6 +146,8 @@ class EM:
         for name in ("n_starts", "screen_iter", "n_refine"):
             if getattr(self, name) < 1:
                 raise SpecificationError(f"{name} must be >= 1, got {getattr(self, name)}.")
+        if not isinstance(self.squarem, bool):
+            raise SpecificationError(f"squarem must be a bool, got {self.squarem!r}.")
         _check_item_prior(self.item_prior)
         if self.class_prior is not None and (
             not isinstance(self.class_prior, DirichletPrior) or self.class_prior.concentration < 1
