@@ -1,7 +1,8 @@
-r"""DIF screening with purification of the anchors (Shell layer).
+r"""DIF screening with purification of the anchors, and DIF effect sizes (Shell layer).
 
 :func:`dif_screen` repeats the tests of :meth:`FitResult.dif` with the items flagged so far free
-across groups, so that an item with DIF does not serve as an anchor.
+across groups, so that an item with DIF does not serve as an anchor. :func:`dif_effect_sizes`
+measures how large the differences between the groups are.
 """
 
 from __future__ import annotations
@@ -14,7 +15,14 @@ from typing import Any, Literal, get_args
 import numpy as np
 import pandas as pd
 
-from flexpydcm._dif import DIFTests, check_dif_model, invalid_wald_message, select_items
+from flexpydcm._dif import (
+    DIFTests,
+    check_dif_model,
+    difference_summary,
+    expected_item_scores,
+    invalid_wald_message,
+    select_items,
+)
 from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
 from flexpydcm._precision import check_x64
 from flexpydcm._se import SEMethod
@@ -24,9 +32,10 @@ from flexpydcm.method import EM
 from flexpydcm.model import Model
 from flexpydcm.result import FitResult, ItemModelTest
 
-__all__ = ["DIFScheme", "DIFScreenResult", "dif_screen"]
+__all__ = ["DIFScheme", "DIFScreenResult", "EffectWeights", "dif_effect_sizes", "dif_screen"]
 
 DIFScheme = Literal["drop", "drop_sequential", "add_sequential"]
+EffectWeights = Literal["focal", "reference"]
 
 
 @dataclass(frozen=True, eq=False, repr=False)
@@ -291,3 +300,130 @@ def _rounds(
         if scheme == "drop" or flags == free:
             return flags, history, True
     return flags, history, False
+
+
+def dif_effect_sizes(
+    result: FitResult | DIFScreenResult,
+    *,
+    focal: str | Sequence[str] | None = None,
+    items: Sequence[str] | None = None,
+    weights: EffectWeights = "focal",
+) -> pd.DataFrame:
+    r"""Effect sizes of DIF and of differential test functioning (DTF).
+
+    In a large sample a small difference between groups is significant too; these are the sizes
+    of the differences, in score points. For the focal group :math:`f`, the reference group
+    :math:`r` (the first group) and item :math:`j`, let
+    :math:`D_{jc} = E^{(f)}_{jc} - E^{(r)}_{jc}` be the difference of the expected item scores
+    in latent class :math:`c` (:math:`E^{(g)}_{jc} = P^{(g)}_{jc}` for a binary item,
+    :math:`\sum_h P^{(g)}(X_j \ge h \mid c)` for a sequential one) and :math:`\pi_c` the class
+    proportions of the focal group. Then
+
+    .. math::
+
+        \text{signed}_j = \sum_c \pi_c D_{jc}, \qquad
+        \text{unsigned}_j = \sum_c \pi_c |D_{jc}|, \qquad
+        \text{maximum}_j = D_{jc^*}, \quad c^* = \arg\max_{c:\, \pi_c > 0} |D_{jc}|.
+
+    These are the SIDS, UIDS and D-max of Meade (2010) for item response models, with the sum
+    over the latent classes in place of the mean over the trait estimates of the focal group.
+    The test row takes the same three of :math:`\sum_j D_{jc}`, the difference of the expected
+    test scores: the signed and unsigned DTF of Chalmers, Counsell & Flora (2016) with the
+    integral over the trait replaced by the sum over the classes. In the unsigned DTF, items
+    whose differences have opposite signs in a class cancel each other; between classes nothing
+    cancels.
+
+    Signs are focal minus reference: a positive value means that the focal group scores higher
+    than the reference group at the same attribute pattern. Items shared across groups have
+    differences of exactly 0, so the items with DIF must be free
+    (:meth:`Model.free_across_groups`, or the final model of :func:`dif_screen`). As the
+    estimates have sampling error, the unsigned and maximum differences of a freed item are
+    above 0 even without DIF.
+
+    Parameters
+    ----------
+    result : FitResult or DIFScreenResult
+        A multiple-group fit; for a :class:`DIFScreenResult`, its ``fit``.
+    focal : str or sequence of str, optional
+        Focal groups (default: every group but the first).
+    items : sequence of str, optional
+        Items (default: every item). The test row sums over them.
+    weights : {"focal", "reference"}
+        Group whose class proportions weight the differences.
+
+    Returns
+    -------
+    DataFrame
+        One row per focal group and item (``level="item"``) and one per focal group for the
+        test (``level="test"``, ``item="test"``): ``group`` (the focal group), ``level``,
+        ``item``, ``signed_difference``, ``unsigned_difference``, ``maximum_difference``.
+
+    Raises
+    ------
+    SpecificationError
+        If ``result`` is not an EM fit of a multiple-group model, is an MC-DINA model, or for
+        an unknown group, item or option.
+
+    References
+    ----------
+    Chalmers, R. P., Counsell, A., & Flora, D. B. (2016). It might not make a big DIF: Improved
+    differential test functioning statistics that account for sampling variability.
+    *Educational and Psychological Measurement*, 76(1), 114-140.
+
+    Meade, A. W. (2010). A taxonomy of effect size measures for the differential functioning of
+    items and scales. *Journal of Applied Psychology*, 95(4), 728-743.
+    """
+    fitted = result.fit if isinstance(result, DIFScreenResult) else result
+    if not isinstance(fitted, FitResult):
+        raise SpecificationError(
+            f"dif_effect_sizes() needs a FitResult or DIFScreenResult, got {type(result).__name__}."
+        )
+    if fitted.spec.is_mc:
+        raise SpecificationError(
+            f"dif_effect_sizes() is not available for {fitted.spec.polytomous_kind}: the options "
+            "have no scores."
+        )
+    groups = fitted.groups
+    if not groups:
+        raise SpecificationError(
+            "dif_effect_sizes() needs a multiple-group fit; use Model.with_groups()."
+        )
+    if weights not in get_args(EffectWeights):
+        raise SpecificationError(f"Unknown weights={weights!r}; use 'focal' or 'reference'.")
+    names = fitted.spec.response_items
+    if isinstance(items, str):
+        raise SpecificationError(f"Item names must be given as a list, got the str {items!r}.")
+    chosen = list(names) if items is None else list(dict.fromkeys(str(name) for name in items))
+    unknown = [name for name in chosen if name not in names]
+    if unknown:
+        raise SpecificationError(f"Unknown items: {', '.join(unknown)}.")
+    if not chosen:
+        raise SpecificationError("No item to compare.")
+    asked = groups[1:] if focal is None else (focal,) if isinstance(focal, str) else focal
+    focal_groups = list(dict.fromkeys(str(name) for name in asked))
+    unknown = [name for name in focal_groups if name not in groups[1:]]
+    if unknown or not focal_groups:
+        raise SpecificationError(
+            f"focal must name groups other than the reference {groups[0]!r} "
+            f"({', '.join(groups[1:])}), got {', '.join(unknown) or 'none'}."
+        )
+
+    scores = expected_item_scores(fitted)[:, [names.index(name) for name in chosen]]
+    rows: list[dict[str, Any]] = []
+    for name in focal_groups:
+        f = groups.index(name)
+        difference = scores[f] - scores[0]
+        proportions = fitted.class_probs[f if weights == "focal" else 0]
+        rows += [
+            {"group": name, "level": "item", "item": item, **difference_summary(d, proportions)}
+            for item, d in zip(chosen, difference, strict=True)
+        ]
+        rows.append(
+            {
+                "group": name,
+                "level": "test",
+                "item": "test",
+                **difference_summary(difference.sum(axis=0), proportions),
+            }
+        )
+    return pd.DataFrame(rows)

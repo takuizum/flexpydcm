@@ -43,6 +43,8 @@ if TYPE_CHECKING:
 __all__ = [
     "DIFTests",
     "check_dif_model",
+    "difference_summary",
+    "expected_item_scores",
     "group_contrast",
     "group_wald_test",
     "invalid_wald_message",
@@ -209,3 +211,43 @@ def _at_bound(result: FitResult, item: str, step: int | None) -> bool:
     bound = result._method.probability_bound
     margin = 1e-6 * bound
     return bool(((probabilities <= bound + margin) | (probabilities >= 1 - bound - margin)).any())
+
+
+def expected_item_scores(result: FitResult) -> np.ndarray:
+    r"""Return the expected score of every item in every group and latent class.
+
+    :math:`E^{(g)}_{jc} = \sum_{h=1}^{H_j} P^{(g)}(X_j \ge h \mid c)
+    = \sum_{h=1}^{H_j} \prod_{l=1}^{h} S^{(g)}_{jlc}` with the step probabilities
+    :math:`S^{(g)}_{jlc}` of a sequential item (Ma & de la Torre, 2016); for a binary item the
+    success probability :math:`P^{(g)}_{jc}`.
+
+    Returns
+    -------
+    ndarray, shape (n_groups, n_items, n_classes)
+        Items in the order of ``result.spec.response_items``.
+    """
+    design = result._design
+    n_items = len(result.spec.response_items)
+    scores = np.empty((len(result.groups), n_items, result.item_class_probs.shape[1]))
+    for g in range(len(result.groups)):
+        in_group = (design.item_group == g) | (design.item_group < 0)
+        for j in range(n_items):
+            rows = np.flatnonzero((design.item_source == j) & in_group)
+            steps = result.item_class_probs[rows[np.argsort(design.item_step[rows])]]
+            scores[g, j] = np.cumprod(steps, axis=0).sum(axis=0)
+    return scores
+
+
+def difference_summary(difference: np.ndarray, weights: np.ndarray) -> dict[str, float]:
+    r"""Summarize the differences of the expected scores over the latent classes.
+
+    For :math:`D_c` and weights :math:`w_c` that sum to one: :math:`\sum_c w_c D_c`,
+    :math:`\sum_c w_c |D_c|`, and the :math:`D_c` with the largest :math:`|D_c|` among the
+    classes with :math:`w_c > 0`, with its sign.
+    """
+    present = difference[weights > 0]
+    return {
+        "signed_difference": float(weights @ difference),
+        "unsigned_difference": float(weights @ np.abs(difference)),
+        "maximum_difference": float(present[np.abs(present).argmax()]),
+    }

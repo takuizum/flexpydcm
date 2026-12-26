@@ -484,6 +484,10 @@ the other models, because CDM computes a different quantity in two ways:
   items without DIF are flagged; with `"add_sequential"` 4.3%. `"drop_sequential"` never removes
   a flag, so 44% stay flagged, but its tests against the final anchors reject 5.0% (5.3% for
   `"add_sequential"`). Every item with DIF is found by all schemes
+- `dif_effect_sizes()` has not been compared with R. [`tests/test_dif_effect_sizes.py`](../tests/test_dif_effect_sizes.py) checks it
+  against values calculated by hand from the item parameters and class proportions, for binary
+  and sequential items. The definitions of the signed, unsigned and maximum difference were
+  checked against the source of `empirical_ES()` in R mirt, not the text of the articles
 
 ### Q-matrix and number of attributes
 

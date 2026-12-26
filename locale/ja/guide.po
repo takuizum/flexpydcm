@@ -445,6 +445,15 @@ msgstr "検出された項目を群別にしたモデル"
 msgid "With `scheme=\"drop_sequential\"` a flag is never removed, so an item flagged in the first round because of the other items stays flagged; read its `adj_p` in `screen.table`."
 msgstr "`scheme=\"drop_sequential\"` では一度付いた検出が外れない。ほかの項目の影響で最初のラウンドに検出された項目は検出されたまま残るので、`screen.table` の `adj_p` を見る。"
 
+msgid "In a large sample a small difference is significant too. `dif_effect_sizes()` gives the size of the differences between the groups in score points, per item and for the whole test:"
+msgstr "標本が大きいと小さな差も有意になる。`dif_effect_sizes()` は群の間の差の大きさを、項目ごととテスト全体について得点の単位で示す。"
+
+msgid "signed_, unsigned_ and maximum_difference; also takes `screen`"
+msgstr "signed_・unsigned_・maximum_difference。`screen` も渡せる"
+
+msgid "Items shared across groups have differences of 0."
+msgstr "群の間で共通の項目の差は 0 になる。"
+
 msgid "Mixture models"
 msgstr "混合モデル"
 

@@ -374,6 +374,18 @@ screen.fit  # the model with the flagged items free across groups
 With `scheme="drop_sequential"` a flag is never removed, so an item flagged in the first round
 because of the other items stays flagged; read its `adj_p` in `screen.table`.
 
+In a large sample a small difference is significant too. `dif_effect_sizes()` gives the size of the
+differences between the groups in score points, per item and for the whole test:
+
+```python
+from flexpydcm import dif_effect_sizes
+
+freed = fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)
+dif_effect_sizes(freed)  # signed_, unsigned_ and maximum_difference; also takes `screen`
+```
+
+Items shared across groups have differences of 0.
+
 ### Mixture models
 
 The groups are not observed. Use several starts, because the likelihood can have several maxima:

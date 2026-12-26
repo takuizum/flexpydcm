@@ -10,7 +10,7 @@ from flexpydcm._identifiability import QMatrixIdentifiability, check_identifiabi
 from flexpydcm._longitudinal import LongitudinalFitResult, LongitudinalVBFitResult
 from flexpydcm._mc_rdina import UtilityVBFitResult
 from flexpydcm._multilevel import MultilevelFitResult
-from flexpydcm.dif import DIFScreenResult, dif_screen
+from flexpydcm.dif import DIFScreenResult, dif_effect_sizes, dif_screen
 from flexpydcm.dimensionality import (
     AttributeNumberComparison,
     ParallelAnalysis,
@@ -127,6 +127,7 @@ __all__ = [
     "classify",
     "compare_n_attributes",
     "datasets",
+    "dif_effect_sizes",
     "dif_screen",
     "errors",
     "estimate_q_matrix",

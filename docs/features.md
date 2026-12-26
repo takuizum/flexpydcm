@@ -243,6 +243,11 @@ Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item w
 purifies the anchors: it takes the flagged items out and tests again, by the schemes `"drop"` (a
 single round), `"drop_sequential"` and `"add_sequential"` of R mirt's `DIF()`.
 
+`dif_effect_sizes()` gives the signed, unsigned and maximum difference of the expected scores
+between groups, per item (Meade, 2010) and for the test (DTF; Chalmers, Counsell & Flora, 2016). The
+indices are defined for item response models; here the sum over the latent classes replaces the
+average over the trait. They are checked by hand calculation only, not against R.
+
 ### Person fit
 
 `person_fit()` with likelihood ratio tests of spuriously high and low responding (appropriateness;
