@@ -426,7 +426,8 @@ Estimate a model. Returns a [`FitResult`](#fitresult) for `EM` and a [`VBFitResu
 
 ```text
 EM(tol=1e-05, max_iter=2000, m_step_newton_steps=5, probability_bound=0.0001, n_starts=1,
-    seed=0, screen_iter=100, n_refine=3, track=False, squarem=False)
+    seed=0, screen_iter=100, n_refine=3, track=False, squarem=False, item_prior=None,
+    class_prior=None, init=None, fixed_mastery=None)
 ```
 
 Settings of marginal maximum likelihood estimation.
@@ -440,6 +441,10 @@ Settings of marginal maximum likelihood estimation.
 | `screen_iter`, `n_refine` | Iterations of every start before the selection, and number of starts that continue. |
 | `track` | Record every iteration in `res.history`. |
 | `squarem` | Accelerate EM by SQUAREM; `max_iter` and `n_iter` then count SQUAREM iterations. |
+| `item_prior` | `BetaPrior` on the success probabilities of the items (one for all, or a mapping from item names), for the posterior mode. Shapes of at least 1. |
+| `class_prior` | `DirichletPrior` on the class proportions of the saturated distribution, for the posterior mode. Concentration of at least 1. |
+| `init` | `FitResult` of an earlier EM fit of the same model, whose estimates are the starting values. |
+| `fixed_mastery` | Mapping of one attribute to its fixed mastery proportion, e.g. `{"A1": 0.4}`. Needs `se=None`. |
 
 ### `VB`
 

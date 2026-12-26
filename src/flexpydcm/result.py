@@ -936,6 +936,8 @@ class FitResult(_BaseResult):
     """:func:`flexpydcm.fit`, which made this result; the tests that fit a model again
     (:meth:`item_model_tests`, :meth:`dif`) call it. Passed in so that this module does not
     import :mod:`flexpydcm.fit`, which imports this one."""
+    _n_fixed_latent: int = field(default=0, kw_only=True)
+    """Latent parameters fixed by ``EM(fixed_mastery=...)``, left out of :attr:`n_params`."""
 
     def _covariate_log_priors(self, covariates: Any, n_persons: int, index: pd.Index | None) -> Any:
         if self._covariates is None:
@@ -976,9 +978,10 @@ class FitResult(_BaseResult):
     def n_params(self) -> int:
         """Number of free parameters (item parameters and latent distribution).
 
-        A fixed item parameter is not counted and equal item parameters count once.
+        A fixed item parameter is not counted and equal item parameters count once, nor is the
+        class proportion that ``EM(fixed_mastery=...)`` fixes.
         """
-        return self._parameterization.n_params
+        return self._parameterization.n_params - self._n_fixed_latent
 
     @property
     def deviance(self) -> float:
@@ -1592,7 +1595,7 @@ class FitResult(_BaseResult):
                     replace(self.spec, items=items),
                     data,
                     item_names=item_names,
-                    method=replace(self._method, track=False),
+                    method=replace(self._method, track=False, init=None),
                     se=None,
                 )
                 x2 = 2 * (self.loglik - reduced.loglik)
@@ -1708,7 +1711,7 @@ class FitResult(_BaseResult):
                 data,
                 group=group,
                 item_names=item_names,
-                method=replace(self._method, track=False),
+                method=replace(self._method, track=False, init=None),
                 se=se,
             )
             if test == "wald":

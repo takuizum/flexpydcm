@@ -127,6 +127,32 @@ multi = fit(spec, df, method=EM(n_starts=10, seed=1))
 multi.starts  # log-likelihood of every start
 ```
 
+### Posterior modes, starting values and a fixed mastery proportion
+
+With priors, `EM` finds the posterior mode instead of the maximum of the likelihood, which keeps the
+estimates of small samples away from 0 and 1. The priors add pseudo-counts to the M-step, so their
+shapes must be at least 1:
+
+```python
+from flexpydcm import BetaPrior, DirichletPrior
+
+priors = EM(item_prior=BetaPrior(1.5, 1.5), class_prior=DirichletPrior(1.25))
+mode = fit(spec, df, method=priors)
+mode.loglik  # the log-likelihood at the posterior mode
+```
+
+`item_prior` also takes a mapping from item names to priors; items left out get none. `init` starts
+from an earlier fit of the same model, and `fixed_mastery` fixes the mastery proportion of one
+attribute. Fits over a grid of values give its profile likelihood:
+
+```python
+attribute = spec.attribute_names[0]
+profile = {
+    p: fit(spec, df, method=EM(fixed_mastery={attribute: p}, init=res), se=None).loglik
+    for p in (0.3, 0.4, 0.5)
+}
+```
+
 ### Watching a fit
 
 `fit(..., progress=True)` shows one status line on `stderr`, and `verbose=1` or `2` logs through the

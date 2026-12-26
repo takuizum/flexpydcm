@@ -198,6 +198,19 @@ within the cluster classes is checked against R glca.
   with G-DINA, 140 iterations instead of 1181, at the maximum of plain EM run to
   `tol=1e-9`. Not for monotone items, mixture, multilevel and longitudinal models, or
   covariates
+- Posterior modes in `EM`: `EM(item_prior=BetaPrior(a, b))` (one prior, or a mapping from items
+  to priors) and `EM(class_prior=DirichletPrior(alpha))` give the posterior mode (MAP) instead
+  of the maximum likelihood, with closed-form M-steps (shapes of at least 1). `loglik` stays the
+  log-likelihood; the standard errors use the Hessian of the log posterior, and SQUAREM and the
+  choice between several starts use the log posterior. Item priors are for G-DINA, DINA and DINO
+  items without fixed or equal parameters, the class prior for the saturated distribution
+- Starting values: `EM(init=res)` starts from an earlier fit of the same model
+- Fixed mastery proportion: `EM(fixed_mastery={"A1": 0.4})` fixes the mastery proportion of one
+  attribute, so that fits over a grid give its profile likelihood. Single group, saturated
+  distribution and binary attributes; no standard errors (`se=None`)
+- `item_prior`, `class_prior`, `init` and `fixed_mastery` can be combined with each other and with
+  `squarem=True`; not yet with covariates, multilevel or longitudinal models, and `item_prior`
+  not with the MC-DINA model
 - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
   and `DINO`, for the MC-DINA model and for longitudinal models (where the class
   memberships of a person stay dependent across the time points); for the MC-rDINA model
