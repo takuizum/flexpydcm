@@ -153,6 +153,34 @@ profile = {
 }
 ```
 
+### Editing the parameter table
+
+`Model.parameter_table()` lists every parameter with its starting value, whether it is free, its prior
+and its number `free_id`. Edit the table with pandas and pass it to `fit(..., table=...)`:
+
+```python
+table = spec.parameter_table()
+table.loc["q4.intercept", ["value", "free"]] = [0.2, False]  # fix the intercept of q4 at 0.2
+table.loc["q2.intercept", "free_id"] = table.loc["q1.intercept", "free_id"]  # make them equal
+table.loc["q3.intercept", "value"] = 0.1  # change only the starting value
+edited = fit(spec, df, table=table)
+```
+
+The table replaces the fixed and equal parameters of the model. Settings that it cannot express raise
+an error that names the rows.
+
+`FitResult.parameter_table()` is the same table with the estimates as values. Rows have the same names
+in every model, so the values of an item bank can be copied into the table of a new form:
+
+```python
+bank = res.parameter_table()
+common = table.index[table["item"].isin(["q1", "q2", "q3"])]
+new = spec.parameter_table()
+new.loc[common, "value"] = bank.loc[common, "value"]
+new.loc[common, "free"] = False
+fit(spec, df, table=new).n_params  # the other items and the class proportions
+```
+
 ### Watching a fit
 
 `fit(..., progress=True)` shows one status line on `stderr`, and `verbose=1` or `2` logs through the

@@ -133,6 +133,10 @@ the other models, because CDM computes a different quantity in two ways:
   point of it to 1e-8 with the same log-likelihood. Flat priors, and a mastery proportion fixed at
   its estimate, give back the maximum likelihood. With `squarem=True` the fits reach the same
   estimates, the log posterior never decreases and the mastery proportion stays fixed
+- [`tests/test_parameter_table.py`](../tests/test_parameter_table.py): fits with an edited parameter table (`fit(..., table=...)`)
+  take as many iterations and give the same estimates as `Model.fix`, `Model.equal_across_items`
+  and `EM(item_prior=...)`, and a table with the estimates of a converged fit stops within 2
+  iterations
 
 ### Distribution of the attributes
 

@@ -1237,6 +1237,43 @@ class Model:
             raise SpecificationError("equal_across_items() needs at least one parameter.")
         return replace(self, equal_items=(*self.equal_items, (tuple(dict.fromkeys(chosen)), names)))
 
+    def parameter_table(self) -> pd.DataFrame:
+        r"""Return the table of all parameters, to edit and pass to ``fit(..., table=...)``.
+
+        One row per item parameter and, with ``item == "__latent__"``, per parameter of the
+        latent distribution. The index names the rows: ``item.param`` as in
+        :meth:`FitResult.free_parameter_names`, ``latent.param`` for the latent distribution
+        (and ``item.step2.param``, ``group.item.param``, ``group.latent.param``). Edit it with
+        pandas:
+
+        - ``value``: the value of a fixed parameter, the starting value of a free one, on the
+          scale of the item's link. For :class:`Saturated` the latent rows are the proportions
+          of the permitted attribute patterns (rescaled to sum to 1).
+        - ``free``: ``False`` fixes the parameter at ``value``, as :meth:`fix`. The latent
+          distribution is always free.
+        - ``free_id``: number of the free parameter (``-1`` if fixed). Rows of different items
+          with the same number are one common parameter, as with :meth:`equal_across_items`.
+          Newly freed rows may keep ``-1``.
+        - ``prior``: a :class:`BetaPrior` or ``None``. As ``EM(item_prior=...)`` it applies to
+          every success probability of the item, so all rows of an item need the same one. It is
+          ignored for an item whose parameters are all fixed.
+        - ``lower``, ``upper``: the range that valid probabilities allow, for information; they
+          cannot be changed.
+
+        ``item``, ``param`` (and ``step``, ``group``, ``component``) identify the rows, which can
+        be reordered but not added or removed. :meth:`FitResult.parameter_table` returns the same
+        table with the estimates as values.
+
+        Returns
+        -------
+        DataFrame
+            Values are the default starting values of :class:`EM`. Not available for
+            longitudinal, multilevel and MC-rDINA models or with covariates.
+        """
+        from flexpydcm._parameter_table import model_table
+
+        return model_table(self)
+
     def _binary_only(self, feature: str) -> None:
         self._cross_sectional_only(feature)
         if self.steps:
