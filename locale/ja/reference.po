@@ -167,6 +167,33 @@ msgstr "項目。`None` なら全項目。"
 msgid "Parameter names."
 msgstr "パラメタの名前。"
 
+msgid "Table of all parameters, to edit with pandas and pass to `fit(..., table=...)`. The index names the rows as in [`FitResult.free_parameter_names`](#fitresultfree_parameter_names): `q3.A1:A2`, and `latent.101` for the latent distribution (`item == \"__latent__\"`). Rows can be reordered, but not added or removed."
+msgstr "すべてのパラメタの表。pandas で編集して `fit(..., table=...)` に渡す。索引は [`FitResult.free_parameter_names`](#fitresultfree_parameter_names) と同じ付け方の行の名前（`q3.A1:A2`）で、属性の分布の行は `latent.101` のようになる（`item == \"__latent__\"`）。行は並べ替えてよいが、追加や削除はできない。"
+
+msgid "Column"
+msgstr "列"
+
+msgid "Meaning"
+msgstr "意味"
+
+msgid "Row identifiers."
+msgstr "行の識別子。"
+
+msgid "Value of a fixed parameter, starting value of a free one, on the scale of the item's link; class proportions for `Saturated`."
+msgstr "固定したパラメタの値、または自由なパラメタの初期値。項目のリンク関数の尺度で書く。`Saturated` ではクラスの割合。"
+
+msgid "`False` fixes the parameter at `value`. Always `True` for the latent distribution."
+msgstr "`False` ならパラメタを `value` に固定する。属性の分布では常に `True`。"
+
+msgid "Range that valid probabilities allow, for information; changing it is an error."
+msgstr "確率として有効な値の範囲。参考用で、変えるとエラーになる。"
+
+msgid "`BetaPrior` on every success probability of the item, or `None`. The same in all rows of an item."
+msgstr "項目のすべての正答確率に置く `BetaPrior`、または `None`。1 つの項目の行はすべて同じにする。"
+
+msgid "Number of the free parameter, `-1` if fixed. Rows of different items with the same number are one common parameter."
+msgstr "自由なパラメタの番号。固定なら `-1`。番号が同じ別々の項目の行は、共通の 1 つのパラメタになる。"
+
 msgid "Hidden Markov model of this model at several time points. The data have the columns `f\"{item}_{time}\"`."
 msgstr "このモデルを複数の時点で観測する隠れマルコフモデル。データの列名は `f\"{item}_{time}\"`。"
 
@@ -300,6 +327,9 @@ msgstr "数値の共変量の DataFrame。受検者ごとに 1 行で `data` と
 
 msgid "Cluster of every person (`Model.with_clusters`)."
 msgstr "受検者ごとのクラスタ（`Model.with_clusters`）。"
+
+msgid "Edited [parameter table](#modelparameter_table), which replaces the fixed and equal parameters of `spec`. `EM` only; not with `EM(init=...)`, nor priors both here and in `EM(item_prior=...)`."
+msgstr "編集した[パラメタ表](#modelparameter_table)。`spec` の固定・等値の指定を置き換える。`EM` のみ。`EM(init=...)` とは併用できず、事前分布を表と `EM(item_prior=...)` の両方で指定することもできない。"
 
 msgid "Column names when `data` is an array."
 msgstr "`data` が配列のときの列名。"
@@ -543,6 +573,9 @@ msgstr "`\"wald\"` か、検定ごとに推定し直す `\"lr\"`。"
 
 msgid "Items and reduced models to test."
 msgstr "検定する項目と縮約モデル。"
+
+msgid "The [parameter table](#modelparameter_table) of the fitted model with the estimates as `value`."
+msgstr "当てはめたモデルの[パラメタ表](#modelparameter_table)。`value` に推定値が入る。"
 
 msgid "Names of the free parameters, in the order of `vcov` and `free_parameters`. A fixed parameter is left out, and equal parameters have the name of the first item. The names follow a fixed convention:"
 msgstr "自由パラメタの名前。`vcov` と `free_parameters` と同じ順に並ぶ。固定したパラメタは含まず、等しいパラメタは最初の項目の名前になる。名前の規約は次のとおり:"

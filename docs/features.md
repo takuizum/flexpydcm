@@ -21,6 +21,16 @@ EM only; the items connected by such constraints are estimated jointly.
 Not yet available with VB, with items freed across groups, or for `item_model_tests`, `dif` and
 `validate_q_matrix`.
 
+### Parameter table
+
+`Model.parameter_table()` lists the fixed values, equal parameters, item priors and starting values,
+one row per parameter, to edit with pandas and pass to `fit(..., table=...)`.
+`FitResult.parameter_table()` has the estimates as values, e.g. to fix the items of an item bank.
+
+The table expresses what `Model.fix`, `Model.equal_across_items`, `EM(item_prior=...)` and
+`EM(init=...)` do, with the same limits. EM only; not with covariates, multilevel or longitudinal
+models. The latent distribution takes starting values only.
+
 ### Monotone items
 
 Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the isotonic

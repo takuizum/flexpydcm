@@ -1338,6 +1338,23 @@ class FitResult(_BaseResult):
             }
         )
 
+    def parameter_table(self) -> pd.DataFrame:
+        """Return :meth:`Model.parameter_table` of the fitted model with the estimates as values.
+
+        Pass it to ``fit(..., table=...)`` to continue from this fit, or copy values into the
+        table of another model by row name, e.g. to fix the items of an item bank.
+
+        Returns
+        -------
+        DataFrame
+            ``value`` holds the estimates (and the fixed values), ``prior`` the item priors of
+            the fit.
+        """
+        from flexpydcm._parameter_table import check_supported, design_table
+
+        check_supported(self.spec)
+        return design_table(self._design, self._delta, self._latent_params, self._method.item_prior)
+
     def free_parameter_names(self) -> list[str]:
         r"""Names of the free parameters, in the order of :attr:`vcov`.
 

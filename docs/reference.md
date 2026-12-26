@@ -212,6 +212,23 @@ Make parameters equal across items.
 | `items` | Items, or `None` for all. |
 | `params` | Parameter names. |
 
+#### `Model.parameter_table`
+
+```text
+Model.parameter_table()
+```
+
+Table of all parameters, to edit with pandas and pass to `fit(..., table=...)`. The index names the rows as in [`FitResult.free_parameter_names`](#fitresultfree_parameter_names): `q3.A1:A2`, and `latent.101` for the latent distribution (`item == "__latent__"`). Rows can be reordered, but not added or removed.
+
+| Column | Meaning |
+|---|---|
+| `item`, `param` (`step`, `group`, `component`) | Row identifiers. |
+| `value` | Value of a fixed parameter, starting value of a free one, on the scale of the item's link; class proportions for `Saturated`. |
+| `free` | `False` fixes the parameter at `value`. Always `True` for the latent distribution. |
+| `lower`, `upper` | Range that valid probabilities allow, for information; changing it is an error. |
+| `prior` | `BetaPrior` on every success probability of the item, or `None`. The same in all rows of an item. |
+| `free_id` | Number of the free parameter, `-1` if fixed. Rows of different items with the same number are one common parameter. |
+
 #### `Model.longitudinal`
 
 ```text
@@ -407,8 +424,8 @@ Base class of the attribute distributions.
 ### `fit`
 
 ```text
-fit(spec, data, *, group=None, covariates=None, cluster=None, item_names=None, method=None,
-    se="hessian", progress=False, verbose=False)
+fit(spec, data, *, group=None, covariates=None, cluster=None, table=None, item_names=None,
+    method=None, se="hessian", progress=False, verbose=False)
 ```
 
 Estimate a model. Returns a [`FitResult`](#fitresult) for `EM` and a [`VBFitResult`](#vbfitresult) for `VB`, or the [result of another model](#results-of-other-models).
@@ -420,6 +437,7 @@ Estimate a model. Returns a [`FitResult`](#fitresult) for `EM` and a [`VBFitResu
 | `group` | Group of every person (`Model.with_groups`). |
 | `covariates` | DataFrame of numeric covariates, one row per person in the order of `data` (`Model.with_covariates`). |
 | `cluster` | Cluster of every person (`Model.with_clusters`). |
+| `table` | Edited [parameter table](#modelparameter_table), which replaces the fixed and equal parameters of `spec`. `EM` only; not with `EM(init=...)`, nor priors both here and in `EM(item_prior=...)`. |
 | `item_names` | Column names when `data` is an array. |
 | `method` | `EM()` (default) or `VB()`. |
 | `se` | Standard errors for `EM`: `"hessian"` (observed information), `"opg"` (outer product of scores), `"sandwich"` or `None`. |
@@ -681,6 +699,14 @@ Test item by item (step by step in a sequential model) whether a reduced model c
 | `test` | `"wald"`, or `"lr"`, which refits the model for every test. |
 | `items`, `models` | Items and reduced models to test. |
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
+
+#### `FitResult.parameter_table`
+
+```text
+FitResult.parameter_table()
+```
+
+The [parameter table](#modelparameter_table) of the fitted model with the estimates as `value`.
 
 #### `FitResult.free_parameter_names`
 
