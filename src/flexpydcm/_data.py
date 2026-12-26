@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from flexpydcm._design import Design
+from flexpydcm._polars import frame_to_pandas
 from flexpydcm.errors import SpecificationError
 from flexpydcm.model import Model
 
@@ -44,6 +45,7 @@ def prepare_responses(
         If the columns are not exactly the model's items or a response is not 0, 1 (up to
         the number of steps of a sequential item) or NaN.
     """
+    data = frame_to_pandas(data)
     if isinstance(data, pd.DataFrame):
         frame = data.set_axis(data.columns.astype(str), axis=1)
     else:
