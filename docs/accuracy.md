@@ -51,6 +51,11 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Q-matrix estimation: `StochasticVB`, `PenalizedEM` | no reference (recovery of simulated Q-matrices, stationarity) |
 | NPC, GNPC, MC-NPC, Q-matrix refinement | R NPCDTools |
 
+The figures of `flexpydcm.plotting` draw numbers from the result tables; tests read the drawn values
+back and compare them with the tables. The points of the mesa plot are also compared with those of R
+GDINA 2.13.2 `plot()` of a `Qval()` result on one simulated data set
+(`benchmarks/compare_mesa_plot.py`).
+
 ## Comparison with R on the bundled data
 
 Both bundled data sets were fitted with flexpydcm and with R GDINA 2.13.2 and CDM 8.3.14

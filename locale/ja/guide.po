@@ -695,3 +695,9 @@ msgstr "`max_iter` に達した。値を増やすか、モデルが識別され�
 
 msgid "Some standard errors cannot be computed, or structural parameters diverge"
 msgstr "標準誤差を計算できないパラメタがあるか、構造モデルのパラメタが発散している"
+
+msgid "17. Figures"
+msgstr "17. 図"
+
+msgid "`flexpydcm.plotting` draws the tables of a result with matplotlib, an optional dependency: `pip install \"flexpydcm[plot]\"`. Every function draws into one matplotlib `Axes` (the one given as `ax`, or a new figure) and returns it. The [API reference](reference.md#plotting) lists the figures."
+msgstr "`flexpydcm.plotting` は結果の表を matplotlib で描きます。matplotlib は省略可能な依存で、`pip install \"flexpydcm[plot]\"` で入ります。どの関数も 1 つの matplotlib `Axes`（`ax` で渡したもの、または新しい図）に描いて返します。図の一覧は [API リファレンス](reference.md#plotting)にあります。"
