@@ -248,8 +248,9 @@ item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)
 ### Model comparison
 
 Wald and likelihood ratio tests of reduced models per item with `item_model_tests()` (de la Torre &
-Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017), and likelihood ratio tests of
-nested models with `lr_test()`.
+Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017), likelihood ratio tests of
+nested models with `lr_test()`, and a table of AIC, BIC, CAIC, SABIC and the likelihood ratio tests of
+adjacent models with `compare_fits()`.
 
 `FitResult.wald()` tests a linear or nonlinear hypothesis about the free parameters (Wald, 1943) with
 the covariance chosen by `se=`. It returns NaN with a warning when the hypothesis involves an

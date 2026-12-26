@@ -13,7 +13,7 @@ A polars DataFrame may be given wherever a DataFrame is expected (see the [user 
 
 - Model: [`Model`](#model), [item models](#item-models), [attribute distributions](#attribute-distributions)
 - Fitting: [`fit`](#fit), [`EM`](#em), [`VB`](#vb), [priors](#priors), [`fit_mc_sdt`](#fit_mc_sdt)
-- Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test)
+- Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test), [`compare_fits`](#compare_fits)
 - Q-matrix: [`check_identifiability`](#check_identifiability), [`estimate_q_matrix`](#estimate_q_matrix), [`refine_q_matrix`](#refine_q_matrix), [number of attributes](#number-of-attributes)
 - [Nonparametric classification](#nonparametric-classification), [simulation and data sets](#simulation-and-data-sets), [errors and warnings](#errors-and-warnings)
 
@@ -776,6 +776,19 @@ Likelihood ratio test of two nested models fitted to the same data. Whether they
 | Argument | Description |
 |---|---|
 | `restricted`, `full` | The `FitResult` with fewer and with more parameters. |
+
+### `compare_fits`
+
+```text
+compare_fits(*results, names=None)
+```
+
+Compare two or more models fitted to the same data. Returns one row per model: `n_params`, `loglik`, `deviance`, `aic`, `bic`, `caic`, `sabic`, and `x2`, `df`, `p` of the likelihood ratio test against the previous row (NaN unless the model has more parameters than that one). Whether the models are nested is not checked otherwise.
+
+| Argument | Description |
+|---|---|
+| `results` | The `FitResult` objects, nested models from the most restricted to the least restricted. |
+| `names` | Distinct labels of the rows. Default `model1`, `model2`, ... |
 
 ### `ClassificationAccuracy`
 
