@@ -118,6 +118,10 @@ the other models, because CDM computes a different quantity in two ways:
   TRUE)`: the log-likelihood agrees to 6e-11, the category probabilities to 3e-8, the class
   proportions to 7e-9, the mastery probabilities to 1.4e-7 and the OPG standard errors to a
   relative 5e-10 ([`tests/test_sequential.py`](../tests/test_sequential.py))
+- [`tests/test_squarem.py`](../tests/test_squarem.py): the SQUAREM acceleration (`EM(squarem=True)`), which R GDINA and CDM do
+  not offer, checked without a reference: it reaches the maximum of plain EM run to
+  `tol=1e-9` (ECPE with G-DINA, constrained and additive items, a log-linear structural
+  model, an attribute hierarchy and multiple groups), and its log-likelihood never decreases
 
 ### Distribution of the attributes
 

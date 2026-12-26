@@ -192,6 +192,12 @@ within the cluster classes is checked against R glca.
   seed=...)`): random starting points run a short EM, the best continue to convergence and
   the highest maximum is kept (`res.starts`); a longitudinal model also draws every row of
   its transition matrices
+- SQUAREM acceleration (`EM(squarem=True)`; Varadhan & Roland, 2008, scheme S3, with a
+  safeguard that keeps the log-likelihood from decreasing). Same convergence criterion;
+  `max_iter` and `n_iter` count SQUAREM iterations (three or four EM steps each). On ECPE
+  with G-DINA, 140 iterations instead of 1181, at the maximum of plain EM run to
+  `tol=1e-9`. Not for monotone items, mixture, multilevel and longitudinal models, or
+  covariates
 - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
   and `DINO`, for the MC-DINA model and for longitudinal models (where the class
   memberships of a person stay dependent across the time points); for the MC-rDINA model

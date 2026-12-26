@@ -426,7 +426,7 @@ Estimate a model. Returns a [`FitResult`](#fitresult) for `EM` and a [`VBFitResu
 
 ```text
 EM(tol=1e-05, max_iter=2000, m_step_newton_steps=5, probability_bound=0.0001, n_starts=1,
-    seed=0, screen_iter=100, n_refine=3, track=False)
+    seed=0, screen_iter=100, n_refine=3, track=False, squarem=False)
 ```
 
 Settings of marginal maximum likelihood estimation.
@@ -439,6 +439,7 @@ Settings of marginal maximum likelihood estimation.
 | `n_starts`, `seed` | Number of starting points (the first is the default start) and the seed of the random ones. |
 | `screen_iter`, `n_refine` | Iterations of every start before the selection, and number of starts that continue. |
 | `track` | Record every iteration in `res.history`. |
+| `squarem` | Accelerate EM by SQUAREM; `max_iter` and `n_iter` then count SQUAREM iterations. |
 
 ### `VB`
 

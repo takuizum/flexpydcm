@@ -331,6 +331,9 @@ msgstr "選ぶ前に各初期値で回す反復の数と、続ける初期値の
 msgid "Record every iteration in `res.history`."
 msgstr "反復ごとの値を `res.history` に記録する。"
 
+msgid "Accelerate EM by SQUAREM; `max_iter` and `n_iter` then count SQUAREM iterations."
+msgstr "SQUAREM で EM を加速する。このとき `max_iter` と `n_iter` は SQUAREM の反復を数える。"
+
 msgid "Settings of mean-field variational Bayes by coordinate ascent."
 msgstr "座標上昇法による平均場変分ベイズの設定。"
 
