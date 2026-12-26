@@ -205,6 +205,15 @@ res.wald({"q1.intercept": 1, "q2.intercept": -1})  # equal intercepts: x2, df, p
 res.wald(lambda p: p["q1.A1"] / p["q2.A2"], rhs=1)  # equal effects, by the delta method
 ```
 
+`lagrange()` tests whether to release a constraint from the restricted fit alone, which is quick when
+there are many candidates:
+
+```python
+dina.lagrange(df, release="item_model")  # G-DINA instead of DINA, item by item
+fixed = fit(spec.fix(item="q1", intercept=0.2), df, se=None)
+fixed.lagrange(df, release="fixed")  # released, x2, df, p, adj_p, expected_change
+```
+
 ## 8. The distribution of the attributes
 
 By default every attribute pattern has a free proportion (`Saturated`), which takes $2^K - 1$

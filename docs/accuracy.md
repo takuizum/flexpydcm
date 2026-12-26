@@ -432,6 +432,16 @@ the other models, because CDM computes a different quantity in two ways:
 - `FitResult.wald()` is not compared with R directly. Its linear hypotheses reproduce the
   statistics of `item_model_tests()` (which agree with R GDINA, above) and `dif()`, and its
   nonlinear ones a delta method worked out by hand ([`tests/test_wald.py`](../tests/test_wald.py))
+- `FitResult.lagrange()` has no reference implementation in R for diagnostic models. The score agrees
+  with numerical derivatives of a likelihood in plain NumPy, and the observed information with those
+  of the score ([`tests/test_lagrange.py`](../tests/test_lagrange.py)). In simulated samples of 10000
+  to 20000 persons the statistics agree with the likelihood ratio and Wald tests of the released
+  models within 3 to 10% ([`tests/test_lagrange_lr.py`](../tests/test_lagrange_lr.py)). When the DINA
+  model holds, 5% tests of the item models reject in 8.0% of the cases with 500 persons and 6.5% with
+  2000 ([`benchmarks/lagrange_size.py`](../benchmarks/lagrange_size.py)), so p-values are somewhat too
+  small in small samples. For items of the ECPE data that the DINA model does not fit, the default
+  (`information="opg"`) stays close to the likelihood ratio, while the observed information gives a
+  statistic several times larger (E7) or none (E12)
 - [`benchmarks/compare_dif.py`](../benchmarks/compare_dif.py): the DIF Wald test agrees with R GDINA `dif(SE.type = 3)` (when the
   covariance between groups is left out as in GDINA; flexpydcm includes it by default, which
   gives larger values), and the likelihood ratio test agrees with the log-likelihood difference

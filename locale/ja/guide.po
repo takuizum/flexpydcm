@@ -270,6 +270,15 @@ msgstr "切片が等しい: x2, df, p"
 msgid "equal effects, by the delta method"
 msgstr "効果が等しい（デルタ法）"
 
+msgid "`lagrange()` tests whether to release a constraint from the restricted fit alone, which is quick when there are many candidates:"
+msgstr "`lagrange()` は、制約付きの推定だけを使って、制約を外すべきかを検定する。候補が多いときに速い:"
+
+msgid "G-DINA instead of DINA, item by item"
+msgstr "項目ごとに DINA を G-DINA に替える"
+
+msgid "released, x2, df, p, adj_p, expected_change"
+msgstr "released, x2, df, p, adj_p, expected_change"
+
 msgid "8. The distribution of the attributes"
 msgstr "8. 属性の分布"
 
