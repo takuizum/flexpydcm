@@ -567,6 +567,14 @@ Per item: residual of the proportion correct, and the largest standardised resid
 |---|---|
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
 
+#### `FitResult.discrimination`
+
+```text
+FitResult.discrimination()
+```
+
+Discrimination of every item, with a last row `"(test)"`: `item`, `gdi` (variance of the success probabilities over the classes), `probability_difference` (all required attributes mastered against none; 1 - s - g for DINA), `cdi` (Kullback-Leibler information, averaged over pairs of classes) and `cdi_<attribute>` for every attribute. The row of the test has the sums of the CDI.
+
 #### `FitResult.item_pair_fit`
 
 ```text
@@ -602,14 +610,6 @@ Accuracy and consistency of the classification, as a [`ClassificationAccuracy`](
 | Argument | Description |
 |---|---|
 | `method` | How persons are classified. |
-
-#### `FitResult.discrimination`
-
-```text
-FitResult.discrimination()
-```
-
-Discrimination of every item, with a last row `"(test)"`: `item`, `gdi` (variance of the success probabilities over the classes), `probability_difference` (all required attributes mastered against none; 1 - s - g for DINA), `cdi` (Kullback-Leibler information, averaged over pairs of classes) and `cdi_<attribute>` for every attribute. The row of the test has the sums of the CDI.
 
 #### `FitResult.item_model_tests`
 

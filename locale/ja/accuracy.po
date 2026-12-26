@@ -562,6 +562,12 @@ msgstr ""
 "1.5〜6.5% の受検者では、受検者の尤度に複数の極大があり CDM はより低い停留点で止まる。flexpydcm は先に格子を\n"
 "探索し、CDM を下回らない（[`tests/test_person_fit.py`](../tests/test_person_fit.py)）"
 
+msgid "Discrimination indices"
+msgstr "識別力の指標"
+
+msgid "[`benchmarks/compare_discrimination.py`](../benchmarks/compare_discrimination.py): `discrimination()` against R GDINA `extract(fit, \"discrim\")` (GDI and P(1) - P(0), which agree to 1e-14) and R CDM `cdi.kli()` (CDI of the items, attributes and test, which agree to 3e-10), evaluated at each package's estimates of the DINA and G-DINA models; the CDI also with an attribute hierarchy ([`tests/test_discrimination.py`](../tests/test_discrimination.py))"
+msgstr "[`benchmarks/compare_discrimination.py`](../benchmarks/compare_discrimination.py): `discrimination()` を R の GDINA `extract(fit, \"discrim\")`（GDI と P(1) - P(0)。1e-14 で一致）、CDM `cdi.kli()`（項目・属性・テストの CDI。3e-10 で一致）と、各パッケージの DINA・G-DINA の推定値のもとで比較。CDI は属性の階層がある場合も含む（[`tests/test_discrimination.py`](../tests/test_discrimination.py)）"
+
 msgid "[`benchmarks/compare_classification.py`](../benchmarks/compare_classification.py): agrees with R CDM `cdm.est.class.accuracy()` (`Pa_est`, `Pc_est`; MAP and MLE; patterns and attributes) and GDINA `CA()` (`tau`, `tau_k`, `tau_l`), evaluated at each package's estimates and including missing data ([`tests/test_classification.py`](../tests/test_classification.py))"
 msgstr ""
 "[`benchmarks/compare_classification.py`](../benchmarks/compare_classification.py): R の CDM `cdm.est.class.accuracy()`（`Pa_est`・`Pc_est`、MAP と MLE、\n"
@@ -575,12 +581,6 @@ msgstr ""
 "分類行列は、GDINA の推定値のもとで 3e-10、flexpydcm 自身の推定で 4e-9 で一致する。一貫性は比較していない:\n"
 "GDINA の `gamma` は別の推定量で（事後分布からの 2 回の抽出が一致する確率。G-DINA で 0.59、flexpydcm は 0.52）、\n"
 "2 値の項目で `Pc_est` が一致する CDM には sequential モデルがない（[`tests/test_sequential_classification.py`](../tests/test_sequential_classification.py)）"
-
-msgid "Discrimination indices"
-msgstr "識別力の指標"
-
-msgid "[`benchmarks/compare_discrimination.py`](../benchmarks/compare_discrimination.py): `discrimination()` against R GDINA `extract(fit, \"discrim\")` (GDI and P(1) - P(0), which agree to 1e-14) and R CDM `cdi.kli()` (CDI of the items, attributes and test, which agree to 3e-10), evaluated at each package's estimates of the DINA and G-DINA models; the CDI also with an attribute hierarchy ([`tests/test_discrimination.py`](../tests/test_discrimination.py))"
-msgstr "[`benchmarks/compare_discrimination.py`](../benchmarks/compare_discrimination.py): `discrimination()` を R の GDINA `extract(fit, \"discrim\")`（GDI と P(1) - P(0)。1e-14 で一致）、CDM `cdi.kli()`（項目・属性・テストの CDI。3e-10 で一致）と、各パッケージの DINA・G-DINA の推定値のもとで比較。CDI は属性の階層がある場合も含む（[`tests/test_discrimination.py`](../tests/test_discrimination.py)）"
 
 msgid "Item-level model tests and DIF"
 msgstr "項目ごとのモデルの検定と DIF"

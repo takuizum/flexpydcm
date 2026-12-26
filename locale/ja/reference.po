@@ -454,6 +454,9 @@ msgstr "項目ごとの正答率の残差と、ほかの項目との相関・対
 msgid "`\"holm\"`, `\"BH\"` or `\"none\"`."
 msgstr "`\"holm\"`・`\"BH\"`・`\"none\"`。"
 
+msgid "Discrimination of every item, with a last row `\"(test)\"`: `item`, `gdi` (variance of the success probabilities over the classes), `probability_difference` (all required attributes mastered against none; 1 - s - g for DINA), `cdi` (Kullback-Leibler information, averaged over pairs of classes) and `cdi_<attribute>` for every attribute. The row of the test has the sums of the CDI."
+msgstr "項目ごとの識別力。最後の行 `\"(test)\"` はテスト全体。`item`、`gdi`（クラス間の正答確率の分散）、`probability_difference`（必要な属性をすべて習得した場合と 1 つも習得していない場合の差。DINA では 1 - s - g）、`cdi`（Kullback–Leibler 情報量のクラス対にわたる平均）、属性ごとの `cdi_<attribute>`。テストの行は CDI の和。"
+
 msgid "The same residuals for every pair of items."
 msgstr "項目の対ごとの同じ残差。"
 
@@ -468,9 +471,6 @@ msgstr "分類の精度と一貫性。[`ClassificationAccuracy`](#classification
 
 msgid "How persons are classified."
 msgstr "分類の方法。"
-
-msgid "Discrimination of every item, with a last row `\"(test)\"`: `item`, `gdi` (variance of the success probabilities over the classes), `probability_difference` (all required attributes mastered against none; 1 - s - g for DINA), `cdi` (Kullback-Leibler information, averaged over pairs of classes) and `cdi_<attribute>` for every attribute. The row of the test has the sums of the CDI."
-msgstr "項目ごとの識別力。最後の行 `\"(test)\"` はテスト全体。`item`、`gdi`（クラス間の正答確率の分散）、`probability_difference`（必要な属性をすべて習得した場合と 1 つも習得していない場合の差。DINA では 1 - s - g）、`cdi`（Kullback–Leibler 情報量のクラス対にわたる平均）、属性ごとの `cdi_<attribute>`。テストの行は CDI の和。"
 
 msgid "Test item by item (step by step in a sequential model) whether a reduced model can replace G-DINA. Returns `item`, `model`, `x2`, `df`, `p`, `adj_p`."
 msgstr "G-DINA を縮約モデルに置き換えられるかを、項目ごと（sequential モデルでは段階ごと）に検定する。`item`, `model`, `x2`, `df`, `p`, `adj_p` を返す。"
