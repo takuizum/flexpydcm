@@ -318,6 +318,9 @@ msgstr "[`tests/test_squarem.py`](../tests/test_squarem.py): SQUAREM による�
 msgid "[`tests/test_em_options.py`](../tests/test_em_options.py): the posterior modes (`EM(item_prior=..., class_prior=...)`) and the fixed mastery proportion (`EM(fixed_mastery=...)`), which no R package fits, checked without a reference against an EM written in NumPy from the M-step formulas: the estimates are a fixed point of it to 1e-8 with the same log-likelihood. Flat priors, and a mastery proportion fixed at its estimate, give back the maximum likelihood. With `squarem=True` the fits reach the same estimates, the log posterior never decreases and the mastery proportion stays fixed"
 msgstr "[`tests/test_em_options.py`](../tests/test_em_options.py): 事後モード（`EM(item_prior=..., class_prior=...)`）と習得率の固定（`EM(fixed_mastery=...)`）。これらを推定する R のパッケージはないので、参照実装なしで、M ステップの式から NumPy で書いた EM と比べて確かめた: 推定値はその EM の不動点になり（1e-8 以内）、対数尤度も一致する。一様な事前分布や、習得率を推定値に固定した場合は、最尤推定に戻る。`squarem=True` でも同じ推定値に達し、対数事後確率は下がらず、習得率は固定した値のまま"
 
+msgid "[`tests/test_parameter_table.py`](../tests/test_parameter_table.py): fits with an edited parameter table (`fit(..., table=...)`) take as many iterations and give the same estimates as `Model.fix`, `Model.equal_across_items` and `EM(item_prior=...)`, and a table with the estimates of a converged fit stops within 2 iterations"
+msgstr "[`tests/test_parameter_table.py`](../tests/test_parameter_table.py): 編集したパラメタ表での推定（`fit(..., table=...)`）は、`Model.fix`・`Model.equal_across_items`・`EM(item_prior=...)` と反復回数も推定値も同じになる。収束した推定値を入れた表からは 2 反復以内で止まる"
+
 msgid "Distribution of the attributes"
 msgstr "属性の分布"
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import jax.numpy as jnp
@@ -15,7 +16,23 @@ from flexpydcm._design import Design, apply_link, starting_delta
 from flexpydcm.errors import SpecificationError
 from flexpydcm.method import EM
 
-__all__ = ["constrained_start", "multi_start", "random_start"]
+__all__ = ["StartingValues", "constrained_start", "multi_start", "random_start"]
+
+
+@dataclass(frozen=True, eq=False)
+class StartingValues:
+    """Starting values of EM given by a parameter table, in place of ``EM(init=FitResult)``.
+
+    Attributes
+    ----------
+    delta : ndarray, shape (J, P)
+        Item parameters of every design row.
+    latent : ndarray, shape (n_groups, ...)
+        Latent parameters of every group (log class proportions for ``Saturated``).
+    """
+
+    delta: np.ndarray
+    latent: np.ndarray
 
 
 def constrained_start(design: Design, delta0: np.ndarray, bound: float) -> np.ndarray:

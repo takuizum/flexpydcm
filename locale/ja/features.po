@@ -37,6 +37,15 @@ msgstr ""
 msgid "Not yet available with VB, with items freed across groups, or for `item_model_tests`, `dif` and `validate_q_matrix`."
 msgstr "VB、群別にした項目、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない。"
 
+msgid "Parameter table"
+msgstr "パラメタ表"
+
+msgid "`Model.parameter_table()` lists the fixed values, equal parameters, item priors and starting values, one row per parameter, to edit with pandas and pass to `fit(..., table=...)`. `FitResult.parameter_table()` has the estimates as values, e.g. to fix the items of an item bank."
+msgstr "`Model.parameter_table()` は、固定した値・等値のパラメタ・項目の事前分布・初期値を 1 パラメタ 1 行で一覧にする。pandas で編集して `fit(..., table=...)` に渡す。`FitResult.parameter_table()` は推定値が入った表で、項目バンクの項目を固定するときなどに使う。"
+
+msgid "The table expresses what `Model.fix`, `Model.equal_across_items`, `EM(item_prior=...)` and `EM(init=...)` do, with the same limits. EM only; not with covariates, multilevel or longitudinal models. The latent distribution takes starting values only."
+msgstr "表で指定できるのは `Model.fix`・`Model.equal_across_items`・`EM(item_prior=...)`・`EM(init=...)` と同じ内容で、制限も同じ。EM のみ。共変量、マルチレベルモデル、縦断モデルではまだ使えない。属性の分布は初期値だけを指定できる。"
+
 msgid "Monotone items"
 msgstr "単調な項目"
 

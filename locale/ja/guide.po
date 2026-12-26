@@ -192,6 +192,27 @@ msgstr "事後モードでの対数尤度"
 msgid "`item_prior` also takes a mapping from item names to priors; items left out get none. `init` starts from an earlier fit of the same model, and `fixed_mastery` fixes the mastery proportion of one attribute. Fits over a grid of values give its profile likelihood:"
 msgstr "`item_prior` には項目名から事前分布への対応も渡せる。含めなかった項目には事前分布を置かない。`init` は同じモデルの前の推定結果から始め、`fixed_mastery` は 1 つの属性の習得率を固定する。値を変えて推定すればプロファイル尤度になる:"
 
+msgid "Editing the parameter table"
+msgstr "パラメタ表の編集"
+
+msgid "`Model.parameter_table()` lists every parameter with its starting value, whether it is free, its prior and its number `free_id`. Edit the table with pandas and pass it to `fit(..., table=...)`:"
+msgstr "`Model.parameter_table()` は、すべてのパラメタについて、初期値、自由に推定するか、事前分布、番号 `free_id` を一覧にする。pandas で編集して `fit(..., table=...)` に渡す:"
+
+msgid "make them equal"
+msgstr "等しくする"
+
+msgid "change only the starting value"
+msgstr "初期値だけを変える"
+
+msgid "The table replaces the fixed and equal parameters of the model. Settings that it cannot express raise an error that names the rows."
+msgstr "表は、モデルの固定・等値の指定を置き換える。表で表せない指定は、該当する行の名前を示すエラーになる。"
+
+msgid "`FitResult.parameter_table()` is the same table with the estimates as values. Rows have the same names in every model, so the values of an item bank can be copied into the table of a new form:"
+msgstr "`FitResult.parameter_table()` は、推定値が入った同じ形の表を返す。行の名前はどのモデルでも同じ付け方なので、項目バンクの値を新しいフォームの表に写せる:"
+
+msgid "the other items and the class proportions"
+msgstr "残りの項目とクラスの割合"
+
 msgid "Watching a fit"
 msgstr "推定の経過を見る"
 
