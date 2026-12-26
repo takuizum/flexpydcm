@@ -35,6 +35,9 @@ dependencies = [
     "scipy>=1.11",
 ]
 
+[project.optional-dependencies]
+polars = ["polars>=1.0"]
+
 [project.urls]
 Homepage = "https://github.com/takuizum/flexpydcm"
 Documentation = "https://takuizum.github.io/flexpydcm/"
@@ -52,6 +55,7 @@ dev = [
     "pytest-timeout>=2.3",
     "polib>=1.2.0",
     "types-polib>=1.2.0.20261202",
+    "polars>=1.0",
 ]
 docs = [
     "mkdocs-material>=9.5",
