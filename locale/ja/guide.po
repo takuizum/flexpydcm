@@ -188,6 +188,12 @@ msgstr "iter, loglik, max_change"
 msgid "iter, item, param, estimate"
 msgstr "iter, item, param, estimate"
 
+msgid "Reusing compiled programs"
+msgstr "コンパイル結果の再利用"
+
+msgid "`fit()` compiles its programs with JAX the first time a process sees a model of a given size. For scripts that are run again and again (simulation studies), `fd.enable_compilation_cache()` (with `import flexpydcm as fd`), called before the first fit, keeps the compiled programs on disk for later processes. It is off unless you call it, because it changes JAX's configuration for the whole process. Estimates do not change. The default directory is `~/.cache/flexpydcm/jax` on Linux."
+msgstr "`fit()` は、あるサイズのモデルをプロセスで初めて推定するときに JAX でプログラムをコンパイルする。同じスクリプトを何度も流す場合（シミュレーションなど）は、最初の推定の前に `fd.enable_compilation_cache()`（`import flexpydcm as fd`）を呼ぶと、コンパイル結果がディスクに残り、後のプロセスで使われる。JAX の設定をプロセス全体で変えるので、呼ばない限り無効。推定値は変わらない。既定の場所は Linux では `~/.cache/flexpydcm/jax`。"
+
 msgid "4. Reading the results"
 msgstr "4. 結果の読み方"
 

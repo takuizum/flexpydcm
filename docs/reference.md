@@ -469,6 +469,19 @@ Settings of mean-field variational Bayes by coordinate ascent.
 | `track` | Record every iteration in `res.history`. |
 | `intercept_prior`, `discrimination_prior` | Priors on `b` and `d` (MC-rDINA, MC-SDT). |
 
+### `enable_compilation_cache`
+
+```text
+enable_compilation_cache(path=None, *, min_compile_time=0.0)
+```
+
+Write JAX's compiled programs to `path` and read them back in later processes; returns the directory in use. It changes JAX's global configuration, and nothing is changed on import.
+
+| Argument | Description |
+|---|---|
+| `path` | Cache directory, created if needed; default `flexpydcm/jax` under the user's cache directory. Do not share it with users you do not trust: whoever can write to it can run code in your process. |
+| `min_compile_time` | Only programs that took at least this many seconds to compile are written. |
+
 ### `fit_mc_sdt`
 
 ```text

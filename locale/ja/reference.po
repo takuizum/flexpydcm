@@ -364,6 +364,15 @@ msgstr "遷移行列の各行の事前分布（縦断モデル）。"
 msgid "Priors on `b` and `d` (MC-rDINA, MC-SDT)."
 msgstr "`b` と `d` の事前分布（MC-rDINA・MC-SDT）。"
 
+msgid "Write JAX's compiled programs to `path` and read them back in later processes; returns the directory in use. It changes JAX's global configuration, and nothing is changed on import."
+msgstr "JAX のコンパイル結果を `path` に書き、後のプロセスで読み戻す。使うディレクトリを返す。JAX のグローバル設定を変える。import しただけでは何も変えない。"
+
+msgid "Cache directory, created if needed; default `flexpydcm/jax` under the user's cache directory. Do not share it with users you do not trust: whoever can write to it can run code in your process."
+msgstr "キャッシュのディレクトリ（なければ作る）。既定は利用者のキャッシュディレクトリ下の `flexpydcm/jax`。信頼できない利用者と共有しないこと。書き込める人は、あなたのプロセスでコードを実行できる。"
+
+msgid "Only programs that took at least this many seconds to compile are written."
+msgstr "コンパイルにこの秒数以上かかったプログラムだけを書く。"
+
 msgid "Fit the multiple-choice signal detection model (DeCarlo, 2021) by variational Bayes. Returns an [`MCSDTResult`](#mcsdtresult). The estimates of `d` are biased upwards with few items (see [features](features.md#mc-sdt-model))."
 msgstr "多肢選択の信号検出モデル（DeCarlo, 2021）を変分ベイズで推定し、[`MCSDTResult`](#mcsdtresult) を返す。項目が少ないと `d` は過大に推定される（[機能一覧](features.md#mc-sdt-model)を参照）。"
 

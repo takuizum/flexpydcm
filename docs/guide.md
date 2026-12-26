@@ -164,6 +164,10 @@ tracked.history.trace  # iter, loglik, max_change
 tracked.history.parameters  # iter, item, param, estimate
 ```
 
+### Reusing compiled programs
+
+`fit()` compiles its programs with JAX the first time a process sees a model of a given size. For scripts that are run again and again (simulation studies), `fd.enable_compilation_cache()` (with `import flexpydcm as fd`), called before the first fit, keeps the compiled programs on disk for later processes. It is off unless you call it, because it changes JAX's configuration for the whole process. Estimates do not change. The default directory is `~/.cache/flexpydcm/jax` on Linux.
+
 ## 4. Reading the results
 
 ```python
