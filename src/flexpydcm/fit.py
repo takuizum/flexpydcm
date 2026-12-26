@@ -27,6 +27,7 @@ from flexpydcm._longitudinal import (
     LongitudinalVBFitResult,
     fit_longitudinal,
     fit_longitudinal_vb,
+    free_parameter_labels,
 )
 from flexpydcm._mc_rdina import fit_mc_rdina
 from flexpydcm._mixture import order_components
@@ -232,6 +233,8 @@ def fit(
                 ConvergenceWarning,
                 stacklevel=3,
             )
+        if isinstance(longitudinal, LongitudinalFitResult):
+            _warn_longitudinal_identification(longitudinal)
         return longitudinal  # type: ignore[return-value]
     if spec.is_mc_rdina and not isinstance(method, VB):
         raise SpecificationError("The MC-rDINA model is estimated by VB only; use method=VB().")
@@ -392,6 +395,52 @@ def _warn_identification(result: FitResult, covariate_scales: np.ndarray | None 
                 IdentificationWarning,
                 stacklevel=4,
             )
+
+
+def _labels(labels: list[str], limit: int = 5) -> str:
+    """Join the first ``limit`` labels, e.g. ``a, b and 3 more``."""
+    more = len(labels) - limit
+    return ", ".join(labels[:limit]) + (f" and {more} more" if more > 0 else "")
+
+
+def _warn_longitudinal_identification(result: LongitudinalFitResult) -> None:
+    """Warn about parameters of a longitudinal fit without SEs and diverging log-odds.
+
+    The checks of :func:`_warn_identification` for the hidden Markov model: the log-odds of the
+    initial classes and of the transitions (or the logits of learning and forgetting) beyond
+    :data:`DIVERGENCE_LIMIT` put a probability at 0, where the likelihood has no maximum and the
+    standard errors can look small rather than missing (#93).
+    """
+    labels, structural = free_parameter_labels(result)
+    if result.vcov is not None:
+        variance = np.diag(result.vcov)
+        unidentified = [label for label, v in zip(labels, variance, strict=True) if not v > 0]
+        if unidentified:
+            warnings.warn(
+                f"The standard errors of {len(unidentified)} of {len(labels)} free parameters "
+                "cannot be computed: the information matrix is not positive definite there "
+                f"({_labels(unidentified)}). They may not be identified, or an estimate is at "
+                "the boundary (a probability at the bound or near 0); see "
+                "LongitudinalFitResult.parameters, initial_probs and transition_probs.",
+                IdentificationWarning,
+                stacklevel=4,
+            )
+    structural_labels = labels[len(labels) - len(structural) :]
+    diverging = [
+        label
+        for label, value in zip(structural_labels, structural, strict=True)
+        if abs(value) > DIVERGENCE_LIMIT
+    ]
+    if diverging:
+        warnings.warn(
+            f"{len(diverging)} initial or transition log-odds are beyond ±{DIVERGENCE_LIMIT:g} "
+            f"({_labels(diverging)}): these probabilities are at 0, where the likelihood has "
+            "no maximum, and their standard errors are not valid. The data may not identify "
+            "them; restrict the transitions (Model.longitudinal(transitions=..., "
+            "no_forgetting=..., homogeneous=True)) or check with more persons or starts.",
+            IdentificationWarning,
+            stacklevel=4,
+        )
 
 
 def _fit_em(

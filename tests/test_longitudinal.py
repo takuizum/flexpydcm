@@ -18,8 +18,13 @@ import pytest
 from scipy.special import logsumexp
 
 from flexpydcm import DINA, EM, GDINA, VB, Model, _core, fit
-from flexpydcm._longitudinal import TransitionStructure, _Parameterization, build_problem
-from flexpydcm.errors import SpecificationError
+from flexpydcm._longitudinal import (
+    TransitionStructure,
+    _Parameterization,
+    build_problem,
+    free_parameter_labels,
+)
+from flexpydcm.errors import IdentificationWarning, SpecificationError
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "benchmarks"))
 
@@ -250,3 +255,70 @@ def test_monotone_items():
 
     with pytest.raises(SpecificationError, match="monotone"):
         fit(spec(DINA(monotone=True), invariant=True), data, method=VB())
+
+
+def test_diverging_transitions_warn() -> None:
+    """Transition log-odds beyond ±20 warn (#93), with every free parameter named.
+
+    On 60 persons some transitions of the reproduction in #93 go to 0 (log-odds -35 to -49),
+    where the EM reports convergence and standard errors near 0. The labels name the free
+    parameters in the order of ``vcov``, and the structural values reproduce the estimated
+    initial and transition probabilities through the parameterization of the fit.
+    """
+    import flexpydcm as fx
+
+    q = pd.DataFrame(Q, index=[f"i{j + 1}" for j in range(len(Q))], columns=["A1", "A2"])
+    spec = Model.uniform(DINA(), q_matrix=q).longitudinal(times=2)
+    data = fx.simulate(spec, 60, guessing=0.15, slip=0.1, seed=3).responses
+    with pytest.warns(IdentificationWarning, match=r"log-odds are beyond ±20") as record:
+        result = fit(spec, data)
+    assert result.converged
+    message = str(next(w.message for w in record if "beyond" in str(w.message)))
+    assert "transition t1->t2: 11 -> 10 vs 11 -> 11" in message
+    assert record[0].filename == __file__  # points at the caller of fit()
+
+    labels, structural = free_parameter_labels(result)
+    assert result.vcov is not None
+    assert len(labels) == result.n_params == len(result.vcov)
+    assert labels[0] == f"{result.parameters['item'][0]}: {result.parameters['param'][0]}"
+    assert labels[len(result.parameters)].startswith("initial ")
+    assert np.abs(structural).max() > 20
+
+    structure = TransitionStructure.of(spec, result._design)
+    with np.errstate(divide="ignore"):
+        log_initial = np.log(result.initial_probs)
+        log_transition = np.log(result.transition_probs)
+    parameterization = _Parameterization.from_estimates(
+        result._design, structure, log_initial, log_transition
+    )
+    theta = np.concatenate([result.parameters["estimate"].to_numpy(), structural])
+    _, initial, transition = parameterization.unpack(jnp.asarray(theta))
+    assert np.allclose(np.exp(initial), result.initial_probs, atol=1e-12)
+    assert np.allclose(np.exp(transition), result.transition_probs, atol=1e-12)
+
+
+def test_identified_longitudinal_fits_do_not_warn() -> None:
+    """With enough persons the same models give no IdentificationWarning (#93).
+
+    Unrestricted transitions on 2000 persons, and independent transitions (logits of learning
+    and forgetting) at three time points, whose labels name the attributes.
+    """
+    import warnings
+
+    import flexpydcm as fx
+
+    q = pd.DataFrame(Q, index=[f"i{j + 1}" for j in range(len(Q))], columns=["A1", "A2"])
+    base = Model.uniform(DINA(), q_matrix=q)
+    for spec, n in (
+        (base.longitudinal(times=2), 2000),
+        (base.longitudinal(times=3, transitions="independent"), 300),
+    ):
+        data = fx.simulate(spec, n, guessing=0.15, slip=0.1, seed=3).responses
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", IdentificationWarning)
+            result = fit(spec, data)
+        labels, structural = free_parameter_labels(result)
+        assert len(labels) == result.n_params
+        assert np.abs(structural).max() < 20
+    assert labels[-1] == "forget A2 (t2->t3)"
+    assert "learn A1 (t1->t2)" in labels
