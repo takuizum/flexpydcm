@@ -23,6 +23,7 @@ from scipy.optimize import linprog
 from flexpydcm import _core
 from flexpydcm._design import Design, compile_design, pattern_labels, starting_delta
 from flexpydcm._hypothesis import item_parameter_names
+from flexpydcm._polars import frame_to_pandas
 from flexpydcm._starts import StartingValues, constrained_start
 from flexpydcm._tables import parameter_frame
 from flexpydcm.errors import FlexpydcmWarning, SpecificationError
@@ -270,6 +271,7 @@ def _numbers(table: pd.DataFrame, column: str) -> np.ndarray:
 
 def _aligned(table: Any, default: pd.DataFrame) -> pd.DataFrame:
     """Return the user's rows in the order and with the names of the default table."""
+    table = frame_to_pandas(table)
     if not isinstance(table, pd.DataFrame):
         raise SpecificationError(
             f"table must be the DataFrame of Model.parameter_table(), got {type(table).__name__}."
