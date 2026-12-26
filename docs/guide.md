@@ -37,7 +37,7 @@ jax.config.update("jax_enable_x64", True)
 import numpy as np
 import pandas as pd
 
-from flexpydcm import DINA, EM, GDINA, VB, Model, fit, simulate
+from flexpydcm import DINA, EM, GDINA, VB, Model, fit, pool_plausible_values, simulate
 ```
 
 - **Responses**: a DataFrame with one row per person and one column per item. Values are 0/1, and
@@ -156,6 +156,34 @@ res.score(df)  # "EAP": posterior mastery probability of each attribute
 res.score(df, method="MAP")  # 0/1 pattern with the highest posterior probability
 res.score(df, method="MLE")  # 0/1 pattern with the highest likelihood
 ```
+
+### Plausible values
+
+A point estimate hides how uncertain a classification is, so analyses that relate mastery to other
+variables should not treat it as observed. Plausible values are draws of each person's attribute
+pattern from its posterior distribution. Run the analysis on every set and combine the results by
+Rubin's rules:
+
+```python
+pv = res.score(df, method="PV", n_draws=20, key=jax.random.key(0))
+pv[1]  # the first set; columns A1, A2, A3
+sets = [pv[m]["A1"] for m in range(1, 21)]
+pooled = pool_plausible_values(
+    [a.mean() for a in sets], [a.var() / len(a) for a in sets], names=["prevalence of A1"]
+)
+pooled.summary()
+```
+
+The `key` is required: the same key, data and model give the same draws. `"PV"` works wherever the
+EAP does: single and multiple groups (`group=`), covariates (`covariates=`, each person's own
+prior), mixtures (the pattern is drawn, not the component), sequential, multiple-choice and
+polytomous-attribute models (levels are drawn), EM and variational Bayes. A longitudinal result
+draws whole paths over the time points (`long.score(df_long, method="PV", key=key)`), so the changes
+within a set are draws too. Multilevel results have no `score()` and so no plausible values.
+
+The draws are conditional on the estimated parameters (the variational expectations for VB): they
+carry the uncertainty about a person's pattern, not about the parameters. To relate the pattern to a
+variable without bias, put that variable into the model as a covariate.
 
 ## 5. Variational Bayes
 

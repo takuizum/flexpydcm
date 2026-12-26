@@ -41,6 +41,7 @@ from flexpydcm.nonparametric import (
     classify,
     refine_q_matrix,
 )
+from flexpydcm.plausible import PooledEstimate, pool_plausible_values
 from flexpydcm.priors import BetaPrior, DirichletPrior, NormalPrior
 from flexpydcm.q_estimation import (
     FactorLoading,
@@ -108,6 +109,7 @@ __all__ = [
     "ParallelAnalysis",
     "PenalizedEM",
     "PenalizedEMEstimate",
+    "PooledEstimate",
     "QMatrixEstimate",
     "QMatrixIdentifiability",
     "QMatrixValidation",
@@ -131,6 +133,7 @@ __all__ = [
     "fit_mc_sdt",
     "lr_test",
     "parallel_analysis",
+    "pool_plausible_values",
     "refine_q_matrix",
     "simulate",
 ]
