@@ -162,6 +162,18 @@ msgstr ""
 msgid "log-likelihood of every start"
 msgstr "初期値ごとの対数尤度"
 
+msgid "Posterior modes, starting values and a fixed mastery proportion"
+msgstr "事後モード、初期値、習得率の固定"
+
+msgid "With priors, `EM` finds the posterior mode instead of the maximum of the likelihood, which keeps the estimates of small samples away from 0 and 1. The priors add pseudo-counts to the M-step, so their shapes must be at least 1:"
+msgstr "事前分布を与えると、`EM` は尤度の最大値の代わりに事後モードを求める。小さな標本でも推定値が 0 や 1 に張り付きにくくなる。事前分布は M ステップに擬似度数を足すので、形状母数は 1 以上にする:"
+
+msgid "the log-likelihood at the posterior mode"
+msgstr "事後モードでの対数尤度"
+
+msgid "`item_prior` also takes a mapping from item names to priors; items left out get none. `init` starts from an earlier fit of the same model, and `fixed_mastery` fixes the mastery proportion of one attribute. Fits over a grid of values give its profile likelihood:"
+msgstr "`item_prior` には項目名から事前分布への対応も渡せる。含めなかった項目には事前分布を置かない。`init` は同じモデルの前の推定結果から始め、`fixed_mastery` は 1 つの属性の習得率を固定する。値を変えて推定すればプロファイル尤度になる:"
+
 msgid "Watching a fit"
 msgstr "推定の経過を見る"
 

@@ -334,6 +334,18 @@ msgstr "反復ごとの値を `res.history` に記録する。"
 msgid "Accelerate EM by SQUAREM; `max_iter` and `n_iter` then count SQUAREM iterations."
 msgstr "SQUAREM で EM を加速する。このとき `max_iter` と `n_iter` は SQUAREM の反復を数える。"
 
+msgid "`BetaPrior` on the success probabilities of the items (one for all, or a mapping from item names), for the posterior mode. Shapes of at least 1."
+msgstr "項目の正答確率に置く `BetaPrior`（全項目に 1 つ、または項目名からの対応）。事後モードを求める。形状母数は 1 以上。"
+
+msgid "`DirichletPrior` on the class proportions of the saturated distribution, for the posterior mode. Concentration of at least 1."
+msgstr "飽和分布のクラスの割合に置く `DirichletPrior`。事後モードを求める。集中度は 1 以上。"
+
+msgid "`FitResult` of an earlier EM fit of the same model, whose estimates are the starting values."
+msgstr "同じモデルの前の EM の `FitResult`。その推定値を初期値にする。"
+
+msgid "Mapping of one attribute to its fixed mastery proportion, e.g. `{\"A1\": 0.4}`. Needs `se=None`."
+msgstr "1 つの属性から固定する習得率への対応。例: `{\"A1\": 0.4}`。`se=None` が必要。"
+
 msgid "Settings of mean-field variational Bayes by coordinate ascent."
 msgstr "座標上昇法による平均場変分ベイズの設定。"
 

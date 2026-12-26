@@ -684,6 +684,8 @@ def _fit_em(
             (delta0, latent0),
             draw,
             lambda screen: (screen.delta, screen.latent_params),
+            # With priors the starts are compared by the log posterior that EM maximises.
+            objective=lambda out: out.loglik if out.log_posterior is None else out.log_posterior,
             progress=progress,
         )
     if design.component_names:

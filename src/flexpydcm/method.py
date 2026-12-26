@@ -75,11 +75,12 @@ class EM:
         of the parameters, so keep ``max_iter`` moderate for large models.
     squarem : bool
         Accelerate EM by SQUAREM (Varadhan & Roland, 2008, scheme S3) with a safeguard that
-        keeps the log-likelihood from decreasing. Helps where plain EM converges slowly (the
-        G-DINA model on many classes). The convergence criterion is the same (the change of one
-        EM step), ``max_iter``, ``screen_iter`` and ``n_iter`` count SQUAREM iterations (three or
-        four EM steps each), and ``track=True`` records one row per SQUAREM iteration. Not for
-        monotone items, mixture, multilevel and longitudinal models, or covariates.
+        keeps the log-likelihood (the log posterior with ``item_prior`` or ``class_prior``) from
+        decreasing. Helps where plain EM converges slowly (the G-DINA model on many classes).
+        The convergence criterion is the same (the change of one EM step), ``max_iter``,
+        ``screen_iter`` and ``n_iter`` count SQUAREM iterations (three or four EM steps each),
+        and ``track=True`` records one row per SQUAREM iteration. Not for monotone items,
+        mixture, multilevel and longitudinal models, or covariates.
     item_prior : BetaPrior or mapping of str to BetaPrior, optional
         Beta prior on every success probability of an item (each probability that the item's
         model estimates: one per reduced attribute pattern for G-DINA, the guessing and

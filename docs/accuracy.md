@@ -122,6 +122,12 @@ the other models, because CDM computes a different quantity in two ways:
   not offer, checked without a reference: it reaches the maximum of plain EM run to
   `tol=1e-9` (ECPE with G-DINA, constrained and additive items, a log-linear structural
   model, an attribute hierarchy and multiple groups), and its log-likelihood never decreases
+- [`tests/test_em_options.py`](../tests/test_em_options.py): the posterior modes (`EM(item_prior=..., class_prior=...)`) and the
+  fixed mastery proportion (`EM(fixed_mastery=...)`), which no R package fits, checked without a
+  reference against an EM written in NumPy from the M-step formulas: the estimates are a fixed
+  point of it to 1e-8 with the same log-likelihood. Flat priors, and a mastery proportion fixed at
+  its estimate, give back the maximum likelihood. With `squarem=True` the fits reach the same
+  estimates, the log posterior never decreases and the mastery proportion stays fixed
 
 ### Distribution of the attributes
 

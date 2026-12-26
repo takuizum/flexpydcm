@@ -8,7 +8,10 @@ and both must give the same log-likelihood.
 """
 
 import itertools
+from dataclasses import replace
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 import pytest
@@ -22,11 +25,14 @@ from flexpydcm import (
     BetaPrior,
     DirichletPrior,
     Model,
+    _core,
     fit,
     simulate,
 )
+from flexpydcm._problem import build_problem
+from flexpydcm._starts import multi_start, random_start
 from flexpydcm.errors import SpecificationError
-from flexpydcm.latent import HigherOrder
+from flexpydcm.latent import HigherOrder, Saturated
 
 from .conftest import numpy_loglik
 
@@ -191,6 +197,192 @@ def test_refits_drop_init(data):
     result = fit(spec, responses, method=EM(init=first), se="opg")
     tests = result.item_model_tests(responses, items=["i3"])
     assert np.isfinite(tests["x2"]).all()
+
+
+SQUAREM_OPTIONS = {
+    "item-prior": {"item_prior": BetaPrior(2.0, 1.5)},
+    "item-prior-of-some-items": {
+        "item_prior": {"i3": BetaPrior(3.0, 2.0), "i6": BetaPrior(1.0, 4.0)}
+    },
+    "class-prior": {"class_prior": DirichletPrior(3.0)},
+    "fixed-mastery": {"fixed_mastery": {"A1": 0.3}},
+    "all": {
+        "item_prior": BetaPrior(1.5, 1.5),
+        "class_prior": DirichletPrior(1.25),
+        "fixed_mastery": {"A2": 0.6},
+    },
+}
+
+
+@pytest.mark.parametrize("options", SQUAREM_OPTIONS.values(), ids=SQUAREM_OPTIONS.keys())
+def test_squarem_reaches_the_same_fixed_point(data, options):
+    """SQUAREM accelerates the log posterior and keeps the fixed mastery proportion."""
+    q, responses = data
+    spec = Model.uniform(GDINA(), q_matrix=q)
+    plain = fit(spec, responses, method=EM(**options, **TIGHT), se=None)
+    fast = fit(spec, responses, method=EM(squarem=True, **options, **TIGHT), se=None)
+    assert plain.converged and fast.converged
+    assert fast.n_iter < plain.n_iter
+    assert fast.loglik == pytest.approx(plain.loglik, abs=1e-6)
+    assert np.abs(fast.item_class_probs - plain.item_class_probs).max() < 1e-6
+    assert np.abs(fast.class_probs - plain.class_probs).max() < 1e-6
+    for attribute, value in options.get("fixed_mastery", {}).items():
+        prevalence = fast.attributes.set_index("attribute").loc[attribute, "prevalence"]
+        assert prevalence == pytest.approx(value, abs=1e-12)
+
+
+def problem_of(result, responses):
+    X = responses.to_numpy(float)
+    return build_problem(result._design, X, np.ones_like(X))
+
+
+def test_squarem_never_decreases_the_log_posterior(data):
+    """The safeguard compares the log posterior, recomputed here in NumPy.
+
+    With a strong prior the log-likelihood falls on the way to the mode; comparing the
+    log-likelihoods instead lets the log posterior fall from this start.
+    """
+    q, responses = data
+    spec = Model.uniform(GDINA(), q_matrix=q)
+    prior = {"item_prior": BetaPrior(40.0, 40.0), "class_prior": DirichletPrior(3.0)}
+    rough = fit(spec, responses, se=None)
+    start = replace(
+        rough,
+        _delta=random_start(
+            rough._design,
+            np.random.default_rng(1),
+            rough._delta,
+            rough._latent_params[None],
+            1e-4,
+        )[0],
+    )
+    method = EM(squarem=True, init=start, track=True, max_iter=200, tol=1e-8, **prior)
+    result = fit(spec, responses, method=method, se=None)
+    assert result.converged
+    trace = result.history.trace["loglik"].to_numpy()
+    log_prior = np.zeros(len(trace))
+    p = result.history.items
+    log_prior += (
+        (39 * np.log(p["probability"]) + 39 * np.log(1 - p["probability"]))
+        .groupby(p["iter"])
+        .sum()
+        .to_numpy()
+    )
+    pi = result.history.classes
+    log_prior += 2 * np.log(pi["proportion"]).groupby(pi["iter"]).sum().to_numpy()
+    assert np.all(np.diff(trace + log_prior) >= -1e-8)
+    assert np.any(np.diff(trace) < -1e-3)
+
+
+def test_extrapolated_proportions_keep_the_fixed_mastery():
+    """A SQUAREM candidate sums to 1, keeps the fixed proportion and the forbidden classes."""
+    reference = jnp.log(jnp.asarray([[0.4, 0.3, 0.2, 0.1, 0.0]]))
+    candidate = jnp.asarray([[0.3, -1.0, 0.5, -2.0, 7.0]])
+    in_set = jnp.asarray([0.0, 0.0, 1.0, 1.0, 1.0])
+    projected = _core._project_latent(
+        candidate, reference, "saturated", (in_set, jnp.asarray(0.25))
+    )
+    pi = np.exp(np.asarray(projected))[0]
+    assert pi.sum() == pytest.approx(1)
+    assert pi[2:].sum() == pytest.approx(0.25)
+    assert pi[4] == 0
+    assert np.log(pi[2] / pi[3]) == pytest.approx(2.5)
+
+
+def test_several_starts_are_compared_by_the_log_posterior(data):
+    """The selected start has the highest log posterior, not the highest log-likelihood."""
+
+    class Output:
+        def __init__(self, loglik, log_posterior):
+            self.loglik, self.log_posterior = loglik, log_posterior
+            self.converged, self.n_iter = True, 1
+
+    outputs = iter([Output(-10.0, -30.0), Output(-12.0, -20.0)])
+    best, starts, _ = multi_start(
+        EM(n_starts=2, n_refine=1),
+        lambda start, max_iter: next(outputs),
+        (),
+        lambda rng: (),
+        lambda out: (),
+        objective=lambda out: out.log_posterior,
+    )
+    assert best.loglik == -12.0
+    assert starts["selected"].tolist() == [False, True]
+
+    q, responses = data
+    method = EM(item_prior=BetaPrior(2, 2), class_prior=DirichletPrior(2), n_starts=3, tol=1e-8)
+    single = fit(
+        Model.uniform(GDINA(), q_matrix=q), responses, method=replace(method, n_starts=1), se=None
+    )
+    multi = fit(Model.uniform(GDINA(), q_matrix=q), responses, method=method, se=None)
+    assert np.isfinite(multi.loglik)
+    assert multi.starts["selected"].sum() == 1
+    assert single.converged
+
+
+def test_log_prior_without_a_prior_at_the_boundary(data):
+    """An item without a prior adds 0, not NaN, where its probability is exactly 0 or 1."""
+    q, responses = data
+    result = fit(Model.uniform(GDINA(), q_matrix=q), responses, se=None)
+    problem = problem_of(result, responses)
+    delta = np.zeros_like(result._delta)
+    delta[0, 1] = 1.0  # i1 (identity link): P = 0 for non-masters and 1 for masters
+    delta[1, 0] = 0.3  # i2: P = 0.3 for everyone
+    counts = np.zeros((len(q), 2))
+    counts[1] = 2.0, 1.0
+
+    def log_prior(values):
+        return _core.item_log_prior(values, problem, jnp.asarray(counts))
+
+    value, gradient = jax.value_and_grad(log_prior)(jnp.asarray(delta))
+    assert float(value) == pytest.approx(2 * (2 * np.log(0.3) + np.log(0.7)))
+    # Both groups of i2 have P = 0.3; the intercept moves both, the main effect one.
+    slope = 2 / 0.3 - 1 / 0.7
+    expected = np.zeros_like(delta)
+    expected[1, :2] = 2 * slope, slope
+    assert np.allclose(gradient, expected)
+    hessian = jax.hessian(log_prior)(jnp.asarray(delta))
+    assert np.isfinite(hessian).all()
+
+    # One-sided priors: only the term with a pseudo-count is evaluated.
+    counts[:] = 0.0
+    counts[1] = 0.0, 1.0
+    delta[1, 0] = 0.0
+    value, gradient = jax.value_and_grad(log_prior)(jnp.asarray(delta))
+    assert float(value) == 0.0
+    assert np.isfinite(gradient).all()
+    # A flat class prior ignores proportions of 0.
+    log_pi = jnp.asarray([[0.0, -jnp.inf, -jnp.inf, -jnp.inf]])
+    assert float(_core.class_log_prior(log_pi, problem, jnp.asarray(0.0))) == 0.0
+
+
+@pytest.mark.slow
+def test_methods_with_mappings_are_never_hashed(data, monkeypatch):
+    """``EM`` with a ``dict`` cannot be hashed; no path of a fit or of its results may need it."""
+    q, responses = data
+
+    def no_hash(self):
+        raise AssertionError("EM was hashed")
+
+    monkeypatch.setattr(EM, "__hash__", no_hash)
+    prior = {"i3": BetaPrior(2.0, 2.0)}
+    spec = Model.uniform(GDINA(), q_matrix=q)
+    method = EM(item_prior=prior, n_starts=2, track=True, squarem=True)
+    result = fit(spec, responses, method=method, se="opg")
+    assert repr(result)
+    assert np.isfinite(result.item_model_tests(responses)["x2"]).all()
+    assert np.isfinite(result.item_model_tests(responses, items=["i6"], test="lr")["x2"]).all()
+    group = np.repeat(["x", "y"], len(responses) // 2)
+    grouped = fit(
+        spec.with_groups(x=Saturated(), y=Saturated()),
+        responses,
+        group=group,
+        method=EM(item_prior=prior),
+        se="opg",
+    )
+    dif = grouped.dif(responses, group=group, items=["i1"])
+    assert len(dif) == 1
+    fit(spec, responses, method=EM(fixed_mastery={"A1": 0.4}), se=None)
 
 
 def test_invalid_options(data, q_matrix):
