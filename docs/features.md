@@ -208,6 +208,18 @@ within the cluster classes is checked against R glca.
   and `verbose=2` one per iteration and per start, through the `flexpydcm` logger. Neither
   changes the estimates
 
+### Bootstrap
+
+`FitResult.bootstrap()` with standard errors and percentile intervals (Efron & Tibshirani, 1993) of
+the item parameters, class proportions and attribute prevalences, by resampling persons
+(nonparametric) or simulating from the fitted model (parametric). Multiple groups, sequential
+models, polytomous attributes, the structural models without covariates, and monotone, fixed or
+equal parameters are supported. Not for `VB`, covariates, mixtures, MC-DINA, longitudinal or
+multilevel models, nor when the labels of two attributes are interchangeable (the same items
+require them). The parameters of a structural model are not in the result, and there are no
+bootstrap p-values of fit statistics. At the boundary of the parameter space (a proportion of 0,
+an active order constraint) the intervals are only a rough guide (Andrews, 2000).
+
 ### Missing data, scoring and simulation
 
 Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, data generation with `simulate` (also for

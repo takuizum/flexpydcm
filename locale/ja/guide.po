@@ -206,6 +206,27 @@ msgstr "事後確率が最も高い 0/1 のパターン"
 msgid "0/1 pattern with the highest likelihood"
 msgstr "尤度が最も高い 0/1 のパターン"
 
+msgid "Bootstrap"
+msgstr "ブートストラップ"
+
+msgid "`bootstrap()` gives standard errors and percentile intervals of the item parameters, class proportions and attribute prevalences without relying on the asymptotic approximation:"
+msgstr "`bootstrap()` は、項目パラメタ・クラスの割合・属性の習得率の標準誤差とパーセンタイル区間を、漸近近似に頼らずに求める。"
+
+msgid "item, param, estimate, se, boot_mean, boot_se, bias, lower, upper"
+msgstr "item, param, estimate, se, boot_mean, boot_se, bias, lower, upper"
+
+msgid "the same columns, without se"
+msgstr "同じ列（se なし）"
+
+msgid "intervals at another level"
+msgstr "別の水準の区間"
+
+msgid "replicates that converged; the others are left out"
+msgstr "収束した反復の数。収束しなかった反復は除く"
+
+msgid "`method=\"nonparametric\"` (the default) draws persons with replacement and `method=\"parametric\"` simulates responses from the fitted model."
+msgstr "`method=\"nonparametric\"`（既定）は受検者を復元抽出し、`method=\"parametric\"` は当てはめたモデルから反応を生成する。"
+
 msgid "5. Variational Bayes"
 msgstr "5. 変分ベイズ"
 

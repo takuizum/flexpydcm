@@ -242,6 +242,18 @@ msgstr ""
 "（端末以外では要約行のみ。`FLEXPYDCM_PROGRESS=0` で無効化）。`fit(..., verbose=1)` は段階ごとに、`verbose=2` は反復・初期値ごとに\n"
 "`flexpydcm` ロガーへ記録を出す。どちらも推定値は変わらない"
 
+msgid "Bootstrap"
+msgstr "ブートストラップ"
+
+msgid "`FitResult.bootstrap()` with standard errors and percentile intervals (Efron & Tibshirani, 1993) of the item parameters, class proportions and attribute prevalences, by resampling persons (nonparametric) or simulating from the fitted model (parametric). Multiple groups, sequential models, polytomous attributes, the structural models without covariates, and monotone, fixed or equal parameters are supported. Not for `VB`, covariates, mixtures, MC-DINA, longitudinal or multilevel models, nor when the labels of two attributes are interchangeable (the same items require them). The parameters of a structural model are not in the result, and there are no bootstrap p-values of fit statistics. At the boundary of the parameter space (a proportion of 0, an active order constraint) the intervals are only a rough guide (Andrews, 2000)."
+msgstr ""
+"`FitResult.bootstrap()` による、項目パラメタ・クラスの割合・属性の習得率の標準誤差とパーセンタイル区間（Efron & Tibshirani, 1993）。\n"
+"受検者の再標本化（ノンパラメトリック）か、当てはめたモデルからの生成（パラメトリック）による。多母集団、sequential モデル、\n"
+"多値属性、共変量のない構造モデル、単調性の制約、固定・等値のパラメタに対応する。`VB`、共変量、混合モデル、MC-DINA、縦断モデル、\n"
+"マルチレベルモデルと、2 つの属性のラベルが入れ替え可能な場合（同じ項目がその両方を必要とする）は対象外。構造モデルのパラメタは\n"
+"結果に含まれず、適合度統計量のブートストラップ p 値もない。パラメタ空間の境界（割合が 0、順序制約が効いている）では、\n"
+"区間は大まかな目安にとどまる（Andrews, 2000）。"
+
 msgid "Missing data, scoring and simulation"
 msgstr "欠測・スコアリング・データ生成"
 

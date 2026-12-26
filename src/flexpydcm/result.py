@@ -5,7 +5,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal, get_args
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 import jax
 import jax.numpy as jnp
@@ -40,6 +40,9 @@ from flexpydcm.errors import FlexpydcmWarning, SpecificationError
 from flexpydcm.items import ACDM, DINA, DINO, LLM, RRUM, ItemModel
 from flexpydcm.method import EM
 from flexpydcm.model import Model
+
+if TYPE_CHECKING:
+    from flexpydcm.bootstrap import BootstrapMethod, BootstrapResult
 
 __all__ = [
     "ClassificationAccuracy",
@@ -1086,6 +1089,108 @@ class FitResult(_BaseResult):
                 upper: [values.rmsea_upper],
                 "srmsr": [values.srmsr],
             }
+        )
+
+    def bootstrap(
+        self,
+        data: Any,
+        *,
+        n_replicates: int = 200,
+        method: BootstrapMethod = "nonparametric",
+        key: jax.Array,
+        group: Any = None,
+        item_names: Sequence[str] | None = None,
+        level: float = 0.95,
+        batch_size: int | None = None,
+        progress: bool = False,
+        verbose: bool | int = False,
+    ) -> BootstrapResult:
+        r"""Bootstrap standard errors and percentile intervals.
+
+        Every replicate is a data set with as many persons as the data of the fit (in every
+        group of a multiple-group model):
+
+        - ``"nonparametric"``: persons drawn with replacement, with their missing responses
+          (Efron & Tibshirani, 1993, ch. 6);
+        - ``"parametric"``: attribute patterns drawn from the estimated class proportions and
+          responses from the estimated item probabilities, as :func:`flexpydcm.simulate` does,
+          with the missing responses of the data.
+
+        The model is estimated on every replicate with the settings of the fit (one start),
+        from the estimates of the fit so that the replicates stay at the same maximum. The
+        proportions of the saturated distribution start with a weight of 0.01 on the uniform
+        distribution, because EM cannot move a proportion away from 0. With :math:`B`
+        converged replicates :math:`\hat\theta^{*}_b`,
+
+        .. math::
+
+            \widehat{\mathrm{se}} = \sqrt{\frac{1}{B - 1}
+            \sum_b \bigl(\hat\theta^{*}_b - \bar\theta^{*}\bigr)^2},
+
+        and the interval at level :math:`1 - \alpha` runs from the :math:`\alpha / 2` to the
+        :math:`1 - \alpha / 2` quantile of the :math:`\hat\theta^{*}_b` (Efron & Tibshirani,
+        1993, ch. 13). The replicates keep the order constraints of monotone items, which the
+        asymptotic standard errors ignore. When an estimate is at the boundary of the parameter
+        space the bootstrap distribution is not consistent either (Andrews, 2000), so its
+        intervals are only a rough guide there.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to.
+        n_replicates : int
+            Number of replicates, at least 2. Intervals need more than standard errors (1000
+            or more).
+        method : {"nonparametric", "parametric"}
+            How the replicates are drawn.
+        key : jax.Array
+            JAX PRNG key, e.g. ``jax.random.key(0)``; the same key gives the same replicates.
+        group : array-like of shape (n_persons,), optional
+            Group of every person, as in :func:`flexpydcm.fit`.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        level : float
+            Level of the percentile intervals, in (0, 1).
+        batch_size : int, optional
+            Replicates estimated together (default: up to 16, fewer for large data). It changes
+            the speed and the memory use, not the draws.
+        progress : bool
+            Show the number of finished replicates on ``sys.stderr``.
+        verbose : bool or int
+            Log to the ``flexpydcm`` logger, as in :func:`flexpydcm.fit`.
+
+        Returns
+        -------
+        BootstrapResult
+            Tables of the item parameters, class proportions and attribute prevalences.
+
+        Raises
+        ------
+        SpecificationError
+            If an argument is invalid, the data do not match the fit, or the model has
+            covariates, mixture components or multiple-choice items, or attributes whose labels
+            are interchangeable (the same items require them).
+
+        Warns
+        -----
+        ConvergenceWarning
+            If replicates did not converge or had an item (step) without responses. They are
+            left out; see :attr:`BootstrapResult.converged`.
+        """
+        from flexpydcm.bootstrap import bootstrap
+
+        return bootstrap(
+            self,
+            data,
+            n_replicates=n_replicates,
+            method=method,
+            key=key,
+            group=group,
+            item_names=item_names,
+            level=level,
+            batch_size=batch_size,
+            progress=progress,
+            verbose=verbose,
         )
 
     def _item_fit_tables(

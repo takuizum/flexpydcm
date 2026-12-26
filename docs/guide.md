@@ -157,6 +157,24 @@ res.score(df, method="MAP")  # 0/1 pattern with the highest posterior probabilit
 res.score(df, method="MLE")  # 0/1 pattern with the highest likelihood
 ```
 
+### Bootstrap
+
+`bootstrap()` gives standard errors and percentile intervals of the item parameters, class
+proportions and attribute prevalences without relying on the asymptotic approximation:
+
+```python
+import jax
+
+boot = res.bootstrap(df, n_replicates=1000, key=jax.random.key(0))
+boot.parameters  # item, param, estimate, se, boot_mean, boot_se, bias, lower, upper
+boot.classes, boot.attributes  # the same columns, without se
+boot.interval(0.9)  # intervals at another level
+boot.n_converged  # replicates that converged; the others are left out
+```
+
+`method="nonparametric"` (the default) draws persons with replacement and `method="parametric"`
+simulates responses from the fitted model.
+
 ## 5. Variational Bayes
 
 `VB` is a deterministic coordinate ascent with conjugate priors, for `GDINA`, `DINA` and `DINO`
