@@ -31,6 +31,7 @@ import pandas as pd
 
 from flexpydcm import _core
 from flexpydcm._design import Design, pattern_labels
+from flexpydcm._polars import frame_to_pandas, is_polars_frame
 from flexpydcm.errors import SpecificationError
 from flexpydcm.model import Model
 
@@ -275,6 +276,8 @@ def prepare_covariates(
             f"The model has covariates ({', '.join(names)}); give them with covariates=, a "
             "DataFrame with one row per person."
         )
+    if is_polars_frame(covariates):  # no row labels: matched with the responses by position
+        covariates, index = frame_to_pandas(covariates), None
     if not isinstance(covariates, pd.DataFrame):
         raise SpecificationError(
             f"covariates must be a DataFrame, got {type(covariates).__name__}."

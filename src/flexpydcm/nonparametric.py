@@ -38,6 +38,7 @@ import pandas as pd
 from flexpydcm import _nonparametric
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import attribute_patterns, pattern_labels
+from flexpydcm._polars import frame_to_pandas, q_to_pandas
 from flexpydcm._precision import check_x64
 from flexpydcm.errors import ConvergenceWarning, SpecificationError
 from flexpydcm.items import DINA
@@ -568,6 +569,9 @@ def _prepare(
     data: Any, q_matrix: Any, item_names: Sequence[str] | None
 ) -> tuple[_Problem, pd.Index]:
     """Validate binary responses and an item-level Q-matrix."""
+    data = frame_to_pandas(data)
+    columns = [str(c) for c in data.columns] if isinstance(data, pd.DataFrame) else item_names
+    q_matrix = q_to_pandas(q_matrix, items=columns)
     items: Sequence[str] | None = None
     if not isinstance(q_matrix, pd.DataFrame):
         if isinstance(data, pd.DataFrame):
@@ -777,6 +781,7 @@ class _OptionItems:
 
     @classmethod
     def build(cls, q_matrix: Any, keys: Mapping[str, int] | None) -> _OptionItems:
+        q_matrix = q_to_pandas(q_matrix, levels=2)
         if not isinstance(q_matrix, pd.DataFrame) or q_matrix.index.nlevels != 2:
             raise SpecificationError(
                 "q_matrix of MCNPC must be a DataFrame indexed by (item, option)."
@@ -845,6 +850,7 @@ class _OptionItems:
 
     def responses(self, data: Any) -> tuple[np.ndarray, np.ndarray, pd.Index]:
         """One-hot chosen options (N, S), the observed indicator (N, J) and the person index."""
+        data = frame_to_pandas(data)
         if isinstance(data, pd.DataFrame):
             columns = [str(column) for column in data.columns]
             if set(columns) != set(self.items) or len(columns) != len(self.items):

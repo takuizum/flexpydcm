@@ -9,6 +9,8 @@ sources (`help(flexpydcm.fit)` and so on).
 Most arguments are keyword-only (after `*`). Wherever a function takes `data`, it is a DataFrame of
 responses (persons x items, NaN for missing) or an array with the column names in `item_names`.
 
+A polars DataFrame may be given wherever a DataFrame is expected (see the [user guide](guide.md#polars-dataframes)).
+
 - Model: [`Model`](#model), [item models](#item-models), [attribute distributions](#attribute-distributions)
 - Fitting: [`fit`](#fit), [`EM`](#em), [`VB`](#vb), [priors](#priors), [`fit_mc_sdt`](#fit_mc_sdt)
 - Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test)
