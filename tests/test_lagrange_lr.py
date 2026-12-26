@@ -35,6 +35,7 @@ def change_of(full, restricted, item):
     return after - before.reindex(after.index).fillna(0)
 
 
+@pytest.mark.slow
 def test_fixed_parameters_agree_with_lr_and_wald():
     guessing = np.full(14, 0.2)
     guessing[2] = 0.22
@@ -62,6 +63,7 @@ def test_fixed_parameters_agree_with_lr_and_wald():
     assert np.allclose(joint["x2"], [lr, wald], rtol=0.03)
 
 
+@pytest.mark.slow
 def test_equal_parameters_agree_with_lr_and_wald():
     items = ["item1", "item2", "item3", "item7"]
     names = [f"{item}.intercept" for item in items]
@@ -144,6 +146,7 @@ def test_item_models_agree_with_lr_and_wald(model, generating, slip):
             assert np.isclose(changes[f"{item}.{param}"], value, atol=0.01)
 
 
+@pytest.mark.slow
 def test_steps_of_a_sequential_model_agree_with_lr():
     steps = [("i1", 1), ("i1", 2), *((f"i{j}", 1) for j in range(2, 9))]
     q = pd.DataFrame(
