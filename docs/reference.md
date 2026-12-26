@@ -567,6 +567,14 @@ Per item: residual of the proportion correct, and the largest standardised resid
 |---|---|
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
 
+#### `FitResult.discrimination`
+
+```text
+FitResult.discrimination()
+```
+
+Discrimination of every item, with a last row `"(test)"`: `item`, `gdi` (variance of the success probabilities over the classes), `probability_difference` (all required attributes mastered against none; 1 - s - g for DINA), `cdi` (Kullback-Leibler information, averaged over pairs of classes) and `cdi_<attribute>` for every attribute. The row of the test has the sums of the CDI.
+
 #### `FitResult.item_pair_fit`
 
 ```text
@@ -672,7 +680,7 @@ Class proportions of persons with given covariates.
 
 ### `VBFitResult`
 
-Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`, `category_probs`, `history`, `score()`, `person_fit()`, `classification_accuracy()` and `summary()` as [`FitResult`](#fitresult), with posterior means and standard deviations.
+Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`, `category_probs`, `history`, `score()`, `person_fit()`, `classification_accuracy()`, `discrimination()` and `summary()` as [`FitResult`](#fitresult), with posterior means and standard deviations.
 
 | Attribute or method | Description |
 |---|---|

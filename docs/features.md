@@ -239,6 +239,13 @@ Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item w
 Liu, Douglas & Henson, 2009) and the `lz` statistic (Drasgow, Levine & Williams, 1985; Cui & Li,
 2015). `lz` has no reference in R GDINA or CDM and is checked only against its formula.
 
+### Discrimination indices
+
+`discrimination()` with the GDI (de la Torre & Chiu, 2016), P(1) - P(0) (1 - s - g for DINA) and the
+Kullback-Leibler CDI of the items, attributes and test (Henson & Douglas, 2005; Henson et al.,
+2008), for both EM and VB. Binary items and attributes and a single group only; not with covariates
+or mixtures.
+
 ### Classification accuracy
 
 `classification_accuracy()` (Cui, Gierl & Chang, 2012; Wang et al., 2015), for both EM and VB.

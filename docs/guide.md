@@ -179,6 +179,7 @@ res.item_fit(df)  # per item: proportion-correct residual, largest |z| with othe
 res.item_pair_fit(df)  # residual correlations and log odds ratios of item pairs
 res.person_fit(df)  # per person: lz, and LR tests of spuriously high / low responding
 res.classification_accuracy(df)  # accuracy and consistency of the classification
+res.discrimination()  # GDI, P(1) - P(0) and CDI of the items, attributes and test
 ```
 
 ## 7. Comparing models

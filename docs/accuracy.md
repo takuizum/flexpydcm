@@ -400,6 +400,15 @@ the other models, because CDM computes a different quantity in two ways:
   of the person likelihood, which can have several local maxima; flexpydcm searches a grid
   first and is never below CDM ([`tests/test_person_fit.py`](../tests/test_person_fit.py))
 
+### Discrimination indices
+
+- [`benchmarks/compare_discrimination.py`](../benchmarks/compare_discrimination.py): `discrimination()` against R GDINA
+  `extract(fit, "discrim")` (GDI and P(1) - P(0), which agree to 1e-14) and R CDM `cdi.kli()` (CDI of
+  the items, attributes and test, which agree to 3e-10), evaluated at each package's estimates of
+  the DINA and G-DINA models; the CDI also with an attribute hierarchy.
+  The formulas of the CDI were checked against the source of CDM, not the text of the articles
+  ([`tests/test_discrimination.py`](../tests/test_discrimination.py))
+
 ### Classification accuracy
 
 - [`benchmarks/compare_classification.py`](../benchmarks/compare_classification.py): agrees with R CDM `cdm.est.class.accuracy()`

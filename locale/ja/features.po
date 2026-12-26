@@ -287,6 +287,12 @@ msgstr ""
 "Henson, 2009）と `lz`（Drasgow, Levine & Williams, 1985; Cui & Li, 2015）。`lz` は R の GDINA・CDM に\n"
 "参照がないため、式との照合だけ。"
 
+msgid "Discrimination indices"
+msgstr "識別力の指標"
+
+msgid "`discrimination()` with the GDI (de la Torre & Chiu, 2016), P(1) - P(0) (1 - s - g for DINA) and the Kullback-Leibler CDI of the items, attributes and test (Henson & Douglas, 2005; Henson et al., 2008), for both EM and VB. Binary items and attributes and a single group only; not with covariates or mixtures."
+msgstr "`discrimination()`。GDI（de la Torre & Chiu, 2016）、P(1) - P(0)（DINA では 1 - s - g）と、Kullback–Leibler 情報量に基づく項目・属性・テストの CDI（Henson & Douglas, 2005; Henson et al., 2008）。EM・VB の両方。2 値の項目と属性、単一母集団のみ。共変量や混合モデルとはまだ併用できない。"
+
 msgid "Classification accuracy"
 msgstr "分類の精度と一貫性"
 
