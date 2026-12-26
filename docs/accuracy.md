@@ -51,6 +51,11 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Q-matrix estimation: `StochasticVB`, `PenalizedEM` | no reference (recovery of simulated Q-matrices, stationarity) |
 | NPC, GNPC, MC-NPC, Q-matrix refinement | R NPCDTools |
 
+The figures of `flexpydcm.plotting` draw numbers from the result tables; tests read the drawn values
+back and compare them with the tables. The points of the mesa plot are also compared with those of R
+GDINA 2.13.2 `plot()` of a `Qval()` result on one simulated data set
+(`benchmarks/compare_mesa_plot.py`).
+
 ## Comparison with R on the bundled data
 
 Both bundled data sets were fitted with flexpydcm and with R GDINA 2.13.2 and CDM 8.3.14
@@ -122,6 +127,12 @@ the other models, because CDM computes a different quantity in two ways:
   not offer, checked without a reference: it reaches the maximum of plain EM run to
   `tol=1e-9` (ECPE with G-DINA, constrained and additive items, a log-linear structural
   model, an attribute hierarchy and multiple groups), and its log-likelihood never decreases
+- [`tests/test_em_options.py`](../tests/test_em_options.py): the posterior modes (`EM(item_prior=..., class_prior=...)`) and the
+  fixed mastery proportion (`EM(fixed_mastery=...)`), which no R package fits, checked without a
+  reference against an EM written in NumPy from the M-step formulas: the estimates are a fixed
+  point of it to 1e-8 with the same log-likelihood. Flat priors, and a mastery proportion fixed at
+  its estimate, give back the maximum likelihood. With `squarem=True` the fits reach the same
+  estimates, the log posterior never decreases and the mastery proportion stays fixed
 
 ### Distribution of the attributes
 
@@ -382,6 +393,12 @@ the other models, because CDM computes a different quantity in two ways:
   counts the degrees of freedom from the rank of the Jacobian while GDINA counts parameters, so
   M2 differs. With structural models GDINA uses the mean of the posterior probabilities for the
   marginal probabilities, so the values differ as well
+- [`benchmarks/compare_relative_fit.py`](../benchmarks/compare_relative_fit.py): TLI and CFI of `m2()`.
+  R GDINA and CDM do not report them, so they are not compared with a DCM package end to end. The
+  M2 of the independence model agrees with R mirt (relative 1e-8) and flexpyirt (1e-12), and with
+  the general quadratic form computed from the margins, also with missing responses. TLI and CFI
+  at GDINA's estimates of DINA, DINO, LLM and RRUM agree with mirt's formulas applied to GDINA's
+  M2 (relative 1e-7; complete data) ([`tests/test_relative_fit.py`](../tests/test_relative_fit.py))
 - [`benchmarks/compare_sequential_m2.py`](../benchmarks/compare_sequential_m2.py): `m2()` of the sequential DINA, G-DINA and A-CDM (DINA
   and G-DINA also with 5% missing responses) on `sim21seqDINA` against R GDINA `modelfit()`.
   SRMSR agrees to a relative 1e-8. GDINA's M2 and RMSEA2 do not: the means and cross-products
@@ -405,6 +422,15 @@ the other models, because CDM computes a different quantity in two ways:
   of the person likelihood, which can have several local maxima; flexpydcm searches a grid
   first and is never below CDM ([`tests/test_person_fit.py`](../tests/test_person_fit.py))
 
+### Discrimination indices
+
+- [`benchmarks/compare_discrimination.py`](../benchmarks/compare_discrimination.py): `discrimination()` against R GDINA
+  `extract(fit, "discrim")` (GDI and P(1) - P(0), which agree to 1e-14) and R CDM `cdi.kli()` (CDI of
+  the items, attributes and test, which agree to 3e-10), evaluated at each package's estimates of
+  the DINA and G-DINA models; the CDI also with an attribute hierarchy.
+  The formulas of the CDI were checked against the source of CDM, not the text of the articles
+  ([`tests/test_discrimination.py`](../tests/test_discrimination.py))
+
 ### Classification accuracy
 
 - [`benchmarks/compare_classification.py`](../benchmarks/compare_classification.py): agrees with R CDM `cdm.est.class.accuracy()`
@@ -420,6 +446,19 @@ the other models, because CDM computes a different quantity in two ways:
   matches for binary items, has no sequential model
   ([`tests/test_sequential_classification.py`](../tests/test_sequential_classification.py))
 
+### Attribute reliability
+
+- [`benchmarks/compare_reliability.py`](../benchmarks/compare_reliability.py): neither R CDM nor GDINA reports the measures
+  of `reliability()` beyond the accuracy and the consistency. They are compared with the R functions
+  of measr 2.1.0 that compute them, evaluated at flexpydcm's posterior probabilities of the DINA and
+  G-DINA models; no model is fitted with measr. The agreement, kappa, lambda, Youden's index,
+  sensitivity and specificity agree to 4e-10, and the tetrachoric correlations (including the
+  test-retest reliability) to 2e-5, within the tolerance of measr's optimiser. measr squares the
+  tetrachoric correlation of the accuracy, flexpydcm does not. The formulas were checked against
+  the source of measr, not the text of the articles
+- [`tests/test_reliability.py`](../tests/test_reliability.py) also checks a test of one item calculated by hand, and that
+  the measures agree within 0.025 with 40,000 simulated persons who take the test twice
+
 ### Item-level model tests and DIF
 
 - [`benchmarks/compare_item_model_tests.py`](../benchmarks/compare_item_model_tests.py): the Wald tests per item agree with R GDINA
@@ -434,6 +473,19 @@ the other models, because CDM computes a different quantity in two ways:
   and Holm-adjusted p-values; the likelihood ratio statistics agree to 1.5e-10 with the
   deviance differences of the steps refitted in GDINA
   ([`tests/test_sequential_item_model_tests.py`](../tests/test_sequential_item_model_tests.py))
+- `FitResult.wald()` is not compared with R directly. Its linear hypotheses reproduce the
+  statistics of `item_model_tests()` (which agree with R GDINA, above) and `dif()`, and its
+  nonlinear ones a delta method worked out by hand ([`tests/test_wald.py`](../tests/test_wald.py))
+- `FitResult.lagrange()` has no reference implementation in R for diagnostic models. The score agrees
+  with numerical derivatives of a likelihood in plain NumPy, and the observed information with those
+  of the score ([`tests/test_lagrange.py`](../tests/test_lagrange.py)). In simulated samples of 10000
+  to 20000 persons the statistics agree with the likelihood ratio and Wald tests of the released
+  models within 3 to 10% ([`tests/test_lagrange_lr.py`](../tests/test_lagrange_lr.py)). When the DINA
+  model holds, 5% tests of the item models reject in 8.0% of the cases with 500 persons and 6.5% with
+  2000 ([`benchmarks/lagrange_size.py`](../benchmarks/lagrange_size.py)), so p-values are somewhat too
+  small in small samples. For items of the ECPE data that the DINA model does not fit, the default
+  (`information="opg"`) stays close to the likelihood ratio, while the observed information gives a
+  statistic several times larger (E7) or none (E12)
 - [`benchmarks/compare_dif.py`](../benchmarks/compare_dif.py): the DIF Wald test agrees with R GDINA `dif(SE.type = 3)` (when the
   covariance between groups is left out as in GDINA; flexpydcm includes it by default, which
   gives larger values), and the likelihood ratio test agrees with the log-likelihood difference

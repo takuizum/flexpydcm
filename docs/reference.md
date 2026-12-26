@@ -426,7 +426,8 @@ Estimate a model. Returns a [`FitResult`](#fitresult) for `EM` and a [`VBFitResu
 
 ```text
 EM(tol=1e-05, max_iter=2000, m_step_newton_steps=5, probability_bound=0.0001, n_starts=1,
-    seed=0, screen_iter=100, n_refine=3, track=False, squarem=False)
+    seed=0, screen_iter=100, n_refine=3, track=False, squarem=False, item_prior=None,
+    class_prior=None, init=None, fixed_mastery=None)
 ```
 
 Settings of marginal maximum likelihood estimation.
@@ -440,6 +441,10 @@ Settings of marginal maximum likelihood estimation.
 | `screen_iter`, `n_refine` | Iterations of every start before the selection, and number of starts that continue. |
 | `track` | Record every iteration in `res.history`. |
 | `squarem` | Accelerate EM by SQUAREM; `max_iter` and `n_iter` then count SQUAREM iterations. |
+| `item_prior` | `BetaPrior` on the success probabilities of the items (one for all, or a mapping from item names), for the posterior mode. Shapes of at least 1. |
+| `class_prior` | `DirichletPrior` on the class proportions of the saturated distribution, for the posterior mode. Concentration of at least 1. |
+| `init` | `FitResult` of an earlier EM fit of the same model, whose estimates are the starting values. |
+| `fixed_mastery` | Mapping of one attribute to its fixed mastery proportion, e.g. `{"A1": 0.4}`. Needs `se=None`. |
 
 ### `VB`
 
@@ -463,6 +468,19 @@ Settings of mean-field variational Bayes by coordinate ascent.
 | `transition_prior` | Prior on the rows of the transition matrices (longitudinal). |
 | `track` | Record every iteration in `res.history`. |
 | `intercept_prior`, `discrimination_prior` | Priors on `b` and `d` (MC-rDINA, MC-SDT). |
+
+### `enable_compilation_cache`
+
+```text
+enable_compilation_cache(path=None, *, min_compile_time=0.0)
+```
+
+Write JAX's compiled programs to `path` and read them back in later processes; returns the directory in use. It changes JAX's global configuration, and nothing is changed on import.
+
+| Argument | Description |
+|---|---|
+| `path` | Cache directory, created if needed; default `flexpydcm/jax` under the user's cache directory. Do not share it with users you do not trust: whoever can write to it can run code in your process. |
+| `min_compile_time` | Only programs that took at least this many seconds to compile are written. |
 
 ### `fit_mc_sdt`
 
@@ -549,7 +567,7 @@ Attribute profile of every person, for the fitted or for new persons.
 FitResult.m2(data, *, item_names=None, ci=0.9)
 ```
 
-Limited-information fit. Returns one row: `m2`, `df`, `p`, `rmsea`, its interval and `srmsr`.
+Limited-information fit. Returns one row: `m2`, `df`, `p`, `rmsea`, its interval, `srmsr`, `tli` and `cfi`. TLI and CFI compare M2 with that of the model of mutually independent items; they are NaN for polytomous responses, and when the independence model fits no worse than the fitted model or than a true model would.
 
 | Argument | Description |
 |---|---|
@@ -566,6 +584,14 @@ Per item: residual of the proportion correct, and the largest standardised resid
 | Argument | Description |
 |---|---|
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
+
+#### `FitResult.discrimination`
+
+```text
+FitResult.discrimination()
+```
+
+Discrimination of every item, with a last row `"(test)"`: `item`, `gdi` (variance of the success probabilities over the classes), `probability_difference` (all required attributes mastered against none; 1 - s - g for DINA), `cdi` (Kullback-Leibler information, averaged over pairs of classes) and `cdi_<attribute>` for every attribute. The row of the test has the sums of the CDI.
 
 #### `FitResult.item_pair_fit`
 
@@ -603,6 +629,18 @@ Accuracy and consistency of the classification, as a [`ClassificationAccuracy`](
 |---|---|
 | `method` | How persons are classified. |
 
+#### `FitResult.reliability`
+
+```text
+FitResult.reliability(data, *, item_names=None, method="EAP")
+```
+
+Reliability of every attribute; also a method of `VBFitResult`. Returns `attribute`, `retest_reliability` (tetrachoric correlation of the mastery status at two occasions; Templin & Bradshaw, 2013) and the measures of Johnson & Sinharay (2018): for the estimated against the true status `accuracy`, `accuracy_kappa`, `accuracy_lambda`, `accuracy_youden`, `accuracy_tetrachoric` (not squared), `sensitivity` and `specificity`; for two administrations of the test `consistency`, `consistency_kappa`, `consistency_lambda` and `consistency_tetrachoric`.
+
+| Argument | Description |
+|---|---|
+| `method` | How an attribute is classified: `"EAP"` (posterior probability of at least 0.5), or as in the `"MAP"` or `"MLE"` pattern, for which `accuracy` and `consistency` are those of `classification_accuracy()`. |
+
 #### `FitResult.item_model_tests`
 
 ```text
@@ -617,6 +655,52 @@ Test item by item (step by step in a sequential model) whether a reduced model c
 | `data` | Needed for `test="lr"` only. |
 | `test` | `"wald"`, or `"lr"`, which refits the model for every test. |
 | `items`, `models` | Items and reduced models to test. |
+| `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
+
+#### `FitResult.free_parameter_names`
+
+```text
+FitResult.free_parameter_names()
+```
+
+Names of the free parameters, in the order of `vcov` and `free_parameters`. A fixed parameter is left out, and equal parameters have the name of the first item. The names follow a fixed convention:
+
+| Name | Parameter |
+|---|---|
+| `item.param` | Item parameter, with `param` as in `parameters`: `q3.A1:A2`. |
+| `item.step2.param` | Step 2 of an item of a sequential or MC-DINA model. |
+| `group.item.param` | Item freed across groups or mixture components. |
+| `latent.param` | Attribute distribution: `latent.slope[A1]`. For `Saturated`, log-odds against the largest estimated class: `latent.log(101/000)`. |
+| `group.latent.param` | Attribute distribution of a group. |
+
+#### `FitResult.wald`
+
+```text
+FitResult.wald(hypothesis, *, rhs=None)
+```
+
+Wald test of a hypothesis about the free parameters, with the covariance `vcov`. Returns one row: `x2`, `df`, `p`.
+
+| Argument | Description |
+|---|---|
+| `hypothesis` | A matrix with one column per free parameter; a mapping from names to coefficients, or a list of mappings tested jointly; or a function of the parameters (a mapping from names to values), written with `jax.numpy`. |
+| `rhs` | Value of the hypothesis; default 0. |
+
+#### `FitResult.lagrange`
+
+```text
+FitResult.lagrange(data, *, release, items=None, group=None, item_names=None,
+    information="opg", p_adjust="holm")
+```
+
+Score (Lagrange multiplier) tests of releasing constraints, without fitting again. Returns `released`, `x2`, `df`, `p`, `adj_p` and `expected_change`, a dictionary with the expected change of every released parameter.
+
+| Argument | Description |
+|---|---|
+| `data`, `group` | The responses and groups the model was fitted to. |
+| `release` | `"fixed"`, `"equal"`, `"group"` (items shared across groups) or `"item_model"` (reduced item models): one test per constraint of this kind. Or a list of names of fixed or equal parameters; a list inside the list is one joint test. |
+| `items` | Items whose constraints are tested; default: all. |
+| `information` | `"opg"`: outer product of the scores; `"hessian"`: observed information, which can inflate the statistic when a constraint is clearly wrong. |
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
 
 #### `FitResult.dif`
@@ -672,7 +756,7 @@ Class proportions of persons with given covariates.
 
 ### `VBFitResult`
 
-Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`, `category_probs`, `history`, `score()`, `person_fit()`, `classification_accuracy()` and `summary()` as [`FitResult`](#fitresult), with posterior means and standard deviations.
+Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`, `category_probs`, `history`, `score()`, `person_fit()`, `classification_accuracy()`, `discrimination()` and `summary()` as [`FitResult`](#fitresult), with posterior means and standard deviations.
 
 | Attribute or method | Description |
 |---|---|
@@ -1093,6 +1177,24 @@ Result of `simulate`.
 
 `load_ecpe()` and `load_fraction_subtraction()` return a `Dataset` with `responses` and `q_matrix`; see the [examples](examples.md).
 
+## Plotting
+
+`flexpydcm.plotting` (needs `pip install "flexpydcm[plot]"`). Every function takes a result (or a
+table of one), accepts `ax=` and returns a matplotlib `Axes`; matplotlib is imported when a function
+is called. The numbers are those of the result's tables. The docstrings give the other arguments.
+
+| Function | Figure | Numbers from |
+|---|---|---|
+| `plot_item_probabilities(res, item)` | Success probability per reduced pattern; error bars (1 posterior sd) for VB only | `item_probabilities` |
+| `plot_classes(res)`, `plot_attributes(res)` | Class proportions, attribute prevalences; groups and time points side by side | `classes`, `attributes` |
+| `plot_profile(res, data, persons=...)` | Mastery probabilities of persons | `score()` or `scores` |
+| `plot_item_pair_fit(res, data)` | Heat map of the pair residuals z | `item_pair_fit()` |
+| `plot_dif(res, item)` | Probabilities per group, or their differences (`kind="difference"`); the item must be free across groups | `item_probabilities` |
+| `plot_q_validation(validation, item)` | Mesa plot of the PVAF | `validate_q_matrix()` |
+| `plot_transitions(res)` | Transition matrix of a longitudinal model | `transitions`, `attribute_transitions` |
+| `plot_history(res)` | Log-likelihood or ELBO by iteration | `history` |
+| `plot_parameter_ellipses(res, x, y)` | Joint sampling ellipses of two item parameters | `free_parameters`, `vcov` |
+
 ## Errors and warnings
 
 In `flexpydcm.errors`.
@@ -1108,6 +1210,10 @@ The model, the data or the settings are inconsistent (also a `ValueError`).
 ### `PrecisionError`
 
 `jax_enable_x64` is off (also a `RuntimeError`).
+
+### `MissingDependencyError`
+
+An optional dependency is not installed: matplotlib for the figures (also an `ImportError`).
 
 ### `FlexpydcmWarning`
 

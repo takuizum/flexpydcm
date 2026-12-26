@@ -122,6 +122,25 @@ def test_a_smaller_model_after_a_larger_one_is_not_tested(simulated):
     assert table["bic"].tolist() == [fits["GDINA"].bic, fits["DINA"].bic]
 
 
+def test_a_fixed_mastery_proportion_is_not_a_free_parameter(simulated):
+    data, fits = simulated
+    free = fits["DINA"]
+    attribute = free.attributes["attribute"].iloc[0]
+    fixed, other = (
+        fit(free.spec, data, method=EM(fixed_mastery={attribute: p}, init=free), se=None)
+        for p in (0.4, 0.45)
+    )
+    table = compare_fits(fixed, other, free, names=["0.4", "0.45", "free"])
+    n_free = free.n_params
+    assert table["n_params"].tolist() == [n_free - 1, n_free - 1, n_free]
+    assert table.loc["0.45", TEST].isna().all()  # the same number of parameters: not nested
+    assert table.loc["free", "df"] == 1
+    assert table.loc["free", "x2"] == pytest.approx(2 * (free.loglik - other.loglik))
+    assert table.loc["free", "x2"] > 0
+    penalty = np.log(data.shape[0]) + 1
+    assert table.loc["0.4", "caic"] == pytest.approx(fixed.deviance + penalty * (n_free - 1))
+
+
 def test_a_lower_likelihood_of_the_larger_model_warns(q_matrix):
     # DINO with one G-DINA item has more parameters than DINA but does not contain it.
     data = simulate(

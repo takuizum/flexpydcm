@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 
 from flexpydcm.errors import SpecificationError
 from flexpydcm.priors import BetaPrior, DirichletPrior, NormalPrior
+
+if TYPE_CHECKING:
+    from flexpydcm.result import FitResult
 
 __all__ = ["EM", "VB"]
 
@@ -15,6 +20,23 @@ def _check_iteration_settings(tol: float, max_iter: int) -> None:
         raise SpecificationError(f"tol must be positive, got {tol}.")
     if max_iter < 1:
         raise SpecificationError(f"max_iter must be >= 1, got {max_iter}.")
+
+
+def _check_item_prior(prior: Any) -> None:
+    """Validate ``EM.item_prior``: Beta priors with shapes of at least 1."""
+    if prior is None:
+        return
+    priors = prior.values() if isinstance(prior, Mapping) else [prior]
+    for value in priors:
+        if not isinstance(value, BetaPrior):
+            raise SpecificationError(
+                f"item_prior must be a BetaPrior or a mapping of items to BetaPrior, got {value!r}."
+            )
+        if value.a < 1 or value.b < 1:
+            raise SpecificationError(
+                "EM needs Beta prior shapes of at least 1 (a mode inside (0, 1)), got "
+                f"a={value.a}, b={value.b}."
+            )
 
 
 @dataclass(frozen=True)
@@ -53,11 +75,47 @@ class EM:
         of the parameters, so keep ``max_iter`` moderate for large models.
     squarem : bool
         Accelerate EM by SQUAREM (Varadhan & Roland, 2008, scheme S3) with a safeguard that
-        keeps the log-likelihood from decreasing. Helps where plain EM converges slowly (the
-        G-DINA model on many classes). The convergence criterion is the same (the change of one
-        EM step), ``max_iter``, ``screen_iter`` and ``n_iter`` count SQUAREM iterations (three or
-        four EM steps each), and ``track=True`` records one row per SQUAREM iteration. Not for
-        monotone items, mixture, multilevel and longitudinal models, or covariates.
+        keeps the log-likelihood (the log posterior with ``item_prior`` or ``class_prior``) from
+        decreasing. Helps where plain EM converges slowly (the G-DINA model on many classes).
+        The convergence criterion is the same (the change of one EM step), ``max_iter``,
+        ``screen_iter`` and ``n_iter`` count SQUAREM iterations (three or four EM steps each),
+        and ``track=True`` records one row per SQUAREM iteration. Not for monotone items,
+        mixture, multilevel and longitudinal models, or covariates.
+    item_prior : BetaPrior or mapping of str to BetaPrior, optional
+        Beta prior on every success probability of an item (each probability that the item's
+        model estimates: one per reduced attribute pattern for G-DINA, the guessing and
+        non-slip probabilities for DINA and DINO), so that EM finds the posterior mode (MAP)
+        instead of the maximum likelihood. One prior for all items, or a mapping from item
+        names to priors (items left out get none). The M-step adds :math:`a - 1` successes and
+        :math:`b - 1` failures to the expected counts of every probability, so the shapes must
+        be at least 1. ``loglik`` stays the log-likelihood at the mode; the standard errors
+        (``se="hessian"`` and the Hessian of ``"sandwich"``) use the log posterior. Only for
+        items with a closed-form M-step (G-DINA with any link, DINA, DINO), not for fixed or
+        equal parameters, MC-DINA models, covariates, multilevel or longitudinal models.
+    class_prior : DirichletPrior, optional
+        Symmetric Dirichlet prior on the class proportions of the saturated distribution (each
+        group), for the posterior mode: the M-step adds :math:`\alpha - 1` to the expected
+        count of every permitted class, so the concentration must be at least 1. With
+        ``item_prior``, :math:`\alpha = 1 + L/C` and
+        :math:`\mathrm{Beta}(1 + \bar p_j L / H_j,\ 1 + (1 - \bar p_j) L / H_j)` give the
+        Bayes constant :math:`L` of Latent GOLD (Galindo Garre & Vermunt, 2006) on the
+        :math:`C` classes and the :math:`H_j` reduced patterns of item :math:`j`.
+    init : FitResult, optional
+        Starting values: the estimates of an earlier EM fit of the same model (the same items,
+        parameters, attributes and structural model), e.g. to start a constrained fit from an
+        unconstrained one. With ``n_starts > 1`` it replaces the default first start. Not for
+        covariates, multilevel or longitudinal models.
+    fixed_mastery : mapping of str to float, optional
+        Fix the mastery proportion of one attribute, e.g. ``{"A4": 0.4}``: the class
+        proportions are estimated under :math:`\sum_{c:\,\alpha_{ck} = 1} \pi_c = p`. The
+        latent M-step is then the closed form
+        :math:`\pi_c = p\,\bar r_c / \sum_{c' \in S}\bar r_{c'}` for the classes
+        :math:`S` that master the attribute and
+        :math:`(1 - p)\,\bar r_c / \sum_{c' \notin S}\bar r_{c'}` for the others, so a fit
+        for each :math:`p` gives the profile log-likelihood of the mastery proportion. The
+        constraint removes one free parameter (``n_params``, AIC, BIC). Only for a single
+        group with the saturated distribution and binary attributes; no standard errors (pass
+        ``se=None``).
     """
 
     tol: float = 1e-5
@@ -70,6 +128,10 @@ class EM:
     n_refine: int = 3
     track: bool = False
     squarem: bool = False
+    item_prior: BetaPrior | Mapping[str, BetaPrior] | None = None
+    class_prior: DirichletPrior | None = None
+    init: FitResult | None = field(default=None, compare=False)
+    fixed_mastery: Mapping[str, float] | None = None
 
     def __post_init__(self) -> None:
         """Validate settings."""
@@ -87,6 +149,25 @@ class EM:
                 raise SpecificationError(f"{name} must be >= 1, got {getattr(self, name)}.")
         if not isinstance(self.squarem, bool):
             raise SpecificationError(f"squarem must be a bool, got {self.squarem!r}.")
+        _check_item_prior(self.item_prior)
+        if self.class_prior is not None and (
+            not isinstance(self.class_prior, DirichletPrior) or self.class_prior.concentration < 1
+        ):
+            raise SpecificationError(
+                "class_prior must be a DirichletPrior with a concentration of at least 1 (a mode "
+                f"inside the simplex), got {self.class_prior!r}."
+            )
+        if self.fixed_mastery is not None:
+            if not isinstance(self.fixed_mastery, Mapping) or len(self.fixed_mastery) != 1:
+                raise SpecificationError(
+                    "fixed_mastery must map one attribute to its mastery proportion, e.g. "
+                    f"{{'A1': 0.4}}; got {self.fixed_mastery!r}."
+                )
+            (value,) = self.fixed_mastery.values()
+            if not (isinstance(value, int | float) and 0 < value < 1):
+                raise SpecificationError(
+                    f"The fixed mastery proportion must be in (0, 1), got {value!r}."
+                )
 
 
 @dataclass(frozen=True)

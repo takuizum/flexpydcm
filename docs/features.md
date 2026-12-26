@@ -198,6 +198,19 @@ within the cluster classes is checked against R glca.
   with G-DINA, 140 iterations instead of 1181, at the maximum of plain EM run to
   `tol=1e-9`. Not for monotone items, mixture, multilevel and longitudinal models, or
   covariates
+- Posterior modes in `EM`: `EM(item_prior=BetaPrior(a, b))` (one prior, or a mapping from items
+  to priors) and `EM(class_prior=DirichletPrior(alpha))` give the posterior mode (MAP) instead
+  of the maximum likelihood, with closed-form M-steps (shapes of at least 1). `loglik` stays the
+  log-likelihood; the standard errors use the Hessian of the log posterior, and SQUAREM and the
+  choice between several starts use the log posterior. Item priors are for G-DINA, DINA and DINO
+  items without fixed or equal parameters, the class prior for the saturated distribution
+- Starting values: `EM(init=res)` starts from an earlier fit of the same model
+- Fixed mastery proportion: `EM(fixed_mastery={"A1": 0.4})` fixes the mastery proportion of one
+  attribute, so that fits over a grid give its profile likelihood. Single group, saturated
+  distribution and binary attributes; no standard errors (`se=None`)
+- `item_prior`, `class_prior`, `init` and `fixed_mastery` can be combined with each other and with
+  `squarem=True`; not yet with covariates, multilevel or longitudinal models, and `item_prior`
+  not with the MC-DINA model
 - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
   and `DINO`, for the MC-DINA model and for longitudinal models (where the class
   memberships of a person stay dependent across the time points); for the MC-rDINA model
@@ -214,12 +227,22 @@ Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, data generation with `si
 sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class
 proportions and the transition matrices).
 
+### Figures
+
+`flexpydcm.plotting` (the `plot` extra: matplotlib) draws item probabilities, class proportions and
+attribute prevalences, person profiles, item pair residuals, DIF by group, the mesa plot of
+Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the
+[API reference](reference.md#plotting). Maximum likelihood results have no error bars on the item
+probabilities, and there are no observed proportions per latent group to overlay.
+
 ## Fit, tests and classification accuracy
 
 ### Model and item fit
 
 M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen et al., 2016), for a
 sequential model from the means and cross-products of the item scores (Maydeu-Olivares & Joe, 2014);
+TLI and CFI against the model of mutually independent items, for binary responses only (NaN for a
+sequential model with an item of more than two categories);
 item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013).
 
 ### Model comparison
@@ -228,6 +251,16 @@ Wald and likelihood ratio tests of reduced models per item with `item_model_test
 Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017), likelihood ratio tests of
 nested models with `lr_test()`, and a table of AIC, BIC, CAIC, SABIC and the likelihood ratio tests of
 adjacent models with `compare_fits()`.
+
+`FitResult.wald()` tests a linear or nonlinear hypothesis about the free parameters (Wald, 1943) with
+the covariance chosen by `se=`. It returns NaN with a warning when the hypothesis involves an
+estimate at the boundary, where the test is not valid.
+
+`FitResult.lagrange()` gives score (Lagrange multiplier) tests (Rao, 1948) of releasing fixed item
+parameters, parameters equal across items, items shared across groups (DIF) and reduced item models,
+without fitting again, and the change of the parameters expected on release. In small samples it
+rejects somewhat too often (see [accuracy](accuracy.md#item-level-model-tests-and-dif)). Not yet
+available for MC-DINA models, mixture models, covariates and monotone items.
 
 ### Differential item functioning (DIF)
 
@@ -240,9 +273,24 @@ Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item w
 Liu, Douglas & Henson, 2009) and the `lz` statistic (Drasgow, Levine & Williams, 1985; Cui & Li,
 2015). `lz` has no reference in R GDINA or CDM and is checked only against its formula.
 
+### Discrimination indices
+
+`discrimination()` with the GDI (de la Torre & Chiu, 2016), P(1) - P(0) (1 - s - g for DINA) and the
+Kullback-Leibler CDI of the items, attributes and test (Henson & Douglas, 2005; Henson et al.,
+2008), for both EM and VB. Binary items and attributes and a single group only; not with covariates
+or mixtures.
+
 ### Classification accuracy
 
 `classification_accuracy()` (Cui, Gierl & Chang, 2012; Wang et al., 2015), for both EM and VB.
+
+### Attribute reliability
+
+`reliability()` with the test-retest reliability (Templin & Bradshaw, 2013) and the agreement measures
+of Johnson & Sinharay (2018) for the accuracy and the consistency of the classification of every
+attribute (agreement, kappa, lambda, Youden's index, tetrachoric correlation, sensitivity,
+specificity), for both EM and VB. Not with polytomous attributes, multiple groups, mixtures or
+covariates.
 
 ## Q-matrix
 

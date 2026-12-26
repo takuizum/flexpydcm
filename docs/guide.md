@@ -127,6 +127,32 @@ multi = fit(spec, df, method=EM(n_starts=10, seed=1))
 multi.starts  # log-likelihood of every start
 ```
 
+### Posterior modes, starting values and a fixed mastery proportion
+
+With priors, `EM` finds the posterior mode instead of the maximum of the likelihood, which keeps the
+estimates of small samples away from 0 and 1. The priors add pseudo-counts to the M-step, so their
+shapes must be at least 1:
+
+```python
+from flexpydcm import BetaPrior, DirichletPrior
+
+priors = EM(item_prior=BetaPrior(1.5, 1.5), class_prior=DirichletPrior(1.25))
+mode = fit(spec, df, method=priors)
+mode.loglik  # the log-likelihood at the posterior mode
+```
+
+`item_prior` also takes a mapping from item names to priors; items left out get none. `init` starts
+from an earlier fit of the same model, and `fixed_mastery` fixes the mastery proportion of one
+attribute. Fits over a grid of values give its profile likelihood:
+
+```python
+attribute = spec.attribute_names[0]
+profile = {
+    p: fit(spec, df, method=EM(fixed_mastery={attribute: p}, init=res), se=None).loglik
+    for p in (0.3, 0.4, 0.5)
+}
+```
+
 ### Watching a fit
 
 `fit(..., progress=True)` shows one status line on `stderr`, and `verbose=1` or `2` logs through the
@@ -137,6 +163,10 @@ tracked = fit(spec, df, method=EM(track=True))
 tracked.history.trace  # iter, loglik, max_change
 tracked.history.parameters  # iter, item, param, estimate
 ```
+
+### Reusing compiled programs
+
+`fit()` compiles its programs with JAX the first time a process sees a model of a given size. For scripts that are run again and again (simulation studies), `fd.enable_compilation_cache()` (with `import flexpydcm as fd`), called before the first fit, keeps the compiled programs on disk for later processes. It is off unless you call it, because it changes JAX's configuration for the whole process. Estimates do not change. The default directory is `~/.cache/flexpydcm/jax` on Linux.
 
 ## 4. Reading the results
 
@@ -174,11 +204,13 @@ vb.item_probabilities  # item, pattern, probability, sd
 ## 6. Fit and classification accuracy
 
 ```python
-res.m2(df)  # M2, RMSEA2 with its 90% interval, SRMSR
+res.m2(df)  # M2, RMSEA2 with its 90% interval, SRMSR, TLI, CFI
 res.item_fit(df)  # per item: proportion-correct residual, largest |z| with other items
 res.item_pair_fit(df)  # residual correlations and log odds ratios of item pairs
 res.person_fit(df)  # per person: lz, and LR tests of spuriously high / low responding
+res.reliability(df)  # per attribute: test-retest reliability, kappa and other agreement measures
 res.classification_accuracy(df)  # accuracy and consistency of the classification
+res.discrimination()  # GDI, P(1) - P(0) and CDI of the items, attributes and test
 ```
 
 ## 7. Comparing models
@@ -208,6 +240,23 @@ from flexpydcm import ACDM, compare_fits
 
 acdm = fit(Model.uniform(ACDM(), q_matrix=q_matrix), df)
 compare_fits(dina, acdm, res, names=["DINA", "ACDM", "G-DINA"])
+```
+
+`wald()` tests your own hypotheses about the free parameters, linear or not:
+
+```python
+res.free_parameter_names()  # ["q1.intercept", "q1.A1", ..., "latent.log(001/111)", ...]
+res.wald({"q1.intercept": 1, "q2.intercept": -1})  # equal intercepts: x2, df, p
+res.wald(lambda p: p["q1.A1"] / p["q2.A2"], rhs=1)  # equal effects, by the delta method
+```
+
+`lagrange()` tests whether to release a constraint from the restricted fit alone, which is quick when
+there are many candidates:
+
+```python
+dina.lagrange(df, release="item_model")  # G-DINA instead of DINA, item by item
+fixed = fit(spec.fix(item="q1", intercept=0.2), df, se=None)
+fixed.lagrange(df, release="fixed")  # released, x2, df, p, adj_p, expected_change
 ```
 
 ## 8. The distribution of the attributes
@@ -585,3 +634,29 @@ All errors derive from `flexpydcm.errors.FlexpydcmError` and all warnings from
 | `PrecisionError` | `jax_enable_x64` is off |
 | `ConvergenceWarning` | `max_iter` was reached. Raise it, or check whether the model is identified |
 | `IdentificationWarning` | Some standard errors cannot be computed, or structural parameters diverge |
+
+## 17. Figures
+
+`flexpydcm.plotting` draws the tables of a result with matplotlib, an optional dependency:
+`pip install "flexpydcm[plot]"`. Every function draws into one matplotlib `Axes` (the one given as
+`ax`, or a new figure) and returns it. The [API reference](reference.md#plotting) lists the figures.
+
+```python
+import jax
+
+jax.config.update("jax_enable_x64", True)
+
+from flexpydcm import EM, GDINA, Model, datasets, fit, plotting
+
+ecpe = datasets.load_ecpe()
+model = Model.uniform(GDINA(), q_matrix=ecpe.q_matrix)
+result = fit(model, ecpe.responses, method=EM(track=True))
+
+plotting.plot_item_probabilities(result, "E1")
+plotting.plot_attributes(result)
+plotting.plot_profile(result, ecpe.responses, persons=[0, 1])
+plotting.plot_item_pair_fit(result, ecpe.responses)
+plotting.plot_q_validation(result.validate_q_matrix(ecpe.responses), "E1")
+plotting.plot_history(result)
+```
+

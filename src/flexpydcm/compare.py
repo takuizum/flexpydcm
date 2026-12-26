@@ -70,6 +70,11 @@ def compare_fits(*results: FitResult, names: Sequence[str] | None = None) -> pd.
     :math:`\chi^2` distribution hold when the restriction puts parameters on the boundary of
     the parameter space.
 
+    A mastery proportion fixed by ``EM(fixed_mastery=...)`` is not a free parameter, so such a
+    fit before the fit without it is tested with one degree of freedom. The log-likelihood of a
+    fit with ``EM(item_prior=...)`` or ``EM(class_prior=...)`` is that of the posterior mode, not
+    a maximum; the criteria and tests assume maximum likelihood.
+
     Corresponds to ``anova()`` of R GDINA, which tests every model against the one with the most
     parameters, and ``IRT.compareModels()`` of R CDM, which tests all pairs.
 

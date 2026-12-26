@@ -10,6 +10,7 @@ from flexpydcm._identifiability import QMatrixIdentifiability, check_identifiabi
 from flexpydcm._longitudinal import LongitudinalFitResult, LongitudinalVBFitResult
 from flexpydcm._mc_rdina import UtilityVBFitResult
 from flexpydcm._multilevel import MultilevelFitResult
+from flexpydcm.cache import enable_compilation_cache
 from flexpydcm.compare import compare_fits
 from flexpydcm.dimensionality import (
     AttributeNumberComparison,
@@ -127,6 +128,7 @@ __all__ = [
     "compare_fits",
     "compare_n_attributes",
     "datasets",
+    "enable_compilation_cache",
     "errors",
     "estimate_q_matrix",
     "fit",

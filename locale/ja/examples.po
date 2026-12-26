@@ -62,14 +62,16 @@ msgstr ""
 msgid "The G-DINA model's limited-information fit and classification accuracy:"
 msgstr "G-DINA の限定情報適合度と分類の精度:"
 
-msgid "M2, RMSEA2 with its 90% interval, SRMSR"
-msgstr "M2, RMSEA2 と 90% 区間, SRMSR"
+msgid "M2, RMSEA2 with its 90% interval, SRMSR, TLI, CFI"
+msgstr "M2, RMSEA2 と 90% 区間, SRMSR, TLI, CFI"
 
 msgid "classification accuracy and consistency"
 msgstr "分類の精度と一貫性"
 
-msgid "M2 is significant, but RMSEA2 = 0.014 and SRMSR = 0.032 indicate good approximate fit. The attribute-level classification accuracy is 0.86 to 0.92."
-msgstr "M2 は有意だが RMSEA2 = 0.014、SRMSR = 0.032 で、近似的な適合はよい。属性ごとの分類精度は 0.86〜0.92。"
+msgid "M2 is significant, but RMSEA2 = 0.014, SRMSR = 0.032, TLI = 0.986 and CFI = 0.988 indicate good approximate fit. The attribute-level classification accuracy is 0.86 to 0.92."
+msgstr ""
+"M2 は有意だが RMSEA2 = 0.014、SRMSR = 0.032、TLI = 0.986、CFI = 0.988 で、近似的な適合はよい。属性ごとの分類精度は\n"
+"0.86〜0.92。"
 
 msgid "Wald tests of whether G-DINA can be replaced by a reduced model (DINA, DINO, ACDM, LLM or RRUM) item by item (with the outer-product-of-scores standard errors, the default of R GDINA):"
 msgstr ""
