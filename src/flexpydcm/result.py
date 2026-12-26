@@ -27,6 +27,7 @@ from flexpydcm._personfit import appropriateness, lz_statistic
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem
 from flexpydcm._qmatrix import QMatrixValidation
+from flexpydcm._reliability import attribute_reliability
 from flexpydcm._se import SEMethod
 from flexpydcm._tables import option_posterior_frame, parameter_frame
 from flexpydcm.errors import FlexpydcmWarning, SpecificationError
@@ -614,6 +615,124 @@ class _BaseResult:
                 f"p_{name}": test["p"],
             }
         return pd.DataFrame(columns, index=index)
+
+    def reliability(
+        self,
+        data: Any,
+        *,
+        item_names: Sequence[str] | None = None,
+        method: ScoreMethod = "EAP",
+    ) -> pd.DataFrame:
+        r"""Reliability of every attribute.
+
+        **Test-retest reliability** (Templin & Bradshaw, 2013). With the posterior mastery
+        probabilities :math:`p_{ik}`, the persons' mastery status at two hypothetical
+        occasions with the same posterior has the 2 x 2 table
+
+        .. math::
+
+            \hat P(1, 1) = \frac1N\sum_i p_{ik}^2, \qquad
+            \hat P(1, 0) = \hat P(0, 1) = \frac1N\sum_i p_{ik}(1 - p_{ik}), \qquad
+            \hat P(0, 0) = \frac1N\sum_i (1 - p_{ik})^2,
+
+        and its tetrachoric correlation is the reliability. It does not depend on ``method``.
+
+        **Agreement of the classification** (Johnson & Sinharay, 2018). The estimated status
+        :math:`\hat\alpha_{ik}` is compared with the true one (accuracy) and with the one
+        estimated from a second, independent administration of the test (consistency). With
+        the posterior class probabilities :math:`r_{ic}` and class proportions :math:`\pi_c`,
+        the tables are
+
+        .. math::
+
+            A_{k,ab} = \frac1N \sum_i 1[\hat\alpha_{ik} = a]
+                \sum_{c: \alpha_{ck} = b} r_{ic}, \qquad
+            C_{k,ab} = \sum_c \pi_c \hat P(\hat\alpha_k = a \mid c)
+                \hat P(\hat\alpha_k = b \mid c),
+
+        with :math:`\hat P(\hat\alpha_k = a \mid c)` as in :meth:`classification_accuracy`. For
+        a table :math:`p_{ab}` with agreement :math:`P = p_{00} + p_{11}`,
+
+        .. math::
+
+            \kappa = \frac{P - \sum_a p_{a\cdot}p_{\cdot a}}
+                          {1 - \sum_a p_{a\cdot}p_{\cdot a}}, \qquad
+            \lambda = \frac{P - \max_b p_{\cdot b}}{1 - \max_b p_{\cdot b}},
+
+        the agreement beyond chance (Cohen, 1960) and beyond assigning everybody the more
+        frequent status (Goodman & Kruskal, 1954).
+
+        For :class:`VBFitResult` the posterior uses the variational expectations.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            Responses coded 0/1; NaN is missing.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        method : {"EAP", "MAP", "MLE"}
+            How an attribute is classified: ``"EAP"``, mastered when its posterior probability
+            is at least 0.5; ``"MAP"`` / ``"MLE"``, as in the attribute pattern with the highest
+            posterior probability / likelihood. With the last two ``accuracy`` and
+            ``consistency`` are those of :meth:`classification_accuracy`.
+
+        Returns
+        -------
+        DataFrame
+            One row per attribute: ``attribute``; ``retest_reliability``; for the accuracy
+            ``accuracy`` (:math:`P`), ``accuracy_kappa``, ``accuracy_lambda``,
+            ``accuracy_youden`` (``sensitivity`` + ``specificity`` - 1),
+            ``accuracy_tetrachoric`` (the correlation, not squared), ``sensitivity`` and
+            ``specificity`` (the proportions of masters and of non-masters classified as such);
+            for the consistency ``consistency`` (:math:`P`), ``consistency_kappa`` (also its
+            Youden index, as the table is symmetric), ``consistency_lambda`` and
+            ``consistency_tetrachoric``. NaN where a measure is undefined, e.g. when everybody
+            is classified alike. Tetrachoric correlations are bounded by 0.9999.
+
+        Raises
+        ------
+        SpecificationError
+            If ``method`` is unknown, or for polytomous attributes, multiple groups, mixtures
+            and models with covariates.
+
+        References
+        ----------
+        Cohen, J. (1960). A coefficient of agreement for nominal scales. *Educational and
+        Psychological Measurement*, 20(1), 37-46.
+
+        Goodman, L. A., & Kruskal, W. H. (1954). Measures of association for cross
+        classifications. *Journal of the American Statistical Association*, 49(268), 732-764.
+
+        Johnson, M. S., & Sinharay, S. (2018). Measures of agreement to assess
+        attribute-level classification accuracy and consistency for cognitive diagnostic
+        assessments. *Journal of Educational Measurement*, 55(4), 635-664.
+
+        Templin, J., & Bradshaw, L. (2013). Measuring the reliability of diagnostic
+        classification model examinee estimates. *Journal of Classification*, 30(2), 251-275.
+        """
+        check_x64()
+        self._single_group("reliability()")
+        self._binary_attributes("reliability()")
+        if method not in get_args(ScoreMethod):
+            raise SpecificationError(f"Unknown method={method!r}; use 'EAP', 'MAP' or 'MLE'.")
+        responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
+        posterior = self._posterior(responses, observed, uniform_prior=False)
+        patterns = self._design.patterns
+        if method == "EAP":
+            estimated = (posterior @ patterns >= 0.5).astype(float)
+        else:
+            ranking = (
+                self._posterior(responses, observed, uniform_prior=True)
+                if method == "MLE"
+                else posterior
+            )
+            estimated = patterns[ranking.argmax(axis=1)]
+        return pd.DataFrame(
+            {
+                "attribute": list(self.spec.attribute_names),
+                **attribute_reliability(posterior, estimated, self.class_probs, patterns),
+            }
+        )
 
     def _header(self, title: str) -> list[str]:
         models = ", ".join(sorted({type(model).__name__ for _, model in self.spec.items}))

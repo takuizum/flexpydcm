@@ -415,6 +415,18 @@ the other models, because CDM computes a different quantity in two ways:
   matches for binary items, has no sequential model
   ([`tests/test_sequential_classification.py`](../tests/test_sequential_classification.py))
 
+### Attribute reliability
+
+- [`benchmarks/compare_reliability.py`](../benchmarks/compare_reliability.py): neither R CDM nor GDINA reports the measures
+  of `reliability()` beyond the accuracy and the consistency. They are compared with the R functions
+  of measr 2.1.0 that compute them, evaluated at flexpydcm's posterior probabilities of the DINA and
+  G-DINA models; no model is fitted with measr. The agreement, kappa, lambda, Youden's index,
+  sensitivity and specificity agree to 4e-10, and the tetrachoric correlations (including the
+  test-retest reliability) to 2e-5, within the tolerance of measr's optimiser. measr squares the
+  tetrachoric correlation of the accuracy, flexpydcm does not
+- [`tests/test_reliability.py`](../tests/test_reliability.py) also checks a test of one item calculated by hand, and that
+  the measures agree within 0.025 with 40,000 simulated persons who take the test twice
+
 ### Item-level model tests and DIF
 
 - [`benchmarks/compare_item_model_tests.py`](../benchmarks/compare_item_model_tests.py): the Wald tests per item agree with R GDINA

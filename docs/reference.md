@@ -603,6 +603,18 @@ Accuracy and consistency of the classification, as a [`ClassificationAccuracy`](
 |---|---|
 | `method` | How persons are classified. |
 
+#### `FitResult.reliability`
+
+```text
+FitResult.reliability(data, *, item_names=None, method="EAP")
+```
+
+Reliability of every attribute; also a method of `VBFitResult`. Returns `attribute`, `retest_reliability` (tetrachoric correlation of the mastery status at two occasions; Templin & Bradshaw, 2013) and the measures of Johnson & Sinharay (2018): for the estimated against the true status `accuracy`, `accuracy_kappa`, `accuracy_lambda`, `accuracy_youden`, `accuracy_tetrachoric` (not squared), `sensitivity` and `specificity`; for two administrations of the test `consistency`, `consistency_kappa`, `consistency_lambda` and `consistency_tetrachoric`.
+
+| Argument | Description |
+|---|---|
+| `method` | How an attribute is classified: `"EAP"` (posterior probability of at least 0.5), or as in the `"MAP"` or `"MLE"` pattern, for which `accuracy` and `consistency` are those of `classification_accuracy()`. |
+
 #### `FitResult.item_model_tests`
 
 ```text

@@ -469,6 +469,12 @@ msgstr "分類の精度と一貫性。[`ClassificationAccuracy`](#classification
 msgid "How persons are classified."
 msgstr "分類の方法。"
 
+msgid "Reliability of every attribute; also a method of `VBFitResult`. Returns `attribute`, `retest_reliability` (tetrachoric correlation of the mastery status at two occasions; Templin & Bradshaw, 2013) and the measures of Johnson & Sinharay (2018): for the estimated against the true status `accuracy`, `accuracy_kappa`, `accuracy_lambda`, `accuracy_youden`, `accuracy_tetrachoric` (not squared), `sensitivity` and `specificity`; for two administrations of the test `consistency`, `consistency_kappa`, `consistency_lambda` and `consistency_tetrachoric`."
+msgstr "属性ごとの信頼性。`VBFitResult` にもある。列は `attribute`、`retest_reliability`（2 回の受検での習得状態の四分相関; Templin & Bradshaw, 2013）と、Johnson & Sinharay (2018) の指標。推定した状態と真の状態の一致は `accuracy`、`accuracy_kappa`、`accuracy_lambda`、`accuracy_youden`、`accuracy_tetrachoric`（2 乗しない）、`sensitivity`、`specificity`、テストを 2 回受けたときの一致は `consistency`、`consistency_kappa`、`consistency_lambda`、`consistency_tetrachoric`。"
+
+msgid "How an attribute is classified: `\"EAP\"` (posterior probability of at least 0.5), or as in the `\"MAP\"` or `\"MLE\"` pattern, for which `accuracy` and `consistency` are those of `classification_accuracy()`."
+msgstr "属性の分類のしかた。`\"EAP\"`（事後確率が 0.5 以上なら習得）、または `\"MAP\"`・`\"MLE\"` のパターンによる分類。後の 2 つでは `accuracy` と `consistency` が `classification_accuracy()` の値と同じ。"
+
 msgid "Test item by item (step by step in a sequential model) whether a reduced model can replace G-DINA. Returns `item`, `model`, `x2`, `df`, `p`, `adj_p`."
 msgstr "G-DINA を縮約モデルに置き換えられるかを、項目ごと（sequential モデルでは段階ごと）に検定する。`item`, `model`, `x2`, `df`, `p`, `adj_p` を返す。"
 

@@ -238,6 +238,9 @@ msgstr "項目対ごとの相関・対数オッズ比の残差"
 msgid "per person: lz, and LR tests of spuriously high / low responding"
 msgstr "受検者ごと: lz と、異常に高い・低い反応の尤度比検定"
 
+msgid "per attribute: test-retest reliability, kappa and other agreement measures"
+msgstr "属性ごと: 再テスト信頼性、κ などの一致の指標"
+
 msgid "accuracy and consistency of the classification"
 msgstr "分類の精度と一貫性"
 
