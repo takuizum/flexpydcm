@@ -188,6 +188,9 @@ msgstr "NPC, GNPC, MC-NPC, Q 行列の精緻化"
 msgid "R NPCDTools"
 msgstr "R の NPCDTools"
 
+msgid "The figures of `flexpydcm.plotting` draw numbers from the result tables; tests read the drawn values back and compare them with the tables. The points of the mesa plot are also compared with those of R GDINA 2.13.2 `plot()` of a `Qval()` result on one simulated data set (`benchmarks/compare_mesa_plot.py`)."
+msgstr "`flexpydcm.plotting` の図は結果の表の数値を描きます。テストでは描いた値を読み戻して表と比べます。mesa plot の点は、1 つの模擬データで R GDINA 2.13.2 の `Qval()` の結果の `plot()` の点とも比べています（`benchmarks/compare_mesa_plot.py`）。"
+
 msgid "Comparison with R on the bundled data"
 msgstr "同梱データでの R との比較"
 

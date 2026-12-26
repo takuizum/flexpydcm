@@ -250,6 +250,12 @@ msgstr ""
 "欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成（sequential・MC-DINA・\n"
 "縦断モデルを含む。縦断モデルは最初の時点のクラスの割合と遷移行列を指定できる）。"
 
+msgid "Figures"
+msgstr "図"
+
+msgid "`flexpydcm.plotting` (the `plot` extra: matplotlib) draws item probabilities, class proportions and attribute prevalences, person profiles, item pair residuals, DIF by group, the mesa plot of Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the [API reference](reference.md#plotting). Maximum likelihood results have no error bars on the item probabilities, and there are no observed proportions per latent group to overlay."
+msgstr "`flexpydcm.plotting`（`plot` extra: matplotlib）は、項目の正答確率、クラスの割合と属性の習得率、受検者のプロファイル、項目対の残差、群ごとの DIF、Q 行列の検証の mesa plot、遷移行列、反復の履歴、パラメタの楕円を描きます。[API リファレンス](reference.md#plotting)を参照してください。最尤推定の結果では項目の確率に誤差棒はなく、潜在グループごとの観測比率を重ねることもできません。"
+
 msgid "Fit, tests and classification accuracy"
 msgstr "適合度・検定・分類精度"
 

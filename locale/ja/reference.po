@@ -910,6 +910,51 @@ msgstr "生成に使った値。"
 msgid "`load_ecpe()` and `load_fraction_subtraction()` return a `Dataset` with `responses` and `q_matrix`; see the [examples](examples.md)."
 msgstr "`load_ecpe()` と `load_fraction_subtraction()` は、`responses` と `q_matrix` を持つ `Dataset` を返す。[分析例](examples.md)を参照。"
 
+msgid "Plotting"
+msgstr "図"
+
+msgid "`flexpydcm.plotting` (needs `pip install \"flexpydcm[plot]\"`). Every function takes a result (or a table of one), accepts `ax=` and returns a matplotlib `Axes`; matplotlib is imported when a function is called. The numbers are those of the result's tables. The docstrings give the other arguments."
+msgstr "`flexpydcm.plotting`（`pip install \"flexpydcm[plot]\"` が必要）。どの関数も結果（またはその表）を受け取り、`ax=` を指定でき、matplotlib の `Axes` を返します。matplotlib は関数を呼んだときに読み込みます。描く数値は結果の表の値です。ほかの引数は docstring にあります。"
+
+msgid "Function"
+msgstr "関数"
+
+msgid "Figure"
+msgstr "図"
+
+msgid "Numbers from"
+msgstr "数値の出どころ"
+
+msgid "Success probability per reduced pattern; error bars (1 posterior sd) for VB only"
+msgstr "縮約パターンごとの正答確率。誤差棒（事後標準偏差 1 つ分）は VB のみ"
+
+msgid "Class proportions, attribute prevalences; groups and time points side by side"
+msgstr "クラスの割合、属性の習得率。群や時点は横に並べる"
+
+msgid "Mastery probabilities of persons"
+msgstr "受検者の習得確率"
+
+msgid "`score()` or `scores`"
+msgstr "`score()` または `scores`"
+
+msgid "Heat map of the pair residuals z"
+msgstr "項目対の残差 z のヒートマップ"
+
+msgid "Probabilities per group, or their differences (`kind=\"difference\"`); the item must be free across groups"
+msgstr "群ごとの確率、またはその差（`kind=\"difference\"`）。項目は群間で自由に推定しておく"
+
+msgid "Mesa plot of the PVAF"
+msgstr "PVAF の mesa plot"
+
+msgid "Transition matrix of a longitudinal model"
+msgstr "縦断モデルの遷移行列"
+
+msgid "Log-likelihood or ELBO by iteration"
+msgstr "反復ごとの対数尤度または ELBO"
+
+msgid "Joint sampling ellipses of two item parameters"
+msgstr "2 つの項目パラメタの同時標本分布の楕円"
+
 msgid "Errors and warnings"
 msgstr "エラーと警告"
 
@@ -924,6 +969,9 @@ msgstr "モデル・データ・設定が合っていない（`ValueError` で�
 
 msgid "`jax_enable_x64` is off (also a `RuntimeError`)."
 msgstr "`jax_enable_x64` が無効（`RuntimeError` でもある）。"
+
+msgid "An optional dependency is not installed: matplotlib for the figures (also an `ImportError`)."
+msgstr "省略可能な依存パッケージが入っていません（図に使う matplotlib）。`ImportError` でもあります。"
 
 msgid "Base class of the warnings."
 msgstr "警告の基底クラス。"

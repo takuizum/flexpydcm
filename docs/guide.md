@@ -574,3 +574,29 @@ All errors derive from `flexpydcm.errors.FlexpydcmError` and all warnings from
 | `PrecisionError` | `jax_enable_x64` is off |
 | `ConvergenceWarning` | `max_iter` was reached. Raise it, or check whether the model is identified |
 | `IdentificationWarning` | Some standard errors cannot be computed, or structural parameters diverge |
+
+## 17. Figures
+
+`flexpydcm.plotting` draws the tables of a result with matplotlib, an optional dependency:
+`pip install "flexpydcm[plot]"`. Every function draws into one matplotlib `Axes` (the one given as
+`ax`, or a new figure) and returns it. The [API reference](reference.md#plotting) lists the figures.
+
+```python
+import jax
+
+jax.config.update("jax_enable_x64", True)
+
+from flexpydcm import EM, GDINA, Model, datasets, fit, plotting
+
+ecpe = datasets.load_ecpe()
+model = Model.uniform(GDINA(), q_matrix=ecpe.q_matrix)
+result = fit(model, ecpe.responses, method=EM(track=True))
+
+plotting.plot_item_probabilities(result, "E1")
+plotting.plot_attributes(result)
+plotting.plot_profile(result, ecpe.responses, persons=[0, 1])
+plotting.plot_item_pair_fit(result, ecpe.responses)
+plotting.plot_q_validation(result.validate_q_matrix(ecpe.responses), "E1")
+plotting.plot_history(result)
+```
+
