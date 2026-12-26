@@ -236,6 +236,10 @@ Wald and likelihood ratio tests of reduced models per item with `item_model_test
 Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017), and likelihood ratio tests of
 nested models with `lr_test()`.
 
+`FitResult.wald()` tests a linear or nonlinear hypothesis about the free parameters (Wald, 1943) with
+the covariance chosen by `se=`. It returns NaN with a warning when the hypothesis involves an
+estimate at the boundary, where the test is not valid.
+
 ### Differential item functioning (DIF)
 
 Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with

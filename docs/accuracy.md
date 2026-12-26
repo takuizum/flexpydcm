@@ -456,6 +456,9 @@ the other models, because CDM computes a different quantity in two ways:
   and Holm-adjusted p-values; the likelihood ratio statistics agree to 1.5e-10 with the
   deviance differences of the steps refitted in GDINA
   ([`tests/test_sequential_item_model_tests.py`](../tests/test_sequential_item_model_tests.py))
+- `FitResult.wald()` is not compared with R directly. Its linear hypotheses reproduce the
+  statistics of `item_model_tests()` (which agree with R GDINA, above) and `dif()`, and its
+  nonlinear ones a delta method worked out by hand ([`tests/test_wald.py`](../tests/test_wald.py))
 - [`benchmarks/compare_dif.py`](../benchmarks/compare_dif.py): the DIF Wald test agrees with R GDINA `dif(SE.type = 3)` (when the
   covariance between groups is left out as in GDINA; flexpydcm includes it by default, which
   gives larger values), and the likelihood ratio test agrees with the log-likelihood difference

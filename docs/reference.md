@@ -639,6 +639,35 @@ Test item by item (step by step in a sequential model) whether a reduced model c
 | `items`, `models` | Items and reduced models to test. |
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
 
+#### `FitResult.free_parameter_names`
+
+```text
+FitResult.free_parameter_names()
+```
+
+Names of the free parameters, in the order of `vcov` and `free_parameters`. A fixed parameter is left out, and equal parameters have the name of the first item. The names follow a fixed convention:
+
+| Name | Parameter |
+|---|---|
+| `item.param` | Item parameter, with `param` as in `parameters`: `q3.A1:A2`. |
+| `item.step2.param` | Step 2 of an item of a sequential or MC-DINA model. |
+| `group.item.param` | Item freed across groups or mixture components. |
+| `latent.param` | Attribute distribution: `latent.slope[A1]`. For `Saturated`, log-odds against the largest estimated class: `latent.log(101/000)`. |
+| `group.latent.param` | Attribute distribution of a group. |
+
+#### `FitResult.wald`
+
+```text
+FitResult.wald(hypothesis, *, rhs=None)
+```
+
+Wald test of a hypothesis about the free parameters, with the covariance `vcov`. Returns one row: `x2`, `df`, `p`.
+
+| Argument | Description |
+|---|---|
+| `hypothesis` | A matrix with one column per free parameter; a mapping from names to coefficients, or a list of mappings tested jointly; or a function of the parameters (a mapping from names to values), written with `jax.numpy`. |
+| `rhs` | Value of the hypothesis; default 0. |
+
 #### `FitResult.dif`
 
 ```text
