@@ -1072,6 +1072,104 @@ class FitResult(_BaseResult):
             )
         return pd.DataFrame({"x2": [x2], "df": [df], "p": [p]})
 
+    def lagrange(
+        self,
+        data: Any,
+        *,
+        release: Literal["fixed", "equal", "group", "item_model"] | Sequence[str | Sequence[str]],
+        items: Sequence[str] | None = None,
+        group: Any = None,
+        item_names: Sequence[str] | None = None,
+        information: Literal["hessian", "opg"] = "opg",
+        p_adjust: PAdjust = "holm",
+    ) -> pd.DataFrame:
+        r"""Lagrange multiplier (score) tests of releasing constraints, without fitting again.
+
+        With the score :math:`s` and the information :math:`I` of the model in which the
+        constraint is released, both at the estimates of this fit,
+
+        .. math::
+
+            LM = s^\top I^{-1} s \sim \chi^2_{df}
+
+        with :math:`df` the number of parameters the release adds (Rao, 1948). In large samples
+        and under small violations it agrees with the likelihood ratio and Wald tests of the
+        same constraint, which need the released model to be fitted. What is left of the score
+        of the other parameters when EM stops is removed to first order.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to.
+        release : {"fixed", "equal", "group", "item_model"} or list
+            The constraints to release, one test each:
+
+            - ``"fixed"``: every fixed item parameter (:meth:`Model.fix`);
+            - ``"equal"``: every item parameter equal to another one
+              (:meth:`Model.equal_across_items`), which gets a value of its own;
+            - ``"group"``: every item shared across groups, freed with all its parameters (DIF,
+              as :meth:`dif`);
+            - ``"item_model"``: every reduced item model (DINA, DINO, ACDM, LLM, RRUM),
+              replaced by the G-DINA model with the same link. In a sequential model, every
+              step by itself.
+            - a list of names of fixed or equal parameters (``"q3.intercept"``, as in
+              :meth:`free_parameter_names`). A list of names in the list releases them together
+              in one test: all parameters of an equality constraint give the test of the whole
+              constraint.
+        items : sequence of str, optional
+            With one of the four kinds, the items whose constraints are tested (default: all).
+        group : array-like of shape (n_persons,), optional
+            The persons' groups, for a multiple-group fit.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        information : {"opg", "hessian"}
+            The outer product of the persons' scores (default), or the observed information.
+            Both agree when the constraint nearly holds. When it is clearly wrong, the observed
+            information at the restricted estimates can be far too small in the released
+            directions, or indefinite, and the statistic is then inflated or NaN (Freedman,
+            2007; Morgan, Palmer & Ridout, 2007).
+        p_adjust : {"holm", "BH", "none"}
+            Adjustment of the p-values for multiple tests, over all rows.
+
+        Returns
+        -------
+        DataFrame
+            One row per test: ``released`` (the parameter names, or the item, with
+            ``.step2`` for step 2 of a sequential item), ``x2``, ``df``, ``p``, ``adj_p`` and
+            ``expected_change``, a dictionary from the name of every released parameter to the
+            change of its value expected on release (one Newton step from this fit's
+            estimates; Saris, Satorra & Sörbom, 1987). For ``"group"`` and ``"item_model"``
+            it has all parameters of the item in the released model.
+
+            ``x2``, ``p`` and the changes are NaN, with a warning, for an item with a success
+            probability at the bound of the EM (``probability_bound``) or an information matrix
+            that is not positive definite. Other probabilities at the bound are held there.
+
+        Warns
+        -----
+        FlexpydcmWarning
+            If a statistic is NaN for this reason.
+
+        Raises
+        ------
+        SpecificationError
+            If the model has no such constraint, a name is not a constrained parameter, or
+            ``data`` are not those of the fit. Not available yet for MC-DINA models, mixture
+            models, covariates and monotone items.
+        """
+        from flexpydcm.lagrange import lagrange
+
+        return lagrange(
+            self,
+            data,
+            release=release,
+            items=items,
+            group=group,
+            item_names=item_names,
+            information=information,
+            p_adjust=p_adjust,
+        )
+
     def item_model_tests(
         self,
         data: Any | None = None,
