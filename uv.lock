@@ -271,9 +271,24 @@ wheels = [
 ]
 
 [[package]]
+name = "flexpyctt"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "scipy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/fd/74/2ce742edfeafd97cacb2dddfc9f7e83de33f07a2cfe5679238d015018f80/flexpyctt-0.1.0.tar.gz", hash = "sha256:61bcb4150c43927e7ff78527a0f3f93747f29cfd8f8e60aaf61262dac2ba8e6f", size = 478070, upload-time = "2026-11-27T05:20:45.608Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f9/a4/7de5d4b6a30d43dbb5ba5d0e10d1890ff009ebfffa6550e1b3816dbe1eb9/flexpyctt-0.1.0-py3-none-any.whl", hash = "sha256:eb93f2b5df9d7c9db0cc01b2557a5c99cf726534910e97fdd6194afd5b967a31", size = 64924, upload-time = "2026-11-27T05:20:40.2Z" },
+]
+
+[[package]]
 name = "flexpydcm"
 source = { editable = "." }
 dependencies = [
+    { name = "flexpyctt" },
     { name = "jax" },
     { name = "numpy" },
     { name = "pandas" },
@@ -299,6 +314,7 @@ docs = [
 
 [package.metadata]
 requires-dist = [
+    { name = "flexpyctt", specifier = ">=0.1,<0.2" },
     { name = "jax", specifier = ">=0.4.30" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "pandas", specifier = ">=2.1" },

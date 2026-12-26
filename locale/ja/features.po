@@ -293,6 +293,12 @@ msgstr "分類の精度と一貫性"
 msgid "`classification_accuracy()` (Cui, Gierl & Chang, 2012; Wang et al., 2015), for both EM and VB."
 msgstr "`classification_accuracy()`（Cui, Gierl & Chang, 2012; Wang et al., 2015）。EM・VB の両方。"
 
+msgid "Classical item analysis"
+msgstr "古典的項目分析"
+
+msgid "Analyses that use no model, from [flexpyctt](https://pypi.org/project/flexpyctt/) and re-exported as they are: item difficulty and item-total and item-rest correlations (`item_analysis`), coefficient alpha and omega (`coefficient_alpha`, `coefficient_omega`), scoring with an answer key (`score_responses`), option analysis of multiple-choice items (`distractor_analysis`; useful before MC-DINA, MC-rDINA or MC-SDT), and DIF matched on the observed score for 0/1 items and two groups (`mantel_haenszel`, `logistic_dif`). flexpydcm's tests only check that they are passed through; their validation is documented by flexpyctt."
+msgstr "モデルを使わない分析。[flexpyctt](https://pypi.org/project/flexpyctt/) の関数をそのまま再公開している: 項目の難易度と項目-合計・項目-残りの相関（`item_analysis`）、α 係数と ω（`coefficient_alpha`、`coefficient_omega`）、正答キーによる採点（`score_responses`）、多肢選択項目の選択肢分析（`distractor_analysis`。MC-DINA・MC-rDINA・MC-SDT の前の確認に使える）、0/1 項目・2 群の観測得点でマッチングする DIF（`mantel_haenszel`、`logistic_dif`）。flexpydcm のテストは受け渡しだけを確かめる。関数の検証は flexpyctt の文書にある。"
+
 msgid "Q-matrix"
 msgstr "Q 行列"
 

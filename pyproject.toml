@@ -29,6 +29,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
+    # flexpyctt is released from its own repository. Before 1.0 its minor version is the unit of
+    # compatibility.
+    "flexpyctt>=0.1,<0.2",
     "jax>=0.4.30",
     "numpy>=1.26",
     "pandas>=2.1",

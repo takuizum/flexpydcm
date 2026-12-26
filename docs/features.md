@@ -243,6 +243,10 @@ Liu, Douglas & Henson, 2009) and the `lz` statistic (Drasgow, Levine & Williams,
 
 `classification_accuracy()` (Cui, Gierl & Chang, 2012; Wang et al., 2015), for both EM and VB.
 
+## Classical item analysis
+
+Analyses that use no model, from [flexpyctt](https://pypi.org/project/flexpyctt/) and re-exported as they are: item difficulty and item-total and item-rest correlations (`item_analysis`), coefficient alpha and omega (`coefficient_alpha`, `coefficient_omega`), scoring with an answer key (`score_responses`), option analysis of multiple-choice items (`distractor_analysis`; useful before MC-DINA, MC-rDINA or MC-SDT), and DIF matched on the observed score for 0/1 items and two groups (`mantel_haenszel`, `logistic_dif`). flexpydcm's tests only check that they are passed through; their validation is documented by flexpyctt.
+
 ## Q-matrix
 
 ### Validation

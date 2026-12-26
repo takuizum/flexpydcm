@@ -96,6 +96,18 @@ msgstr "真の属性パターン"
 msgid "`simulate()` also generates data for sequential, MC-DINA and longitudinal models."
 msgstr "`simulate()` は sequential モデル、MC-DINA モデル、縦断モデルのデータも作れる。"
 
+msgid "Item analysis before fitting"
+msgstr "推定の前の項目分析"
+
+msgid "Before specifying a model, the items can be checked without one. These functions come from [flexpyctt](https://pypi.org/project/flexpyctt/), which is installed with flexpydcm (it needs only NumPy, SciPy and pandas); flexpydcm re-exports them as they are, as flexpyirt does. They take a pandas DataFrame or a NumPy array."
+msgstr "モデルを指定する前に、モデルを使わずに項目を確かめられる。以下の関数は [flexpyctt](https://pypi.org/project/flexpyctt/)（flexpydcm と一緒に入る。依存は NumPy・SciPy・pandas だけ）のもので、flexpyirt と同じく、flexpydcm はそのまま再公開している。引数は pandas の DataFrame か NumPy の配列。"
+
+msgid "difficulty, item-total and item-rest correlations"
+msgstr "難易度、項目-合計・項目-残りの相関"
+
+msgid "DIF matched on the observed score"
+msgstr "観測得点でマッチングする DIF"
+
 msgid "2. Specifying a model"
 msgstr "2. モデルの指定"
 

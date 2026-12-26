@@ -973,6 +973,82 @@ Estimate a Q-matrix by factor loadings for every number of attributes and compar
 
 Result of `compare_n_attributes`: `n_attributes`, `criterion`, `table` (one row per candidate) and `q_matrices`.
 
+## Classical item analysis
+
+Functions of [flexpyctt](https://pypi.org/project/flexpyctt/), re-exported as they are; they use no model. `data` is a pandas DataFrame or a NumPy array (persons x items). The formulas are in the docstrings.
+
+### `item_analysis`
+
+```text
+item_analysis(data, *, correlation="pearson", missing="pairwise")
+```
+
+Difficulty and item-total and item-rest correlations of every item; a DataFrame.
+
+### `coefficient_alpha`
+
+```text
+coefficient_alpha(data, *, missing="pairwise", confidence_level=0.95)
+```
+
+Coefficient alpha with Feldt's interval; an [`AlphaResult`](#alpharesult).
+
+### `coefficient_omega`
+
+```text
+coefficient_omega(data, *, correlation="pearson")
+```
+
+McDonald's omega total from a one-factor model; an [`OmegaResult`](#omegaresult).
+
+### `score_responses`
+
+```text
+score_responses(data, *, key, missing="incorrect")
+```
+
+0/1 scores of chosen options against the answer key `key`; a DataFrame.
+
+### `distractor_analysis`
+
+```text
+distractor_analysis(data, *, key, n_groups=3)
+```
+
+How often every option is chosen, overall and by total-score group; a DataFrame.
+
+### `mantel_haenszel`
+
+```text
+mantel_haenszel(data, *, group, focal, items=None, anchor_items=None, matching=None,
+    purify=False, max_iter=10, p_adjust="none", alpha=0.05, continuity_correction=True,
+    classification="ets")
+```
+
+Mantel-Haenszel DIF for 0/1 items and two groups; a [`DIFResult`](#difresult).
+
+### `logistic_dif`
+
+```text
+logistic_dif(data, *, group, focal, items=None, anchor_items=None, matching=None,
+    purify=False, max_iter=10, p_adjust="none", alpha=0.05, kind="both",
+    test="likelihood_ratio")
+```
+
+Logistic-regression DIF for 0/1 items and two groups; a [`DIFResult`](#difresult).
+
+### `AlphaResult`
+
+Result of `coefficient_alpha`: `alpha`, `standardized_alpha`, `confidence_interval` and `if_deleted`.
+
+### `OmegaResult`
+
+Result of `coefficient_omega`: `omega`, `loadings` and `uniquenesses`.
+
+### `DIFResult`
+
+Result of `mantel_haenszel` and `logistic_dif`: `table` (one row per item), `anchor_items` and `converged`.
+
 ## Nonparametric classification
 
 ### `classify`
