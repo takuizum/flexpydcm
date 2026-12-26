@@ -462,6 +462,66 @@ def fit_longitudinal(
     )
 
 
+def free_parameter_labels(result: LongitudinalFitResult) -> tuple[list[str], np.ndarray]:
+    r"""Name every free parameter of an EM fit and return the structural ones.
+
+    The free parameters are ordered as in :attr:`LongitudinalFitResult.vcov`: the item
+    parameters (``"item: param"``), then the structural parameters of :class:`_Parameterization`:
+    the log-odds of the initial classes against the largest one (``"initial 01 vs 00"``),
+    and either, per distinct transition matrix and origin class, the log-odds of the allowed
+    destinations against the most likely one (``"transition 1->2: 00 -> 01 vs 00 -> 00"``,
+    ``*`` for a homogeneous matrix), or, for independent transitions, the logits of learning
+    and forgetting (``"learn A1 (1->2)"``).
+
+    Returns
+    -------
+    labels : list of str
+        Labels of all free parameters, in the order of ``vcov``.
+    structural : ndarray
+        Values of the structural parameters (log-odds and logits), in the same order as the
+        structural labels at the end of ``labels``.
+    """
+    design = result._design
+    structure = TransitionStructure.of(result.spec, design)
+    with np.errstate(divide="ignore"):
+        log_initial = np.log(np.asarray(result.initial_probs))
+        log_transition = np.log(np.asarray(result.transition_probs))
+    parameterization = _Parameterization.from_estimates(
+        design, structure, log_initial, log_transition
+    )
+    theta = parameterization.pack(np.zeros(design.mask.shape), log_initial, log_transition)
+    structural = np.asarray(theta[parameterization.n_item_params :])
+    classes = pattern_labels(np.asarray(design.patterns))
+    times = result.spec.times
+    labels = [f"{row.item}: {row.param}" for row in result.parameters.itertuples()]
+    reference = parameterization.initial_reference
+    labels += [
+        f"initial {classes[c]} vs {classes[reference]}"
+        for c in range(len(classes))
+        if c != reference
+    ]
+    for t in range(structure.n_blocks):
+        pair = "*" if structure.homogeneous else f"{times[t]}->{times[t + 1]}"
+        if structure.kind == "independent":
+            for kind, kept in (
+                ("learn", np.ones_like(structure.can_forget)),
+                ("forget", structure.can_forget),
+            ):
+                labels += [
+                    f"{kind} {name} ({pair})"
+                    for k, name in enumerate(result.spec.attribute_names)
+                    if kept[k]
+                ]
+        else:
+            for c in range(len(classes)):
+                top = classes[parameterization.transition_reference[t, c]]
+                labels += [
+                    f"transition {pair}: {classes[c]} -> {classes[d]} vs {classes[c]} -> {top}"
+                    for d in parameterization._destinations(t, c)
+                ]
+    return labels, structural
+
+
 def _attribute_transition_frame(
     spec: Model,
     structure: TransitionStructure,
