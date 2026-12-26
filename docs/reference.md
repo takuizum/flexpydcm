@@ -2,7 +2,8 @@
 
 English | [日本語](https://takuizum.github.io/flexpydcm/ja/reference/)
 
-The public API of flexpydcm: everything that `from flexpydcm import ...` offers. The
+The public API of flexpydcm: everything that `from flexpydcm import ...` offers, and the
+[experimental](#experimental) estimators. The
 [user guide](guide.md) shows how the pieces fit together. The docstrings add the formulas and the
 sources (`help(flexpydcm.fit)` and so on).
 
@@ -13,9 +14,10 @@ A polars DataFrame may be given wherever a DataFrame is expected (see the [user 
 
 - Model: [`Model`](#model), [item models](#item-models), [attribute distributions](#attribute-distributions)
 - Fitting: [`fit`](#fit), [`EM`](#em), [`VB`](#vb), [priors](#priors), [`fit_mc_sdt`](#fit_mc_sdt)
-- Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test)
+- Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test), [`compare_fits`](#compare_fits)
 - Q-matrix: [`check_identifiability`](#check_identifiability), [`estimate_q_matrix`](#estimate_q_matrix), [`refine_q_matrix`](#refine_q_matrix), [number of attributes](#number-of-attributes)
 - [Nonparametric classification](#nonparametric-classification), [simulation and data sets](#simulation-and-data-sets), [errors and warnings](#errors-and-warnings)
+- [Experimental](#experimental): `fit_gibbs`
 
 ## Model
 
@@ -553,7 +555,8 @@ Result of `fit` with `EM`.
 #### `FitResult.score`
 
 ```text
-FitResult.score(data, *, group=None, covariates=None, item_names=None, method="EAP")
+FitResult.score(data, *, group=None, covariates=None, item_names=None, method="EAP", n_draws=5,
+    key=None)
 ```
 
 Attribute profile of every person, for the fitted or for new persons.
@@ -561,7 +564,9 @@ Attribute profile of every person, for the fitted or for new persons.
 | Argument | Description |
 |---|---|
 | `group`, `covariates` | As in `fit`, for models that need them. |
-| `method` | `"EAP"`: posterior mastery probabilities (of every level for polytomous attributes); `"MAP"` / `"MLE"`: the pattern with the highest posterior / likelihood. |
+| `method` | `"EAP"`: posterior mastery probabilities (of every level for polytomous attributes); `"MAP"` / `"MLE"`: the pattern with the highest posterior / likelihood; `"PV"`: [plausible values](guide.md#plausible-values), columns (`draw`, `attribute`). |
+| `n_draws` | Number of plausible values per person (`"PV"`). |
+| `key` | JAX PRNG key; required for, and only used by, `"PV"`. |
 
 #### `FitResult.m2`
 
@@ -783,6 +788,32 @@ Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`,
 | `elbo` | Evidence lower bound. |
 | `parameters` | `item`, `param`, `mean`, `sd` (`group` and `option` for MC-DINA). |
 
+### `pool_plausible_values`
+
+```text
+pool_plausible_values(estimates, variances, *, df_complete=None, names=None)
+```
+
+Pool the estimates of an analysis repeated on every set of plausible values by Rubin's rules, as a [`PooledEstimate`](#pooledestimate).
+
+| Argument | Description |
+|---|---|
+| `estimates` | One row per set: (M,) or (M, K). |
+| `variances` | Their sampling variances, (M,) or (M, K), or covariance matrices, (M, K, K). |
+| `df_complete` | Complete-data degrees of freedom (Barnard & Rubin, 1999); `None`: infinitely many. |
+| `names` | Names of the quantities. |
+
+### `PooledEstimate`
+
+Result of `pool_plausible_values`.
+
+| Attribute or method | Description |
+|---|---|
+| `estimate`, `se` | Pooled estimates and standard errors. |
+| `within`, `between`, `total` | Covariance matrices within and between the sets, and their total. |
+| `df`, `relative_increase`, `fraction_missing` | Degrees of freedom, relative increase in variance, fraction of missing information. |
+| `summary(level=0.95)` | One row per quantity with the t test and the interval. |
+
 ### `lr_test`
 
 ```text
@@ -794,6 +825,19 @@ Likelihood ratio test of two nested models fitted to the same data. Whether they
 | Argument | Description |
 |---|---|
 | `restricted`, `full` | The `FitResult` with fewer and with more parameters. |
+
+### `compare_fits`
+
+```text
+compare_fits(*results, names=None)
+```
+
+Compare two or more models fitted to the same data. Returns one row per model: `n_params`, `loglik`, `deviance`, `aic`, `bic`, `caic`, `sabic`, and `x2`, `df`, `p` of the likelihood ratio test against the previous row (NaN unless the model has more parameters than that one). Whether the models are nested is not checked otherwise.
+
+| Argument | Description |
+|---|---|
+| `results` | The `FitResult` objects, nested models from the most restricted to the least restricted. |
+| `names` | Distinct labels of the rows. Default `model1`, `model2`, ... |
 
 ### `ClassificationAccuracy`
 
@@ -852,7 +896,7 @@ Longitudinal model by `EM`. Also has `parameters`, `loglik`, `aic`, `bic`, `vcov
 | `attribute_transitions` | Transitions of every attribute. |
 | `attribute_transition_params` | Learning and forgetting probabilities with `se` (`transitions="independent"`). |
 | `classes`, `attributes` | Class proportions and prevalences per time point. |
-| `score(data)` | Mastery probabilities; columns (time, attribute). |
+| `score(data)` | Mastery probabilities; columns (time, attribute). With `method="PV"`, `n_draws` and `key`, plausible values of whole paths; columns (draw, time, attribute). |
 
 ### `LongitudinalVBFitResult`
 
@@ -1247,3 +1291,49 @@ The estimation stopped at `max_iter`.
 ### `IdentificationWarning`
 
 Some parameters seem not to be identified, or diverge.
+
+## Experimental
+
+In `flexpydcm.experimental`. The interface may change without a deprecation period, and every call
+emits an `ExperimentalWarning`.
+
+### `fit_gibbs`
+
+Draw from the posterior of a DINA or DINO model by Gibbs sampling (see the
+[guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult).
+
+```text
+fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
+    priors=None, item_names=None, store_classes=False, progress=False)
+```
+
+| Argument | Description |
+|---|---|
+| `spec` | `Model` with `DINA` and `DINO` items and the `Saturated` distribution. |
+| `data` | 0/1 responses. |
+| `key` | JAX random key, for example `jax.random.key(0)`. |
+| `n_chains` | Number of chains, run together from random starts. |
+| `n_warmup` | Sweeps discarded at the start of every chain. |
+| `n_draws` | Draws kept per chain. |
+| `thin` | Sweeps per kept draw. |
+| `priors` | [`GibbsPriors`](#gibbspriors); uniform by default. |
+| `item_names` | Column names of an array. |
+| `store_classes` | Keep the draws of the class of every person. |
+| `progress` | Show a status line. |
+
+### `GibbsPriors`
+
+The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to
+`guessing < 1 - slip`) and `class_probs` (`DirichletPrior`).
+
+### `GibbsResult`
+
+| Attribute or method | Description |
+|---|---|
+| `summary()` | Mean, sd, 2.5%, 50% and 97.5% quantiles, Monte Carlo error, R-hat and effective sample sizes of every parameter. |
+| `draws` | Draws (chains x draws x ...) of `guessing`, `slip`, `class_probs` and `attribute_probs`. |
+| `profiles(method="EAP")` | Mastery probabilities of the persons, or the most probable pattern (`"MAP"`). |
+| `posterior` | Posterior class probabilities, persons x classes. |
+| `loglik` | Marginal log-likelihood of every draw. |
+| `classes` | Class of every person in every draw, with `store_classes=True`. |
+| `to_inference_data()` | Convert to ArviZ (extra `flexpydcm[arviz]`). |

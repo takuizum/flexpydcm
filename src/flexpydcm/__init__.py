@@ -12,6 +12,7 @@ from flexpydcm._mc_rdina import UtilityVBFitResult
 from flexpydcm._multilevel import MultilevelFitResult
 from flexpydcm.bootstrap import BootstrapResult
 from flexpydcm.cache import enable_compilation_cache
+from flexpydcm.compare import compare_fits
 from flexpydcm.dimensionality import (
     AttributeNumberComparison,
     ParallelAnalysis,
@@ -43,6 +44,7 @@ from flexpydcm.nonparametric import (
     classify,
     refine_q_matrix,
 )
+from flexpydcm.plausible import PooledEstimate, pool_plausible_values
 from flexpydcm.priors import BetaPrior, DirichletPrior, NormalPrior
 from flexpydcm.q_estimation import (
     FactorLoading,
@@ -111,6 +113,7 @@ __all__ = [
     "ParallelAnalysis",
     "PenalizedEM",
     "PenalizedEMEstimate",
+    "PooledEstimate",
     "QMatrixEstimate",
     "QMatrixIdentifiability",
     "QMatrixValidation",
@@ -126,6 +129,7 @@ __all__ = [
     "align_q_matrix",
     "check_identifiability",
     "classify",
+    "compare_fits",
     "compare_n_attributes",
     "datasets",
     "enable_compilation_cache",
@@ -135,6 +139,7 @@ __all__ = [
     "fit_mc_sdt",
     "lr_test",
     "parallel_analysis",
+    "pool_plausible_values",
     "refine_q_matrix",
     "simulate",
 ]

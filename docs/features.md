@@ -215,6 +215,13 @@ within the cluster classes is checked against R glca.
   and `DINO`, for the MC-DINA model and for longitudinal models (where the class
   memberships of a person stay dependent across the time points); for the MC-rDINA model
   normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation
+- Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA` and `DINO` items
+  with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015; Beta
+  and Dirichlet priors, `guessing < 1 - slip`). Posterior means, standard deviations, intervals,
+  R-hat and effective sample sizes, conversion to ArviZ. Not yet for other item models, other
+  attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous
+  attributes, or sequential, multiple-choice and longitudinal models. Not compared with a reference
+  implementation (see [accuracy and validation](accuracy.md))
 - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`
   (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal,
   and `FLEXPYDCM_PROGRESS=0` silences it). `fit(..., verbose=1)` logs one record per stage
@@ -235,7 +242,8 @@ an active order constraint) the intervals are only a rough guide (Andrews, 2000)
 
 ### Missing data, scoring and simulation
 
-Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, data generation with `simulate` (also for
+Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, plausible values (`score(method="PV")`,
+[pooled by Rubin's rules](guide.md#plausible-values); not for multilevel models), data generation with `simulate` (also for
 sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class
 proportions and the transition matrices).
 
@@ -260,8 +268,9 @@ item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)
 ### Model comparison
 
 Wald and likelihood ratio tests of reduced models per item with `item_model_tests()` (de la Torre &
-Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017), and likelihood ratio tests of
-nested models with `lr_test()`.
+Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017), likelihood ratio tests of
+nested models with `lr_test()`, and a table of AIC, BIC, CAIC, SABIC and the likelihood ratio tests of
+adjacent models with `compare_fits()`.
 
 `FitResult.wald()` tests a linear or nonlinear hypothesis about the free parameters (Wald, 1943) with
 the covariance chosen by `se=`. It returns NaN with a warning when the hypothesis involves an

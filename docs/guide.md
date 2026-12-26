@@ -23,6 +23,8 @@ for the arguments of each function, the [API reference](reference.md).
 14. [Polytomous attributes](#14-polytomous-attributes)
 15. [Nonparametric classification](#15-nonparametric-classification)
 16. [Errors and warnings](#16-errors-and-warnings)
+17. [Figures](#17-figures)
+18. [Gibbs sampling (experimental)](#18-gibbs-sampling-experimental)
 
 ## 1. Setup and data
 
@@ -37,7 +39,7 @@ jax.config.update("jax_enable_x64", True)
 import numpy as np
 import pandas as pd
 
-from flexpydcm import DINA, EM, GDINA, VB, Model, fit, simulate
+from flexpydcm import DINA, EM, GDINA, VB, Model, fit, pool_plausible_values, simulate
 ```
 
 - **Responses**: a DataFrame with one row per person and one column per item. Values are 0/1, and
@@ -212,6 +214,34 @@ boot.n_converged  # replicates that converged; the others are left out
 `method="nonparametric"` (the default) draws persons with replacement and `method="parametric"`
 simulates responses from the fitted model.
 
+### Plausible values
+
+A point estimate hides how uncertain a classification is, so analyses that relate mastery to other
+variables should not treat it as observed. Plausible values are draws of each person's attribute
+pattern from its posterior distribution. Run the analysis on every set and combine the results by
+Rubin's rules:
+
+```python
+pv = res.score(df, method="PV", n_draws=20, key=jax.random.key(0))
+pv[1]  # the first set; columns A1, A2, A3
+sets = [pv[m]["A1"] for m in range(1, 21)]
+pooled = pool_plausible_values(
+    [a.mean() for a in sets], [a.var() / len(a) for a in sets], names=["prevalence of A1"]
+)
+pooled.summary()
+```
+
+The `key` is required: the same key, data and model give the same draws. `"PV"` works wherever the
+EAP does: single and multiple groups (`group=`), covariates (`covariates=`, each person's own
+prior), mixtures (the pattern is drawn, not the component), sequential, multiple-choice and
+polytomous-attribute models (levels are drawn), EM and variational Bayes. A longitudinal result
+draws whole paths over the time points (`long.score(df_long, method="PV", key=key)`), so the changes
+within a set are draws too. Multilevel results have no `score()` and so no plausible values.
+
+The draws are conditional on the estimated parameters (the variational expectations for VB): they
+carry the uncertainty about a person's pattern, not about the parameters. To relate the pattern to a
+variable without bias, put that variable into the model as a covariate.
+
 ## 5. Variational Bayes
 
 `VB` is a deterministic coordinate ascent with conjugate priors, for `GDINA`, `DINA` and `DINO`
@@ -252,6 +282,19 @@ lr_test(dina, res)  # restricted model first
 opg = fit(spec, df, se="opg")
 opg.item_model_tests()  # Wald tests: item, model, x2, df, p, adj_p
 opg.item_model_tests(df, test="lr", items=["q4"])  # likelihood ratio tests, refitting the item
+```
+
+`compare_fits()` puts any number of models in one table: the information criteria (AIC, BIC, CAIC,
+SABIC) and the likelihood ratio test of each model against the one before it. Give nested models
+from the most restricted to the least restricted. The test is left out (NaN) when a model does not
+have more parameters than the one before it. As in `lr_test()`, nothing else about the nesting is
+checked, so read the test only for models that are nested:
+
+```python
+from flexpydcm import ACDM, compare_fits
+
+acdm = fit(Model.uniform(ACDM(), q_matrix=q_matrix), df)
+compare_fits(dina, acdm, res, names=["DINA", "ACDM", "G-DINA"])
 ```
 
 `wald()` tests your own hypotheses about the free parameters, linear or not:
@@ -672,3 +715,33 @@ plotting.plot_q_validation(result.validate_q_matrix(ecpe.responses), "E1")
 plotting.plot_history(result)
 ```
 
+## 18. Gibbs sampling (experimental)
+
+`flexpydcm.experimental` holds estimators whose interface may still change; calling one emits an
+`ExperimentalWarning`. `fit_gibbs()` draws from the posterior of a DINA or DINO model
+(Culpepper, 2015) with `guessing < 1 - slip`. Unlike variational Bayes it does not approximate the
+posterior, so its standard deviations are not too small. It needs a random `key`; the same key gives
+the same draws.
+
+```python
+import warnings
+
+from flexpydcm.experimental import ExperimentalWarning, GibbsPriors, fit_gibbs
+
+warnings.simplefilter("ignore", ExperimentalWarning)
+gibbs = fit_gibbs(
+    Model.uniform(DINA(), q_matrix=q_matrix),
+    simulate(Model.uniform(DINA(), q_matrix=q_matrix), 1000, seed=1).responses,
+    key=jax.random.key(0),
+    n_warmup=500,
+    n_draws=500,
+    priors=GibbsPriors(slip=BetaPrior(1, 1)),
+)
+gibbs.summary()  # mean, sd, 95% interval, R-hat and effective sample sizes per parameter
+gibbs.draws["slip"]  # chains x draws x items
+gibbs.profiles()  # posterior mastery probabilities of the persons
+```
+
+Check `rhat` (close to 1; a `ConvergenceWarning` above 1.05) and the effective sample sizes before
+using the results. `gibbs.to_inference_data()` converts the draws for ArviZ, which the extra
+`flexpydcm[arviz]` installs.
