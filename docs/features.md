@@ -240,6 +240,12 @@ nested models with `lr_test()`.
 the covariance chosen by `se=`. It returns NaN with a warning when the hypothesis involves an
 estimate at the boundary, where the test is not valid.
 
+`FitResult.lagrange()` gives score (Lagrange multiplier) tests (Rao, 1948) of releasing fixed item
+parameters, parameters equal across items, items shared across groups (DIF) and reduced item models,
+without fitting again, and the change of the parameters expected on release. In small samples it
+rejects somewhat too often (see [accuracy](accuracy.md#item-level-model-tests-and-dif)). Not yet
+available for MC-DINA models, mixture models, covariates and monotone items.
+
 ### Differential item functioning (DIF)
 
 Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with

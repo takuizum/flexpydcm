@@ -523,6 +523,21 @@ msgstr "自由パラメタごとに 1 列の行列、名前から係数への辞
 msgid "Value of the hypothesis; default 0."
 msgstr "仮説の値。既定は 0。"
 
+msgid "Score (Lagrange multiplier) tests of releasing constraints, without fitting again. Returns `released`, `x2`, `df`, `p`, `adj_p` and `expected_change`, a dictionary with the expected change of every released parameter."
+msgstr "制約を外すべきかのスコア検定（ラグランジュ乗数検定）。推定し直さない。`released`, `x2`, `df`, `p`, `adj_p` と、外したパラメタごとの期待される変化の辞書 `expected_change` を返す。"
+
+msgid "The responses and groups the model was fitted to."
+msgstr "モデルを当てはめた反応と群。"
+
+msgid "`\"fixed\"`, `\"equal\"`, `\"group\"` (items shared across groups) or `\"item_model\"` (reduced item models): one test per constraint of this kind. Or a list of names of fixed or equal parameters; a list inside the list is one joint test."
+msgstr "`\"fixed\"`、`\"equal\"`、`\"group\"`（群間で共通の項目）、`\"item_model\"`（縮約した項目モデル）: その種類の制約ごとに 1 つの検定。または、固定したパラメタや等しいパラメタの名前のリスト。リストの中のリストは 1 つの同時検定になる。"
+
+msgid "Items whose constraints are tested; default: all."
+msgstr "制約を検定する項目。既定はすべて。"
+
+msgid "`\"opg\"`: outer product of the scores; `\"hessian\"`: observed information, which can inflate the statistic when a constraint is clearly wrong."
+msgstr "`\"opg\"`: スコアの外積。`\"hessian\"`: 観測情報量。制約が明らかに誤っているときに統計量が大きくなりすぎることがある。"
+
 msgid "DIF test of every item of a multiple-group fit, with the other items as anchors. Returns `item`, `converged`, `x2`, `df`, `p`, `adj_p`."
 msgstr "多母集団の推定について、ほかの項目をアンカーにして項目ごとに DIF を検定する。`item`, `converged`, `x2`, `df`, `p`, `adj_p` を返す。"
 

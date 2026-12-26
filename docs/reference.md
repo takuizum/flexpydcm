@@ -668,6 +668,23 @@ Wald test of a hypothesis about the free parameters, with the covariance `vcov`.
 | `hypothesis` | A matrix with one column per free parameter; a mapping from names to coefficients, or a list of mappings tested jointly; or a function of the parameters (a mapping from names to values), written with `jax.numpy`. |
 | `rhs` | Value of the hypothesis; default 0. |
 
+#### `FitResult.lagrange`
+
+```text
+FitResult.lagrange(data, *, release, items=None, group=None, item_names=None,
+    information="opg", p_adjust="holm")
+```
+
+Score (Lagrange multiplier) tests of releasing constraints, without fitting again. Returns `released`, `x2`, `df`, `p`, `adj_p` and `expected_change`, a dictionary with the expected change of every released parameter.
+
+| Argument | Description |
+|---|---|
+| `data`, `group` | The responses and groups the model was fitted to. |
+| `release` | `"fixed"`, `"equal"`, `"group"` (items shared across groups) or `"item_model"` (reduced item models): one test per constraint of this kind. Or a list of names of fixed or equal parameters; a list inside the list is one joint test. |
+| `items` | Items whose constraints are tested; default: all. |
+| `information` | `"opg"`: outer product of the scores; `"hessian"`: observed information, which can inflate the statistic when a constraint is clearly wrong. |
+| `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
+
 #### `FitResult.dif`
 
 ```text
