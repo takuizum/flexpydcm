@@ -45,6 +45,11 @@ Repository = "https://github.com/takuizum/flexpydcm"
 Issues = "https://github.com/takuizum/flexpydcm/issues"
 Releases = "https://github.com/takuizum/flexpydcm/releases"
 
+[project.optional-dependencies]
+plot = [
+    "matplotlib>=3.8",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",

@@ -567,6 +567,14 @@ Per item: residual of the proportion correct, and the largest standardised resid
 |---|---|
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
 
+#### `FitResult.discrimination`
+
+```text
+FitResult.discrimination()
+```
+
+Discrimination of every item, with a last row `"(test)"`: `item`, `gdi` (variance of the success probabilities over the classes), `probability_difference` (all required attributes mastered against none; 1 - s - g for DINA), `cdi` (Kullback-Leibler information, averaged over pairs of classes) and `cdi_<attribute>` for every attribute. The row of the test has the sums of the CDI.
+
 #### `FitResult.item_pair_fit`
 
 ```text
@@ -602,6 +610,18 @@ Accuracy and consistency of the classification, as a [`ClassificationAccuracy`](
 | Argument | Description |
 |---|---|
 | `method` | How persons are classified. |
+
+#### `FitResult.reliability`
+
+```text
+FitResult.reliability(data, *, item_names=None, method="EAP")
+```
+
+Reliability of every attribute; also a method of `VBFitResult`. Returns `attribute`, `retest_reliability` (tetrachoric correlation of the mastery status at two occasions; Templin & Bradshaw, 2013) and the measures of Johnson & Sinharay (2018): for the estimated against the true status `accuracy`, `accuracy_kappa`, `accuracy_lambda`, `accuracy_youden`, `accuracy_tetrachoric` (not squared), `sensitivity` and `specificity`; for two administrations of the test `consistency`, `consistency_kappa`, `consistency_lambda` and `consistency_tetrachoric`.
+
+| Argument | Description |
+|---|---|
+| `method` | How an attribute is classified: `"EAP"` (posterior probability of at least 0.5), or as in the `"MAP"` or `"MLE"` pattern, for which `accuracy` and `consistency` are those of `classification_accuracy()`. |
 
 #### `FitResult.item_model_tests`
 
@@ -672,7 +692,7 @@ Class proportions of persons with given covariates.
 
 ### `VBFitResult`
 
-Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`, `category_probs`, `history`, `score()`, `person_fit()`, `classification_accuracy()` and `summary()` as [`FitResult`](#fitresult), with posterior means and standard deviations.
+Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`, `category_probs`, `history`, `score()`, `person_fit()`, `classification_accuracy()`, `discrimination()` and `summary()` as [`FitResult`](#fitresult), with posterior means and standard deviations.
 
 | Attribute or method | Description |
 |---|---|
@@ -1156,6 +1176,24 @@ Result of `simulate`.
 
 `load_ecpe()` and `load_fraction_subtraction()` return a `Dataset` with `responses` and `q_matrix`; see the [examples](examples.md).
 
+## Plotting
+
+`flexpydcm.plotting` (needs `pip install "flexpydcm[plot]"`). Every function takes a result (or a
+table of one), accepts `ax=` and returns a matplotlib `Axes`; matplotlib is imported when a function
+is called. The numbers are those of the result's tables. The docstrings give the other arguments.
+
+| Function | Figure | Numbers from |
+|---|---|---|
+| `plot_item_probabilities(res, item)` | Success probability per reduced pattern; error bars (1 posterior sd) for VB only | `item_probabilities` |
+| `plot_classes(res)`, `plot_attributes(res)` | Class proportions, attribute prevalences; groups and time points side by side | `classes`, `attributes` |
+| `plot_profile(res, data, persons=...)` | Mastery probabilities of persons | `score()` or `scores` |
+| `plot_item_pair_fit(res, data)` | Heat map of the pair residuals z | `item_pair_fit()` |
+| `plot_dif(res, item)` | Probabilities per group, or their differences (`kind="difference"`); the item must be free across groups | `item_probabilities` |
+| `plot_q_validation(validation, item)` | Mesa plot of the PVAF | `validate_q_matrix()` |
+| `plot_transitions(res)` | Transition matrix of a longitudinal model | `transitions`, `attribute_transitions` |
+| `plot_history(res)` | Log-likelihood or ELBO by iteration | `history` |
+| `plot_parameter_ellipses(res, x, y)` | Joint sampling ellipses of two item parameters | `free_parameters`, `vcov` |
+
 ## Errors and warnings
 
 In `flexpydcm.errors`.
@@ -1171,6 +1209,10 @@ The model, the data or the settings are inconsistent (also a `ValueError`).
 ### `PrecisionError`
 
 `jax_enable_x64` is off (also a `RuntimeError`).
+
+### `MissingDependencyError`
+
+An optional dependency is not installed: matplotlib for the figures (also an `ImportError`).
 
 ### `FlexpydcmWarning`
 
