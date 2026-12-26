@@ -537,6 +537,13 @@ msgstr ""
 "flexpydcm は df をヤコビアンのランクから数え、GDINA はパラメタ数から数えるので M2 の値が異なる。\n"
 "構造モデルつきでは GDINA が事後確率の平均を周辺確率の計算に使うため、これも値が異なる"
 
+msgid "[`benchmarks/compare_relative_fit.py`](../benchmarks/compare_relative_fit.py): TLI and CFI of `m2()`. R GDINA and CDM do not report them, so they are not compared with a DCM package end to end. The M2 of the independence model agrees with R mirt (relative 1e-8) and flexpyirt (1e-12), and with the general quadratic form computed from the margins, also with missing responses. TLI and CFI at GDINA's estimates of DINA, DINO, LLM and RRUM agree with mirt's formulas applied to GDINA's M2 (relative 1e-7; complete data) ([`tests/test_relative_fit.py`](../tests/test_relative_fit.py))"
+msgstr ""
+"[`benchmarks/compare_relative_fit.py`](../benchmarks/compare_relative_fit.py): `m2()` の TLI・CFI。\n"
+"R の GDINA・CDM は出力しないので、DCM のパッケージとは直接照合していない。独立モデルの M2 は R の mirt（相対 1e-8）・\n"
+"flexpyirt（1e-12）と一致し、周辺から計算した一般の二次形式とも一致する（欠測ありを含む）。GDINA の DINA・DINO・LLM・RRUM の\n"
+"推定値での TLI・CFI は、GDINA の M2 に mirt の式を当てた値と一致する（相対 1e-7。欠測なし）（[`tests/test_relative_fit.py`](../tests/test_relative_fit.py)）"
+
 msgid "[`benchmarks/compare_sequential_m2.py`](../benchmarks/compare_sequential_m2.py): `m2()` of the sequential DINA, G-DINA and A-CDM (DINA and G-DINA also with 5% missing responses) on `sim21seqDINA` against R GDINA `modelfit()`. SRMSR agrees to a relative 1e-8. GDINA's M2 and RMSEA2 do not: the means and cross-products of the scores leave directions of every item with several steps unidentified, so the rank of their Jacobian (the same in GDINA and flexpydcm) is 16 below the number of parameters, and GDINA still takes df = s - q with part of the orthogonal complement (e.g. G-DINA: GDINA M2 = 89.21 with df = 86, flexpydcm 96.66 with df = 102). M2 is therefore compared with the quadratic form computed in R from the matrices `modelfit()` builds (Jacobian, covariance of the margins, residuals) with the whole orthogonal complement, which agrees to a relative 1.5e-11 ([`tests/test_sequential_m2.py`](../tests/test_sequential_m2.py))"
 msgstr ""
 "[`benchmarks/compare_sequential_m2.py`](../benchmarks/compare_sequential_m2.py): `sim21seqDINA` で sequential の DINA・G-DINA・A-CDM（DINA と G-DINA は\n"

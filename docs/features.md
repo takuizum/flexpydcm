@@ -220,6 +220,8 @@ proportions and the transition matrices).
 
 M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen et al., 2016), for a
 sequential model from the means and cross-products of the item scores (Maydeu-Olivares & Joe, 2014);
+TLI and CFI against the model of mutually independent items, for binary responses only (NaN for a
+sequential model with an item of more than two categories);
 item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013).
 
 ### Model comparison

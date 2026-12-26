@@ -256,10 +256,11 @@ msgstr "適合度・検定・分類精度"
 msgid "Model and item fit"
 msgstr "モデルと項目の適合度"
 
-msgid "M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen et al., 2016), for a sequential model from the means and cross-products of the item scores (Maydeu-Olivares & Joe, 2014); item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)."
+msgid "M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen et al., 2016), for a sequential model from the means and cross-products of the item scores (Maydeu-Olivares & Joe, 2014); TLI and CFI against the model of mutually independent items, for binary responses only (NaN for a sequential model with an item of more than two categories); item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)."
 msgstr ""
 "`FitResult.m2()` による M2・RMSEA2・SRMSR（Maydeu-Olivares & Joe, 2005; Hansen et al., 2016。\n"
 "sequential モデルでは項目得点の平均と積の平均を使う; Maydeu-Olivares & Joe, 2014）、\n"
+"項目が互いに独立なモデルを基準にした TLI・CFI（2 値反応のみ。3 カテゴリ以上の項目がある sequential モデルでは NaN）、\n"
 "`item_fit()` / `item_pair_fit()` による項目適合度（Chen, de la Torre & Zhang, 2013）。"
 
 msgid "Model comparison"

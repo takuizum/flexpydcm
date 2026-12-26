@@ -377,6 +377,12 @@ the other models, because CDM computes a different quantity in two ways:
   counts the degrees of freedom from the rank of the Jacobian while GDINA counts parameters, so
   M2 differs. With structural models GDINA uses the mean of the posterior probabilities for the
   marginal probabilities, so the values differ as well
+- [`benchmarks/compare_relative_fit.py`](../benchmarks/compare_relative_fit.py): TLI and CFI of `m2()`.
+  R GDINA and CDM do not report them, so they are not compared with a DCM package end to end. The
+  M2 of the independence model agrees with R mirt (relative 1e-8) and flexpyirt (1e-12), and with
+  the general quadratic form computed from the margins, also with missing responses. TLI and CFI
+  at GDINA's estimates of DINA, DINO, LLM and RRUM agree with mirt's formulas applied to GDINA's
+  M2 (relative 1e-7; complete data) ([`tests/test_relative_fit.py`](../tests/test_relative_fit.py))
 - [`benchmarks/compare_sequential_m2.py`](../benchmarks/compare_sequential_m2.py): `m2()` of the sequential DINA, G-DINA and A-CDM (DINA
   and G-DINA also with 5% missing responses) on `sim21seqDINA` against R GDINA `modelfit()`.
   SRMSR agrees to a relative 1e-8. GDINA's M2 and RMSEA2 do not: the means and cross-products
