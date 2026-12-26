@@ -634,6 +634,11 @@ res.classes  # DataFrame: cluster_class, pattern, proportion
     （`"opg"`）またはサンドイッチ型（`"sandwich"`）。多重初期値（`EM(n_starts=..., seed=...)`）: ランダムな初期値から
     短い EM を回し、よいものだけ収束まで続けて最も高い最大値を採る（`res.starts`）。縦断モデルでは遷移行列の各行も
     ランダムに引く
+  - SQUAREM による加速（`EM(squarem=True)`; Varadhan & Roland, 2008 のスキーム S3。対数尤度が下がらないようにする
+    安全装置つき）。収束の判定は同じで、`max_iter` と `n_iter` は SQUAREM の反復（1 回に EM 3〜4 回分）を数える。
+    ECPE の G-DINA で 1181 回が 140 回になり、`tol=1e-9` まで回した EM と同じ最大値に達する。R の GDINA・CDM には
+    SQUAREM がないので R とは照合しておらず、厳しい許容誤差まで回した EM と比べて確かめた。単調な項目、混合モデル、
+    マルチレベルモデル、縦断モデル、共変量とはまだ併用できない
   - `VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO`、MC-DINA モデル、
     縦断モデル（受検者の時点間のクラスの依存は近似に残す）に対応。MC-rDINA モデルでは効用に正規事前分布を置き、stick-breaking と
     Pólya-Gamma 拡張で推定する

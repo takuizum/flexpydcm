@@ -62,6 +62,7 @@ _em = jax.jit(
         "monotone",
         "on_iteration",
         "history_size",
+        "squarem",
     ),
 )
 _regression_em = jax.jit(
@@ -213,6 +214,8 @@ def fit(
         raise SpecificationError("VB does not support covariates yet; use EM.")
     if spec.has_covariates and method.track:
         raise SpecificationError("EM(track=True) does not support covariates yet.")
+    if isinstance(method, EM) and method.squarem:
+        _check_squarem(spec)
     if spec.is_longitudinal:
         if group is not None:
             raise SpecificationError("group is given, but the model has no groups.")
@@ -332,6 +335,20 @@ def fit(
     return result
 
 
+def _check_squarem(spec: Model) -> None:
+    """Reject ``EM(squarem=True)`` for the models whose EM it does not accelerate (yet)."""
+    unsupported = [
+        (any(model.monotone for _, model in spec.items), "monotone items"),
+        (bool(spec.components), "mixture models"),
+        (bool(spec.cluster_classes), "multilevel models"),
+        (spec.is_longitudinal, "longitudinal models"),
+        (spec.has_covariates, "covariates"),
+    ]
+    for unsupported_now, what in unsupported:
+        if unsupported_now:
+            raise SpecificationError(f"EM(squarem=True) does not support {what} yet; use EM().")
+
+
 DIVERGENCE_LIMIT = 20.0
 """Absolute value of a structural parameter (logit or log scale) taken as diverging."""
 
@@ -443,6 +460,7 @@ def _fit_em(
                 jnp.asarray(latent_params),
                 latent_kind=design.latent_kind,
                 history_size=max_iter + 1 if method.track else 0,
+                squarem=method.squarem,
                 **settings,
             )
         return out
