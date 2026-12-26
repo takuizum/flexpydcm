@@ -37,6 +37,10 @@ larger likelihood, so when the constraint is clearly wrong the observed informat
 :math:`-\nabla^2\ell` need not be positive definite there and :math:`V` can be too small, which
 inflates :math:`LM_t`, or indefinite (Freedman, 2007; Morgan, Palmer & Ridout, 2007). The outer
 product of the persons' scores is positive semidefinite everywhere and is the default.
+
+After a fit with priors (``EM(item_prior=..., class_prior=...)``) the estimates maximise the log
+posterior :math:`\ell + \log p`, so :math:`s` is its gradient, and :math:`-\nabla^2\log p` is
+added to either information.
 """
 
 from __future__ import annotations
@@ -63,6 +67,7 @@ from flexpydcm._problem import build_problem, is_complete
 from flexpydcm.errors import FlexpydcmWarning, SpecificationError
 from flexpydcm.items import GDINA
 from flexpydcm.model import Model
+from flexpydcm.priors import BetaPrior
 
 if TYPE_CHECKING:
     from flexpydcm.result import FitResult
@@ -462,19 +467,75 @@ def score_statistic(
     return float(u @ step), change
 
 
+def _item_pseudo_counts(
+    result: FitResult, released: ReleasedModel, tests: list[_Test], release: object
+) -> np.ndarray | None:
+    """Beta pseudo-counts (a - 1, b - 1) of the rows of the larger model, or None without any.
+
+    Raises
+    ------
+    SpecificationError
+        If an item with a prior is freed across groups or gets another model: it would have more
+        success probabilities, and the prior of the fit does not say which prior they have.
+    """
+    prior = result._method.item_prior
+    if prior is None:
+        return None
+    names = [name for name, _ in result._design.item_rows]
+    counts = np.zeros((len(names), 2))
+    for j, name in enumerate(names):
+        beta = prior if isinstance(prior, BetaPrior) else prior.get(name)
+        if beta is not None:
+            counts[j] = beta.a - 1, beta.b - 1
+    if release in ("group", "item_model"):
+        rows = {row for test in tests for row in test.rows}
+        informative = sorted({names[row] for row in rows if counts[row].any()})
+        if informative:
+            raise SpecificationError(
+                f"lagrange(release={release!r}) cannot test items with a prior "
+                f"({', '.join(informative)}): the prior does not determine the prior of the "
+                "released parameters. Fit without item_prior, or leave these items out with items=."
+            )
+    return counts[released.restricted_row] if counts.any() else None
+
+
 def score_and_information(
     parameterization: FreeParameterization,
     problem: _core.Problem,
     theta: np.ndarray,
     kind: Information,
+    *,
+    item_pseudo_counts: np.ndarray | None = None,
+    class_pseudo_count: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     r"""Score :math:`\nabla\ell(\theta)` and information of the log-likelihood at ``theta``.
 
     The information is the observed information :math:`-\nabla^2\ell` or the outer product
     :math:`\sum_i s_i s_i^\top` of the persons' scores. As for the standard errors, the success
     probabilities are not clipped to the bound of the EM while differentiating.
+
+    With pseudo-counts of Beta item priors (one row per design row) or of a Dirichlet class prior
+    (:math:`\alpha - 1`), :math:`\ell` is replaced by the log posterior: its gradient, and the
+    information plus the negative Hessian of the log prior.
     """
     point = jnp.asarray(theta)
+
+    def log_prior(values: jax.Array) -> jax.Array:
+        delta, log_class_probs = parameterization.unpack(values, problem)
+        total = jnp.zeros(())
+        if item_pseudo_counts is not None:
+            total += _core.item_log_prior(delta, problem, jnp.asarray(item_pseudo_counts))
+        if class_pseudo_count is not None:
+            total += _core.class_log_prior(
+                log_class_probs, problem, jnp.asarray(class_pseudo_count)
+            )
+        return total
+
+    has_prior = item_pseudo_counts is not None or class_pseudo_count is not None
+    prior_score, prior_information = np.zeros(len(theta)), np.zeros((len(theta),) * 2)
+    if has_prior:
+        prior_score = np.asarray(jax.jit(jax.grad(log_prior))(point))
+        prior_information = -np.asarray(jax.jit(jax.hessian(log_prior))(point))
     complete = is_complete(problem)
     n_values = int(problem.X.shape[0] * problem.M.shape[1])
     if kind == "opg":
@@ -485,14 +546,15 @@ def score_and_information(
             point,
             n_values=n_values,
         )
-        return scores.sum(axis=0), scores.T @ scores
+        return scores.sum(axis=0) + prior_score, scores.T @ scores + prior_information
 
     def log_likelihood(values: jax.Array) -> jax.Array:
         return parameterization.log_likelihood(values, problem, 0.0, complete=complete)
 
     score = np.asarray(jax.jit(jax.grad(log_likelihood))(point))
     information = _se.observed_information(log_likelihood, point, n_values=n_values)
-    return score, 0.5 * (information + information.T)
+    information = information + prior_information
+    return score + prior_score, 0.5 * (information + information.T)
 
 
 def lagrange(
@@ -520,6 +582,10 @@ def lagrange(
     ]:
         if unsupported:
             raise SpecificationError(f"lagrange() is not available for {what} yet.")
+    if result._method.fixed_mastery is not None:
+        raise SpecificationError(
+            "lagrange() is not available for fits with EM(fixed_mastery=...) yet."
+        )
     if isinstance(release, str) and release not in get_args(Release):
         raise SpecificationError(
             f"Unknown release={release!r}; use 'fixed', 'equal', 'group', 'item_model' or a list "
@@ -531,6 +597,7 @@ def lagrange(
         released, tests = _item_model_tests(result, items)
     else:
         released, tests = _parameter_tests(result, release, items)
+    pseudo_counts = _item_pseudo_counts(result, released, tests, release)
 
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
     group_index = prepare_groups(spec, group, responses.shape[0])
@@ -553,7 +620,16 @@ def lagrange(
             f"estimates is {loglik:.6f}, but the fit has {result.loglik:.6f}."
         )
 
-    score, matrix = score_and_information(parameterization, problem, released.theta, information)
+    class_prior = result._method.class_prior
+    score, matrix = score_and_information(
+        released.parameterization,
+        problem,
+        released.theta,
+        information,
+        item_pseudo_counts=pseudo_counts,
+        class_pseudo_count=None if class_prior is None else class_prior.concentration - 1,
+    )
+
     names = [
         name for row in item_parameter_names(released.design) for name in row
     ]  # the larger model has no fixed or equal parameters: one name per item parameter

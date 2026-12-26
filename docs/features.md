@@ -259,7 +259,9 @@ estimate at the boundary, where the test is not valid.
 parameters, parameters equal across items, items shared across groups (DIF) and reduced item models,
 without fitting again, and the change of the parameters expected on release. In small samples it
 rejects somewhat too often (see [accuracy](accuracy.md#item-level-model-tests-and-dif)). Not yet
-available for MC-DINA models, mixture models, covariates and monotone items.
+available for MC-DINA models, mixture models, covariates, monotone items and `EM(fixed_mastery=...)`.
+After a fit with priors it uses the log posterior; items with an `item_prior` cannot be tested for DIF
+or another item model then.
 
 ### Differential item functioning (DIF)
 
