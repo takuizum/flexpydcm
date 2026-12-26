@@ -266,4 +266,7 @@ fd.fit(fd.Model.uniform(fd.DINA(), q_matrix=q), np.eye(6), method=fd.EM(max_iter
 def test_lagrange() -> None:
     model = spec().fix(item="q1", intercept=0.2)
     left, right = both(lambda data: fd.fit(model, data, method=QUICK))
-    same(left.lagrange(RESPONSES), right.lagrange(to_polars(RESPONSES)))
+    same(
+        left.lagrange(RESPONSES, release="fixed"),
+        right.lagrange(to_polars(RESPONSES), release="fixed"),
+    )
