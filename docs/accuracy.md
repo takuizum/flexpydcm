@@ -52,6 +52,11 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Q-matrix estimation: `StochasticVB`, `PenalizedEM` | no reference (recovery of simulated Q-matrices, stationarity) |
 | NPC, GNPC, MC-NPC, Q-matrix refinement | R NPCDTools |
 
+The figures of `flexpydcm.plotting` draw numbers from the result tables; tests read the drawn values
+back and compare them with the tables. The points of the mesa plot are also compared with those of R
+GDINA 2.13.2 `plot()` of a `Qval()` result on one simulated data set
+(`benchmarks/compare_mesa_plot.py`).
+
 ## Comparison with R on the bundled data
 
 Both bundled data sets were fitted with flexpydcm and with R GDINA 2.13.2 and CDM 8.3.14
@@ -422,6 +427,15 @@ the other models, because CDM computes a different quantity in two ways:
   of the person likelihood, which can have several local maxima; flexpydcm searches a grid
   first and is never below CDM ([`tests/test_person_fit.py`](../tests/test_person_fit.py))
 
+### Discrimination indices
+
+- [`benchmarks/compare_discrimination.py`](../benchmarks/compare_discrimination.py): `discrimination()` against R GDINA
+  `extract(fit, "discrim")` (GDI and P(1) - P(0), which agree to 1e-14) and R CDM `cdi.kli()` (CDI of
+  the items, attributes and test, which agree to 3e-10), evaluated at each package's estimates of
+  the DINA and G-DINA models; the CDI also with an attribute hierarchy.
+  The formulas of the CDI were checked against the source of CDM, not the text of the articles
+  ([`tests/test_discrimination.py`](../tests/test_discrimination.py))
+
 ### Classification accuracy
 
 - [`benchmarks/compare_classification.py`](../benchmarks/compare_classification.py): agrees with R CDM `cdm.est.class.accuracy()`
@@ -436,6 +450,19 @@ the other models, because CDM computes a different quantity in two ways:
   posterior; 0.59 against flexpydcm's 0.52 for the G-DINA), and CDM, whose `Pc_est` flexpydcm
   matches for binary items, has no sequential model
   ([`tests/test_sequential_classification.py`](../tests/test_sequential_classification.py))
+
+### Attribute reliability
+
+- [`benchmarks/compare_reliability.py`](../benchmarks/compare_reliability.py): neither R CDM nor GDINA reports the measures
+  of `reliability()` beyond the accuracy and the consistency. They are compared with the R functions
+  of measr 2.1.0 that compute them, evaluated at flexpydcm's posterior probabilities of the DINA and
+  G-DINA models; no model is fitted with measr. The agreement, kappa, lambda, Youden's index,
+  sensitivity and specificity agree to 4e-10, and the tetrachoric correlations (including the
+  test-retest reliability) to 2e-5, within the tolerance of measr's optimiser. measr squares the
+  tetrachoric correlation of the accuracy, flexpydcm does not. The formulas were checked against
+  the source of measr, not the text of the articles
+- [`tests/test_reliability.py`](../tests/test_reliability.py) also checks a test of one item calculated by hand, and that
+  the measures agree within 0.025 with 40,000 simulated persons who take the test twice
 
 ### Item-level model tests and DIF
 

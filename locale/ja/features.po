@@ -258,6 +258,12 @@ msgstr ""
 "欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成（sequential・MC-DINA・\n"
 "縦断モデルを含む。縦断モデルは最初の時点のクラスの割合と遷移行列を指定できる）。"
 
+msgid "Figures"
+msgstr "図"
+
+msgid "`flexpydcm.plotting` (the `plot` extra: matplotlib) draws item probabilities, class proportions and attribute prevalences, person profiles, item pair residuals, DIF by group, the mesa plot of Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the [API reference](reference.md#plotting). Maximum likelihood results have no error bars on the item probabilities, and there are no observed proportions per latent group to overlay."
+msgstr "`flexpydcm.plotting`（`plot` extra: matplotlib）は、項目の正答確率、クラスの割合と属性の習得率、受検者のプロファイル、項目対の残差、群ごとの DIF、Q 行列の検証の mesa plot、遷移行列、反復の履歴、パラメタの楕円を描きます。[API リファレンス](reference.md#plotting)を参照してください。最尤推定の結果では項目の確率に誤差棒はなく、潜在グループごとの観測比率を重ねることもできません。"
+
 msgid "Fit, tests and classification accuracy"
 msgstr "適合度・検定・分類精度"
 
@@ -295,11 +301,23 @@ msgstr ""
 "Henson, 2009）と `lz`（Drasgow, Levine & Williams, 1985; Cui & Li, 2015）。`lz` は R の GDINA・CDM に\n"
 "参照がないため、式との照合だけ。"
 
+msgid "Discrimination indices"
+msgstr "識別力の指標"
+
+msgid "`discrimination()` with the GDI (de la Torre & Chiu, 2016), P(1) - P(0) (1 - s - g for DINA) and the Kullback-Leibler CDI of the items, attributes and test (Henson & Douglas, 2005; Henson et al., 2008), for both EM and VB. Binary items and attributes and a single group only; not with covariates or mixtures."
+msgstr "`discrimination()`。GDI（de la Torre & Chiu, 2016）、P(1) - P(0)（DINA では 1 - s - g）と、Kullback–Leibler 情報量に基づく項目・属性・テストの CDI（Henson & Douglas, 2005; Henson et al., 2008）。EM・VB の両方。2 値の項目と属性、単一母集団のみ。共変量や混合モデルとはまだ併用できない。"
+
 msgid "Classification accuracy"
 msgstr "分類の精度と一貫性"
 
 msgid "`classification_accuracy()` (Cui, Gierl & Chang, 2012; Wang et al., 2015), for both EM and VB."
 msgstr "`classification_accuracy()`（Cui, Gierl & Chang, 2012; Wang et al., 2015）。EM・VB の両方。"
+
+msgid "Attribute reliability"
+msgstr "属性の信頼性"
+
+msgid "`reliability()` with the test-retest reliability (Templin & Bradshaw, 2013) and the agreement measures of Johnson & Sinharay (2018) for the accuracy and the consistency of the classification of every attribute (agreement, kappa, lambda, Youden's index, tetrachoric correlation, sensitivity, specificity), for both EM and VB. Not with polytomous attributes, multiple groups, mixtures or covariates."
+msgstr "`reliability()`。再テスト信頼性（Templin & Bradshaw, 2013）と、属性ごとの分類の精度・一貫性についての Johnson & Sinharay (2018) の一致の指標（一致率、κ、λ、Youden の指標、四分相関、感度、特異度）。EM・VB の両方。多値属性、多母集団、混合モデル、共変量とはまだ併用できない。"
 
 msgid "Q-matrix"
 msgstr "Q 行列"

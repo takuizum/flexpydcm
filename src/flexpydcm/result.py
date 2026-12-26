@@ -18,6 +18,12 @@ from flexpydcm._classification import ClassificationAccuracy, classification_sta
 from flexpydcm._covariates import CovariateDesign, prepare_covariates
 from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
 from flexpydcm._design import Design, pattern_labels
+from flexpydcm._discrimination import (
+    attribute_kl_discrimination,
+    gdina_discrimination,
+    kl_discrimination,
+    probability_difference,
+)
 from flexpydcm._history import History
 from flexpydcm._itemfit import ItemFitTables, item_fit_tables
 from flexpydcm._mixture import component_sums, pattern_sums
@@ -27,6 +33,7 @@ from flexpydcm._personfit import appropriateness, lz_statistic
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem
 from flexpydcm._qmatrix import QMatrixValidation
+from flexpydcm._reliability import attribute_reliability
 from flexpydcm._se import SEMethod
 from flexpydcm._tables import option_posterior_frame, parameter_frame
 from flexpydcm.errors import FlexpydcmWarning, SpecificationError
@@ -520,6 +527,89 @@ class _BaseResult:
             ),
         )
 
+    def discrimination(self) -> pd.DataFrame:
+        r"""Discrimination indices of the items and the test.
+
+        **GDI**, the variance of the success probabilities over the classes with the estimated
+        class proportions :math:`\pi_c` (de la Torre & Chiu, 2016),
+
+        .. math::
+
+            \varsigma^2_j = \sum_c \pi_c \bigl(P_{jc} - \bar P_j\bigr)^2, \qquad
+            \bar P_j = \sum_c \pi_c P_{jc}.
+
+        **CDI**, the mean Kullback-Leibler information between two classes, weighted by the
+        inverse of the Hamming distance :math:`h_{uv}` of their patterns (Henson & Douglas,
+        2005),
+
+        .. math::
+
+            \mathrm{CDI}_j = \frac{\sum_{u \ne v} h_{uv}^{-1} D_{juv}}
+                                 {\sum_{u \ne v} h_{uv}^{-1}}, \qquad
+            D_{juv} = P_{ju}\log\frac{P_{ju}}{P_{jv}}
+                + (1 - P_{ju})\log\frac{1 - P_{ju}}{1 - P_{jv}},
+
+        and for every attribute the unweighted mean of :math:`D_{juv}` over the ordered pairs
+        of classes that differ in that attribute only (Henson, Roussos, Douglas & He, 2008; the
+        first of their two indices, which does not depend on the class proportions). The CDI of
+        the test is the sum over the items.
+
+        These are the ``GDI`` and ``P(1)-P(0)`` of R GDINA's ``extract(fit, "discrim")`` and
+        the values of R CDM's ``cdi.kli()``, whose source the formulas of the CDI were checked
+        against (not the text of the articles). As in CDM, the success probabilities enter
+        :math:`D` as :math:`(P + \epsilon)/(1 + 2\epsilon)` with :math:`\epsilon = 10^{-7}`, so
+        that it is finite at 0 and 1: the CDI of an item with an estimate on the boundary is
+        large and reflects :math:`\epsilon`. Under an attribute hierarchy only the permitted
+        classes count. For :class:`VBFitResult` the posterior means are used.
+
+        Returns
+        -------
+        DataFrame
+            One row per item and a last row ``"(test)"``: ``item``; ``gdi``;
+            ``probability_difference``, :math:`P_j(\mathbf 1) - P_j(\mathbf 0)`, which is
+            :math:`1 - s_j - g_j` for DINA and DINO items; ``cdi``; and ``cdi_<attribute>``
+            for every attribute (0 when the item does not require it, NaN when a hierarchy
+            permits no two classes that differ in it only). The test has no ``gdi`` and
+            ``probability_difference`` (NaN).
+
+        Raises
+        ------
+        SpecificationError
+            For sequential, MC-DINA and MC-rDINA models, polytomous attributes, multiple
+            groups, mixtures and models with covariates.
+
+        References
+        ----------
+        de la Torre, J., & Chiu, C.-Y. (2016). A general method of empirical Q-matrix
+        validation. *Psychometrika*, 81(2), 253-273.
+
+        Henson, R., & Douglas, J. (2005). Test construction for cognitive diagnosis. *Applied
+        Psychological Measurement*, 29(4), 262-277.
+
+        Henson, R., Roussos, L., Douglas, J., & He, X. (2008). Cognitive diagnostic
+        attribute-level discrimination indices. *Applied Psychological Measurement*, 32(4),
+        275-288.
+        """
+        self._binary("discrimination()")
+        self._single_group("discrimination()")
+        permitted = self._design.class_mask
+        probs = self.item_class_probs[:, permitted]
+        patterns = self._design.patterns[permitted]
+        cdi = np.column_stack(
+            [kl_discrimination(probs, patterns), attribute_kl_discrimination(probs, patterns)]
+        )
+        names = ["cdi", *(f"cdi_{name}" for name in self.spec.attribute_names)]
+        return pd.DataFrame(
+            {
+                "item": [*self.spec.item_names, "(test)"],
+                "gdi": np.append(gdina_discrimination(probs, self.class_probs[permitted]), np.nan),
+                "probability_difference": np.append(
+                    probability_difference(probs, patterns), np.nan
+                ),
+                **dict(zip(names, np.vstack([cdi, cdi.sum(axis=0)]).T, strict=True)),
+            }
+        )
+
     def person_fit(
         self,
         data: Any,
@@ -614,6 +704,126 @@ class _BaseResult:
                 f"p_{name}": test["p"],
             }
         return pd.DataFrame(columns, index=index)
+
+    def reliability(
+        self,
+        data: Any,
+        *,
+        item_names: Sequence[str] | None = None,
+        method: ScoreMethod = "EAP",
+    ) -> pd.DataFrame:
+        r"""Reliability of every attribute.
+
+        **Test-retest reliability** (Templin & Bradshaw, 2013). With the posterior mastery
+        probabilities :math:`p_{ik}`, the persons' mastery status at two hypothetical
+        occasions with the same posterior has the 2 x 2 table
+
+        .. math::
+
+            \hat P(1, 1) = \frac1N\sum_i p_{ik}^2, \qquad
+            \hat P(1, 0) = \hat P(0, 1) = \frac1N\sum_i p_{ik}(1 - p_{ik}), \qquad
+            \hat P(0, 0) = \frac1N\sum_i (1 - p_{ik})^2,
+
+        and its tetrachoric correlation is the reliability. It does not depend on ``method``.
+
+        **Agreement of the classification** (Johnson & Sinharay, 2018). The estimated status
+        :math:`\hat\alpha_{ik}` is compared with the true one (accuracy) and with the one
+        estimated from a second, independent administration of the test (consistency). With
+        the posterior class probabilities :math:`r_{ic}` and class proportions :math:`\pi_c`,
+        the tables are
+
+        .. math::
+
+            A_{k,ab} = \frac1N \sum_i 1[\hat\alpha_{ik} = a]
+                \sum_{c: \alpha_{ck} = b} r_{ic}, \qquad
+            C_{k,ab} = \sum_c \pi_c \hat P(\hat\alpha_k = a \mid c)
+                \hat P(\hat\alpha_k = b \mid c),
+
+        with :math:`\hat P(\hat\alpha_k = a \mid c)` as in :meth:`classification_accuracy`. For
+        a table :math:`p_{ab}` with agreement :math:`P = p_{00} + p_{11}`,
+
+        .. math::
+
+            \kappa = \frac{P - \sum_a p_{a\cdot}p_{\cdot a}}
+                          {1 - \sum_a p_{a\cdot}p_{\cdot a}}, \qquad
+            \lambda = \frac{P - \max_b p_{\cdot b}}{1 - \max_b p_{\cdot b}},
+
+        the agreement beyond chance (Cohen, 1960) and beyond assigning everybody the more
+        frequent status (Goodman & Kruskal, 1954).
+
+        The formulas were checked against the source of the R package measr 2.1.0, not against
+        the text of the two articles. For :class:`VBFitResult` the posterior uses the variational
+        expectations.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            Responses coded 0/1; NaN is missing.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        method : {"EAP", "MAP", "MLE"}
+            How an attribute is classified: ``"EAP"``, mastered when its posterior probability
+            is at least 0.5; ``"MAP"`` / ``"MLE"``, as in the attribute pattern with the highest
+            posterior probability / likelihood. With the last two ``accuracy`` and
+            ``consistency`` are those of :meth:`classification_accuracy`.
+
+        Returns
+        -------
+        DataFrame
+            One row per attribute: ``attribute``; ``retest_reliability``; for the accuracy
+            ``accuracy`` (:math:`P`), ``accuracy_kappa``, ``accuracy_lambda``,
+            ``accuracy_youden`` (``sensitivity`` + ``specificity`` - 1),
+            ``accuracy_tetrachoric`` (the correlation, not squared), ``sensitivity`` and
+            ``specificity`` (the proportions of masters and of non-masters classified as such);
+            for the consistency ``consistency`` (:math:`P`), ``consistency_kappa`` (also its
+            Youden index, as the table is symmetric), ``consistency_lambda`` and
+            ``consistency_tetrachoric``. NaN where a measure is undefined, e.g. when everybody
+            is classified alike. Tetrachoric correlations are bounded by 0.9999.
+
+        Raises
+        ------
+        SpecificationError
+            If ``method`` is unknown, or for polytomous attributes, multiple groups, mixtures
+            and models with covariates.
+
+        References
+        ----------
+        Cohen, J. (1960). A coefficient of agreement for nominal scales. *Educational and
+        Psychological Measurement*, 20(1), 37-46.
+
+        Goodman, L. A., & Kruskal, W. H. (1954). Measures of association for cross
+        classifications. *Journal of the American Statistical Association*, 49(268), 732-764.
+
+        Johnson, M. S., & Sinharay, S. (2018). Measures of agreement to assess
+        attribute-level classification accuracy and consistency for cognitive diagnostic
+        assessments. *Journal of Educational Measurement*, 55(4), 635-664.
+
+        Templin, J., & Bradshaw, L. (2013). Measuring the reliability of diagnostic
+        classification model examinee estimates. *Journal of Classification*, 30(2), 251-275.
+        """
+        check_x64()
+        self._single_group("reliability()")
+        self._binary_attributes("reliability()")
+        if method not in get_args(ScoreMethod):
+            raise SpecificationError(f"Unknown method={method!r}; use 'EAP', 'MAP' or 'MLE'.")
+        responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
+        posterior = self._posterior(responses, observed, uniform_prior=False)
+        patterns = self._design.patterns
+        if method == "EAP":
+            estimated = (posterior @ patterns >= 0.5).astype(float)
+        else:
+            ranking = (
+                self._posterior(responses, observed, uniform_prior=True)
+                if method == "MLE"
+                else posterior
+            )
+            estimated = patterns[ranking.argmax(axis=1)]
+        return pd.DataFrame(
+            {
+                "attribute": list(self.spec.attribute_names),
+                **attribute_reliability(posterior, estimated, self.class_probs, patterns),
+            }
+        )
 
     def _header(self, title: str) -> list[str]:
         models = ", ".join(sorted({type(model).__name__ for _, model in self.spec.items}))

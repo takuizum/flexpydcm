@@ -64,8 +64,11 @@ msgstr "[ノンパラメトリックな分類](#15-nonparametric-classification)
 msgid "[Errors and warnings](#16-errors-and-warnings)"
 msgstr "[エラーと警告](#16-errors-and-warnings)"
 
-msgid "[Gibbs sampling (experimental)](#17-gibbs-sampling-experimental)"
-msgstr "[ギブスサンプリング（experimental）](#17-gibbs-sampling-experimental)"
+msgid "[Figures](#17-figures)"
+msgstr "[図](#17-figures)"
+
+msgid "[Gibbs sampling (experimental)](#18-gibbs-sampling-experimental)"
+msgstr "[ギブスサンプリング（experimental）](#18-gibbs-sampling-experimental)"
 
 msgid "1. Setup and data"
 msgstr "1. 準備とデータ"
@@ -241,8 +244,14 @@ msgstr "項目対ごとの相関・対数オッズ比の残差"
 msgid "per person: lz, and LR tests of spuriously high / low responding"
 msgstr "受検者ごと: lz と、異常に高い・低い反応の尤度比検定"
 
+msgid "per attribute: test-retest reliability, kappa and other agreement measures"
+msgstr "属性ごと: 再テスト信頼性、κ などの一致の指標"
+
 msgid "accuracy and consistency of the classification"
 msgstr "分類の精度と一貫性"
+
+msgid "GDI, P(1) - P(0) and CDI of the items, attributes and test"
+msgstr "項目・属性・テストの GDI、P(1) - P(0)、CDI"
 
 msgid "7. Comparing models"
 msgstr "7. モデルの比較"
@@ -699,8 +708,14 @@ msgstr "`max_iter` に達した。値を増やすか、モデルが識別され�
 msgid "Some standard errors cannot be computed, or structural parameters diverge"
 msgstr "標準誤差を計算できないパラメタがあるか、構造モデルのパラメタが発散している"
 
-msgid "17. Gibbs sampling (experimental)"
-msgstr "17. ギブスサンプリング（experimental）"
+msgid "17. Figures"
+msgstr "17. 図"
+
+msgid "`flexpydcm.plotting` draws the tables of a result with matplotlib, an optional dependency: `pip install \"flexpydcm[plot]\"`. Every function draws into one matplotlib `Axes` (the one given as `ax`, or a new figure) and returns it. The [API reference](reference.md#plotting) lists the figures."
+msgstr "`flexpydcm.plotting` は結果の表を matplotlib で描きます。matplotlib は省略可能な依存で、`pip install \"flexpydcm[plot]\"` で入ります。どの関数も 1 つの matplotlib `Axes`（`ax` で渡したもの、または新しい図）に描いて返します。図の一覧は [API リファレンス](reference.md#plotting)にあります。"
+
+msgid "18. Gibbs sampling (experimental)"
+msgstr "18. ギブスサンプリング（experimental）"
 
 msgid "`flexpydcm.experimental` holds estimators whose interface may still change; calling one emits an `ExperimentalWarning`. `fit_gibbs()` draws from the posterior of a DINA or DINO model (Culpepper, 2015) with `guessing < 1 - slip`. Unlike variational Bayes it does not approximate the posterior, so its standard deviations are not too small. It needs a random `key`; the same key gives the same draws."
 msgstr ""

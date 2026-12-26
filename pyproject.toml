@@ -35,16 +35,19 @@ dependencies = [
     "scipy>=1.11",
 ]
 
-[project.optional-dependencies]
-# GibbsResult.to_inference_data() (imported lazily).
-arviz = ["arviz>=0.20"]
-
 [project.urls]
 Homepage = "https://github.com/takuizum/flexpydcm"
 Documentation = "https://takuizum.github.io/flexpydcm/"
 Repository = "https://github.com/takuizum/flexpydcm"
 Issues = "https://github.com/takuizum/flexpydcm/issues"
 Releases = "https://github.com/takuizum/flexpydcm/releases"
+
+[project.optional-dependencies]
+# GibbsResult.to_inference_data() (imported lazily).
+arviz = ["arviz>=0.20"]
+plot = [
+    "matplotlib>=3.8",
+]
 
 [dependency-groups]
 dev = [
