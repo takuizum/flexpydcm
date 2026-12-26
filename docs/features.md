@@ -214,6 +214,14 @@ Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, data generation with `si
 sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class
 proportions and the transition matrices).
 
+### Figures
+
+`flexpydcm.plotting` (the `plot` extra: matplotlib) draws item probabilities, class proportions and
+attribute prevalences, person profiles, item pair residuals, DIF by group, the mesa plot of
+Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the
+[API reference](reference.md#plotting). Maximum likelihood results have no error bars on the item
+probabilities, and there are no observed proportions per latent group to overlay.
+
 ## Fit, tests and classification accuracy
 
 ### Model and item fit
@@ -239,9 +247,24 @@ Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item w
 Liu, Douglas & Henson, 2009) and the `lz` statistic (Drasgow, Levine & Williams, 1985; Cui & Li,
 2015). `lz` has no reference in R GDINA or CDM and is checked only against its formula.
 
+### Discrimination indices
+
+`discrimination()` with the GDI (de la Torre & Chiu, 2016), P(1) - P(0) (1 - s - g for DINA) and the
+Kullback-Leibler CDI of the items, attributes and test (Henson & Douglas, 2005; Henson et al.,
+2008), for both EM and VB. Binary items and attributes and a single group only; not with covariates
+or mixtures.
+
 ### Classification accuracy
 
 `classification_accuracy()` (Cui, Gierl & Chang, 2012; Wang et al., 2015), for both EM and VB.
+
+### Attribute reliability
+
+`reliability()` with the test-retest reliability (Templin & Bradshaw, 2013) and the agreement measures
+of Johnson & Sinharay (2018) for the accuracy and the consistency of the classification of every
+attribute (agreement, kappa, lambda, Youden's index, tetrachoric correlation, sensitivity,
+specificity), for both EM and VB. Not with polytomous attributes, multiple groups, mixtures or
+covariates.
 
 ## Q-matrix
 

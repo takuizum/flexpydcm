@@ -37,6 +37,7 @@ __all__ = [
     "QMatrixValidation",
     "attribute_restrictions",
     "best_by_size",
+    "between_group_variance",
     "candidate_q_vectors",
     "hull_statistics",
     "mcfadden_r2",
@@ -104,6 +105,43 @@ def candidate_q_vectors(n_attributes: int) -> np.ndarray:
     return np.array(rows)
 
 
+def between_group_variance(
+    probs: np.ndarray, class_probs: np.ndarray, membership: np.ndarray
+) -> np.ndarray:
+    r"""Variance :math:`\varsigma^2` of the success probabilities between groups of classes.
+
+    .. math::
+
+        \varsigma^2_j = \sum_g w_g\bigl(\hat P_{jg} - \bar P_j\bigr)^2, \qquad
+        w_g = \sum_{c \in g} \pi_c, \qquad
+        \hat P_{jg} = \sum_{c \in g} \pi_c p_{jc} / w_g, \qquad
+        \bar P_j = \sum_c \pi_c p_{jc}
+
+    (de la Torre & Chiu, 2016). With every class a group of its own this is the G-DINA
+    discrimination index.
+
+    Parameters
+    ----------
+    probs : ndarray, shape (J, L)
+        Success probabilities :math:`p_{jc}`.
+    class_probs : ndarray, shape (L,)
+    membership : ndarray, shape (L, G)
+        One-hot group of every class.
+
+    Returns
+    -------
+    ndarray, shape (J,)
+    """
+    weighted = probs * class_probs
+    mean = weighted.sum(axis=1)
+    w = class_probs @ membership
+    group_mean = np.divide(
+        weighted @ membership, w, out=np.zeros((probs.shape[0], len(w))), where=w > 0
+    )
+    variance: np.ndarray = ((group_mean - mean[:, None]) ** 2 * w).sum(axis=1)
+    return variance
+
+
 def pvaf(
     posterior: np.ndarray,
     responses: np.ndarray,
@@ -133,19 +171,12 @@ def pvaf(
     total = observed.T @ posterior
     p = (correct + PSEUDO_COUNT) / (total + 2 * PSEUDO_COUNT)  # (J, L)
     candidates = candidate_q_vectors(patterns.shape[1])
-    weighted = p * class_probs
-    mean = weighted.sum(axis=1)  # (J,)
     variances = np.empty((p.shape[0], len(candidates)))
     for index, q in enumerate(candidates):
         required = np.flatnonzero(q)
         group = (patterns[:, required] @ (2 ** np.arange(len(required)))).astype(int)
-        onehot = np.eye(2 ** len(required))[group]  # (L, n_groups)
-        w = class_probs @ onehot
-        occupied = w > 0
-        group_mean = np.divide(
-            weighted @ onehot, w, out=np.zeros((p.shape[0], len(w))), where=occupied
-        )
-        variances[:, index] = ((group_mean - mean[:, None]) ** 2 * w).sum(axis=1)
+        membership = np.eye(2 ** len(required))[group]  # (L, n_groups)
+        variances[:, index] = between_group_variance(p, class_probs, membership)
     return variances, variances / variances[:, -1:]
 
 

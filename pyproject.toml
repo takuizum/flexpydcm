@@ -35,15 +35,18 @@ dependencies = [
     "scipy>=1.11",
 ]
 
-[project.optional-dependencies]
-polars = ["polars>=1.0"]
-
 [project.urls]
 Homepage = "https://github.com/takuizum/flexpydcm"
 Documentation = "https://takuizum.github.io/flexpydcm/"
 Repository = "https://github.com/takuizum/flexpydcm"
 Issues = "https://github.com/takuizum/flexpydcm/issues"
 Releases = "https://github.com/takuizum/flexpydcm/releases"
+
+[project.optional-dependencies]
+polars = ["polars>=1.0"]
+plot = [
+    "matplotlib>=3.8",
+]
 
 [dependency-groups]
 dev = [

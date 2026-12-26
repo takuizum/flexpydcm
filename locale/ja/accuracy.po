@@ -188,6 +188,9 @@ msgstr "NPC, GNPC, MC-NPC, Q 行列の精緻化"
 msgid "R NPCDTools"
 msgstr "R の NPCDTools"
 
+msgid "The figures of `flexpydcm.plotting` draw numbers from the result tables; tests read the drawn values back and compare them with the tables. The points of the mesa plot are also compared with those of R GDINA 2.13.2 `plot()` of a `Qval()` result on one simulated data set (`benchmarks/compare_mesa_plot.py`)."
+msgstr "`flexpydcm.plotting` の図は結果の表の数値を描きます。テストでは描いた値を読み戻して表と比べます。mesa plot の点は、1 つの模擬データで R GDINA 2.13.2 の `Qval()` の結果の `plot()` の点とも比べています（`benchmarks/compare_mesa_plot.py`）。"
+
 msgid "Comparison with R on the bundled data"
 msgstr "同梱データでの R との比較"
 
@@ -562,6 +565,12 @@ msgstr ""
 "1.5〜6.5% の受検者では、受検者の尤度に複数の極大があり CDM はより低い停留点で止まる。flexpydcm は先に格子を\n"
 "探索し、CDM を下回らない（[`tests/test_person_fit.py`](../tests/test_person_fit.py)）"
 
+msgid "Discrimination indices"
+msgstr "識別力の指標"
+
+msgid "[`benchmarks/compare_discrimination.py`](../benchmarks/compare_discrimination.py): `discrimination()` against R GDINA `extract(fit, \"discrim\")` (GDI and P(1) - P(0), which agree to 1e-14) and R CDM `cdi.kli()` (CDI of the items, attributes and test, which agree to 3e-10), evaluated at each package's estimates of the DINA and G-DINA models; the CDI also with an attribute hierarchy. The formulas of the CDI were checked against the source of CDM, not the text of the articles ([`tests/test_discrimination.py`](../tests/test_discrimination.py))"
+msgstr "[`benchmarks/compare_discrimination.py`](../benchmarks/compare_discrimination.py): `discrimination()` を R の GDINA `extract(fit, \"discrim\")`（GDI と P(1) - P(0)。1e-14 で一致）、CDM `cdi.kli()`（項目・属性・テストの CDI。3e-10 で一致）と、各パッケージの DINA・G-DINA の推定値のもとで比較。CDI は属性の階層がある場合も含む（[`tests/test_discrimination.py`](../tests/test_discrimination.py)）。CDI の式は CDM のソースで確かめたもので、論文の本文とは直接照合していない"
+
 msgid "[`benchmarks/compare_classification.py`](../benchmarks/compare_classification.py): agrees with R CDM `cdm.est.class.accuracy()` (`Pa_est`, `Pc_est`; MAP and MLE; patterns and attributes) and GDINA `CA()` (`tau`, `tau_k`, `tau_l`), evaluated at each package's estimates and including missing data ([`tests/test_classification.py`](../tests/test_classification.py))"
 msgstr ""
 "[`benchmarks/compare_classification.py`](../benchmarks/compare_classification.py): R の CDM `cdm.est.class.accuracy()`（`Pa_est`・`Pc_est`、MAP と MLE、\n"
@@ -575,6 +584,15 @@ msgstr ""
 "分類行列は、GDINA の推定値のもとで 3e-10、flexpydcm 自身の推定で 4e-9 で一致する。一貫性は比較していない:\n"
 "GDINA の `gamma` は別の推定量で（事後分布からの 2 回の抽出が一致する確率。G-DINA で 0.59、flexpydcm は 0.52）、\n"
 "2 値の項目で `Pc_est` が一致する CDM には sequential モデルがない（[`tests/test_sequential_classification.py`](../tests/test_sequential_classification.py)）"
+
+msgid "Attribute reliability"
+msgstr "属性の信頼性"
+
+msgid "[`benchmarks/compare_reliability.py`](../benchmarks/compare_reliability.py): neither R CDM nor GDINA reports the measures of `reliability()` beyond the accuracy and the consistency. They are compared with the R functions of measr 2.1.0 that compute them, evaluated at flexpydcm's posterior probabilities of the DINA and G-DINA models; no model is fitted with measr. The agreement, kappa, lambda, Youden's index, sensitivity and specificity agree to 4e-10, and the tetrachoric correlations (including the test-retest reliability) to 2e-5, within the tolerance of measr's optimiser. measr squares the tetrachoric correlation of the accuracy, flexpydcm does not. The formulas were checked against the source of measr, not the text of the articles"
+msgstr "[`benchmarks/compare_reliability.py`](../benchmarks/compare_reliability.py): `reliability()` の指標のうち、R の CDM・GDINA が出力するのは精度と一貫性だけ。そこで measr 2.1.0 の、これらを計算する R の関数を、DINA・G-DINA の flexpydcm の事後確率のもとで評価して比較する（measr でモデルの推定はしていない）。一致率、κ、λ、Youden の指標、感度、特異度は 4e-10 で一致し、四分相関（再テスト信頼性を含む）は measr の最適化の許容誤差の範囲の 2e-5 で一致する。measr は精度の四分相関を 2 乗するが、flexpydcm はしない。式は measr のソースで確かめたもので、論文の本文とは直接照合していない"
+
+msgid "[`tests/test_reliability.py`](../tests/test_reliability.py) also checks a test of one item calculated by hand, and that the measures agree within 0.025 with 40,000 simulated persons who take the test twice"
+msgstr "[`tests/test_reliability.py`](../tests/test_reliability.py) では、手計算した 1 項目のテストの値との一致と、テストを 2 回受ける 40,000 人のシミュレーションとの差が 0.025 以内であることも確かめる"
 
 msgid "Item-level model tests and DIF"
 msgstr "項目ごとのモデルの検定と DIF"
