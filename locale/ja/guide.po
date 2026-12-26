@@ -241,6 +241,9 @@ msgstr "受検者ごと: lz と、異常に高い・低い反応の尤度比検�
 msgid "accuracy and consistency of the classification"
 msgstr "分類の精度と一貫性"
 
+msgid "GDI, P(1) - P(0) and CDI of the items, attributes and test"
+msgstr "項目・属性・テストの GDI、P(1) - P(0)、CDI"
+
 msgid "7. Comparing models"
 msgstr "7. モデルの比較"
 

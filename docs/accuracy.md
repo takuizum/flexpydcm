@@ -415,6 +415,14 @@ the other models, because CDM computes a different quantity in two ways:
   matches for binary items, has no sequential model
   ([`tests/test_sequential_classification.py`](../tests/test_sequential_classification.py))
 
+### Discrimination indices
+
+- [`benchmarks/compare_discrimination.py`](../benchmarks/compare_discrimination.py): `discrimination()` against R GDINA
+  `extract(fit, "discrim")` (GDI and P(1) - P(0), which agree to 1e-14) and R CDM `cdi.kli()` (CDI of
+  the items, attributes and test, which agree to 3e-10), evaluated at each package's estimates of
+  the DINA and G-DINA models; the CDI also with an attribute hierarchy
+  ([`tests/test_discrimination.py`](../tests/test_discrimination.py))
+
 ### Item-level model tests and DIF
 
 - [`benchmarks/compare_item_model_tests.py`](../benchmarks/compare_item_model_tests.py): the Wald tests per item agree with R GDINA
