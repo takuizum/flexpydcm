@@ -611,6 +611,12 @@ msgstr "[`benchmarks/compare_reliability.py`](../benchmarks/compare_reliability.
 msgid "[`tests/test_reliability.py`](../tests/test_reliability.py) also checks a test of one item calculated by hand, and that the measures agree within 0.025 with 40,000 simulated persons who take the test twice"
 msgstr "[`tests/test_reliability.py`](../tests/test_reliability.py) では、手計算した 1 項目のテストの値との一致と、テストを 2 回受ける 40,000 人のシミュレーションとの差が 0.025 以内であることも確かめる"
 
+msgid "Plausible values"
+msgstr "plausible values"
+
+msgid "The frequencies of the drawn patterns converge to posteriors computed separately with NumPy; for longitudinal models, to the joint posterior of every path by enumeration. `pool_plausible_values()` matches R mitools `MIcombine()` (estimate, total variance, degrees of freedom) and mice `pool.scalar()` (Barnard-Rubin degrees of freedom) (`benchmarks/compare_plausible_pooling.py`)."
+msgstr "引いたパターンの頻度が、NumPy で別に計算した事後確率（縦断モデルは全経路を列挙した同時事後確率）に収束することを確認している。`pool_plausible_values()` は R の mitools `MIcombine()`（推定値、全分散、自由度）と mice `pool.scalar()`（Barnard-Rubin の自由度）と一致する（`benchmarks/compare_plausible_pooling.py`）。"
+
 msgid "Item-level model tests and DIF"
 msgstr "項目ごとのモデルの検定と DIF"
 

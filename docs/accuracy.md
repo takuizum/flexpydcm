@@ -459,6 +459,14 @@ the other models, because CDM computes a different quantity in two ways:
 - [`tests/test_reliability.py`](../tests/test_reliability.py) also checks a test of one item calculated by hand, and that
   the measures agree within 0.025 with 40,000 simulated persons who take the test twice
 
+### Plausible values
+
+The frequencies of the drawn patterns converge to posteriors computed separately with NumPy; for
+longitudinal models, to the joint posterior of every path by enumeration.
+`pool_plausible_values()` matches R mitools `MIcombine()` (estimate, total variance, degrees of
+freedom) and mice `pool.scalar()` (Barnard-Rubin degrees of freedom)
+(`benchmarks/compare_plausible_pooling.py`).
+
 ### Item-level model tests and DIF
 
 - [`benchmarks/compare_item_model_tests.py`](../benchmarks/compare_item_model_tests.py): the Wald tests per item agree with R GDINA

@@ -41,6 +41,7 @@ from flexpydcm.errors import FlexpydcmWarning, SpecificationError
 from flexpydcm.items import ACDM, DINA, DINO, LLM, RRUM, ItemModel
 from flexpydcm.method import EM
 from flexpydcm.model import Model
+from flexpydcm.plausible import check_plausible_arguments, plausible_frame
 
 __all__ = [
     "ClassificationAccuracy",
@@ -51,7 +52,8 @@ __all__ = [
     "lr_test",
 ]
 
-ScoreMethod = Literal["EAP", "MAP", "MLE"]
+ScoreMethod = Literal["EAP", "MAP", "MLE", "PV"]
+PointMethod = Literal["EAP", "MAP", "MLE"]
 ItemModelTest = Literal["wald", "lr"]
 QValidationMethod = Literal["pvaf", "stepwise_wald", "hull"]
 HullIndex = Literal["pvaf", "r2"]
@@ -343,6 +345,8 @@ class _BaseResult:
         covariates: Any = None,
         item_names: Sequence[str] | None = None,
         method: ScoreMethod = "EAP",
+        n_draws: int = 5,
+        key: jax.Array | None = None,
     ) -> pd.DataFrame:
         """Estimate the attribute profiles of persons.
 
@@ -356,24 +360,35 @@ class _BaseResult:
         covariates : DataFrame, optional
             Covariates of every person, for a model with covariates
             (:meth:`Model.with_covariates`), as for :func:`~flexpydcm.fit`; required there for
-            ``"EAP"`` and ``"MAP"``, whose prior is the persons' class proportions.
+            ``"EAP"``, ``"MAP"`` and ``"PV"``, whose prior is the persons' class proportions.
         item_names : sequence of str, optional
             Column names when ``data`` is an array.
-        method : {"EAP", "MAP", "MLE"}
+        method : {"EAP", "MAP", "MLE", "PV"}
             ``"EAP"``: posterior mastery probability of each attribute. ``"MAP"`` / ``"MLE"``:
             the 0/1 attribute pattern of the class with the highest posterior probability /
             likelihood. With polytomous attributes, ``"EAP"`` gives the posterior probability
-            of every level and ``"MAP"`` / ``"MLE"`` the levels.
+            of every level and ``"MAP"`` / ``"MLE"`` the levels. ``"PV"``: ``n_draws`` plausible
+            values, independent draws of each person's attribute pattern from its posterior
+            (:mod:`flexpydcm.plausible`); analyse every set and combine the results with
+            :func:`~flexpydcm.pool_plausible_values`.
+        n_draws : int, default 5
+            Number of plausible values per person (``"PV"`` only).
+        key : JAX PRNG key, optional
+            E.g. ``jax.random.key(0)``; required for ``"PV"`` and only used by it. The same
+            key, data and model give the same draws.
 
         Returns
         -------
         DataFrame
             One row per person and one column per attribute (per attribute and level, a
-            MultiIndex, for ``"EAP"`` with polytomous attributes).
+            MultiIndex, for ``"EAP"`` with polytomous attributes). ``"PV"``: 0/1 (or level)
+            values with MultiIndex columns (``draw`` = 1, ..., ``n_draws``; ``attribute``), so
+            that ``scores[1]`` is the first set.
         """
         check_x64()
         if method not in get_args(ScoreMethod):
-            raise SpecificationError(f"Unknown method={method!r}; use 'EAP', 'MAP' or 'MLE'.")
+            raise SpecificationError(f"Unknown method={method!r}; use 'EAP', 'MAP', 'MLE' or 'PV'.")
+        check_plausible_arguments(method, n_draws, key)
         responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
         group_index = prepare_groups(self.spec, group, responses.shape[0], require_all=False)
         log_priors = (
@@ -394,6 +409,15 @@ class _BaseResult:
         if self.spec.components:  # the posterior of the patterns, summed over the components
             posterior = pattern_sums(self._design, posterior)
             patterns = patterns[: self._design.n_patterns]
+        if key is not None:  # method="PV"
+            return plausible_frame(
+                posterior,
+                patterns,
+                n_draws=n_draws,
+                key=key,
+                index=index,
+                attribute_names=self.spec.attribute_names,
+            )
         if method == "EAP" and self.spec.has_polytomous_attributes:
             keys, indicator = self._levels()
             return pd.DataFrame(
@@ -711,7 +735,7 @@ class _BaseResult:
         data: Any,
         *,
         item_names: Sequence[str] | None = None,
-        method: ScoreMethod = "EAP",
+        method: PointMethod = "EAP",
     ) -> pd.DataFrame:
         r"""Reliability of every attribute.
 
@@ -805,7 +829,7 @@ class _BaseResult:
         check_x64()
         self._single_group("reliability()")
         self._binary_attributes("reliability()")
-        if method not in get_args(ScoreMethod):
+        if method not in get_args(PointMethod):
             raise SpecificationError(f"Unknown method={method!r}; use 'EAP', 'MAP' or 'MLE'.")
         responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
         posterior = self._posterior(responses, observed, uniform_prior=False)

@@ -223,7 +223,8 @@ within the cluster classes is checked against R glca.
 
 ### Missing data, scoring and simulation
 
-Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, data generation with `simulate` (also for
+Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, plausible values (`score(method="PV")`,
+[pooled by Rubin's rules](guide.md#plausible-values); not for multilevel models), data generation with `simulate` (also for
 sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class
 proportions and the transition matrices).
 

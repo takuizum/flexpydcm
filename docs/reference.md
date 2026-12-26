@@ -553,7 +553,8 @@ Result of `fit` with `EM`.
 #### `FitResult.score`
 
 ```text
-FitResult.score(data, *, group=None, covariates=None, item_names=None, method="EAP")
+FitResult.score(data, *, group=None, covariates=None, item_names=None, method="EAP", n_draws=5,
+    key=None)
 ```
 
 Attribute profile of every person, for the fitted or for new persons.
@@ -561,7 +562,9 @@ Attribute profile of every person, for the fitted or for new persons.
 | Argument | Description |
 |---|---|
 | `group`, `covariates` | As in `fit`, for models that need them. |
-| `method` | `"EAP"`: posterior mastery probabilities (of every level for polytomous attributes); `"MAP"` / `"MLE"`: the pattern with the highest posterior / likelihood. |
+| `method` | `"EAP"`: posterior mastery probabilities (of every level for polytomous attributes); `"MAP"` / `"MLE"`: the pattern with the highest posterior / likelihood; `"PV"`: [plausible values](guide.md#plausible-values), columns (`draw`, `attribute`). |
+| `n_draws` | Number of plausible values per person (`"PV"`). |
+| `key` | JAX PRNG key; required for, and only used by, `"PV"`. |
 
 #### `FitResult.m2`
 
@@ -765,6 +768,32 @@ Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`,
 | `elbo` | Evidence lower bound. |
 | `parameters` | `item`, `param`, `mean`, `sd` (`group` and `option` for MC-DINA). |
 
+### `pool_plausible_values`
+
+```text
+pool_plausible_values(estimates, variances, *, df_complete=None, names=None)
+```
+
+Pool the estimates of an analysis repeated on every set of plausible values by Rubin's rules, as a [`PooledEstimate`](#pooledestimate).
+
+| Argument | Description |
+|---|---|
+| `estimates` | One row per set: (M,) or (M, K). |
+| `variances` | Their sampling variances, (M,) or (M, K), or covariance matrices, (M, K, K). |
+| `df_complete` | Complete-data degrees of freedom (Barnard & Rubin, 1999); `None`: infinitely many. |
+| `names` | Names of the quantities. |
+
+### `PooledEstimate`
+
+Result of `pool_plausible_values`.
+
+| Attribute or method | Description |
+|---|---|
+| `estimate`, `se` | Pooled estimates and standard errors. |
+| `within`, `between`, `total` | Covariance matrices within and between the sets, and their total. |
+| `df`, `relative_increase`, `fraction_missing` | Degrees of freedom, relative increase in variance, fraction of missing information. |
+| `summary(level=0.95)` | One row per quantity with the t test and the interval. |
+
 ### `lr_test`
 
 ```text
@@ -833,7 +862,7 @@ Longitudinal model by `EM`. Also has `parameters`, `loglik`, `aic`, `bic`, `vcov
 | `attribute_transitions` | Transitions of every attribute. |
 | `attribute_transition_params` | Learning and forgetting probabilities with `se` (`transitions="independent"`). |
 | `classes`, `attributes` | Class proportions and prevalences per time point. |
-| `score(data)` | Mastery probabilities; columns (time, attribute). |
+| `score(data)` | Mastery probabilities; columns (time, attribute). With `method="PV"`, `n_draws` and `key`, plausible values of whole paths; columns (draw, time, attribute). |
 
 ### `LongitudinalVBFitResult`
 
