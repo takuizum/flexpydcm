@@ -226,8 +226,8 @@ msgstr "item, pattern, probability, sd"
 msgid "6. Fit and classification accuracy"
 msgstr "6. 適合度と分類精度"
 
-msgid "M2, RMSEA2 with its 90% interval, SRMSR"
-msgstr "M2、RMSEA2 と 90% 区間、SRMSR"
+msgid "M2, RMSEA2 with its 90% interval, SRMSR, TLI, CFI"
+msgstr "M2, RMSEA2 と 90% 区間, SRMSR, TLI, CFI"
 
 msgid "per item: proportion-correct residual, largest |z| with other items"
 msgstr "項目ごと: 正答率の残差と、ほかの項目との最大の |z|"

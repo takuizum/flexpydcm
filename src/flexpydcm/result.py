@@ -998,7 +998,7 @@ class FitResult(_BaseResult):
     def m2(
         self, data: Any, *, item_names: Sequence[str] | None = None, ci: float = 0.90
     ) -> pd.DataFrame:
-        r"""Limited-information fit: :math:`M_2`, RMSEA2 and SRMSR.
+        r"""Limited-information fit: :math:`M_2`, RMSEA2, SRMSR, TLI and CFI.
 
         .. math::
 
@@ -1020,6 +1020,17 @@ class FitResult(_BaseResult):
         estimated class proportions of the latent model (R GDINA uses the posterior mean class
         proportions, which differ for structured latent distributions). With missing responses
         each sample margin and correlation uses the persons who answered its items.
+
+        TLI and CFI compare :math:`M_2` with its value :math:`M_{2,0}` for the model of mutually
+        independent items fitted to the same data, with :math:`df_0 = J(J - 1)/2`:
+
+        .. math::
+
+            \mathrm{TLI} = \frac{M_{2,0}/df_0 - M_2/df}{M_{2,0}/df_0 - 1}, \qquad
+            \mathrm{CFI} = 1 - \frac{M_2 - df}{M_{2,0} - df_0}
+
+        (Tucker & Lewis, 1973; Bentler, 1990; Maydeu-Olivares & Joe, 2014), with CFI truncated
+        to :math:`[0, 1]`. They are computed for binary responses only.
 
         For a sequential model (:meth:`Model.sequential`; Ma & de la Torre, 2016) the statistic
         is the one for polytomous scores :math:`X_j \in \{0, \dots, H_j\}` of Maydeu-Olivares
@@ -1044,7 +1055,8 @@ class FitResult(_BaseResult):
         -------
         DataFrame
             One row with columns ``m2``, ``df``, ``p``, ``rmsea``, the interval limits (named
-            by percentile, ``rmsea_5`` and ``rmsea_95`` for ``ci=0.90``) and ``srmsr``.
+            by percentile, ``rmsea_5`` and ``rmsea_95`` for ``ci=0.90``), ``srmsr``, ``tli`` and
+            ``cfi`` (NaN for a sequential model with an item of more than two categories).
 
         Raises
         ------
@@ -1055,8 +1067,9 @@ class FitResult(_BaseResult):
         Warns
         -----
         FlexpydcmWarning
-            If the degrees of freedom are not positive; ``m2``, ``p`` and the RMSEA2 columns are
-            then NaN.
+            If the degrees of freedom are not positive; ``m2``, ``p``, ``tli``, ``cfi`` and the
+            RMSEA2 columns are then NaN. If :math:`M_{2,0}` is not above both :math:`M_2` and
+            :math:`df_0`; ``tli`` and ``cfi`` are then NaN.
         """
         from flexpydcm import _m2
 
@@ -1085,6 +1098,8 @@ class FitResult(_BaseResult):
                 lower: [values.rmsea_lower],
                 upper: [values.rmsea_upper],
                 "srmsr": [values.srmsr],
+                "tli": [values.tli],
+                "cfi": [values.cfi],
             }
         )
 

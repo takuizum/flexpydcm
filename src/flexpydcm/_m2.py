@@ -1,4 +1,4 @@
-r"""Limited-information goodness of fit: :math:`M_2`, RMSEA2 and SRMSR (Shell layer).
+r"""Limited-information goodness of fit, from :math:`M_2` to TLI and CFI (Shell layer).
 
 The model-implied margins and their Jacobian come from the jit-able kernels
 (:func:`flexpydcm._core.model_margins`, differentiated with JAX); their asymptotic covariance,
@@ -7,7 +7,9 @@ the orthogonal complement of the Jacobian and the fit indices are computed in Nu
 References: Maydeu-Olivares & Joe (2005, 2006); Hansen, Cai, Monroe & Li (2016) and
 Liu, Tian & Xin (2016) for diagnostic classification models; MacCallum, Browne & Sugawara (1996)
 for the RMSEA confidence interval; Maydeu-Olivares & Joe (2014) for the statistic of
-polytomous responses (:math:`M_{ord}`), used for sequential models.
+polytomous responses (:math:`M_{ord}`), used for sequential models, and for the independence
+model as the baseline of the relative fit indices; Tucker & Lewis (1973) and Bentler (1990) for
+TLI and CFI.
 """
 
 from __future__ import annotations
@@ -25,7 +27,15 @@ from flexpydcm import _core
 from flexpydcm._params import FreeParameterization
 from flexpydcm.errors import FlexpydcmWarning
 
-__all__ = ["M2Result", "ci_column_names", "m2_statistic", "margin_covariance", "step_rows"]
+__all__ = [
+    "M2Result",
+    "ci_column_names",
+    "independence_m2",
+    "m2_statistic",
+    "margin_covariance",
+    "relative_fit",
+    "step_rows",
+]
 
 
 @dataclass(frozen=True)
@@ -39,6 +49,8 @@ class M2Result:
     rmsea_lower: float
     rmsea_upper: float
     srmsr: float
+    tli: float
+    cfi: float
 
 
 def ci_column_names(ci: float) -> tuple[str, str]:
@@ -211,6 +223,70 @@ def rmsea_ci(m2: float, df: int, n_persons: int, level: float) -> tuple[float, f
     return float(np.sqrt(lower / scale)), float(np.sqrt(upper / scale))
 
 
+def independence_m2(responses: np.ndarray, observed: np.ndarray) -> tuple[float, int]:
+    r""":math:`M_2` of the independence model for binary items, the baseline of TLI and CFI.
+
+    The items are mutually independent with :math:`J` free success probabilities, estimated by
+    the proportions correct :math:`\hat p_j` (over the persons who answered the item). The
+    margins are :math:`\pi_j = p_j` and :math:`\pi_{jk} = p_j p_k`, so the orthogonal complement
+    of their Jacobian is spanned by the :math:`J(J - 1)/2` contrasts
+    :math:`e_{jk} - p_k e_j - p_j e_k`, whose covariance is diagonal with entries
+    :math:`p_j(1 - p_j)\,p_k(1 - p_k)`, and :math:`e_j = 0`. The quadratic form of
+    :func:`m2_statistic` is then
+
+    .. math::
+
+        M_{2,0} = N \sum_{j < k}
+        \frac{(\hat p_{jk} - \hat p_j \hat p_k)^2}
+        {\hat p_j(1 - \hat p_j)\,\hat p_k(1 - \hat p_k)},
+        \qquad df_0 = \frac{J(J - 1)}{2}
+
+    (Maydeu-Olivares & Joe, 2005, 2014), which is :math:`N` times the sum of the squared sample
+    correlations when no response is missing.
+
+    Parameters
+    ----------
+    responses, observed : ndarray, shape (N, J)
+        Responses 0/1 and the indicator of the observed ones.
+
+    Returns
+    -------
+    m2 : float
+        NaN if an item has no variance.
+    df : int
+    """
+    n_persons, n_items = responses.shape
+    first_item, second_item = _pairs(n_items)
+    p1, p2, _ = _observed_margins(responses, observed)
+    variance = p1 * (1.0 - p1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        squared = (p2 - p1[first_item] * p1[second_item]) ** 2 / (
+            variance[first_item] * variance[second_item]
+        )
+    m2 = float(n_persons * squared.sum())
+    return (m2 if np.isfinite(m2) else float("nan")), first_item.size
+
+
+def relative_fit(m2: float, df: int, baseline_m2: float, baseline_df: int) -> tuple[float, float]:
+    r"""TLI and CFI of a model against a baseline model.
+
+    .. math::
+
+        \mathrm{TLI} = \frac{M_{2,0}/df_0 - M_2/df}{M_{2,0}/df_0 - 1}, \qquad
+        \mathrm{CFI} = 1 - \frac{M_2 - df}{M_{2,0} - df_0}
+
+    (Tucker & Lewis, 1973; Bentler, 1990), with CFI truncated to :math:`[0, 1]`. Both are NaN
+    unless :math:`M_{2,0} > M_2` and :math:`M_{2,0} > df_0`: a baseline that already fits as
+    well as the model, or as a true model would, leaves no misfit to compare with.
+    """
+    if not (baseline_m2 > m2 and baseline_m2 > baseline_df):
+        return float("nan"), float("nan")
+    baseline_ratio = baseline_m2 / baseline_df
+    tli = (baseline_ratio - m2 / df) / (baseline_ratio - 1.0)
+    cfi = 1.0 - (m2 - df) / (baseline_m2 - baseline_df)
+    return float(tli), float(np.clip(cfi, 0.0, 1.0))
+
+
 def _margins_of(
     parameterization: FreeParameterization, theta: Array, problem: _core.Problem
 ) -> tuple[Array, Array]:
@@ -232,7 +308,7 @@ def m2_statistic(
     level: float,
     steps: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> M2Result:
-    r"""Compute :math:`M_2`, RMSEA2 and SRMSR at the free parameters ``theta``.
+    r"""Compute :math:`M_2`, RMSEA2, SRMSR, TLI and CFI at the free parameters ``theta``.
 
     .. math::
 
@@ -258,7 +334,8 @@ def m2_statistic(
         \mathrm{SRMSR} = \sqrt{\frac{\sum_{j < k} (r_{jk} - \hat r_{jk})^2}{J(J - 1)/2}}
 
     with pairwise-complete sample correlations :math:`r_{jk}` and model-implied correlations
-    :math:`\hat r_{jk}`.
+    :math:`\hat r_{jk}`. TLI and CFI (:func:`relative_fit`) compare :math:`M_2` with its value
+    for the independence model (:func:`independence_m2`); they are NaN for polytomous items.
 
     With ``steps`` (:func:`step_rows`; a sequential model, Ma & de la Torre, 2016) the rows of
     the problem are the steps of :math:`J` polytomous items and the statistic is that of
@@ -327,13 +404,23 @@ def m2_statistic(
             FlexpydcmWarning,
             stacklevel=3,
         )
-        return M2Result(nan, df, nan, nan, nan, nan, srmsr)
+        return M2Result(nan, df, nan, nan, nan, nan, srmsr, nan, nan)
 
     residual = np.concatenate([p1, p2]) - expected
     projected = complement.T @ residual
     middle = complement.T @ margin_covariance(P, class_probs, P_squared) @ complement
     m2 = float(n_persons * projected @ np.linalg.solve(0.5 * (middle + middle.T), projected))
     lower, upper = rmsea_ci(m2, df, n_persons, level)
+    tli = cfi = nan
+    if steps is None or steps[1].shape[1] == 1:
+        tli, cfi = relative_fit(m2, df, *independence_m2(responses, observed))
+        if np.isnan(tli):
+            warnings.warn(
+                "The independence model fits the item pairs no worse than the model or than "
+                "expected of a true model (or an item has no variance), so TLI and CFI are NaN.",
+                FlexpydcmWarning,
+                stacklevel=3,
+            )
     return M2Result(
         m2=m2,
         df=df,
@@ -342,4 +429,6 @@ def m2_statistic(
         rmsea_lower=lower,
         rmsea_upper=upper,
         srmsr=srmsr,
+        tli=tli,
+        cfi=cfi,
     )

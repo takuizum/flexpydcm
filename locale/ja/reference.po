@@ -442,8 +442,8 @@ msgstr "`fit` と同じ。必要なモデルでだけ渡す。"
 msgid "`\"EAP\"`: posterior mastery probabilities (of every level for polytomous attributes); `\"MAP\"` / `\"MLE\"`: the pattern with the highest posterior / likelihood."
 msgstr "`\"EAP\"` は事後習得確率（多値属性では各水準の確率）。`\"MAP\"`・`\"MLE\"` は事後確率・尤度が最も高いパターン。"
 
-msgid "Limited-information fit. Returns one row: `m2`, `df`, `p`, `rmsea`, its interval and `srmsr`."
-msgstr "限定情報の適合度。`m2`, `df`, `p`, `rmsea`、その信頼区間、`srmsr` の 1 行を返す。"
+msgid "Limited-information fit. Returns one row: `m2`, `df`, `p`, `rmsea`, its interval, `srmsr`, `tli` and `cfi`. TLI and CFI compare M2 with that of the model of mutually independent items; they are NaN for polytomous responses, and when the independence model fits no worse than the fitted model or than a true model would."
+msgstr "限定情報の適合度。`m2`, `df`, `p`, `rmsea`、その信頼区間、`srmsr`, `tli`, `cfi` の 1 行を返す。TLI と CFI は、M2 を項目が互いに独立なモデルの M2 と比べる。多値反応のときと、独立モデルの適合が当てはめたモデルや真のモデルに期待される適合より悪くないときは NaN。"
 
 msgid "Level of the RMSEA2 interval."
 msgstr "RMSEA2 の信頼区間の水準。"

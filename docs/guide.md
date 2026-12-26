@@ -174,7 +174,7 @@ vb.item_probabilities  # item, pattern, probability, sd
 ## 6. Fit and classification accuracy
 
 ```python
-res.m2(df)  # M2, RMSEA2 with its 90% interval, SRMSR
+res.m2(df)  # M2, RMSEA2 with its 90% interval, SRMSR, TLI, CFI
 res.item_fit(df)  # per item: proportion-correct residual, largest |z| with other items
 res.item_pair_fit(df)  # residual correlations and log odds ratios of item pairs
 res.person_fit(df)  # per person: lz, and LR tests of spuriously high / low responding

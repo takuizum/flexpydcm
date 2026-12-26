@@ -549,7 +549,7 @@ Attribute profile of every person, for the fitted or for new persons.
 FitResult.m2(data, *, item_names=None, ci=0.9)
 ```
 
-Limited-information fit. Returns one row: `m2`, `df`, `p`, `rmsea`, its interval and `srmsr`.
+Limited-information fit. Returns one row: `m2`, `df`, `p`, `rmsea`, its interval, `srmsr`, `tli` and `cfi`. TLI and CFI compare M2 with that of the model of mutually independent items; they are NaN for polytomous responses, and when the independence model fits no worse than the fitted model or than a true model would.
 
 | Argument | Description |
 |---|---|
