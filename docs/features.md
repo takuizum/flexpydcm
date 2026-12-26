@@ -261,6 +261,13 @@ without fitting again, and the change of the parameters expected on release. In 
 rejects somewhat too often (see [accuracy](accuracy.md#item-level-model-tests-and-dif)). Not yet
 available for MC-DINA models, mixture models, covariates and monotone items.
 
+`FitResult.profile_ci()` gives profile-likelihood confidence intervals (Venzon & Moolgavkar, 1988) of
+item parameters and attribute mastery proportions, which stay in the range of the parameter and exist
+for estimates at the boundary. Mastery proportions need a single group with the saturated distribution
+and binary attributes. Not yet available for the other parameters of the latent distribution, monotone
+items, sequential, MC-DINA and mixture models, covariates, and fits with `EM(item_prior=...)`,
+`EM(class_prior=...)` or `EM(fixed_mastery=...)`.
+
 ### Differential item functioning (DIF)
 
 Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with

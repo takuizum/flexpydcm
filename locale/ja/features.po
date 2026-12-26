@@ -295,6 +295,9 @@ msgstr "`FitResult.wald()` は、自由パラメタについての線形・非�
 msgid "`FitResult.lagrange()` gives score (Lagrange multiplier) tests (Rao, 1948) of releasing fixed item parameters, parameters equal across items, items shared across groups (DIF) and reduced item models, without fitting again, and the change of the parameters expected on release. In small samples it rejects somewhat too often (see [accuracy](accuracy.md#item-level-model-tests-and-dif)). Not yet available for MC-DINA models, mixture models, covariates and monotone items."
 msgstr "`FitResult.lagrange()` は、固定した項目パラメタ、項目間で等しいパラメタ、群間で共通の項目（DIF）、縮約した項目モデルの制約を外すべきかを、推定し直さずにスコア検定（ラグランジュ乗数検定; Rao, 1948）で調べ、制約を外したときに期待されるパラメタの変化も返す。小標本では棄却がやや多すぎる（[検証](accuracy.md#item-level-model-tests-and-dif)を参照）。MC-DINA モデル、混合モデル、共変量、単調性制約のある項目とはまだ併用できない。"
 
+msgid "`FitResult.profile_ci()` gives profile-likelihood confidence intervals (Venzon & Moolgavkar, 1988) of item parameters and attribute mastery proportions, which stay in the range of the parameter and exist for estimates at the boundary. Mastery proportions need a single group with the saturated distribution and binary attributes. Not yet available for the other parameters of the latent distribution, monotone items, sequential, MC-DINA and mixture models, covariates, and fits with `EM(item_prior=...)`, `EM(class_prior=...)` or `EM(fixed_mastery=...)`."
+msgstr "`FitResult.profile_ci()` は、項目パラメタと属性の習得率のプロファイル尤度による信頼区間（Venzon & Moolgavkar, 1988）を返す。区間はパラメタの取りうる範囲に収まり、推定値が境界にあっても求まる。習得率には、単一の群、飽和分布、2 値の属性が必要。潜在分布のその他のパラメタ、単調性制約のある項目、逐次モデル、MC-DINA モデル、混合モデル、共変量、`EM(item_prior=...)`・`EM(class_prior=...)`・`EM(fixed_mastery=...)` の当てはめには未対応。"
+
 msgid "Differential item functioning (DIF)"
 msgstr "特異項目機能（DIF）"
 

@@ -253,6 +253,17 @@ fixed = fit(spec.fix(item="q1", intercept=0.2), df, se=None)
 fixed.lagrange(df, release="fixed")  # released, x2, df, p, adj_p, expected_change
 ```
 
+`profile_ci()` gives confidence intervals from the likelihood ratio. They stay inside the range of the
+parameter, so use them instead of the standard errors for success probabilities or mastery proportions
+near 0 or 1:
+
+```python
+dina.profile_ci(df, parameters=["q1.intercept", "mastery.A1"])  # estimate, lower, upper, ...
+```
+
+Every interval refits the model about ten times; without `parameters` it covers all item parameters
+and mastery proportions.
+
 ## 8. The distribution of the attributes
 
 By default every attribute pattern has a free proportion (`Saturated`), which takes $2^K - 1$
