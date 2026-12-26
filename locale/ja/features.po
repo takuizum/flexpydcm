@@ -299,6 +299,12 @@ msgstr "分類の精度と一貫性"
 msgid "`classification_accuracy()` (Cui, Gierl & Chang, 2012; Wang et al., 2015), for both EM and VB."
 msgstr "`classification_accuracy()`（Cui, Gierl & Chang, 2012; Wang et al., 2015）。EM・VB の両方。"
 
+msgid "Attribute reliability"
+msgstr "属性の信頼性"
+
+msgid "`reliability()` with the test-retest reliability (Templin & Bradshaw, 2013) and the agreement measures of Johnson & Sinharay (2018) for the accuracy and the consistency of the classification of every attribute (agreement, kappa, lambda, Youden's index, tetrachoric correlation, sensitivity, specificity), for both EM and VB. Not with polytomous attributes, multiple groups, mixtures or covariates."
+msgstr "`reliability()`。再テスト信頼性（Templin & Bradshaw, 2013）と、属性ごとの分類の精度・一貫性についての Johnson & Sinharay (2018) の一致の指標（一致率、κ、λ、Youden の指標、四分相関、感度、特異度）。EM・VB の両方。多値属性、多母集団、混合モデル、共変量とはまだ併用できない。"
+
 msgid "Q-matrix"
 msgstr "Q 行列"
 

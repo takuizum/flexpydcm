@@ -250,6 +250,14 @@ or mixtures.
 
 `classification_accuracy()` (Cui, Gierl & Chang, 2012; Wang et al., 2015), for both EM and VB.
 
+### Attribute reliability
+
+`reliability()` with the test-retest reliability (Templin & Bradshaw, 2013) and the agreement measures
+of Johnson & Sinharay (2018) for the accuracy and the consistency of the classification of every
+attribute (agreement, kappa, lambda, Youden's index, tetrachoric correlation, sensitivity,
+specificity), for both EM and VB. Not with polytomous attributes, multiple groups, mixtures or
+covariates.
+
 ## Q-matrix
 
 ### Validation
