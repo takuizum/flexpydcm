@@ -47,7 +47,17 @@ def test_matches_gdina_at_its_estimates(name):
 def test_own_fit_matches_gdina(name):
     r = REFERENCE[name]
     table = our_fit(name).m2(case_data(name)[1])
-    assert list(table.columns) == ["m2", "df", "p", "rmsea", "rmsea_5", "rmsea_95", "srmsr"]
+    assert list(table.columns) == [
+        "m2",
+        "df",
+        "p",
+        "rmsea",
+        "rmsea_5",
+        "rmsea_95",
+        "srmsr",
+        "tli",
+        "cfi",
+    ]
     assert table["df"].iloc[0] == N_MARGINS - r["jacobian_rank"]
     assert np.isclose(table["m2"].iloc[0], r["m2_whole_complement"], rtol=1e-5)
     assert np.isclose(table["srmsr"].iloc[0], r["statistics"]["srmsr"], rtol=1e-5)
@@ -130,11 +140,22 @@ def test_small_model():
     data.iloc[::9, 2] = np.nan
     result = fit(spec, data, se=None)
     table = result.m2(data, ci=0.95)
-    assert list(table.columns) == ["m2", "df", "p", "rmsea", "rmsea_2.5", "rmsea_97.5", "srmsr"]
+    assert list(table.columns) == [
+        "m2",
+        "df",
+        "p",
+        "rmsea",
+        "rmsea_2.5",
+        "rmsea_97.5",
+        "srmsr",
+        "tli",
+        "cfi",
+    ]
     # 9 items, 45 margins; 24 item and 3 class parameters. The margins leave one direction of
     # item a unidentified and two of item c, whose expected score takes four values (one per
     # class) but has six parameters.
     assert table["df"].iloc[0] == 45 - (24 + 3 - 3)
     assert np.isfinite(table["m2"].iloc[0])
+    assert table[["tli", "cfi"]].isna().all(axis=None)  # binary responses only
     with pytest.raises(SpecificationError, match="ci"):
         result.m2(data, ci=1.0)

@@ -334,6 +334,18 @@ msgstr "反復ごとの値を `res.history` に記録する。"
 msgid "Accelerate EM by SQUAREM; `max_iter` and `n_iter` then count SQUAREM iterations."
 msgstr "SQUAREM で EM を加速する。このとき `max_iter` と `n_iter` は SQUAREM の反復を数える。"
 
+msgid "`BetaPrior` on the success probabilities of the items (one for all, or a mapping from item names), for the posterior mode. Shapes of at least 1."
+msgstr "項目の正答確率に置く `BetaPrior`（全項目に 1 つ、または項目名からの対応）。事後モードを求める。形状母数は 1 以上。"
+
+msgid "`DirichletPrior` on the class proportions of the saturated distribution, for the posterior mode. Concentration of at least 1."
+msgstr "飽和分布のクラスの割合に置く `DirichletPrior`。事後モードを求める。集中度は 1 以上。"
+
+msgid "`FitResult` of an earlier EM fit of the same model, whose estimates are the starting values."
+msgstr "同じモデルの前の EM の `FitResult`。その推定値を初期値にする。"
+
+msgid "Mapping of one attribute to its fixed mastery proportion, e.g. `{\"A1\": 0.4}`. Needs `se=None`."
+msgstr "1 つの属性から固定する習得率への対応。例: `{\"A1\": 0.4}`。`se=None` が必要。"
+
 msgid "Settings of mean-field variational Bayes by coordinate ascent."
 msgstr "座標上昇法による平均場変分ベイズの設定。"
 
@@ -351,6 +363,15 @@ msgstr "遷移行列の各行の事前分布（縦断モデル）。"
 
 msgid "Priors on `b` and `d` (MC-rDINA, MC-SDT)."
 msgstr "`b` と `d` の事前分布（MC-rDINA・MC-SDT）。"
+
+msgid "Write JAX's compiled programs to `path` and read them back in later processes; returns the directory in use. It changes JAX's global configuration, and nothing is changed on import."
+msgstr "JAX のコンパイル結果を `path` に書き、後のプロセスで読み戻す。使うディレクトリを返す。JAX のグローバル設定を変える。import しただけでは何も変えない。"
+
+msgid "Cache directory, created if needed; default `flexpydcm/jax` under the user's cache directory. Do not share it with users you do not trust: whoever can write to it can run code in your process."
+msgstr "キャッシュのディレクトリ（なければ作る）。既定は利用者のキャッシュディレクトリ下の `flexpydcm/jax`。信頼できない利用者と共有しないこと。書き込める人は、あなたのプロセスでコードを実行できる。"
+
+msgid "Only programs that took at least this many seconds to compile are written."
+msgstr "コンパイルにこの秒数以上かかったプログラムだけを書く。"
 
 msgid "Fit the multiple-choice signal detection model (DeCarlo, 2021) by variational Bayes. Returns an [`MCSDTResult`](#mcsdtresult). The estimates of `d` are biased upwards with few items (see [features](features.md#mc-sdt-model))."
 msgstr "多肢選択の信号検出モデル（DeCarlo, 2021）を変分ベイズで推定し、[`MCSDTResult`](#mcsdtresult) を返す。項目が少ないと `d` は過大に推定される（[機能一覧](features.md#mc-sdt-model)を参照）。"
@@ -442,8 +463,8 @@ msgstr "`fit` と同じ。必要なモデルでだけ渡す。"
 msgid "`\"EAP\"`: posterior mastery probabilities (of every level for polytomous attributes); `\"MAP\"` / `\"MLE\"`: the pattern with the highest posterior / likelihood."
 msgstr "`\"EAP\"` は事後習得確率（多値属性では各水準の確率）。`\"MAP\"`・`\"MLE\"` は事後確率・尤度が最も高いパターン。"
 
-msgid "Limited-information fit. Returns one row: `m2`, `df`, `p`, `rmsea`, its interval and `srmsr`."
-msgstr "限定情報の適合度。`m2`, `df`, `p`, `rmsea`、その信頼区間、`srmsr` の 1 行を返す。"
+msgid "Limited-information fit. Returns one row: `m2`, `df`, `p`, `rmsea`, its interval, `srmsr`, `tli` and `cfi`. TLI and CFI compare M2 with that of the model of mutually independent items; they are NaN for polytomous responses, and when the independence model fits no worse than the fitted model or than a true model would."
+msgstr "限定情報の適合度。`m2`, `df`, `p`, `rmsea`、その信頼区間、`srmsr`, `tli`, `cfi` の 1 行を返す。TLI と CFI は、M2 を項目が互いに独立なモデルの M2 と比べる。多値反応のときと、独立モデルの適合が当てはめたモデルや真のモデルに期待される適合より悪くないときは NaN。"
 
 msgid "Level of the RMSEA2 interval."
 msgstr "RMSEA2 の信頼区間の水準。"
@@ -489,6 +510,54 @@ msgstr "`\"wald\"` か、検定ごとに推定し直す `\"lr\"`。"
 
 msgid "Items and reduced models to test."
 msgstr "検定する項目と縮約モデル。"
+
+msgid "Names of the free parameters, in the order of `vcov` and `free_parameters`. A fixed parameter is left out, and equal parameters have the name of the first item. The names follow a fixed convention:"
+msgstr "自由パラメタの名前。`vcov` と `free_parameters` と同じ順に並ぶ。固定したパラメタは含まず、等しいパラメタは最初の項目の名前になる。名前の規約は次のとおり:"
+
+msgid "Name"
+msgstr "名前"
+
+msgid "Parameter"
+msgstr "パラメタ"
+
+msgid "Item parameter, with `param` as in `parameters`: `q3.A1:A2`."
+msgstr "項目パラメタ。`param` は `parameters` と同じ: `q3.A1:A2`。"
+
+msgid "Step 2 of an item of a sequential or MC-DINA model."
+msgstr "sequential モデル・MC-DINA モデルの項目の段階 2。"
+
+msgid "Item freed across groups or mixture components."
+msgstr "群（または混合モデルの成分）別にした項目。"
+
+msgid "Attribute distribution: `latent.slope[A1]`. For `Saturated`, log-odds against the largest estimated class: `latent.log(101/000)`."
+msgstr "属性の分布: `latent.slope[A1]`。`Saturated` では、推定値が最大のクラスに対する対数オッズ: `latent.log(101/000)`。"
+
+msgid "Attribute distribution of a group."
+msgstr "群ごとの属性の分布。"
+
+msgid "Wald test of a hypothesis about the free parameters, with the covariance `vcov`. Returns one row: `x2`, `df`, `p`."
+msgstr "自由パラメタについての仮説の Wald 検定。共分散は `vcov`。1 行の `x2`, `df`, `p` を返す。"
+
+msgid "A matrix with one column per free parameter; a mapping from names to coefficients, or a list of mappings tested jointly; or a function of the parameters (a mapping from names to values), written with `jax.numpy`."
+msgstr "自由パラメタごとに 1 列の行列、名前から係数への辞書、同時に検定する辞書のリスト、またはパラメタ（名前から値への辞書）を受け取り `jax.numpy` で書いた関数。"
+
+msgid "Value of the hypothesis; default 0."
+msgstr "仮説の値。既定は 0。"
+
+msgid "Score (Lagrange multiplier) tests of releasing constraints, without fitting again. Returns `released`, `x2`, `df`, `p`, `adj_p` and `expected_change`, a dictionary with the expected change of every released parameter."
+msgstr "制約を外すべきかのスコア検定（ラグランジュ乗数検定）。推定し直さない。`released`, `x2`, `df`, `p`, `adj_p` と、外したパラメタごとの期待される変化の辞書 `expected_change` を返す。"
+
+msgid "The responses and groups the model was fitted to."
+msgstr "モデルを当てはめた反応と群。"
+
+msgid "`\"fixed\"`, `\"equal\"`, `\"group\"` (items shared across groups) or `\"item_model\"` (reduced item models): one test per constraint of this kind. Or a list of names of fixed or equal parameters; a list inside the list is one joint test."
+msgstr "`\"fixed\"`、`\"equal\"`、`\"group\"`（群間で共通の項目）、`\"item_model\"`（縮約した項目モデル）: その種類の制約ごとに 1 つの検定。または、固定したパラメタや等しいパラメタの名前のリスト。リストの中のリストは 1 つの同時検定になる。"
+
+msgid "Items whose constraints are tested; default: all."
+msgstr "制約を検定する項目。既定はすべて。"
+
+msgid "`\"opg\"`: outer product of the scores; `\"hessian\"`: observed information, which can inflate the statistic when a constraint is clearly wrong."
+msgstr "`\"opg\"`: スコアの外積。`\"hessian\"`: 観測情報量。制約が明らかに誤っているときに統計量が大きくなりすぎることがある。"
 
 msgid "DIF test of every item of a multiple-group fit, with the other items as anchors. Returns `item`, `converged`, `x2`, `df`, `p`, `adj_p`."
 msgstr "多母集団の推定について、ほかの項目をアンカーにして項目ごとに DIF を検定する。`item`, `converged`, `x2`, `df`, `p`, `adj_p` を返す。"
