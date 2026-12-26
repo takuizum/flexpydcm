@@ -593,6 +593,9 @@ msgstr ""
 "相対 1e-10、flexpydcm 自身の推定で 7e-9 で一致し、自由度と Holm の調整済み p 値も一致する。尤度比統計量は、\n"
 "GDINA で段階を推定し直した逸脱度の差と 1.5e-10 で一致する（[`tests/test_sequential_item_model_tests.py`](../tests/test_sequential_item_model_tests.py)）"
 
+msgid "`FitResult.wald()` is not compared with R directly. Its linear hypotheses reproduce the statistics of `item_model_tests()` (which agree with R GDINA, above) and `dif()`, and its nonlinear ones a delta method worked out by hand ([`tests/test_wald.py`](../tests/test_wald.py))"
+msgstr "`FitResult.wald()` は R と直接は照合していない。線形の仮説は `item_model_tests()`（上のとおり R の GDINA と一致）と `dif()` の統計量を再現し、非線形の仮説は手計算のデルタ法と一致する（[`tests/test_wald.py`](../tests/test_wald.py)）"
+
 msgid "[`benchmarks/compare_dif.py`](../benchmarks/compare_dif.py): the DIF Wald test agrees with R GDINA `dif(SE.type = 3)` (when the covariance between groups is left out as in GDINA; flexpydcm includes it by default, which gives larger values), and the likelihood ratio test agrees with the log-likelihood difference from refitting in CDM with the item group-specific ([`tests/test_dif.py`](../tests/test_dif.py))"
 msgstr ""
 "[`benchmarks/compare_dif.py`](../benchmarks/compare_dif.py): DIF の Wald 検定が R の GDINA `dif(SE.type = 3)` と一致し（GDINA と同じく群の間の\n"

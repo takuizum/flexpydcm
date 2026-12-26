@@ -258,6 +258,18 @@ msgstr "Wald 検定: item, model, x2, df, p, adj_p"
 msgid "likelihood ratio tests, refitting the item"
 msgstr "推定し直す尤度比検定"
 
+msgid "`wald()` tests your own hypotheses about the free parameters, linear or not:"
+msgstr "`wald()` は、自由パラメタについて自分で立てた仮説（線形でも非線形でもよい）を検定する:"
+
+msgid "[\"q1.intercept\", \"q1.A1\", ..., \"latent.log(001/111)\", ...]"
+msgstr "[\"q1.intercept\", \"q1.A1\", ..., \"latent.log(001/111)\", ...]"
+
+msgid "equal intercepts: x2, df, p"
+msgstr "切片が等しい: x2, df, p"
+
+msgid "equal effects, by the delta method"
+msgstr "効果が等しい（デルタ法）"
+
 msgid "8. The distribution of the attributes"
 msgstr "8. 属性の分布"
 

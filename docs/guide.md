@@ -197,6 +197,14 @@ opg.item_model_tests()  # Wald tests: item, model, x2, df, p, adj_p
 opg.item_model_tests(df, test="lr", items=["q4"])  # likelihood ratio tests, refitting the item
 ```
 
+`wald()` tests your own hypotheses about the free parameters, linear or not:
+
+```python
+res.free_parameter_names()  # ["q1.intercept", "q1.A1", ..., "latent.log(001/111)", ...]
+res.wald({"q1.intercept": 1, "q2.intercept": -1})  # equal intercepts: x2, df, p
+res.wald(lambda p: p["q1.A1"] / p["q2.A2"], rhs=1)  # equal effects, by the delta method
+```
+
 ## 8. The distribution of the attributes
 
 By default every attribute pattern has a free proportion (`Saturated`), which takes $2^K - 1$

@@ -481,6 +481,39 @@ msgstr "`\"wald\"` か、検定ごとに推定し直す `\"lr\"`。"
 msgid "Items and reduced models to test."
 msgstr "検定する項目と縮約モデル。"
 
+msgid "Names of the free parameters, in the order of `vcov` and `free_parameters`. A fixed parameter is left out, and equal parameters have the name of the first item. The names follow a fixed convention:"
+msgstr "自由パラメタの名前。`vcov` と `free_parameters` と同じ順に並ぶ。固定したパラメタは含まず、等しいパラメタは最初の項目の名前になる。名前の規約は次のとおり:"
+
+msgid "Name"
+msgstr "名前"
+
+msgid "Parameter"
+msgstr "パラメタ"
+
+msgid "Item parameter, with `param` as in `parameters`: `q3.A1:A2`."
+msgstr "項目パラメタ。`param` は `parameters` と同じ: `q3.A1:A2`。"
+
+msgid "Step 2 of an item of a sequential or MC-DINA model."
+msgstr "sequential モデル・MC-DINA モデルの項目の段階 2。"
+
+msgid "Item freed across groups or mixture components."
+msgstr "群（または混合モデルの成分）別にした項目。"
+
+msgid "Attribute distribution: `latent.slope[A1]`. For `Saturated`, log-odds against the largest estimated class: `latent.log(101/000)`."
+msgstr "属性の分布: `latent.slope[A1]`。`Saturated` では、推定値が最大のクラスに対する対数オッズ: `latent.log(101/000)`。"
+
+msgid "Attribute distribution of a group."
+msgstr "群ごとの属性の分布。"
+
+msgid "Wald test of a hypothesis about the free parameters, with the covariance `vcov`. Returns one row: `x2`, `df`, `p`."
+msgstr "自由パラメタについての仮説の Wald 検定。共分散は `vcov`。1 行の `x2`, `df`, `p` を返す。"
+
+msgid "A matrix with one column per free parameter; a mapping from names to coefficients, or a list of mappings tested jointly; or a function of the parameters (a mapping from names to values), written with `jax.numpy`."
+msgstr "自由パラメタごとに 1 列の行列、名前から係数への辞書、同時に検定する辞書のリスト、またはパラメタ（名前から値への辞書）を受け取り `jax.numpy` で書いた関数。"
+
+msgid "Value of the hypothesis; default 0."
+msgstr "仮説の値。既定は 0。"
+
 msgid "DIF test of every item of a multiple-group fit, with the other items as anchors. Returns `item`, `converged`, `x2`, `df`, `p`, `adj_p`."
 msgstr "多母集団の推定について、ほかの項目をアンカーにして項目ごとに DIF を検定する。`item`, `converged`, `x2`, `df`, `p`, `adj_p` を返す。"
 

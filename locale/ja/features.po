@@ -270,6 +270,9 @@ msgstr ""
 "`item_model_tests()` による項目ごとの縮約モデルの Wald 検定・尤度比検定（de la Torre & Lee, 2013;\n"
 "Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017）、`lr_test()` による入れ子のモデルの尤度比検定。"
 
+msgid "`FitResult.wald()` tests a linear or nonlinear hypothesis about the free parameters (Wald, 1943) with the covariance chosen by `se=`. It returns NaN with a warning when the hypothesis involves an estimate at the boundary, where the test is not valid."
+msgstr "`FitResult.wald()` は、自由パラメタについての線形・非線形の仮説を、`se=` で選んだ共分散で検定する（Wald, 1943）。仮説が境界上の推定値を含むときは検定が正しくないので、警告を出して NaN を返す。"
+
 msgid "Differential item functioning (DIF)"
 msgstr "特異項目機能（DIF）"
 
