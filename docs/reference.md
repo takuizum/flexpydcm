@@ -2,7 +2,8 @@
 
 English | [日本語](https://takuizum.github.io/flexpydcm/ja/reference/)
 
-The public API of flexpydcm: everything that `from flexpydcm import ...` offers. The
+The public API of flexpydcm: everything that `from flexpydcm import ...` offers, and the
+[experimental](#experimental) estimators. The
 [user guide](guide.md) shows how the pieces fit together. The docstrings add the formulas and the
 sources (`help(flexpydcm.fit)` and so on).
 
@@ -16,6 +17,7 @@ A polars DataFrame may be given wherever a DataFrame is expected (see the [user 
 - Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test), [`compare_fits`](#compare_fits)
 - Q-matrix: [`check_identifiability`](#check_identifiability), [`estimate_q_matrix`](#estimate_q_matrix), [`refine_q_matrix`](#refine_q_matrix), [number of attributes](#number-of-attributes)
 - [Nonparametric classification](#nonparametric-classification), [simulation and data sets](#simulation-and-data-sets), [errors and warnings](#errors-and-warnings)
+- [Experimental](#experimental): `fit_gibbs`
 
 ## Model
 
@@ -1257,3 +1259,49 @@ The estimation stopped at `max_iter`.
 ### `IdentificationWarning`
 
 Some parameters seem not to be identified, or diverge.
+
+## Experimental
+
+In `flexpydcm.experimental`. The interface may change without a deprecation period, and every call
+emits an `ExperimentalWarning`.
+
+### `fit_gibbs`
+
+Draw from the posterior of a DINA or DINO model by Gibbs sampling (see the
+[guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult).
+
+```text
+fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
+    priors=None, item_names=None, store_classes=False, progress=False)
+```
+
+| Argument | Description |
+|---|---|
+| `spec` | `Model` with `DINA` and `DINO` items and the `Saturated` distribution. |
+| `data` | 0/1 responses. |
+| `key` | JAX random key, for example `jax.random.key(0)`. |
+| `n_chains` | Number of chains, run together from random starts. |
+| `n_warmup` | Sweeps discarded at the start of every chain. |
+| `n_draws` | Draws kept per chain. |
+| `thin` | Sweeps per kept draw. |
+| `priors` | [`GibbsPriors`](#gibbspriors); uniform by default. |
+| `item_names` | Column names of an array. |
+| `store_classes` | Keep the draws of the class of every person. |
+| `progress` | Show a status line. |
+
+### `GibbsPriors`
+
+The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to
+`guessing < 1 - slip`) and `class_probs` (`DirichletPrior`).
+
+### `GibbsResult`
+
+| Attribute or method | Description |
+|---|---|
+| `summary()` | Mean, sd, 2.5%, 50% and 97.5% quantiles, Monte Carlo error, R-hat and effective sample sizes of every parameter. |
+| `draws` | Draws (chains x draws x ...) of `guessing`, `slip`, `class_probs` and `attribute_probs`. |
+| `profiles(method="EAP")` | Mastery probabilities of the persons, or the most probable pattern (`"MAP"`). |
+| `posterior` | Posterior class probabilities, persons x classes. |
+| `loglik` | Marginal log-likelihood of every draw. |
+| `classes` | Class of every person in every draw, with `store_classes=True`. |
+| `to_inference_data()` | Convert to ArviZ (extra `flexpydcm[arviz]`). |

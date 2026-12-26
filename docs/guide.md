@@ -23,6 +23,8 @@ for the arguments of each function, the [API reference](reference.md).
 14. [Polytomous attributes](#14-polytomous-attributes)
 15. [Nonparametric classification](#15-nonparametric-classification)
 16. [Errors and warnings](#16-errors-and-warnings)
+17. [Figures](#17-figures)
+18. [Gibbs sampling (experimental)](#18-gibbs-sampling-experimental)
 
 ## 1. Setup and data
 
@@ -695,3 +697,33 @@ plotting.plot_q_validation(result.validate_q_matrix(ecpe.responses), "E1")
 plotting.plot_history(result)
 ```
 
+## 18. Gibbs sampling (experimental)
+
+`flexpydcm.experimental` holds estimators whose interface may still change; calling one emits an
+`ExperimentalWarning`. `fit_gibbs()` draws from the posterior of a DINA or DINO model
+(Culpepper, 2015) with `guessing < 1 - slip`. Unlike variational Bayes it does not approximate the
+posterior, so its standard deviations are not too small. It needs a random `key`; the same key gives
+the same draws.
+
+```python
+import warnings
+
+from flexpydcm.experimental import ExperimentalWarning, GibbsPriors, fit_gibbs
+
+warnings.simplefilter("ignore", ExperimentalWarning)
+gibbs = fit_gibbs(
+    Model.uniform(DINA(), q_matrix=q_matrix),
+    simulate(Model.uniform(DINA(), q_matrix=q_matrix), 1000, seed=1).responses,
+    key=jax.random.key(0),
+    n_warmup=500,
+    n_draws=500,
+    priors=GibbsPriors(slip=BetaPrior(1, 1)),
+)
+gibbs.summary()  # mean, sd, 95% interval, R-hat and effective sample sizes per parameter
+gibbs.draws["slip"]  # chains x draws x items
+gibbs.profiles()  # posterior mastery probabilities of the persons
+```
+
+Check `rhat` (close to 1; a `ConvergenceWarning` above 1.05) and the effective sample sizes before
+using the results. `gibbs.to_inference_data()` converts the draws for ArviZ, which the extra
+`flexpydcm[arviz]` installs.

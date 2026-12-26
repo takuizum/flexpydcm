@@ -10,9 +10,9 @@ msgstr ""
 msgid "API reference"
 msgstr "API リファレンス"
 
-msgid "The public API of flexpydcm: everything that `from flexpydcm import ...` offers. The [user guide](guide.md) shows how the pieces fit together. The docstrings add the formulas and the sources (`help(flexpydcm.fit)` and so on)."
+msgid "The public API of flexpydcm: everything that `from flexpydcm import ...` offers, and the [experimental](#experimental) estimators. The [user guide](guide.md) shows how the pieces fit together. The docstrings add the formulas and the sources (`help(flexpydcm.fit)` and so on)."
 msgstr ""
-"flexpydcm の公開 API（`from flexpydcm import ...` で使えるもの）をまとめる。組み合わせ方は\n"
+"flexpydcm の公開 API（`from flexpydcm import ...` で使えるもの）と、[experimental](#experimental) の推定法をまとめる。組み合わせ方は\n"
 "[ユーザーガイド](guide.md)を参照。式と出典は docstring にある（`help(flexpydcm.fit)` など。英語）。"
 
 msgid "Most arguments are keyword-only (after `*`). Wherever a function takes `data`, it is a DataFrame of responses (persons x items, NaN for missing) or an array with the column names in `item_names`."
@@ -37,6 +37,9 @@ msgstr "Q 行列: [`check_identifiability`](#check_identifiability)、[`estimate
 
 msgid "[Nonparametric classification](#nonparametric-classification), [simulation and data sets](#simulation-and-data-sets), [errors and warnings](#errors-and-warnings)"
 msgstr "[ノンパラメトリックな分類](#nonparametric-classification)、[データ生成とデータセット](#simulation-and-data-sets)、[エラーと警告](#errors-and-warnings)"
+
+msgid "[Experimental](#experimental): `fit_gibbs`"
+msgstr "[Experimental](#experimental): `fit_gibbs`"
 
 msgid "Model"
 msgstr "モデル"
@@ -1098,3 +1101,70 @@ msgstr "`max_iter` で推定が止まった。"
 
 msgid "Some parameters seem not to be identified, or diverge."
 msgstr "識別されていないか、発散しているパラメタがある。"
+
+msgid "Experimental"
+msgstr "Experimental"
+
+msgid "In `flexpydcm.experimental`. The interface may change without a deprecation period, and every call emits an `ExperimentalWarning`."
+msgstr "`flexpydcm.experimental` にある。使い方は予告なく変わりうる。呼び出すたびに `ExperimentalWarning` が出る。"
+
+msgid "Draw from the posterior of a DINA or DINO model by Gibbs sampling (see the [guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult)."
+msgstr ""
+"ギブスサンプリングで DINA・DINO モデルの事後分布から標本を引く（[ガイド](guide.md#18-gibbs-sampling-experimental)を参照）。\n"
+"[`GibbsResult`](#gibbsresult) を返す。"
+
+msgid "`Model` with `DINA` and `DINO` items and the `Saturated` distribution."
+msgstr "`DINA`・`DINO` 項目と `Saturated` 分布の `Model`。"
+
+msgid "0/1 responses."
+msgstr "0/1 の反応。"
+
+msgid "JAX random key, for example `jax.random.key(0)`."
+msgstr "JAX の乱数の key。例: `jax.random.key(0)`。"
+
+msgid "Number of chains, run together from random starts."
+msgstr "チェーンの数。ランダムな初期値から同時に走る。"
+
+msgid "Sweeps discarded at the start of every chain."
+msgstr "各チェーンの最初に捨てる反復数。"
+
+msgid "Draws kept per chain."
+msgstr "チェーンごとに残す標本の数。"
+
+msgid "Sweeps per kept draw."
+msgstr "標本 1 つあたりの反復数。"
+
+msgid "[`GibbsPriors`](#gibbspriors); uniform by default."
+msgstr "[`GibbsPriors`](#gibbspriors)。既定は一様分布。"
+
+msgid "Column names of an array."
+msgstr "配列を渡すときの列名。"
+
+msgid "Keep the draws of the class of every person."
+msgstr "各受検者のクラスの標本を残す。"
+
+msgid "The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to `guessing < 1 - slip`) and `class_probs` (`DirichletPrior`)."
+msgstr ""
+"`fit_gibbs` の事前分布。`guessing` と `slip`（`BetaPrior`。`guessing < 1 - slip` で切断する前の分布）、\n"
+"`class_probs`（`DirichletPrior`）。"
+
+msgid "Mean, sd, 2.5%, 50% and 97.5% quantiles, Monte Carlo error, R-hat and effective sample sizes of every parameter."
+msgstr "各パラメタの平均、標準偏差、2.5%・50%・97.5% 分位点、モンテカルロ誤差、R-hat、有効標本サイズ。"
+
+msgid "Draws (chains x draws x ...) of `guessing`, `slip`, `class_probs` and `attribute_probs`."
+msgstr "`guessing`・`slip`・`class_probs`・`attribute_probs` の標本（チェーン × 標本 × …）。"
+
+msgid "Mastery probabilities of the persons, or the most probable pattern (`\"MAP\"`)."
+msgstr "受検者の習得確率、または最も確率の高いパターン（`\"MAP\"`）。"
+
+msgid "Posterior class probabilities, persons x classes."
+msgstr "クラスの事後確率（受検者 × クラス）。"
+
+msgid "Marginal log-likelihood of every draw."
+msgstr "各標本の周辺対数尤度。"
+
+msgid "Class of every person in every draw, with `store_classes=True`."
+msgstr "各標本での受検者のクラス（`store_classes=True` のとき）。"
+
+msgid "Convert to ArviZ (extra `flexpydcm[arviz]`)."
+msgstr "ArviZ の形式に変換する（extra の `flexpydcm[arviz]`）。"

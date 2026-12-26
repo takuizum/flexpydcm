@@ -42,6 +42,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Longitudinal models | R CDM as called by TDCM (EM), R variationalDCM (VB) |
 | Restricted transitions | R CDM; likelihood maximised directly in R |
 | Variational Bayes | R variationalDCM |
+| Gibbs sampling (experimental) | no reference (exact posterior of small problems, simulation-based calibration, EM and VB estimates); R posterior (R-hat, effective sample sizes) |
 | M2, RMSEA2, SRMSR, item fit | R GDINA |
 | Person fit | R CDM (appropriateness); `lz` only against its formula |
 | Classification accuracy | R CDM, GDINA |
@@ -378,6 +379,27 @@ the other models, because CDM computes a different quantity in two ways:
   enumerated), that it increases monotonically, that the fit tends to the cross-sectional
   VB fit when the second time point is unobserved and the transition prior is made strong,
   and that simulated parameters are recovered
+
+### Gibbs sampling
+
+- [`tests/test_experimental_gibbs.py`](../tests/test_experimental_gibbs.py): `fit_gibbs()` for the
+  DINA and DINO models, without a reference implementation of the sampler. In a problem of 6 persons
+  and 3 items (with missing responses, uniform and informative priors, and an attribute hierarchy)
+  the posterior means of the guessing, slip and class probabilities are within 5 Monte Carlo
+  standard errors of the exact ones, computed by enumerating every assignment of the persons to the
+  classes. In simulated data of 3000 persons and 14 items the posterior means are within a quarter
+  of a standard error of the EM estimates, the posterior standard deviations within 12% of the EM
+  standard errors, and the means within 0.003 of those of VB
+- [`benchmarks/simulate_gibbs_sbc.py`](../benchmarks/simulate_gibbs_sbc.py): simulation-based
+  calibration (Talts et al., 2018) with parameters drawn from the priors, 100 persons, 6 items and
+  2 attributes. The ranks of the true values among the draws are uniform for all 16 parameters: in
+  600 data sets per model, the combined chi-square tests give p = 0.71 and 0.60 (DINA) and 0.78 and
+  0.48 (DINO), each from 300 data sets
+- [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
+  effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
+  simulated chains (1e-8)
+- The article of Culpepper (2015) was not available; the full conditionals were checked against the
+  source of its R package dina, whose draws are not compared
 
 ### Model, item and person fit
 

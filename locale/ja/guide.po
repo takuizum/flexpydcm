@@ -64,6 +64,12 @@ msgstr "[ノンパラメトリックな分類](#15-nonparametric-classification)
 msgid "[Errors and warnings](#16-errors-and-warnings)"
 msgstr "[エラーと警告](#16-errors-and-warnings)"
 
+msgid "[Figures](#17-figures)"
+msgstr "[図](#17-figures)"
+
+msgid "[Gibbs sampling (experimental)](#18-gibbs-sampling-experimental)"
+msgstr "[ギブスサンプリング（experimental）](#18-gibbs-sampling-experimental)"
+
 msgid "1. Setup and data"
 msgstr "1. 準備とデータ"
 
@@ -779,3 +785,26 @@ msgstr "17. 図"
 
 msgid "`flexpydcm.plotting` draws the tables of a result with matplotlib, an optional dependency: `pip install \"flexpydcm[plot]\"`. Every function draws into one matplotlib `Axes` (the one given as `ax`, or a new figure) and returns it. The [API reference](reference.md#plotting) lists the figures."
 msgstr "`flexpydcm.plotting` は結果の表を matplotlib で描きます。matplotlib は省略可能な依存で、`pip install \"flexpydcm[plot]\"` で入ります。どの関数も 1 つの matplotlib `Axes`（`ax` で渡したもの、または新しい図）に描いて返します。図の一覧は [API リファレンス](reference.md#plotting)にあります。"
+
+msgid "18. Gibbs sampling (experimental)"
+msgstr "18. ギブスサンプリング（experimental）"
+
+msgid "`flexpydcm.experimental` holds estimators whose interface may still change; calling one emits an `ExperimentalWarning`. `fit_gibbs()` draws from the posterior of a DINA or DINO model (Culpepper, 2015) with `guessing < 1 - slip`. Unlike variational Bayes it does not approximate the posterior, so its standard deviations are not too small. It needs a random `key`; the same key gives the same draws."
+msgstr ""
+"`flexpydcm.experimental` には、使い方がまだ変わりうる推定法を置く。呼び出すと `ExperimentalWarning` が出る。\n"
+"`fit_gibbs()` は、`guessing < 1 - slip` の制約のもとで DINA・DINO モデルの事後分布から標本を引く（Culpepper, 2015）。変分ベイズと違って\n"
+"事後分布を近似しないので、標準偏差が小さく出すぎない。乱数の `key` が必要で、同じ `key` なら同じ標本になる。"
+
+msgid "mean, sd, 95% interval, R-hat and effective sample sizes per parameter"
+msgstr "パラメタごとの平均、標準偏差、95% 区間、R-hat、有効標本サイズ"
+
+msgid "chains x draws x items"
+msgstr "チェーン × 標本 × 項目"
+
+msgid "posterior mastery probabilities of the persons"
+msgstr "受検者の事後習得確率"
+
+msgid "Check `rhat` (close to 1; a `ConvergenceWarning` above 1.05) and the effective sample sizes before using the results. `gibbs.to_inference_data()` converts the draws for ArviZ, which the extra `flexpydcm[arviz]` installs."
+msgstr ""
+"結果を使う前に、`rhat`（1 に近いこと。1.05 を超えると `ConvergenceWarning`）と有効標本サイズを確かめる。\n"
+"`gibbs.to_inference_data()` は標本を ArviZ の形式に変換する。ArviZ は extra の `flexpydcm[arviz]` で入る。"
