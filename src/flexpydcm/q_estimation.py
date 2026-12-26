@@ -16,6 +16,7 @@ from scipy.optimize import linear_sum_assignment
 from flexpydcm import _factor, _qpenalized, _qvb
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import attribute_patterns, pattern_labels
+from flexpydcm._polars import frame_to_pandas, q_to_pandas
 from flexpydcm._precision import check_x64
 from flexpydcm.errors import SpecificationError
 from flexpydcm.items import DINA
@@ -363,6 +364,7 @@ def align_q_matrix(q_matrix: Any, reference: Any) -> tuple[Any, np.ndarray]:
     SpecificationError
         If the shapes differ.
     """
+    q_matrix, reference = q_to_pandas(q_matrix), q_to_pandas(reference)
     values, target = np.asarray(q_matrix), np.asarray(reference)
     if values.ndim != 2 or values.shape != target.shape:
         raise SpecificationError(
@@ -430,6 +432,7 @@ def estimate_q_matrix(
         raise SpecificationError(f"n_attributes must be an integer, got {n_attributes!r}.")
     if n_attributes < 1:
         raise SpecificationError(f"n_attributes must be at least 1, got {n_attributes}.")
+    data = frame_to_pandas(data)
     if isinstance(data, pd.DataFrame):
         names: Sequence[str] | None = [str(column) for column in data.columns]
     else:
@@ -450,7 +453,7 @@ def estimate_q_matrix(
         return _estimate_factor_loading(spec, responses, observed, method)
     start = None
     if initial_q is not None:
-        start = np.asarray(initial_q)
+        start = np.asarray(q_to_pandas(initial_q))
         if start.shape != (n_items, n_attributes) or not np.isin(start, (0, 1)).all():
             raise SpecificationError(
                 f"initial_q must be a {n_items} x {n_attributes} matrix of 0 and 1."

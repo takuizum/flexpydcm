@@ -182,6 +182,9 @@ class EMOutput(NamedTuple):
     history: _History = ()
     """Log-likelihood, convergence criterion, ``delta``, ``latent_params`` and
     ``log_class_probs`` after every iteration (see ``history_size`` of :func:`em`)."""
+    log_posterior: Array | None = None
+    """Objective that :func:`em` maximises: ``loglik`` plus the log densities (up to a constant)
+    of the item and class priors; ``loglik`` itself without priors."""
 
 
 class CAVIOutput(NamedTuple):
@@ -832,10 +835,22 @@ def _m_step_items(
     n_newton: int,
     constrained: bool = False,
     monotone: bool = False,
+    pseudo_counts: Array | None = None,
 ) -> Array:
+    r"""Item M-step of EM (closed form, or Newton steps for additive items).
+
+    ``pseudo_counts`` (J, 2) adds :math:`a_j - 1` successes and :math:`b_j - 1` failures to
+    every success probability of item :math:`j`, giving the mode of its Beta posterior. Only
+    the closed-form M-step uses ``pseudo_counts``; :func:`flexpydcm.fit` rejects item priors
+    for the items with Newton steps.
+    """
     # Closed form: classes sharing a success probability are pooled (proportion correct).
     R_group = jnp.einsum("jl,jlg->jg", R, problem.H)
     N_group = jnp.einsum("jl,jlg->jg", N, problem.H)
+    if pseudo_counts is not None:
+        present = (problem.H.sum(axis=1) > 0).astype(R_group.dtype)
+        R_group = R_group + pseudo_counts[:, :1] * present
+        N_group = N_group + (pseudo_counts[:, :1] + pseudo_counts[:, 1:]) * present
     weights = N_group + 2 * EMPTY_GROUP_COUNT
     proportions = (R_group + EMPTY_GROUP_COUNT) / weights
     if monotone:
@@ -983,6 +998,72 @@ def _m_step_latent(
     return params
 
 
+def class_log_prior(log_class_probs: Array, problem: Problem, pseudo_count: Array) -> Array:
+    r""":math:`(\alpha - 1)\sum_c \log\pi_c` over the permitted classes (every group)."""
+    # A flat prior (alpha = 1) adds nothing, also where a proportion is 0.
+    used = problem.class_mask & (pseudo_count > 0)
+    return pseudo_count * jnp.sum(jnp.where(used, log_class_probs, 0.0))
+
+
+def item_log_prior(
+    delta: Array, problem: Problem, pseudo_counts: Array, bound: float | Array | None = None
+) -> Array:
+    r"""Log density of Beta item priors, up to a constant (see :func:`_m_step_items`).
+
+    :math:`\sum_j\sum_g (a_j - 1)\log p_{jg} + (b_j - 1)\log(1 - p_{jg})` over the success
+    probabilities :math:`p_{jg}` that item :math:`j` estimates (its latent groups). With
+    ``bound`` the probabilities are clipped to ``[bound, 1 - bound]`` as in the likelihood of
+    :func:`em`; without it they are not, as in the standard errors. A term with a pseudo-count
+    of 0 is left out, so that an item without a prior contributes 0 (and a gradient of 0) also
+    where its probability is 0 or 1.
+    """
+    P = _inverse_link(jnp.einsum("jlp,jp->jl", problem.M, delta), problem.link_id[:, None])
+    if bound is not None:
+        P = jnp.clip(P, bound, 1 - bound)
+    sizes = problem.H.sum(axis=1)
+    present = sizes > 0
+    p_group = jnp.einsum("jl,jlg->jg", P, problem.H) / jnp.where(present, sizes, 1.0)
+    successes = jnp.where(present, pseudo_counts[:, :1], 0.0)
+    failures = jnp.where(present, pseudo_counts[:, 1:], 0.0)
+    # The probabilities are replaced inside the logarithms, which keeps the gradient finite.
+    log_p = jnp.log(jnp.where(successes > 0, p_group, 0.5))
+    log_1mp = jnp.log1p(-jnp.where(failures > 0, p_group, 0.5))
+    return jnp.sum(successes * log_p + failures * log_1mp)
+
+
+def fix_mastery(log_class_probs: Array, in_set: Array, value: Array | float) -> Array:
+    r"""Rescale saturated log class proportions so that the classes in ``in_set`` sum to ``value``.
+
+    For :math:`\max_\pi \sum_c \bar r_c\log\pi_c` subject to :math:`\sum_{c\in S}\pi_c = p`
+    and :math:`\sum_c \pi_c = 1`, the Lagrange conditions give
+    :math:`\pi_c = p\,\bar r_c / \sum_{c' \in S}\bar r_{c'}` in :math:`S` and
+    :math:`(1 - p)\,\bar r_c / \sum_{c' \notin S}\bar r_{c'}` outside, so rescaling the
+    unconstrained M-step :math:`\pi_c \propto \bar r_c` within the two sets is the constrained
+    M-step. Classes at :math:`-\infty` stay there.
+    """
+    probs = jnp.exp(log_class_probs)
+    inside = jnp.sum(probs * in_set, axis=-1, keepdims=True)
+    outside = jnp.sum(probs * (1 - in_set), axis=-1, keepdims=True)
+    scale = jnp.where(in_set > 0, value / inside, (1 - value) / outside)
+    return log_class_probs + jnp.log(scale)
+
+
+def _project_latent(
+    candidate: Array, reference: Array, kind: str, mastery: tuple[Array, Array] | None = None
+) -> Array:
+    """Return extrapolated latent parameters to the parameter space (SQUAREM of :func:`em`).
+
+    Classes at -inf in ``reference`` stay there, saturated log proportions are renormalised and,
+    with ``mastery``, rescaled by :func:`fix_mastery`.
+    """
+    candidate = jnp.where(jnp.isfinite(reference), candidate, reference)
+    if kind == "saturated":
+        candidate = candidate - logsumexp(candidate, axis=-1, keepdims=True)
+    if mastery is not None:
+        candidate = fix_mastery(candidate, *mastery)
+    return candidate
+
+
 SQUAREM_MAX_BACKTRACK = 10
 """Halvings of the SQUAREM step before falling back to the plain double EM step."""
 
@@ -1003,6 +1084,9 @@ def em(
     on_iteration: Callable[..., None] | None = None,
     history_size: int = 0,
     squarem: bool = False,
+    item_pseudo_counts: Array | None = None,
+    class_pseudo_count: Array | None = None,
+    mastery: tuple[Array, Array] | None = None,
 ) -> EMOutput:
     r"""Marginal maximum likelihood by EM.
 
@@ -1042,16 +1126,29 @@ def em(
         = x_2 - 2\eta s + \eta^2 v,\qquad \eta = \alpha + 1 \le 0,\ s = x_2 - x_1 .
 
     Saturated log proportions are renormalised after the extrapolation (classes at
-    :math:`-\infty` stay there). The candidate is accepted when its log-likelihood is finite
-    and at least :math:`\ell(x_1)`; otherwise :math:`\eta` is halved (towards
-    :math:`x'(-1) = x_2`, accepted without the comparison, so the log-likelihood never
-    decreases) up to :data:`SQUAREM_MAX_BACKTRACK` times. The iteration ends with the
-    stabilising EM step :math:`x_{\text{new}} = F(x')` from the E-step at the accepted
+    :math:`-\infty` stay there), and with ``mastery`` rescaled by :func:`fix_mastery`, so that
+    the candidate satisfies the constraint. The candidate is accepted when its objective
+    :math:`\ell` (the log-likelihood, plus the log prior densities with ``item_pseudo_counts``
+    or ``class_pseudo_count``) is finite and at least :math:`\ell(x_1)`; otherwise
+    :math:`\eta` is halved (towards :math:`x'(-1) = x_2`, accepted without the comparison, so
+    the objective never decreases) up to :data:`SQUAREM_MAX_BACKTRACK` times. The iteration
+    ends with the stabilising EM step :math:`x_{\text{new}} = F(x')` from the E-step at the accepted
     :math:`x'`, so every iterate is an M-step output (within the probability bounds and the
     fixed and equal constraints, which the extrapolation of affine combinations keeps). The
     convergence criterion is the change of that last EM step, as for plain EM, and ``n_iter``
     counts SQUAREM iterations (three or four EM maps each). Not for ``monotone`` items, whose
     order the extrapolation can break, nor for mixture latent distributions.
+
+    ``item_pseudo_counts`` (J, 2), when given, turns the item M-step into the mode of the
+    Beta posteriors (see :func:`_m_step_items`); ``loglik`` stays the log-likelihood.
+    ``class_pseudo_count`` (:math:`\alpha - 1` of a symmetric Dirichlet prior, saturated
+    distribution only) adds :math:`\alpha - 1` to the expected count of every permitted class:
+    :math:`\pi_c = (n_c + \alpha - 1) / (N + C^{*}(\alpha - 1))` with :math:`C^*` permitted
+    classes.
+    ``mastery`` = ``(in_set, p)``, for the saturated distribution only, fixes
+    :math:`\sum_{c \in S}\pi_c = p` for the classes :math:`S` marked by ``in_set`` (L,):
+    the latent M-step maximises :math:`\sum_c \bar r_c \log\pi_c` under the constraint by
+    :func:`fix_mastery`.
     """
     X, W = problem.X, problem.W
     membership = jax.nn.one_hot(problem.group, latent_params0.shape[0], dtype=X.dtype)
@@ -1072,14 +1169,32 @@ def em(
         )
         return P, log_class_probs, posterior, loglik
 
+    def log_posterior(loglik: Array, delta: Array, log_class_probs: Array) -> Array:
+        """Objective of EM: the log-likelihood plus the log prior densities (if any)."""
+        if item_pseudo_counts is not None:
+            loglik = loglik + item_log_prior(delta, problem, item_pseudo_counts, bound)
+        if class_pseudo_count is not None:
+            loglik = loglik + class_log_prior(log_class_probs, problem, class_pseudo_count)
+        return loglik
+
     def m_step(delta: Array, latent_params: Array, posterior: Array) -> tuple[Array, Array]:
         R, N = expected_counts(posterior, X, W, complete=complete)
         R, N = R * problem.relevance, N * problem.relevance
-        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained, monotone)
+        delta_new = _m_step_items(
+            delta, R, N, problem, bound, n_newton, constrained, monotone, item_pseudo_counts
+        )
         group_means = (membership.T @ posterior) / group_sizes[:, None]
         latent_params_new = jax.vmap(
             lambda params, means: _m_step_latent(latent_kind, params, means, problem, n_newton)
         )(latent_params, group_means)
+        if class_pseudo_count is not None:
+            # Saturated only (checked by fit): the Dirichlet mode in every group.
+            counts = membership.T @ posterior + class_pseudo_count * problem.class_mask
+            totals = counts.sum(axis=1, keepdims=True)
+            proportions = jnp.maximum(counts / totals, MIN_CLASS_PROBABILITY)
+            latent_params_new = jnp.where(problem.class_mask, jnp.log(proportions), -jnp.inf)
+        if mastery is not None:
+            latent_params_new = fix_mastery(latent_params_new, *mastery)
         return delta_new, latent_params_new
 
     def em_change(
@@ -1104,13 +1219,6 @@ def em(
         _report(on_iteration, n_iter + 1, loglik, change)
         return delta_new, latent_params_new, n_iter + 1, change, history
 
-    def project_latent(candidate: Array, reference: Array) -> Array:
-        """Keep the classes at -inf there and renormalise saturated log proportions."""
-        candidate = jnp.where(jnp.isfinite(reference), candidate, reference)
-        if latent_kind == "saturated":
-            candidate = candidate - logsumexp(candidate, axis=-1, keepdims=True)
-        return candidate
-
     def finite_difference(a: Array, b: Array) -> Array:
         return jnp.where(jnp.isfinite(a) & jnp.isfinite(b), a - b, 0.0)
 
@@ -1121,7 +1229,8 @@ def em(
         _, log_class_probs0, posterior0, loglik0 = e_step(delta0, latent0)
         history = _record(history, n_iter, loglik0, delta0, latent0, log_class_probs0)
         delta1, latent1 = m_step(delta0, latent0, posterior0)
-        _, _, posterior1, loglik1 = e_step(delta1, latent1)
+        _, log_class_probs1, posterior1, loglik1 = e_step(delta1, latent1)
+        objective1 = log_posterior(loglik1, delta1, log_class_probs1)
         delta2, latent2 = m_step(delta1, latent1, posterior1)
         r = (delta1 - delta0, finite_difference(latent1, latent0))
         s = (delta2 - delta1, finite_difference(latent2, latent1))
@@ -1133,7 +1242,9 @@ def em(
 
         def candidate(eta: Array) -> tuple[Array, Array]:
             delta = delta2 - 2 * eta * s[0] + eta**2 * v[0]
-            latent = project_latent(latent2 - 2 * eta * s[1] + eta**2 * v[1], latent2)
+            latent = _project_latent(
+                latent2 - 2 * eta * s[1] + eta**2 * v[1], latent2, latent_kind, mastery
+            )
             return delta, latent
 
         Trial = tuple[Array, Array, Array, Array, Array, Array]
@@ -1141,7 +1252,8 @@ def em(
         def trial(eta: Array) -> Trial:
             delta, latent = candidate(eta)
             P, log_class_probs, posterior, loglik = e_step(delta, latent)
-            ok = (eta == 0.0) | (jnp.isfinite(loglik) & (loglik >= loglik1))
+            objective = log_posterior(loglik, delta, log_class_probs)
+            ok = (eta == 0.0) | (jnp.isfinite(objective) & (objective >= objective1))
             return ok, delta, latent, P, log_class_probs, posterior
 
         def backtrack_cond(carry: tuple[Array, Array, Trial]) -> Array:
@@ -1181,7 +1293,16 @@ def em(
     P, log_class_probs, posterior, loglik = e_step(delta, latent_params)
     history = _record(history, n_iter, loglik, delta, latent_params, log_class_probs)
     return EMOutput(
-        delta, latent_params, log_class_probs, n_iter, change <= tol, loglik, posterior, P, history
+        delta,
+        latent_params,
+        log_class_probs,
+        n_iter,
+        change <= tol,
+        loglik,
+        posterior,
+        P,
+        history,
+        log_posterior(loglik, delta, log_class_probs),
     )
 
 

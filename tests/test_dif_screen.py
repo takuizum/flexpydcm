@@ -142,6 +142,21 @@ def test_items_already_free_stay_free(contaminated):
     assert "item1" not in screen.anchor_items
 
 
+def test_starting_values_are_not_passed_to_the_refits(contaminated):
+    """``EM(init=)`` belongs to the given model; the refits free other items."""
+    spec, data, group, result = contaminated
+    method = EM(init=result)
+    started = fit(spec, data, group=group, method=method, se=None)
+    options = {"group": group, "items": ["item1"], "anchors": ["item9", "item10"], "test": "lr"}
+    table = started.dif(data, **options)
+    assert np.allclose(table["x2"], result.dif(data, **options)["x2"], atol=1e-3)
+    screens = [
+        dif_screen(spec, data, group=group, items=["item1"], test="lr", method=m, se=None)
+        for m in (method, None)
+    ]
+    assert np.allclose(screens[0].table["x2"], screens[1].table["x2"], rtol=1e-9)
+
+
 def test_max_iter_warns(contaminated):
     spec, data, group, _ = contaminated
     with pytest.warns(ConvergenceWarning, match="did not repeat its flags"):
