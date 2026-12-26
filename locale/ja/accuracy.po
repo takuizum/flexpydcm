@@ -149,6 +149,12 @@ msgstr "変分ベイズ"
 msgid "R variationalDCM"
 msgstr "R の variationalDCM"
 
+msgid "Gibbs sampling (experimental)"
+msgstr "ギブスサンプリング（experimental）"
+
+msgid "no reference (exact posterior of small problems, simulation-based calibration, EM and VB estimates); R posterior (R-hat, effective sample sizes)"
+msgstr "参照なし（小さい問題の厳密な事後分布、simulation-based calibration、EM・VB の推定値）。R の posterior（R-hat、有効標本サイズ）"
+
 msgid "M2, RMSEA2, SRMSR, item fit"
 msgstr "M2・RMSEA2・SRMSR、項目適合度"
 
@@ -525,6 +531,34 @@ msgstr ""
 "NumPy の実装と一致すること（1e-8。3 時点・欠測あり、測定不変性あり / なし）、小さい問題で全経路を列挙した\n"
 "厳密な対数周辺尤度を ELBO が超えないこと、ELBO が単調に増えること、第 2 時点が未観測で遷移の事前分布を\n"
 "強くすると横断の VB に近づくこと、シミュレーションでパラメタが回復することを確かめている"
+
+msgid "Gibbs sampling"
+msgstr "ギブスサンプリング"
+
+msgid "[`tests/test_experimental_gibbs.py`](../tests/test_experimental_gibbs.py): `fit_gibbs()` for the DINA and DINO models, without a reference implementation of the sampler. In a problem of 6 persons and 3 items (with missing responses, uniform and informative priors, and an attribute hierarchy) the posterior means of the guessing, slip and class probabilities are within 5 Monte Carlo standard errors of the exact ones, computed by enumerating every assignment of the persons to the classes. In simulated data of 3000 persons and 14 items the posterior means are within a quarter of a standard error of the EM estimates, the posterior standard deviations within 12% of the EM standard errors, and the means within 0.003 of those of VB"
+msgstr ""
+"[`tests/test_experimental_gibbs.py`](../tests/test_experimental_gibbs.py): DINA・DINO モデルの `fit_gibbs()`。サンプラーの\n"
+"参照実装とは照合していない。6 人・3 項目の問題（欠測あり、一様な事前分布と情報のある事前分布、属性の階層あり）で、\n"
+"当て推量・スリップ・クラスの割合の事後平均が、受検者のクラスへの割り当てをすべて列挙して計算した厳密な値と、モンテカルロ標準誤差の\n"
+"5 倍以内で一致する。3000 人・14 項目のシミュレーションでは、事後平均と EM の推定値の差が標準誤差の 4 分の 1 以内、事後標準偏差と EM の\n"
+"標準誤差の差が 12% 以内、VB の事後平均との差が 0.003 以内"
+
+msgid "[`benchmarks/simulate_gibbs_sbc.py`](../benchmarks/simulate_gibbs_sbc.py): simulation-based calibration (Talts et al., 2018) with parameters drawn from the priors, 100 persons, 6 items and 2 attributes. The ranks of the true values among the draws are uniform for all 16 parameters: in 600 data sets per model, the combined chi-square tests give p = 0.71 and 0.60 (DINA) and 0.78 and 0.48 (DINO), each from 300 data sets"
+msgstr ""
+"[`benchmarks/simulate_gibbs_sbc.py`](../benchmarks/simulate_gibbs_sbc.py): simulation-based calibration（Talts et al., 2018）。\n"
+"パラメタを事前分布から生成する（100 人、6 項目、2 属性）。事後の標本の中での真値の順位は、16 個のパラメタすべてで\n"
+"一様とみなせる。モデルごとに 600 個のデータセットで、カイ二乗検定を統合した p 値は DINA が 0.71 と 0.60、\n"
+"DINO が 0.78 と 0.48（それぞれ 300 個のデータセット）"
+
+msgid "[`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat, effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of simulated chains (1e-8)"
+msgstr ""
+"[`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat・有効標本サイズ・\n"
+"モンテカルロ標準誤差を、R の posterior 1.8.1 と 6 組の模擬チェーンで比較（1e-8 で一致）"
+
+msgid "The article of Culpepper (2015) was not available; the full conditionals were checked against the source of its R package dina, whose draws are not compared"
+msgstr ""
+"Culpepper (2015) の論文本文は入手できなかった。完全条件付き分布は、同じ著者の R パッケージ dina のソースコードと\n"
+"照合した。dina が出力する標本とは比べていない"
 
 msgid "Model, item and person fit"
 msgstr "モデル・項目・個人の適合度"

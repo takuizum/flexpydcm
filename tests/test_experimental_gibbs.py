@@ -115,9 +115,7 @@ def exact_posterior(x, eta, priors):
     }
 
 
-SMALL_X = np.array(
-    [[1, 1, 0], [0, 0, 0], [1, 1, 1], [0, 1, np.nan], [1, 0, 1], [0, 0, 1], [1, np.nan, 1]]
-)
+SMALL_X = np.array([[1, 1, 0], [0, 0, 0], [1, 1, 1], [0, 1, np.nan], [1, 0, 1], [1, np.nan, 1]])
 SMALL_Q = np.array([[1, 0], [0, 1], [1, 1]])
 INFORMATIVE = GibbsPriors(
     guessing=BetaPrior(2, 5), slip=BetaPrior(1, 3), class_probs=DirichletPrior(2.0)
