@@ -269,5 +269,3 @@ def test_unsupported_with_polytomous_attributes(data):
     spec = Model.uniform(SPCDM(), q_matrix=Q_FRAME, attribute_levels=3)
     with pytest.raises(SpecificationError, match="VB does not support polytomous"):
         fit(spec, data.responses, method=VB())
-    with pytest.raises(SpecificationError, match="monotone"):
-        Model.uniform(SPCDM(monotone=True), q_matrix=Q_FRAME, attribute_levels=3)

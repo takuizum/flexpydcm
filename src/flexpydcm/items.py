@@ -57,9 +57,13 @@ class ItemModel:
     monotone: bool = field(default=False, kw_only=True)
     r"""Constrain the success probability not to decrease when more of the required attributes
     are mastered: :math:`\alpha^*_j \preceq \alpha'^*_j \Rightarrow P_j(\alpha^*_j) \le
-    P_j(\alpha'^*_j)` (R GDINA's ``mono.constraint``). Available for :class:`GDINA` (items
-    with at most four required attributes), :class:`DINA`, :class:`DINO` and subclasses with
-    their structures, estimated by :class:`~flexpydcm.EM`."""
+    P_j(\alpha'^*_j)` (R GDINA's ``mono.constraint``). For polytomous attributes
+    :math:`\preceq` compares every attribute: for the pG-DINA (:class:`GDINA`, :class:`DINA`,
+    :class:`DINO`) the indicators :math:`1\{\alpha_k \ge q_{jk}\}`, for :class:`SPCDM` the
+    levels, so that the probability does not decrease when a level rises. Available for
+    :class:`GDINA` and :class:`SPCDM` (items with at most four required binary attributes, or
+    for example two attributes with up to five levels), :class:`DINA`, :class:`DINO` and
+    subclasses with their structures, estimated by :class:`~flexpydcm.EM`."""
 
     def __post_init__(self) -> None:
         """Validate the class variables and the monotonicity flag."""
@@ -68,8 +72,8 @@ class ItemModel:
             raise SpecificationError(f"monotone must be True or False, got {self.monotone!r}.")
         if self.monotone and self.structure == "additive":
             raise SpecificationError(
-                f"monotone=True is not available for {type(self).__name__} yet; use GDINA, DINA "
-                "or DINO."
+                f"monotone=True is not available for {type(self).__name__} yet; use GDINA, "
+                "SPCDM, DINA or DINO."
             )
 
 

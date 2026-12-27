@@ -215,8 +215,8 @@ msgstr "どの時点の間でも同じ遷移行列にする。"
 msgid "Item models"
 msgstr "項目モデル"
 
-msgid "All item models take `monotone=False`. With `monotone=True` (`GDINA`, `DINA`, `DINO` and your own models with their structures) the success probability never decreases when an attribute is added."
-msgstr "すべての項目モデルは `monotone=False` を引数に持ちます。`monotone=True`（`GDINA`、`DINA`、`DINO` と、これらと同じ構造を持つ独自のモデルのみ）では、習得した属性が増えても正答確率が下がりません。"
+msgid "All item models take `monotone=False`. With `monotone=True` (`GDINA`, `SPCDM`, `DINA`, `DINO` and your own models with their structures) the success probability never decreases when an attribute is added or its level rises."
+msgstr "すべての項目モデルは `monotone=False` を引数に持ちます。`monotone=True`（`GDINA`、`SPCDM`、`DINA`、`DINO` と、これらと同じ構造を持つ独自のモデルのみ）では、習得した属性が増えても、水準が上がっても、正答確率が下がりません。"
 
 msgid "Saturated G-DINA model with all main effects and interactions (de la Torre, 2011). The links give the same fit and differ only in the scale of the parameters."
 msgstr "主効果と交互作用をすべて含む飽和 G-DINA モデル（de la Torre, 2011）。リンク関数を変えても当てはまりは同じで、パラメタの尺度だけが変わる。"

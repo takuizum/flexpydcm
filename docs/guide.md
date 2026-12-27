@@ -937,6 +937,20 @@ fit(advanced_first, hierarchy_levels_df).classes  # 01, 02, 11 and 12 have propo
 level_spec.with_hierarchy([("A1", "A2"), ("A1>=2", "A2>=2")])
 ```
 
+Multiple groups and monotone items work as for binary attributes. The success probability of a
+monotone item never decreases when a level rises:
+
+```python
+from flexpydcm import Saturated
+
+form = np.repeat(["a", "b"], len(df_levels) // 2)  # one label per person
+two_groups = level_spec.with_groups(a=Saturated(), b=Saturated())
+fit(two_groups, df_levels, group=form).attributes  # group, attribute, level, proportion
+
+monotone_spec = Model.uniform(SPCDM(monotone=True), q_matrix=q_levels, attribute_levels=3)
+fit(monotone_spec, df_levels).item_probabilities
+```
+
 ## 15. Nonparametric classification
 
 `classify()` estimates no item parameters and no distribution of the attribute patterns, so it suits

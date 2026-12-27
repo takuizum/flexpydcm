@@ -167,8 +167,8 @@ class Design:
     lower_sets, upper_sets : ndarray, shape (J, S, G)
         Indicators of the lower and upper sets of the partial order of every monotone item's
         groups (one row per set; rows of zeros pad). A group :math:`g` is below :math:`h`
-        when the required attributes mastered in :math:`g` are a subset of those in
-        :math:`h`. ``S`` is 0 when no item is monotone.
+        when every required attribute has at most the level (or the indicator) in
+        :math:`g` that it has in :math:`h`. ``S`` is 0 when no item is monotone.
     """
 
     patterns: np.ndarray
@@ -422,6 +422,7 @@ def compile_design(spec: Model) -> Design:
     reduced_labels: list[tuple[str, ...]] = []
     param_names: list[tuple[str, ...]] = []
     structures: list[str] = []
+    radices: list[tuple[int, ...]] = []
     level_effects: list[bool] = []
     shares = np.zeros((J, L, len(spec.attribute_names)))
     for j, item_model in enumerate(item_models):
@@ -447,6 +448,7 @@ def compile_design(spec: Model) -> Design:
             for k in required
         ]
         level_effects.append(item_model.level_effects)
+        radices.append(tuple(radix))
         place = np.cumprod([1, *radix[:0:-1]])[::-1]
         reduced_index = (alpha @ place).astype(int) if n_required else np.zeros(L, dtype=int)
         reduced_labels.append(tuple(pattern_labels(attribute_patterns(tuple(radix)))))
@@ -532,7 +534,9 @@ def compile_design(spec: Model) -> Design:
 
     links = tuple(item_model.link for item_model in item_models)
     constraints = _compile_constraints(spec, rows, tuple(param_names), mask)
-    monotone = _compile_monotone(item_models, rows, structures, Q, G, constraints["constrained"])
+    monotone = _compile_monotone(
+        item_models, rows, structures, radices, G, constraints["constrained"]
+    )
     compiled = Design(
         patterns=patterns,
         M=M,
@@ -683,37 +687,51 @@ def identified_columns(design: np.ndarray) -> np.ndarray:
     return keep
 
 
-MAX_MONOTONE_ATTRIBUTES = 4
-"""Largest number of required attributes of a monotone G-DINA item (its 16 groups have 168
-lower sets; 5 attributes would have 7581)."""
+MAX_MONOTONE_SETS = 252
+"""Largest number of lower sets of a monotone saturated item: four binary attributes have 168,
+two attributes with 5 levels 252 (five binary attributes would have 7581 and three with 3
+levels 980). The M-step works on all pairs of a lower and an upper set."""
 
 
-def _lower_sets(n_required: int) -> np.ndarray:
-    """All lower sets of the reduced patterns of ``n_required`` attributes under inclusion.
+def _lower_sets(radix: int | tuple[int, ...]) -> np.ndarray | None:
+    """All lower sets of the reduced patterns under the componentwise order of the levels.
 
-    Patterns are indexed as in :attr:`Design.reduced` (the first required attribute is the most
-    significant bit), so pattern :math:`g` is below :math:`h` when ``g & ~h == 0``.
+    A lower set of a product of chains is a sequence of nested lower sets of the later
+    attributes, one per level of the first attribute (its sections). Patterns are indexed as
+    in :attr:`Design.reduced`: the first required attribute changes slowest.
+
+    Parameters
+    ----------
+    radix : int or tuple of int
+        Number of binary attributes, or the number of levels of every required attribute.
 
     Returns
     -------
-    ndarray of bool, shape (n_sets, 2 ** n_required)
+    ndarray of bool, shape (n_sets, prod radix), or None
+        ``None`` if there are more than :data:`MAX_MONOTONE_SETS`.
     """
-    n_groups = 2**n_required
-    groups = np.arange(n_groups)
-    below = (groups[:, None] & ~groups[None, :]) == 0  # below[g, h]: g <= h
-    members = (np.arange(2**n_groups)[:, None] >> groups[None, :]) & 1 == 1
-    # Upper sets: no member has a successor outside the set. Their complements are the
-    # lower sets.
-    upper = ~(members[:, None, :] & below.T[None, :, :] & ~members[:, :, None]).any(axis=(1, 2))
-    lower: np.ndarray = ~members[upper]
-    return lower
+    levels = (2,) * radix if isinstance(radix, int) else radix
+    sections = np.array([[False], [True]])  # of no attributes: one pattern
+    for n_levels in reversed(levels):
+        nested: list[tuple[int, ...]] = [(s,) for s in range(len(sections))]
+        for _ in range(n_levels - 1):
+            nested = [
+                (*chain, s)
+                for chain in nested
+                for s in range(len(sections))
+                if not (sections[s] & ~sections[chain[-1]]).any()
+            ]
+            if len(nested) > MAX_MONOTONE_SETS:
+                return None
+        sections = np.array([np.concatenate([sections[s] for s in chain]) for chain in nested])
+    return sections
 
 
 def _compile_monotone(
     item_models: list[Any],
     rows: list[tuple[str, str | None]],
     structures: list[str],
-    Q: np.ndarray,
+    radices: list[tuple[int, ...]],
     n_groups: int,
     constrained: np.ndarray,
 ) -> dict[str, Any]:
@@ -728,13 +746,14 @@ def _compile_monotone(
                 f"Item {name!r} cannot be monotone and have fixed or equal parameters yet."
             )
         if structures[j] == "saturated":
-            n_required = int(Q[j].sum())
-            if n_required > MAX_MONOTONE_ATTRIBUTES:
+            sets[j] = _lower_sets(radices[j])
+            if sets[j] is None:
+                levels = " x ".join(map(str, radices[j]))
                 raise SpecificationError(
-                    f"monotone=True is available for G-DINA items with at most "
-                    f"{MAX_MONOTONE_ATTRIBUTES} required attributes; {name!r} has {n_required}."
+                    f"monotone=True is available for saturated items with at most 4 required "
+                    f"attributes (fewer when they have more than two levels, for example two "
+                    f"with 5 or 4 levels each); {name!r} has {levels} reduced patterns."
                 )
-            sets[j] = _lower_sets(n_required)
         else:  # conjunctive / disjunctive: group 0 (not all / none) below group 1
             sets[j] = _lower_sets(1)
     n_sets = max((len(lower) for lower in sets if lower is not None), default=0)
