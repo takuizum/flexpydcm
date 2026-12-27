@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -26,6 +27,7 @@ from flexpydcm._discrimination import (
 )
 from flexpydcm._history import History
 from flexpydcm._itemfit import ItemFitTables, item_fit_tables
+from flexpydcm._json import UnsupportedJSON, dump_fit_result, load_fit_result
 from flexpydcm._mixture import component_sums, pattern_sums
 from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
 from flexpydcm._params import FreeParameterization
@@ -966,6 +968,58 @@ class FitResult(_BaseResult):
     import :mod:`flexpydcm.fit`, which imports this one."""
     _n_fixed_latent: int = field(default=0, kw_only=True)
     """Latent parameters fixed by ``EM(fixed_mastery=...)``, left out of :attr:`n_params`."""
+
+    def to_json(self, path: str | os.PathLike[str] | None = None, *, indent: int | None = 2) -> str:
+        """Save this result as a strict JSON string, optionally writing it to ``path``.
+
+        Plain versioned JSON, never ``pickle``. It holds the specification, the estimates,
+        their covariance matrix, the history and the estimation settings, and the posterior
+        class probabilities of every person (not their responses or labels). ``EM(init=...)``
+        is not stored.
+
+        Parameters
+        ----------
+        path : str or os.PathLike, optional
+            Also write the UTF-8 text to this file.
+        indent : int, optional
+            Indentation of the text; ``None`` writes one line.
+
+        Returns
+        -------
+        str
+            The JSON text.
+
+        Raises
+        ------
+        SpecificationError
+            If the result holds something that cannot be saved, such as a user-defined item
+            model.
+        """
+        return dump_fit_result(self, path, indent=indent)
+
+    @classmethod
+    def from_json(cls, source: str | os.PathLike[str]) -> FitResult:
+        """Load a result saved by :meth:`to_json`, without fitting again.
+
+        The tables are the saved ones, and :meth:`score` and the diagnostics work as on the
+        result that was saved (methods that take the data need the same data again).
+
+        Parameters
+        ----------
+        source : str or os.PathLike
+            A file written by :meth:`to_json`, or the JSON text itself (starting with ``{``).
+
+        Raises
+        ------
+        PrecisionError
+            If ``jax_enable_x64`` is disabled.
+        SpecificationError
+            If the text is not valid JSON of a supported schema version, has an unknown or a
+            missing field, or is inconsistent with its specification.
+        FileNotFoundError
+            If the file does not exist.
+        """
+        return load_fit_result(source)
 
     def _covariate_log_priors(self, covariates: Any, n_persons: int, index: pd.Index | None) -> Any:
         if self._covariates is None:
@@ -2144,7 +2198,7 @@ class FitResult(_BaseResult):
 
 
 @dataclass(frozen=True, eq=False, repr=False)
-class VBFitResult(_BaseResult):
+class VBFitResult(UnsupportedJSON, _BaseResult):
     """Result of variational Bayes estimation (:class:`flexpydcm.VB`).
 
     ``item_class_probs`` and ``class_probs`` are posterior means.

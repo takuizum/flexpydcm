@@ -257,6 +257,10 @@ Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, plausible values (`score
 sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class
 proportions and the transition matrices).
 
+### Saving results
+
+`to_json()` and `FitResult.from_json()` save and load an EM fit (`FitResult`: single or multiple groups, mixtures, covariates, sequential and MC-DINA models) as strict, versioned JSON without `pickle`. The other results cannot be saved yet.
+
 ### Figures
 
 `flexpydcm.plotting` (the `plot` extra: matplotlib) draws item probabilities, class proportions and
