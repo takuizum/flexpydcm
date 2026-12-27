@@ -270,8 +270,8 @@ msgstr "情報量規準だけで、検定はしない"
 msgid "`compare_fits()`; the fits must have the same weights"
 msgstr "`compare_fits()`。すべての結果の重みが同じでなければならない"
 
-msgid "`m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `bootstrap()`, `lr_test()`, and `test=\"lr\"` of `item_model_tests()` and `dif()`"
-msgstr "`m2()`・`item_fit()`・`item_pair_fit()`・`classification_accuracy()`・`reliability()`・`validate_q_matrix()`・`lagrange()`・`bootstrap()`・`lr_test()` と、`item_model_tests()`・`dif()` の `test=\"lr\"`"
+msgid "`m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `bootstrap()`, `profile_ci()`, `lr_test()`, and `test=\"lr\"` of `item_model_tests()` and `dif()`"
+msgstr "`m2()`・`item_fit()`・`item_pair_fit()`・`classification_accuracy()`・`reliability()`・`validate_q_matrix()`・`lagrange()`・`bootstrap()`・`profile_ci()`・`lr_test()` と、`item_model_tests()`・`dif()` の `test=\"lr\"`"
 
 msgid "The functions in the last row count every person once, or their reference distribution does not hold for a weighted likelihood. The Wald tests take their covariance from `se=`, so they too need `se=\"sandwich\"`."
 msgstr "最後の行の関数は、全員を 1 回ずつ数えるか、重み付き尤度では参照分布が成り立たない。Wald 検定の共分散は `se=` で決まるので、Wald 検定にも `se=\"sandwich\"` が必要になる。"

@@ -312,6 +312,7 @@ REFUSED = {
     "item_fit": lambda r, d: r.item_fit(d),
     "item_pair_fit": lambda r, d: r.item_pair_fit(d),
     "lagrange": lambda r, d: r.lagrange(d, release="fixed"),
+    "profile_ci": lambda r, d: r.profile_ci(d),
     "validate_q_matrix": lambda r, d: r.validate_q_matrix(d),
 }
 AVAILABLE = {

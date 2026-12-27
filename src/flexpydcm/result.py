@@ -66,7 +66,7 @@ REDUCED_MODELS: tuple[ItemModel, ...] = (DINA(), DINO(), ACDM(), LLM(), RRUM())
 
 LR_NOT_CHI_SQUARE = (
     "twice the difference of weighted log-likelihoods does not have a chi-square distribution. "
-    "Fit with se='sandwich' and use a Wald test."
+    "Fit with se='sandwich' and use Wald tests or its standard errors."
 )
 """Why likelihood ratio tests are not available with sampling weights."""
 
@@ -1648,11 +1648,12 @@ class FitResult(_BaseResult):
         ------
         SpecificationError
             For an unknown or unavailable parameter, or if ``data`` are not those of the fit. Not
-            available yet for sequential, MC-DINA and mixture models, covariates, and fits with
-            ``EM(item_prior=..., class_prior=..., fixed_mastery=...)``.
+            available for fits with sampling weights, nor yet for sequential, MC-DINA and mixture
+            models, covariates, and fits with ``EM(item_prior=..., class_prior=..., fixed_mastery=...)``.
         """
         from flexpydcm._profile import profile_ci
 
+        self._unweighted("profile_ci()", LR_NOT_CHI_SQUARE)
         return profile_ci(
             self, data, parameters=parameters, level=level, group=group, item_names=item_names
         )
