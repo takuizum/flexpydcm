@@ -234,7 +234,7 @@ What you can do with a weighted fit:
 
 | | |
 |---|---|
-| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()`, `fix_common_items()`, `screen_common_items()`, `score_distribution()` |
+| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()`, `fix_common_items()`, `screen_common_items()`, `score_distribution()`, `equate_observed_scores()` |
 | Fits again with the same weights | `dif()`, `screen_common_items(data=...)`; `dif_screen()` takes `weights=` itself |
 | Information criteria only, no tests | `compare_fits()`; the fits must have the same weights |
 | `SpecificationError` | `m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `bootstrap()`, `profile_ci()`, `lr_test()`, and `test="lr"` of `item_model_tests()`, `dif()` and `dif_screen()` |
@@ -670,6 +670,37 @@ The Wald tests flag small changes in large samples; `statistic="rmsd"` flags by 
 difference instead. An item model that does not fit also makes the parameters differ between
 populations. To test the common items within the joint model use `dif_screen(both, forms, group=form,
 items=[...])` with the names of the common items.
+
+### Equating total scores
+
+`equate_observed_scores()` gives the total score on an old form that is equivalent to each score on a
+new one. Under the model the forms need no common items for this, only the same attributes with the same
+meaning (common items are a way to check that):
+
+```python
+from flexpydcm import equate_observed_scores
+
+equate_observed_scores(alone, bank).table  # score, equated: in the population of the new form
+equate_observed_scores(alone, bank, population="synthetic", synthetic_weight=0.5).table
+```
+
+One transformation for everybody does not give persons with the same attributes equivalent scores.
+`method="local"` equates within every latent class (van der Linden, 2000; Xin & Zhang, 2015), and the
+estimated pattern of a person chooses the transformation:
+
+```python
+local = equate_observed_scores(alone, bank, method="local").table  # pattern, score, equated
+persons = pd.DataFrame(
+    {
+        "pattern": alone.score(form_b, method="MAP").astype(str).agg("".join, axis=1),
+        "score": form_b.sum(axis=1).astype(int),
+    }
+)
+persons.merge(local, on=["pattern", "score"], how="left")
+```
+
+There are no standard errors of the equated scores yet. Leave out persons with missing answers: their
+total score is too low.
 
 ### Mixture models
 

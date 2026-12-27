@@ -1000,6 +1000,42 @@ msgstr "クラスの比率と項目を使う群。多母集団のモデルでは
 msgid "One distribution per latent class, with a leading `pattern` column."
 msgstr "潜在クラスごとの分布を返す（先頭に `pattern` 列）。"
 
+msgid "Equate the total scores of a new form to those of an old form under fitted models with the same attributes. Returns an [`EquatingResult`](#equatingresult)."
+msgstr "属性が同じ 2 つの推定結果から、新しいフォームの合計得点を古いフォームの得点に等化する。[`EquatingResult`](#equatingresult) を返す。"
+
+msgid "Fits that contain the forms; may be the same fit."
+msgstr "各フォームを含む推定結果。同じ推定結果でもよい。"
+
+msgid "`\"equipercentile\"`: one transformation for a population. `\"local\"`: one per latent class."
+msgstr "`\"equipercentile\"` は母集団に 1 つの変換、`\"local\"` は潜在クラスごとに 1 つの変換。"
+
+msgid "Items of each form; default: all items of the fit."
+msgstr "各フォームの項目。既定は推定結果の全項目。"
+
+msgid "Group whose items and class proportions are used, for a multiple-group fit."
+msgstr "多母集団の推定結果で、項目とクラスの比率を使う群。"
+
+msgid "Population of `\"equipercentile\"`: `\"new\"`, `\"old\"` or `\"synthetic\"`, a mixture of both."
+msgstr "`\"equipercentile\"` の母集団。`\"new\"`、`\"old\"`、または両者を混ぜた `\"synthetic\"`。"
+
+msgid "Weight of the population of the new form in the mixture, from 0 to 1."
+msgstr "混ぜるときの、新しいフォームの母集団の比率（0〜1）。"
+
+msgid "Result of `equate_observed_scores`."
+msgstr "`equate_observed_scores` の結果。"
+
+msgid "`score` and `equated`; for `\"local\"` with a leading `pattern` column."
+msgstr "`score` と `equated`。`\"local\"` では先頭に `pattern` 列がある。"
+
+msgid "The distributions that were equated, as from `score_distribution`."
+msgstr "等化に使った分布。形は `score_distribution` と同じ。"
+
+msgid "Method and items used."
+msgstr "使った方法と項目。"
+
+msgid "Weight of the population of the new form (1 for `\"new\"`, 0 for `\"old\"`), or `None` for `\"local\"`."
+msgstr "新しいフォームの母集団の比率（`\"new\"` は 1、`\"old\"` は 0）。`\"local\"` では `None`。"
+
 msgid "Q-matrix"
 msgstr "Q 行列"
 
@@ -1461,6 +1497,3 @@ msgstr "各標本での受検者のクラス（`store_classes=True` のとき）
 
 msgid "Convert to ArviZ (extra `flexpydcm[arviz]`)."
 msgstr "ArviZ の形式に変換する（extra の `flexpydcm[arviz]`）。"
-
-#~ msgid "Responses of the source; if given, the source is fitted again with the unflagged items fixed at the values of the target."
-#~ msgstr "source の反応。渡すと、フラグのない共通項目を target の値に固定して source を推定し直す。"
