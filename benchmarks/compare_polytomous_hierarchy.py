@@ -12,9 +12,8 @@ required level. ``GDINA::GDINA`` fits the latter:
 * ``mixed``: 3 attributes with 3, 2 and 4 levels, ``A1 -> A2`` and ``A1>=2 -> A3>=2``; 15
   items, 3000 persons, 5% of the responses missing.
 
-The log-likelihood, the success probability of every permitted reduced pattern of every item
-and the class proportions are compared. GDINA counts item parameters that only forbidden
-patterns use, so the number of parameters is not compared.
+The log-likelihood, the number of parameters, the success probability of every permitted
+reduced pattern of every item and the class proportions are compared.
 
 Run with ``uv run python benchmarks/compare_polytomous_hierarchy.py``; ``--write-reference``
 saves the data and the R results for ``tests/test_polytomous_hierarchy.py``, which then runs
@@ -53,7 +52,7 @@ for (name in names(cases)) {
              conv.type = c("ip", "mp"), control = list(conv.crit = 1e-10, maxitr = 20000))
   probs <- extract(f, "catprob.parm")
   out[[name]] <- list(
-    loglik = as.numeric(logLik(f)), n_iter = extract(f, "nitr"),
+    loglik = as.numeric(logLik(f)), npar = npar(f)$`No. of parameters`, n_iter = extract(f, "nitr"),
     items = unname(lapply(probs, function(p) list(labels = gsub("[P()]", "", names(p)),
                                                   probs = unname(p)))),
     patterns = unname(as.matrix(extract(f, "attributepattern"))),
@@ -198,8 +197,8 @@ def main(*, write_reference: bool = False) -> None:
         result = our_fit(case)
         diff = differences(result, case, reference[name])
         print(
-            f"{name:6s} {result.loglik:12.4f} dLL {diff['loglik']:+.1e}  items "
-            f"{diff['items']:.1e}  classes {diff['classes']:.1e}"
+            f"{name:6s} {result.loglik:12.4f} n_params {result.n_params}/{reference[name]['npar']} "
+            f"dLL {diff['loglik']:+.1e}  items {diff['items']:.1e}  classes {diff['classes']:.1e}"
         )
 
 

@@ -1443,6 +1443,3 @@ msgstr "各標本での受検者のクラス（`store_classes=True` のとき）
 
 msgid "Convert to ArviZ (extra `flexpydcm[arviz]`)."
 msgstr "ArviZ の形式に変換する（extra の `flexpydcm[arviz]`）。"
-
-#~ msgid "Responses of the source; if given, the source is fitted again with the unflagged items fixed at the values of the target."
-#~ msgstr "source の反応。渡すと、フラグのない共通項目を target の値に固定して source を推定し直す。"

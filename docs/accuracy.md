@@ -307,7 +307,8 @@ the other models, because CDM computes a different quantity in two ways:
   compared with the same model on the dummy attributes `1{A >= m}`: GDINA `GDINA(att.str = )`
   with a linear hierarchy among the dummies of an attribute and the prerequisites between
   attributes. On simulated data (2 attributes with 3 levels, G-DINA and DINA; 3 attributes with
-  3, 2 and 4 levels and 5% missing responses) the log-likelihood agrees to 6e-11, the item
+  3, 2 and 4 levels and 5% missing responses) the numbers of parameters are the same, the
+  log-likelihood agrees to 6e-11, the item
   probabilities of the permitted patterns to 7e-11 and the class proportions to 4e-11. The
   sp-CDM, which R does not offer, is checked without a reference implementation: it reaches the
   maximum of flexpydcm's G-DINA on the dummy attributes to 1e-6 with the same number of
