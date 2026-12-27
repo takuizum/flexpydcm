@@ -13,11 +13,10 @@ import jax
 import numpy as np
 import pandas as pd
 import pytest
-from pandas.testing import assert_frame_equal
+from pandas.testing import assert_frame_equal, assert_index_equal
 
 import flexpydcm as fd
-from flexpydcm import _json, items, latent, mc_sdt
-from flexpydcm._longitudinal import LongitudinalFitResult, LongitudinalVBFitResult
+from flexpydcm import _json, items, latent
 from flexpydcm.errors import FlexpydcmWarning, SpecificationError
 
 RNG = np.random.default_rng(5)
@@ -111,7 +110,7 @@ def round_trip(result: fd.FitResult) -> fd.FitResult:
     text = result.to_json()
     loaded = fd.FitResult.from_json(text)
     assert loaded.to_json() == text
-    for name in _json.STORED:
+    for name in _json.RESULTS["FitResult"].stored:
         if name not in ("spec", "_method"):
             same(getattr(result, name), getattr(loaded, name), name)
     assert loaded.spec.item_names == result.spec.item_names
@@ -304,27 +303,217 @@ def test_user_item_models_cannot_be_saved() -> None:
         result.to_json()
 
 
+def vb_variants() -> dict[str, tuple[fd.Model, Any, dict[str, Any]]]:
+    """Models that give a VBFitResult or a UtilityVBFitResult."""
+    mc = pd.DataFrame(RNG.integers(1, 4, size=(150, 2)), columns=["x", "y"])
+    options = pd.DataFrame(
+        [[1, 0], [0, 0], [0, 0], [0, 0], [0, 1], [0, 0]], index=OPTIONS.index, columns=["a", "b"]
+    )
+    groups = BASE.with_groups(x=fd.Saturated(), y=fd.Saturated())
+    return {
+        "gdina": (BASE, DATA, {}),
+        "dina_tracked": (
+            fd.Model.uniform(fd.DINA(), q_matrix=Q),
+            DATA,
+            {"method": fd.VB(max_iter=20, track=True)},
+        ),
+        "hierarchy": (BASE.with_hierarchy([("a", "b")]), DATA, {}),
+        "groups": (groups, DATA, {"group": GROUP}),
+        "groups_free_item": (
+            groups.free_across_groups(items=["q0"]),
+            DATA,
+            {"group": GROUP},
+        ),
+        "mc_dina": (fd.Model.mc_dina(q_matrix=OPTIONS), mc, {}),
+        "mc_rdina": (fd.Model.mc_rdina(q_matrix=options), mc, {}),
+    }
+
+
+@pytest.mark.parametrize("name", list(vb_variants()))
+def test_round_trip_of_variational_bayes(name: str) -> None:
+    spec, data, options = vb_variants()[name]
+    options = {"method": fd.VB(max_iter=20), **options}
+    result: Any = fd.fit(spec, data, **options)
+    cls = type(result)
+    assert cls is (fd.UtilityVBFitResult if name == "mc_rdina" else fd.VBFitResult)
+    text = result.to_json()
+    loaded = cls.from_json(text)
+    assert loaded.to_json() == text
+    for field in _json.RESULTS[cls.__name__].stored:
+        if field != "spec":
+            same(getattr(result, field), getattr(loaded, field), field)
+    scoring = {k: v for k, v in options.items() if k == "group"}
+    same(result.score(data, **scoring), loaded.score(data, **scoring))
+    same(result.item_probabilities, loaded.item_probabilities)
+    same(result.parameters, loaded.parameters)
+    same(result.classes, loaded.classes)
+    assert result.summary() == loaded.summary()
+    if name == "mc_rdina":
+        same(result.category_probs, loaded.category_probs)
+        same(result.monotonicity, loaded.monotonicity)
+
+
+@pytest.mark.slow
+def test_variational_diagnostics_give_the_same_values() -> None:
+    result = fd.fit(BASE, DATA, method=fd.VB())
+    loaded = fd.VBFitResult.from_json(result.to_json())
+    for name in ("score", "person_fit", "reliability"):
+        same(getattr(result, name)(DATA), getattr(loaded, name)(DATA))
+    same(
+        result.classification_accuracy(DATA).attributes,
+        loaded.classification_accuracy(DATA).attributes,
+    )
+    same(result.discrimination(), loaded.discrimination())
+
+
+def test_each_class_reads_its_own_files() -> None:
+    text = fd.fit(BASE, DATA, method=fd.VB(max_iter=2)).to_json()
+    with pytest.raises(SpecificationError, match=r"Not a FitResult.*Use VBFitResult"):
+        fd.FitResult.from_json(text)
+    raw = json.loads(text)
+    raw["result"]["beta_a"]["shape"] = [2, 18]
+    with pytest.raises(SpecificationError, match="beta_a has shape"):
+        fd.VBFitResult.from_json(json.dumps(raw))
+
+
 @pytest.mark.parametrize(
-    "cls",
-    [
-        fd.VBFitResult,
-        fd.UtilityVBFitResult,
-        LongitudinalFitResult,
-        LongitudinalVBFitResult,
-        fd.MultilevelFitResult,
-        mc_sdt.MCSDTResult,
-    ],
+    "extra",
+    ["hierarchy", "groups", "monotone", "all"],
 )
-def test_other_results_say_they_are_not_supported(cls: Any) -> None:
-    with pytest.raises(SpecificationError, match=rf"does not support {cls.__name__} yet"):
-        cls.from_json("{}")
-    with pytest.raises(SpecificationError, match=rf"does not support {cls.__name__} yet"):
-        cls.to_json(object.__new__(cls))
+def test_round_trip_of_polytomous_attributes(extra: str) -> None:
+    item = fd.GDINA(monotone=extra in ("monotone", "all"))
+    spec = fd.Model.uniform(item, q_matrix=[[1, 0], [0, 1], [2, 1]] * 3, attribute_levels=[3, 2])
+    data = DATA.set_axis(spec.item_names, axis=1)
+    options: dict[str, Any] = {"method": QUICK}
+    if extra in ("hierarchy", "all"):
+        spec = spec.with_hierarchy([(spec.attribute_names[0], spec.attribute_names[1])])
+    if extra in ("groups", "all"):
+        spec = spec.with_groups(x=fd.Saturated(), y=fd.Saturated())
+        options["group"] = GROUP
+    result = fd.fit(spec, data, **options)
+    loaded = round_trip(result)
+    scoring = {k: v for k, v in options.items() if k == "group"}
+    same(result.score(data, **scoring), loaded.score(data, **scoring))
+
+
+def other_variants() -> dict[str, tuple[Any, Any]]:
+    """Fits that give the longitudinal and multilevel results, with their data."""
+    wide = pd.DataFrame(
+        RNG.integers(0, 2, size=(120, 18)).astype(float),
+        columns=[f"{item}_{time}" for time in ("pre", "post") for item in ITEMS],
+    )
+    longitudinal = BASE.longitudinal(times=("pre", "post"))
+    independent = BASE.longitudinal(
+        times=("pre", "post"), transitions="independent", no_forgetting=["a"]
+    )
+    clusters = np.array([f"school{i % 12}" for i in range(150)])
+    multilevel = BASE.with_clusters(2)
+    logit = multilevel.with_latent(fd.HigherOrder(slopes="equal"))
+    em = fd.EM(max_iter=15, track=True)
+    return {
+        "longitudinal": (longitudinal, {"data": wide, "method": em}),
+        "independent_starts": (
+            independent,
+            {"data": wide, "method": fd.EM(max_iter=10, n_starts=2)},
+        ),
+        "longitudinal_vb": (
+            longitudinal,
+            {"data": wide, "method": fd.VB(max_iter=15, track=True)},
+        ),
+        "multilevel": (
+            multilevel,
+            {"data": DATA, "cluster": clusters, "method": fd.EM(max_iter=15, n_starts=2)},
+        ),
+        "multilevel_higher_order": (
+            logit,
+            {"data": DATA, "cluster": clusters, "method": fd.EM(max_iter=10), "se": None},
+        ),
+    }
+
+
+def assert_round_trip(result: Any) -> Any:
+    cls = type(result)
+    text = result.to_json()
+    loaded = cls.from_json(text)
+    assert loaded.to_json() == text
+    schema = _json.RESULTS[cls.__name__]
+    for field in schema.stored:
+        left, right = getattr(result, field), getattr(loaded, field)
+        if field == "spec":
+            assert left.item_names == right.item_names
+        elif isinstance(left, pd.Index):
+            assert_index_equal(left, right, exact=True)
+        else:
+            same(left, right, field)
+    return loaded
+
+
+@pytest.mark.parametrize("name", list(other_variants()))
+def test_round_trip_of_longitudinal_and_multilevel(name: str) -> None:
+    spec, options = other_variants()[name]
+    data = options.pop("data")
+    result: Any = fd.fit(spec, data, **options)
+    loaded = assert_round_trip(result)
+    assert result.summary() == loaded.summary()
+    same(result.attributes, loaded.attributes)
+    same(result.classes, loaded.classes)
+    if "longitudinal" in name or "independent" in name:
+        same(result.score(data), loaded.score(data))
+        same(result.transitions, loaded.transitions)
+        if hasattr(result, "elbo"):
+            same(result.item_probabilities, loaded.item_probabilities)
+    else:
+        same(result.scores, loaded.scores)
+        assert_frame_equal(result.cluster_membership, loaded.cluster_membership, check_exact=True)
+
+
+@pytest.mark.parametrize(
+    "index",
+    [
+        pd.RangeIndex(150),
+        pd.Index([f"p{i}" for i in range(150)], name="person"),
+        pd.Index(np.arange(150) * 3),
+    ],
+    ids=["range", "names", "numbers"],
+)
+def test_round_trip_of_mc_sdt(index: pd.Index) -> None:
+    data = pd.DataFrame(RNG.integers(1, 5, size=(150, 3)), columns=["x", "y", "z"], index=index)
+    data.iloc[::11, 1] = np.nan
+    keys = {"x": 1, "y": 2, "z": 3}
+    result = fd.fit_mc_sdt(data, keys=keys, method=fd.VB(max_iter=15))
+    loaded = assert_round_trip(result)
+    assert repr(result) == repr(loaded)
+    assert (result.items, result.options) == (loaded.items, loaded.options)
+    for name in ("parameters", "option_probs", "abilities", "knowledge"):
+        assert_frame_equal(getattr(result, name), getattr(loaded, name), check_exact=True)
+
+
+def test_labels_that_cannot_be_saved() -> None:
+    data = pd.DataFrame(
+        RNG.integers(1, 5, size=(20, 2)),
+        columns=["x", "y"],
+        index=pd.date_range("2026-01-01", periods=20),
+    )
+    result = fd.fit_mc_sdt(data, keys={"x": 1, "y": 2}, method=fd.VB(max_iter=2))
+    with pytest.raises(SpecificationError, match="cannot save labels"):
+        result.to_json()
+
+
+@pytest.mark.parametrize("name", ["longitudinal", "longitudinal_vb", "multilevel"])
+def test_wrong_shapes_of_other_results_are_rejected(name: str) -> None:
+    spec, options = other_variants()[name]
+    result: Any = fd.fit(spec, options.pop("data"), **options)
+    raw = json.loads(result.to_json())
+    raw["result"]["posterior"]["shape"] = raw["result"]["posterior"]["shape"][::-1]
+    with pytest.raises(SpecificationError, match="posterior has shape"):
+        type(result).from_json(json.dumps(raw))
 
 
 def test_the_schema_lists_every_field() -> None:
     """A new field must be listed (and SCHEMA_VERSION increased, see flexpydcm._json)."""
-    assert {f.name for f in fields(fd.FitResult)} == set(_json.STORED + _json.REBUILT)
+    assert {f.name for f in fields(fd.FitResult)} == set(
+        _json.RESULTS["FitResult"].stored + _json.RESULTS["FitResult"].rebuilt
+    )
     for cls, stored in _json.SCHEMA_FIELDS.items():
         not_stored = _json._NOT_STORED.get(cls.__name__, ())
         assert {f.name for f in fields(cls)} == set(stored) | set(not_stored), cls.__name__
@@ -334,5 +523,8 @@ def test_the_schema_lists_every_field() -> None:
         for cls in vars(module).values()
         if isinstance(cls, type) and issubclass(cls, base) and cls is not base
     ]
-    # OptionUtilities is the item model of MC-rDINA, which has no FitResult.
-    assert {c for c in classes if c is not items.OptionUtilities} <= set(_json.SCHEMA_FIELDS)
+    assert set(classes) <= set(_json.SCHEMA_FIELDS)
+    for name, schema in _json.RESULTS.items():
+        cls = next(c for c in _json.JSONResult.__subclasses__() if c.__name__ == name)
+        stored = set(schema.stored + schema.rebuilt) - set(schema.properties)
+        assert {f.name for f in fields(cls)} == stored, name

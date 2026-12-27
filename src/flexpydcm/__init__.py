@@ -47,7 +47,13 @@ from flexpydcm.latent import (
     Saturated,
     Tetrachoric,
 )
-from flexpydcm.linking import CommonItemScreeningResult, fix_common_items, screen_common_items
+from flexpydcm.linking import (
+    CommonItemScreeningResult,
+    LinkedFitResult,
+    fix_common_items,
+    propagate_bank_uncertainty,
+    screen_common_items,
+)
 from flexpydcm.mc_sdt import MCSDTResult, fit_mc_sdt
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
@@ -124,6 +130,7 @@ __all__ = [
     "Independent",
     "ItemModel",
     "LatentSpec",
+    "LinkedFitResult",
     "LogLinear",
     "LongitudinalFitResult",
     "LongitudinalVBFitResult",
@@ -174,6 +181,7 @@ __all__ = [
     "mantel_haenszel",
     "parallel_analysis",
     "pool_plausible_values",
+    "propagate_bank_uncertainty",
     "refine_q_matrix",
     "score_distribution",
     "score_responses",

@@ -1043,6 +1043,23 @@ def _standard_errors(
     return delta_se, latent_se
 
 
+def with_covariance(result: FitResult, vcov: np.ndarray) -> FitResult:
+    """Return the result with another covariance of the free parameters and its standard errors.
+
+    For binary and sequential items without covariates.
+    """
+    design, parameterization = result._design, result._parameterization
+    delta_se, latent_se = _standard_errors(parameterization, vcov)
+    latent_params = np.atleast_2d(result._latent_params)
+    reported = _reported_latent(design, latent_params, latent_se, vcov, parameterization)
+    return replace(
+        result,
+        parameters=parameter_frame(design, {"estimate": result._delta, "se": delta_se}),
+        latent=_latent_frame(design, *reported),
+        vcov=vcov,
+    )
+
+
 def _fit_vb(
     spec: Model, design: Design, problem: _core.Problem, method: VB, *, progress: bool = False
 ) -> VBFitResult:

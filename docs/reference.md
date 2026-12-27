@@ -592,6 +592,8 @@ FitResult.from_json(source)
 
 Load a result from a file written by `to_json`, or from the JSON text itself, without fitting again.
 
+`VBFitResult`, `UtilityVBFitResult`, `LongitudinalFitResult`, `LongitudinalVBFitResult`, `MultilevelFitResult` and `MCSDTResult` have `to_json` and `from_json` with the same arguments.
+
 #### `FitResult.score`
 
 ```text
@@ -710,7 +712,7 @@ Bootstrap standard errors and percentile intervals, as a [`BootstrapResult`](#bo
 
 ```text
 FitResult.item_model_tests(data=None, *, group=None, test="wald", items=None,
-    models=(DINA(), DINO(), ACDM(), LLM(), RRUM()), p_adjust="holm", item_names=None)
+    models=None, p_adjust="holm", item_names=None)
 ```
 
 Test item by item (step by step in a sequential model) whether a reduced model can replace G-DINA. Returns `item`, `model`, `x2`, `df`, `p`, `adj_p`.
@@ -722,7 +724,8 @@ In a multiple-group fit an item is tested once, whether it is shared or free acr
 | `data` | Needed for `test="lr"` only. |
 | `group` | Group of every person; needed for `test="lr"` of a multiple-group fit only. |
 | `test` | `"wald"`, or `"lr"`, which refits the model for every test. |
-| `items`, `models` | Items and reduced models to test. |
+| `items` | Items to test (default: every item with a reduced model). |
+| `models` | Reduced models (default: `DINA`, `DINO`, `ACDM`, `LLM` and `RRUM` for `GDINA` items; `GDINA` and `FAM` with the three links for `SPCDM` items with a polytomous attribute). A model is tested for the items of which it is a special case. |
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
 
 #### `FitResult.parameter_table`
@@ -1070,8 +1073,34 @@ A `Model` with the common items of `spec` fixed at the values of an item bank, a
 | Argument | Description |
 |---|---|
 | `spec` | Model of the new form. |
-| `bank` | An earlier fit, or its `parameter_table()` (e.g. read from a file). |
+| `bank` | An earlier fit, its `parameter_table()` (e.g. read from a file), or a `LinkedFitResult`. |
 | `items` | Common items, or a mapping from the names in `spec` to those in `bank`; default: the same names. |
+
+### `propagate_bank_uncertainty`
+
+```text
+propagate_bank_uncertainty(result, bank, data, *, items=None, group=None, item_names=None)
+```
+
+Add the sampling error of the item bank to the standard errors of a fit of `fix_common_items(spec, bank)`. The estimates do not change. Returns a [`LinkedFitResult`](#linkedfitresult).
+
+| Argument | Description |
+|---|---|
+| `result` | EM fit of the new form with standard errors. |
+| `bank` | The fit the values were taken from, with standard errors, or the `LinkedFitResult` of the form before. Its persons must not be among those of `result`. |
+| `data`, `group`, `item_names` | The responses `result` was fitted to. |
+| `items` | As for `fix_common_items`; default: the fixed items of `result` with the same name in the bank. |
+
+### `LinkedFitResult`
+
+Result of `propagate_bank_uncertainty`, and the item bank for the next form.
+
+| Attribute | Description |
+|---|---|
+| `fit` | The `FitResult` with the corrected `vcov` and standard errors. |
+| `parameters` | One row per free parameter: `block`, `item`, `param`, `estimate`, `se_fixed` (the bank taken as known), `se` (corrected). |
+| `bank` | Item parameters of the new form and of the items that only the bank has: `item`, `param`, `value`, `se`. |
+| `bank_vcov` | Joint covariance matrix of the rows of `bank`. |
 
 ### `screen_common_items`
 
@@ -1563,6 +1592,10 @@ Base class of the errors.
 ### `SpecificationError`
 
 The model, the data or the settings are inconsistent (also a `ValueError`).
+
+### `UnsupportedResultError`
+
+A method or attribute of [`FitResult`](#fitresult) that the result of another method or model does not have, such as `m2()` on a [`VBFitResult`](#vbfitresult) (also a `SpecificationError` and an `AttributeError`, so `hasattr()` is `False`).
 
 ### `PrecisionError`
 

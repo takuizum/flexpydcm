@@ -423,8 +423,8 @@ msgstr "抽出は推定したパラメタ（VB では変分期待値）を条件
 msgid "Saving and loading"
 msgstr "保存と読み込み"
 
-msgid "`to_json()` saves an EM fit as plain JSON (never `pickle`), and `FitResult.from_json()` loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again)."
-msgstr "`to_json()` は EM の推定結果をただの JSON（`pickle` は使わない）で保存し、`FitResult.from_json()` は推定し直さずに読み込む。表は 1 ビットも変わらず、`score()` と診断も同じように使える（データを引数に取るメソッドには同じデータをもう一度渡す）。"
+msgid "`to_json()` saves a fit as plain JSON (never `pickle`), and `from_json()` of the same class (`FitResult`, `VBFitResult`, `LongitudinalFitResult` and so on; `fit_mc_sdt` returns an `MCSDTResult`) loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again)."
+msgstr "`to_json()` は推定結果をただの JSON（`pickle` は使わない）で保存し、同じクラス（`FitResult`、`VBFitResult`、`LongitudinalFitResult` など。`fit_mc_sdt` の結果は `MCSDTResult`）の `from_json()` が推定し直さずに読み込む。表は 1 ビットも変わらず、`score()` と診断も同じように使える（データを引数に取るメソッドには同じデータをもう一度渡す）。"
 
 msgid "or res.to_json(\"fit.json\") to write a file"
 msgstr "ファイルに書くなら res.to_json(\"fit.json\")"
@@ -432,8 +432,8 @@ msgstr "ファイルに書くなら res.to_json(\"fit.json\")"
 msgid "or FitResult.from_json(\"fit.json\")"
 msgstr "または FitResult.from_json(\"fit.json\")"
 
-msgid "The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and only `FitResult` can be saved yet (not the variational Bayes, longitudinal, multilevel or MC-SDT results)."
-msgstr "ファイルにはスキーマのバージョンがあり、厳密に読む。未知のフィールドや欠けたフィールド、この flexpydcm が知らないバージョンはエラーになる。当てはめた受検者全員のクラス事後確率（使った場合は標本ウェイトも）が入るので、データと同じように扱うこと。`EM(init=...)` と利用者が定義した項目モデルは保存できない。保存できるのは今のところ `FitResult` だけ（変分ベイズ、縦断、マルチレベル、MC-SDT の結果はまだ保存できない）。"
+msgid "The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, and for multilevel and MC-SDT models also the labels of the clusters or persons, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and labels that are dates, categories or tuples cannot be saved."
+msgstr "ファイルにはスキーマのバージョンがあり、厳密に読む。未知のフィールドや欠けたフィールド、この flexpydcm が知らないバージョンはエラーになる。当てはめた受検者全員のクラス事後確率（使った場合は標本ウェイトも）が入り、マルチレベルと MC-SDT のモデルではクラスタや受検者のラベルも入るので、データと同じように扱うこと。`EM(init=...)` と利用者が定義した項目モデルは保存できず、日付・カテゴリ・タプルのラベルも保存できない。"
 
 msgid "5. Variational Bayes"
 msgstr "5. 変分ベイズ"
@@ -749,8 +749,20 @@ msgstr "もう 1 つは、共通項目を以前の推定値（項目バンク）
 msgid "bank: also a saved parameter_table()"
 msgstr "bank には保存した parameter_table() も渡せる"
 
-msgid "The standard errors of this fit take the values of the bank as known. Check first whether common items have changed since then (item parameter drift):"
-msgstr "この推定の標準誤差は、バンクの値を既知とみなしたもの。先に、共通項目が以前から変わっていないか（項目パラメタのドリフト）を調べる:"
+msgid "The standard errors of this fit take the values of the bank as known, so they are too small, above all those of the class proportions. `propagate_bank_uncertainty()` adds the sampling error of the bank:"
+msgstr "この推定の標準誤差は、バンクの値を既知とみなすので小さすぎる。特にクラスの割合で差が大きい。`propagate_bank_uncertainty()` は、バンクの標本誤差を加える:"
+
+msgid "se_fixed (bank taken as known) and the corrected se"
+msgstr "se_fixed（バンクを既知とみなした値）と、補正した se"
+
+msgid "the same estimates with the corrected vcov, e.g. for wald()"
+msgstr "推定値は同じで、vcov を補正した結果。wald() などに使う"
+
+msgid "`linked` is also the bank of the next form, with the items of both forms and their joint covariance: fit `fix_common_items(spec_c, linked)` and pass `linked` as `bank` again, so that the errors add up along the chain. The persons of the bank and of the new form must be different."
+msgstr "`linked` は次のフォームのバンクにもなり、両方のフォームの項目とその同時共分散をもつ。`fix_common_items(spec_c, linked)` を推定し、`bank` にも `linked` を渡すと、誤差が連鎖に沿って積み上がる。バンクの受検者と新しいフォームの受検者は、別の人でなければならない。"
+
+msgid "Check first whether common items have changed since the bank was made (item parameter drift), which the standard errors do not show:"
+msgstr "バンクを作ったあとに共通項目が変わっていないか（項目パラメタのドリフト）を、先に確かめる。変化の影響は標準誤差に表れない:"
 
 msgid "the new form by itself"
 msgstr "新しいフォームだけの推定"
@@ -773,11 +785,17 @@ msgstr "`equate_observed_scores()` は、新しいフォームの各得点に対
 msgid "score, equated: in the population of the new form"
 msgstr "score, equated。新しいフォームの母集団での等化"
 
-msgid "One transformation for everybody does not give persons with the same attributes equivalent scores. `method=\"local\"` equates within every latent class (van der Linden, 2000; Xin & Zhang, 2015), and the estimated pattern of a person chooses the transformation:"
-msgstr "全員に 1 つの変換を使うと、同じ属性を持つ受検者の得点が同等にならない。`method=\"local\"` は潜在クラスごとに等化し（van der Linden, 2000; Xin & Zhang, 2015）、受検者ごとの変換は推定した習得パターンで選ぶ:"
+msgid "One transformation for everybody does not give persons with the same attributes equivalent scores. `method=\"local\"` equates within every latent class (van der Linden, 2000, 2002; Xin & Zhang, 2015). The class of a person is not known: use the transformation of the class with the highest posterior probability, or the mean of all transformations over the posterior probabilities of the person:"
+msgstr "全員に 1 つの変換を使うと、同じ属性を持つ受検者の得点が同等にならない。`method=\"local\"` は潜在クラスごとに等化する（van der Linden, 2000, 2002; Xin & Zhang, 2015）。受検者のクラスは未知なので、事後確率が最も高いクラスの変換を使うか、全クラスの変換を受検者の事後確率で平均する:"
 
 msgid "pattern, score, equated"
 msgstr "pattern, score, equated"
+
+msgid "by the estimated class"
+msgstr "推定したクラスで選ぶ"
+
+msgid "posterior mean"
+msgstr "事後平均"
 
 msgid "There are no standard errors of the equated scores yet. Leave out persons with missing answers: their total score is too low."
 msgstr "等化した得点の標準誤差はまだない。欠測のある受検者は合計得点が低く出るので除く。"
@@ -1012,6 +1030,18 @@ msgstr "1 人に 1 つのラベル"
 msgid "group, attribute, level, proportion"
 msgstr "群・属性・水準・割合"
 
+msgid "Item fit and the DIF tests are called as for binary attributes:"
+msgstr "項目適合と DIF 検定の呼び方は 2 値属性と同じです。"
+
+msgid "`item_model_tests()` tests whether a simpler model can replace the model of an item. For `SPCDM` items the default candidates are the pG-DINA (`GDINA`: only reaching the required level matters) and the fA-M (`FAM`: no interactions), and other special cases can be named:"
+msgstr "`item_model_tests()` は、項目のモデルをより単純なモデルに置き換えられるかを検定します。`SPCDM` の項目の既定の候補は pG-DINA（`GDINA`。求める水準に達したかだけが効く）と fA-M（`FAM`。交互作用がない）で、ほかの特殊型も指定できます。"
+
+msgid "DINA, DINO, ACDM, LLM and RRUM of the required levels"
+msgstr "求める水準についての DINA・DINO・ACDM・LLM・RRUM"
+
+msgid "GDINA, FAM, FAM(link='logit'), FAM(link='log')"
+msgstr "GDINA, FAM, FAM(link='logit'), FAM(link='log')"
+
 msgid "15. Nonparametric classification"
 msgstr "15. ノンパラメトリックな分類"
 
@@ -1066,6 +1096,9 @@ msgstr "意味"
 msgid "The model, the data and the method do not fit together. Raised before estimation starts"
 msgstr "モデル・データ・推定法が合っていない。推定を始める前に出る"
 
+msgid "This kind of result does not have the method or attribute. The message gives the reason and, where there is one, the alternative"
+msgstr "この種類の結果には、そのメソッドや属性がありません。メッセージに理由と、あれば代わりの手段が出ます"
+
 msgid "`jax_enable_x64` is off"
 msgstr "`jax_enable_x64` が無効"
 
@@ -1074,6 +1107,9 @@ msgstr "`max_iter` に達した。値を増やすか、モデルが識別され�
 
 msgid "Some standard errors cannot be computed, or structural parameters diverge"
 msgstr "標準誤差を計算できないパラメタがあるか、構造モデルのパラメタが発散している"
+
+msgid "`UnsupportedResultError` is raised when a method or attribute of `FitResult` is used on the result of another method or model: `VBFitResult`, `UtilityVBFitResult`, and the longitudinal and multilevel results. For example, `m2()` needs maximum likelihood estimates, so a `VB` fit does not have it. The error is also a `SpecificationError` and an `AttributeError`, so `hasattr(result, \"m2\")` is `False`."
+msgstr "`FitResult` のメソッドや属性を、ほかの推定法やモデルの結果（`VBFitResult`、`UtilityVBFitResult`、縦断モデルとマルチレベルモデルの結果）で使うと、`UnsupportedResultError` になります。たとえば `m2()` には最尤推定値が必要なので、`VB` の結果にはありません。このエラーは `SpecificationError` でも `AttributeError` でもあるので、`hasattr(result, \"m2\")` は `False` を返します。"
 
 msgid "17. Figures"
 msgstr "17. 図"
@@ -1185,3 +1221,15 @@ msgstr ""
 "事後予測 p 値は、当てはまりのよいモデルでは 0.5 に近い。`overall` と `max_z` の列では 0 に近い値が、正答率・相関・対数オッズ比では\n"
 "0 か 1 に近い値が、当てはまりの悪さを示す。データを 2 回使うので p 値は保守的で、目立たない値は当てはまりのよさの弱い根拠にしかならない。\n"
 "`label_switching()` は、すべてのチェーンが同じラベルをもつ場合はそのラベルを疑わない。属性を習得すると正答確率が上がっているかも確かめる。"
+
+#~ msgid "`to_json()` saves a fit as plain JSON (never `pickle`), and `from_json()` of the same class (`FitResult` for EM, `VBFitResult` or `UtilityVBFitResult` for variational Bayes) loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again)."
+#~ msgstr "`to_json()` は推定結果をただの JSON（`pickle` は使わない）で保存し、同じクラスの `from_json()`（EM なら `FitResult`、変分ベイズなら `VBFitResult` か `UtilityVBFitResult`）が推定し直さずに読み込む。表は 1 ビットも変わらず、`score()` と診断も同じように使える（データを引数に取るメソッドには同じデータをもう一度渡す）。"
+
+#~ msgid "The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and the longitudinal, multilevel and MC-SDT results cannot be saved yet."
+#~ msgstr "ファイルにはスキーマのバージョンがあり、厳密に読む。未知のフィールドや欠けたフィールド、この flexpydcm が知らないバージョンはエラーになる。当てはめた受検者全員のクラス事後確率（使った場合は標本ウェイトも）が入るので、データと同じように扱うこと。`EM(init=...)` と利用者が定義した項目モデルは保存できない。縦断、マルチレベル、MC-SDT の結果はまだ保存できない。"
+
+#~ msgid "`to_json()` saves an EM fit as plain JSON (never `pickle`), and `FitResult.from_json()` loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again)."
+#~ msgstr "`to_json()` は EM の推定結果をただの JSON（`pickle` は使わない）で保存し、`FitResult.from_json()` は推定し直さずに読み込む。表は 1 ビットも変わらず、`score()` と診断も同じように使える（データを引数に取るメソッドには同じデータをもう一度渡す）。"
+
+#~ msgid "The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and only `FitResult` can be saved yet (not the variational Bayes, longitudinal, multilevel or MC-SDT results)."
+#~ msgstr "ファイルにはスキーマのバージョンがあり、厳密に読む。未知のフィールドや欠けたフィールド、この flexpydcm が知らないバージョンはエラーになる。当てはめた受検者全員のクラス事後確率（使った場合は標本ウェイトも）が入るので、データと同じように扱うこと。`EM(init=...)` と利用者が定義した項目モデルは保存できない。保存できるのは今のところ `FitResult` だけ（変分ベイズ、縦断、マルチレベル、MC-SDT の結果はまだ保存できない）。"

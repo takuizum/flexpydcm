@@ -30,6 +30,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Sequential models | R GDINA |
 | Polytomous attributes: pG-DINA, GDM | R GDINA, CDM |
 | Polytomous attributes: hierarchies, multiple groups, monotone items | R GDINA |
+| Polytomous attributes: item fit, DIF tests, tests of reduced item models | R GDINA |
 | Polytomous attributes: `SPCDM`, `FAM`, GDM-PA | no reference (special cases, independent likelihood) |
 | Tetrachoric structural models | R mvtnorm (class proportions and structural part) |
 | Higher-order model of polytomous attributes | R mirt (structural part) |
@@ -231,6 +232,17 @@ the other models, because CDM computes a different quantity in two ways:
   of parameters, item probabilities and class proportions agree to 1e-7 with R CDM `gdina(group =)` and
   GDINA `GDINA(group =)`; with the common items fixed by `fix_common_items()` they agree with CDM
   `gdina(delta.fixed =)` ([`tests/test_linking.py`](../tests/test_linking.py))
+- `propagate_bank_uncertainty()` has no reference implementation. It follows the two-step estimation of
+  Gong and Samaniego (1981). The change of the estimates with the fixed values agrees with that of new
+  fits at moved values, also along a chain of three forms, and after adding the information that the new
+  form has about the common items the standard errors agree to 5% with those of one fit of both forms
+  ([`tests/test_bank_uncertainty.py`](../tests/test_bank_uncertainty.py))
+- In 300 simulated chains of three forms of 12 items, 6 of them common, with 500 persons in the bank
+  and 2000 per new form ([`benchmarks/simulate_bank_uncertainty.py`](../benchmarks/simulate_bank_uncertainty.py)),
+  the 95% intervals of the second form contain the log-odds of the classes in 82% (G-DINA) and 89% (DINA)
+  of the samples when the bank is taken as known, and in 96% and 95% with
+  `propagate_bank_uncertainty()`; for the item parameters 93% and 94%, and 95% and 96%. In the third form
+  the corrected rates are 94 to 97%, and with 2000 persons in the bank (G-DINA) 94 to 95%
 - `screen_common_items()` has no reference implementation in R. Its statistics follow from the reported
   estimates and covariances, and it flags the same item as the Wald tests within one fit of both forms.
   In 200 simulated pairs of samples per condition, with 500 or 2000 persons per form, the DINA and
@@ -247,14 +259,21 @@ the other models, because CDM computes a different quantity in two ways:
   the same two distributions, for forms of 12 and 15 items in the new, the old and a synthetic
   population. How the distributions follow from the model has no reference; it is checked with
   `score_distribution()` ([`tests/test_equating.py`](../tests/test_equating.py))
-- `method="local"` has no reference implementation, and it was not compared with the equations or the
-  results of Xin and Zhang (2015), of which only the abstract was available. It applies the same
-  equipercentile method to the distributions within a class, which follows the definition of van der
-  Linden (2000). A form equates to itself, and the results agree with exact rational arithmetic, also
-  for probabilities below 1e-30. In a simulation with forms of 15 items and different populations, the
-  bias within the classes is at most 0.03 score points with 500 persons per form and rounds to 0.00
-  with 2000. The bias of one transformation for everybody is up to 0.10 with both
-  ([`benchmarks/simulate_equating.py`](../benchmarks/simulate_equating.py))
+- `method="local"` has no reference implementation. Its formula and the two ways to choose the
+  transformation of a person are those of van der Linden (2002, Eqs. 18 to 20,
+  [ERIC ED473530](https://eric.ed.gov/?id=ED473530)), with the latent class in place of the ability. The
+  report assumes continuous distributions; the even spread of every score is a choice of flexpydcm. It
+  gives no example that can be recomputed. Only the abstract of Xin and Zhang (2015) was available, so
+  their equations and results were not compared. A form equates to itself, and the results agree with
+  exact rational arithmetic, also for probabilities below 1e-30
+  ([`tests/test_equating.py`](../tests/test_equating.py))
+- In a simulation with forms of 15 items and different populations
+  ([`benchmarks/simulate_equating.py`](../benchmarks/simulate_equating.py)), the bias of the local
+  transformations is at most 0.03 score points with 500 persons per form and rounds to 0.00 with 2000,
+  against up to 0.10 for one transformation for everybody. The class of a person must be estimated too:
+  with 2000 persons the bias of the equated scores of the persons is up to 0.03 by the estimated class
+  and 0.04 by the posterior mean, whose root mean squared error is slightly smaller in three of
+  the four classes. As in van der Linden's simulations, both are less biased than one transformation for everybody
 - [`benchmarks/compare_mixture.py`](../benchmarks/compare_mixture.py): two-component mixtures against R CDM's `gdina` on the DCM
   with the component as one more attribute (saturated distribution; a G-DINA item freed across
   the components requires that attribute too, a freed DINA item has the design `1, Z, eta,
@@ -349,6 +368,30 @@ the other models, because CDM computes a different quantity in two ways:
   (GDINA keeps the order only to 1e-9). The isotonic regression on the order of the levels is
   also checked against a general constrained optimizer, and freeing every item gives one fit
   per group ([`tests/test_polytomous_groups.py`](../tests/test_polytomous_groups.py))
+- [`benchmarks/compare_polytomous_diagnostics.py`](../benchmarks/compare_polytomous_diagnostics.py): item fit and DIF tests with
+  polytomous attributes (2 attributes with 3 levels, two groups of 1500 persons, two items with
+  DIF) against R GDINA, for the pG-DINA (G-DINA and DINA) and for the sp-CDM as GDINA's G-DINA on
+  the dummy attributes. `itemfit()`: the observed proportions, correlations and log odds ratios
+  agree to 1e-12, and the expected values and z within GDINA's simulation error (largest
+  difference in z 0.09). Likelihood ratios of the DIF tests against the deviances of
+  `GDINA(group = )` with the item group-specific: 2e-10, with the same degrees of freedom. Wald
+  tests of the pG-DINA against `dif(method = "wald", SE.type = 3)`, without the covariance
+  between groups as in GDINA: a relative 2e-7. GDINA has no Wald reference for the sp-CDM here.
+  For the fA-M and GDM the Wald and likelihood ratio tests are only compared with each other
+  ([`tests/test_polytomous_diagnostics.py`](../tests/test_polytomous_diagnostics.py))
+- [`benchmarks/compare_polytomous_item_model_tests.py`](../benchmarks/compare_polytomous_item_model_tests.py): tests of reduced item
+  models with polytomous attributes against R GDINA, on simulated data of 3000 persons. pG-DINA
+  (3 attributes with 3, 3 and 2 levels), in one group and in two groups with shared items: the
+  Wald statistics agree with `modelcomp(method = "Wald", Wald.args = list(SE.type = 3))` to a
+  relative 1e-6 and the likelihood ratios with the deviances of `GDINA()` refits to 2e-10. The
+  sp-CDM (2 attributes with 3 levels), which R does not offer, is compared with GDINA's G-DINA on
+  the dummy attributes: the likelihood ratios against the pG-DINA and the fA-M with the three links
+  agree to 2e-10 (GDINA stops with an error in one of the 40 refits), and the Wald statistics
+  computed in R from GDINA's estimates and covariance to a relative 2e-6; GDINA's `modelcomp()`
+  does not take these models. The degrees of freedom are the same throughout. The other special
+  cases (`GDM`, the max- and min-fA-M) are checked by their degrees of freedom only, and hierarchies
+  and items free across groups by comparing the Wald and likelihood ratio tests
+  ([`tests/test_polytomous_item_model_tests.py`](../tests/test_polytomous_item_model_tests.py))
 
 ### Multiple-choice models
 

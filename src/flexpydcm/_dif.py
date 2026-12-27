@@ -56,8 +56,6 @@ def check_dif_model(spec: Model, feature: str) -> None:
     """Raise unless ``feature`` can test the items of ``spec`` for DIF."""
     if spec.is_mc:
         raise SpecificationError(f"{feature} is not available for {spec.polytomous_kind} yet.")
-    if spec.has_polytomous_attributes:
-        raise SpecificationError(f"{feature} is not available for polytomous attributes yet.")
     if spec.constrained_items:
         raise SpecificationError(
             f"{feature} is not available for models with fixed or equal item parameters yet."

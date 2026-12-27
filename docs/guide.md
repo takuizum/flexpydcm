@@ -276,7 +276,7 @@ What you can do with a weighted fit:
 
 | | |
 |---|---|
-| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()`, `fix_common_items()`, `screen_common_items()`, `score_distribution()`, `equate_observed_scores()` |
+| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()`, `fix_common_items()`, `propagate_bank_uncertainty()`, `screen_common_items()`, `score_distribution()`, `equate_observed_scores()` |
 | Fits again with the same weights | `dif()`, `screen_common_items(data=...)`; `dif_screen()` takes `weights=` itself |
 | Information criteria only, no tests | `compare_fits()`; the fits must have the same weights |
 | `SpecificationError` | `m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `bootstrap()`, `profile_ci()`, `lr_test()`, and `test="lr"` of `item_model_tests()`, `dif()` and `dif_screen()` |
@@ -388,7 +388,7 @@ variable without bias, put that variable into the model as a covariate.
 
 ### Saving and loading
 
-`to_json()` saves an EM fit as plain JSON (never `pickle`), and `FitResult.from_json()` loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again).
+`to_json()` saves a fit as plain JSON (never `pickle`), and `from_json()` of the same class (`FitResult`, `VBFitResult`, `LongitudinalFitResult` and so on; `fit_mc_sdt` returns an `MCSDTResult`) loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again).
 
 ```python
 text = res.to_json()  # or res.to_json("fit.json") to write a file
@@ -396,7 +396,7 @@ from_json = type(res).from_json(text)  # or FitResult.from_json("fit.json")
 from_json.score(df)
 ```
 
-The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and only `FitResult` can be saved yet (not the variational Bayes, longitudinal, multilevel or MC-SDT results).
+The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, and for multilevel and MC-SDT models also the labels of the clusters or persons, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and labels that are dates, categories or tuples cannot be saved.
 
 ## 5. Variational Bayes
 
@@ -700,11 +700,26 @@ from flexpydcm import fix_common_items, screen_common_items
 spec_a = Model.uniform(GDINA(), q_matrix=q_matrix.loc[form_a.columns])
 spec_b = Model.uniform(GDINA(), q_matrix=q_matrix.loc[form_b.columns])
 bank = fit(spec_a, form_a)
-fit(fix_common_items(spec_b, bank), form_b)  # bank: also a saved parameter_table()
+linked_b = fit(fix_common_items(spec_b, bank), form_b)  # bank: also a saved parameter_table()
 ```
 
-The standard errors of this fit take the values of the bank as known. Check first whether common items
-have changed since then (item parameter drift):
+The standard errors of this fit take the values of the bank as known, so they are too small, above all
+those of the class proportions. `propagate_bank_uncertainty()` adds the sampling error of the bank:
+
+```python
+from flexpydcm import propagate_bank_uncertainty
+
+linked = propagate_bank_uncertainty(linked_b, bank, form_b)
+linked.parameters  # se_fixed (bank taken as known) and the corrected se
+linked.fit  # the same estimates with the corrected vcov, e.g. for wald()
+```
+
+`linked` is also the bank of the next form, with the items of both forms and their joint covariance:
+fit `fix_common_items(spec_c, linked)` and pass `linked` as `bank` again, so that the errors add up
+along the chain. The persons of the bank and of the new form must be different.
+
+Check first whether common items have changed since the bank was made (item parameter drift), which the
+standard errors do not show:
 
 ```python
 alone = fit(spec_b, form_b)  # the new form by itself
@@ -732,18 +747,20 @@ equate_observed_scores(alone, bank, population="synthetic", synthetic_weight=0.5
 ```
 
 One transformation for everybody does not give persons with the same attributes equivalent scores.
-`method="local"` equates within every latent class (van der Linden, 2000; Xin & Zhang, 2015), and the
-estimated pattern of a person chooses the transformation:
+`method="local"` equates within every latent class (van der Linden, 2000, 2002; Xin & Zhang, 2015). The
+class of a person is not known: use the transformation of the class with the highest posterior
+probability, or the mean of all transformations over the posterior probabilities of the person:
 
 ```python
 local = equate_observed_scores(alone, bank, method="local").table  # pattern, score, equated
-persons = pd.DataFrame(
-    {
-        "pattern": alone.score(form_b, method="MAP").astype(str).agg("".join, axis=1),
-        "score": form_b.sum(axis=1).astype(int),
-    }
-)
-persons.merge(local, on=["pattern", "score"], how="left")
+total = form_b.sum(axis=1).astype(int)
+pattern = alone.score(form_b, method="MAP").astype(str).agg("".join, axis=1)
+persons = pd.DataFrame({"pattern": pattern, "score": total})
+persons.merge(local, on=["pattern", "score"], how="left")  # by the estimated class
+
+per_class = local.pivot(index="score", columns="pattern", values="equated")
+posterior = pd.DataFrame(alone.posterior, columns=alone.classes["pattern"])[per_class.columns]
+(posterior.to_numpy() * per_class.loc[total].to_numpy()).sum(axis=1)  # posterior mean
 ```
 
 There are no standard errors of the equated scores yet. Leave out persons with missing answers: their
@@ -952,6 +969,26 @@ monotone_spec = Model.uniform(SPCDM(monotone=True), q_matrix=q_levels, attribute
 fit(monotone_spec, df_levels).item_probabilities
 ```
 
+Item fit and the DIF tests are called as for binary attributes:
+
+```python
+level_res.item_fit(df_levels)
+fit(two_groups, df_levels, group=form).dif(df_levels, group=form, items=["p5"])
+```
+
+`item_model_tests()` tests whether a simpler model can replace the model of an item. For `SPCDM`
+items the default candidates are the pG-DINA (`GDINA`: only reaching the required level matters)
+and the fA-M (`FAM`: no interactions), and other special cases can be named:
+
+```python
+level_res.item_model_tests()  # DINA, DINO, ACDM, LLM and RRUM of the required levels
+
+sp_spec = Model.uniform(SPCDM(), q_matrix=q_levels, attribute_levels=3)
+sp_res = fit(sp_spec, df_levels, se="opg")
+sp_res.item_model_tests()  # GDINA, FAM, FAM(link='logit'), FAM(link='log')
+sp_res.item_model_tests(items=["p5"], models=[GDINA(), DINA(), GDM()])
+```
+
 ## 15. Nonparametric classification
 
 `classify()` estimates no item parameters and no distribution of the attribute patterns, so it suits
@@ -990,9 +1027,15 @@ All errors derive from `flexpydcm.errors.FlexpydcmError` and all warnings from
 | Class | Meaning |
 |---|---|
 | `SpecificationError` | The model, the data and the method do not fit together. Raised before estimation starts |
+| `UnsupportedResultError` | This kind of result does not have the method or attribute. The message gives the reason and, where there is one, the alternative |
 | `PrecisionError` | `jax_enable_x64` is off |
 | `ConvergenceWarning` | `max_iter` was reached. Raise it, or check whether the model is identified |
 | `IdentificationWarning` | Some standard errors cannot be computed, or structural parameters diverge |
+
+`UnsupportedResultError` is raised when a method or attribute of `FitResult` is used on the result of
+another method or model: `VBFitResult`, `UtilityVBFitResult`, and the longitudinal and multilevel
+results. For example, `m2()` needs maximum likelihood estimates, so a `VB` fit does not have it. The
+error is also a `SpecificationError` and an `AttributeError`, so `hasattr(result, "m2")` is `False`.
 
 ## 17. Figures
 
