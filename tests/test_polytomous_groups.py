@@ -22,13 +22,17 @@ from flexpydcm import (
     FAM,
     GDINA,
     SPCDM,
+    VB,
     FitResult,
     HigherOrder,
     Model,
     Saturated,
     dif_effect_sizes,
     fit,
+    fix_common_items,
     lr_test,
+    score_distribution,
+    screen_common_items,
     simulate,
 )
 from flexpydcm._core import isotonic_regression
@@ -262,3 +266,39 @@ def test_monotone_with_groups_and_a_hierarchy():
     below = (patterns[:, None] <= patterns[None]).all(axis=2)
     probs = result.item_class_probs[:, result._design.class_mask]
     assert ((probs[:, :, None] - probs[:, None, :])[:, below] < 1e-10).all()
+
+
+def test_json_weights_and_score_distribution():
+    """Two groups with monotone items through the features that take any fit."""
+    case = REFERENCE["data"]["monotone_groups"]
+    responses, labels = case_data(case)
+    spec = Model.uniform(
+        SPCDM(monotone=True), q_matrix=np.asarray(case["q"]), attribute_levels=3
+    ).with_groups(g1=Saturated(), g2=Saturated())
+    counts = np.random.default_rng(6).integers(0, 3, len(responses))
+    rows = np.repeat(np.arange(len(responses)), counts)
+    method = EM(tol=1e-9, max_iter=50000)
+    weighted = fit(spec, responses, group=labels, weights=counts, method=method, se=None)
+    repeated = fit(spec, responses.iloc[rows], group=labels[rows], method=method, se=None)
+    assert weighted.loglik == pytest.approx(repeated.loglik, abs=1e-5)
+
+    restored = FitResult.from_json(weighted.to_json())
+    assert all(item_model.monotone for _, item_model in restored.spec.items)
+    assert restored.attributes.equals(weighted.attributes)
+    assert restored.item_probabilities.equals(weighted.item_probabilities)
+
+    for g, group in enumerate(("g1", "g2")):
+        table = score_distribution(weighted, group=group)
+        assert table["probability"].sum() == pytest.approx(1)
+        mean = (table["score"] * table["probability"]).sum()
+        assert mean == pytest.approx((weighted.item_class_probs @ weighted.class_probs[g]).sum())
+
+
+def test_vb_and_linking_are_refused(grouped):
+    result, responses, labels = grouped
+    with pytest.raises(SpecificationError, match="VB does not support polytomous attributes"):
+        fit(result.spec, responses, group=labels, method=VB())
+    with pytest.raises(SpecificationError, match="not available for polytomous attributes"):
+        screen_common_items(result, result, source_group="g1", target_group="g2")
+    with pytest.raises(SpecificationError, match="no fixed or equal parameters"):
+        fix_common_items(result.spec, result, items=["item1"])
