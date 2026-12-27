@@ -19,7 +19,7 @@ from scipy import stats
 from flexpydcm import _core, _verbose
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import Design, compile_design
-from flexpydcm._json import UnsupportedJSON
+from flexpydcm._json import JSONResult
 from flexpydcm._problem import build_problem
 from flexpydcm._report import run_reported
 from flexpydcm._unsupported import UTILITY_VB, ExplainsUnsupported
@@ -238,7 +238,7 @@ def fit_mc_rdina(
 
 
 @dataclass(frozen=True, eq=False, repr=False)
-class UtilityVBFitResult(ExplainsUnsupported, UnsupportedJSON, _BaseResult):
+class UtilityVBFitResult(ExplainsUnsupported, JSONResult, _BaseResult):
     r"""Result of variational Bayes for the MC-rDINA model (:meth:`Model.mc_rdina`).
 
     The posterior of every item's parameters is normal, that of the class proportions

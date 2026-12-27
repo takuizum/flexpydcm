@@ -423,8 +423,8 @@ msgstr "抽出は推定したパラメタ（VB では変分期待値）を条件
 msgid "Saving and loading"
 msgstr "保存と読み込み"
 
-msgid "`to_json()` saves an EM fit as plain JSON (never `pickle`), and `FitResult.from_json()` loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again)."
-msgstr "`to_json()` は EM の推定結果をただの JSON（`pickle` は使わない）で保存し、`FitResult.from_json()` は推定し直さずに読み込む。表は 1 ビットも変わらず、`score()` と診断も同じように使える（データを引数に取るメソッドには同じデータをもう一度渡す）。"
+msgid "`to_json()` saves a fit as plain JSON (never `pickle`), and `from_json()` of the same class (`FitResult` for EM, `VBFitResult` or `UtilityVBFitResult` for variational Bayes) loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again)."
+msgstr "`to_json()` は推定結果をただの JSON（`pickle` は使わない）で保存し、同じクラスの `from_json()`（EM なら `FitResult`、変分ベイズなら `VBFitResult` か `UtilityVBFitResult`）が推定し直さずに読み込む。表は 1 ビットも変わらず、`score()` と診断も同じように使える（データを引数に取るメソッドには同じデータをもう一度渡す）。"
 
 msgid "or res.to_json(\"fit.json\") to write a file"
 msgstr "ファイルに書くなら res.to_json(\"fit.json\")"
@@ -432,8 +432,8 @@ msgstr "ファイルに書くなら res.to_json(\"fit.json\")"
 msgid "or FitResult.from_json(\"fit.json\")"
 msgstr "または FitResult.from_json(\"fit.json\")"
 
-msgid "The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and only `FitResult` can be saved yet (not the variational Bayes, longitudinal, multilevel or MC-SDT results)."
-msgstr "ファイルにはスキーマのバージョンがあり、厳密に読む。未知のフィールドや欠けたフィールド、この flexpydcm が知らないバージョンはエラーになる。当てはめた受検者全員のクラス事後確率（使った場合は標本ウェイトも）が入るので、データと同じように扱うこと。`EM(init=...)` と利用者が定義した項目モデルは保存できない。保存できるのは今のところ `FitResult` だけ（変分ベイズ、縦断、マルチレベル、MC-SDT の結果はまだ保存できない）。"
+msgid "The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and the longitudinal, multilevel and MC-SDT results cannot be saved yet."
+msgstr "ファイルにはスキーマのバージョンがあり、厳密に読む。未知のフィールドや欠けたフィールド、この flexpydcm が知らないバージョンはエラーになる。当てはめた受検者全員のクラス事後確率（使った場合は標本ウェイトも）が入るので、データと同じように扱うこと。`EM(init=...)` と利用者が定義した項目モデルは保存できない。縦断、マルチレベル、MC-SDT の結果はまだ保存できない。"
 
 msgid "5. Variational Bayes"
 msgstr "5. 変分ベイズ"
@@ -1209,3 +1209,9 @@ msgstr ""
 "事後予測 p 値は、当てはまりのよいモデルでは 0.5 に近い。`overall` と `max_z` の列では 0 に近い値が、正答率・相関・対数オッズ比では\n"
 "0 か 1 に近い値が、当てはまりの悪さを示す。データを 2 回使うので p 値は保守的で、目立たない値は当てはまりのよさの弱い根拠にしかならない。\n"
 "`label_switching()` は、すべてのチェーンが同じラベルをもつ場合はそのラベルを疑わない。属性を習得すると正答確率が上がっているかも確かめる。"
+
+#~ msgid "`to_json()` saves an EM fit as plain JSON (never `pickle`), and `FitResult.from_json()` loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again)."
+#~ msgstr "`to_json()` は EM の推定結果をただの JSON（`pickle` は使わない）で保存し、`FitResult.from_json()` は推定し直さずに読み込む。表は 1 ビットも変わらず、`score()` と診断も同じように使える（データを引数に取るメソッドには同じデータをもう一度渡す）。"
+
+#~ msgid "The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and only `FitResult` can be saved yet (not the variational Bayes, longitudinal, multilevel or MC-SDT results)."
+#~ msgstr "ファイルにはスキーマのバージョンがあり、厳密に読む。未知のフィールドや欠けたフィールド、この flexpydcm が知らないバージョンはエラーになる。当てはめた受検者全員のクラス事後確率（使った場合は標本ウェイトも）が入るので、データと同じように扱うこと。`EM(init=...)` と利用者が定義した項目モデルは保存できない。保存できるのは今のところ `FitResult` だけ（変分ベイズ、縦断、マルチレベル、MC-SDT の結果はまだ保存できない）。"

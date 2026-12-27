@@ -62,6 +62,12 @@ def test_every_missing_member_is_explained(cls):
     assert set(cls._unsupported) == members(FitResult) - members(cls)
 
 
+@pytest.mark.parametrize("cls", [VBFitResult, UtilityVBFitResult])
+def test_saving_and_loading_are_supported(cls):
+    assert {"to_json", "from_json"} <= members(FitResult) & members(cls)
+    assert not {"to_json", "from_json"} & set(cls._unsupported)
+
+
 @pytest.mark.parametrize("cls", RESULTS)
 def test_messages(cls):
     result = object.__new__(cls)  # the lookup does not need a fitted result

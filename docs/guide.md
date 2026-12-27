@@ -388,7 +388,7 @@ variable without bias, put that variable into the model as a covariate.
 
 ### Saving and loading
 
-`to_json()` saves an EM fit as plain JSON (never `pickle`), and `FitResult.from_json()` loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again).
+`to_json()` saves a fit as plain JSON (never `pickle`), and `from_json()` of the same class (`FitResult` for EM, `VBFitResult` or `UtilityVBFitResult` for variational Bayes) loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again).
 
 ```python
 text = res.to_json()  # or res.to_json("fit.json") to write a file
@@ -396,7 +396,7 @@ from_json = type(res).from_json(text)  # or FitResult.from_json("fit.json")
 from_json.score(df)
 ```
 
-The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and only `FitResult` can be saved yet (not the variational Bayes, longitudinal, multilevel or MC-SDT results).
+The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and the longitudinal, multilevel and MC-SDT results cannot be saved yet.
 
 ## 5. Variational Bayes
 

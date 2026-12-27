@@ -592,6 +592,8 @@ FitResult.from_json(source)
 
 Load a result from a file written by `to_json`, or from the JSON text itself, without fitting again.
 
+`VBFitResult` and `UtilityVBFitResult` have `to_json` and `from_json` with the same arguments.
+
 #### `FitResult.score`
 
 ```text
