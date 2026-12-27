@@ -196,8 +196,14 @@ msgstr ""
 msgid "Multiple groups"
 msgstr "多母集団"
 
-msgid "A latent distribution per group with `Model.with_groups`, and group-specific item parameters with `free_across_groups` (George & Robitzsch, 2014). EM only. `item_model_tests()` tests a shared item with the information of all groups, and a freed item once: the reduced model holds in every group. Fit and classification accuracy are for a single group only."
-msgstr "`Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ（George & Robitzsch, 2014）。EM のみ。`item_model_tests()` は、群間で共通の項目を全群の情報で検定し、群別の項目は「縮約モデルが全群で成り立つ」ことを 1 回で検定する。適合度と分類精度は単一母集団のみ。"
+msgid "A latent distribution per group with `Model.with_groups`, and group-specific item parameters with `free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items with the saturated distribution; not compared with a reference implementation, see [accuracy and validation](accuracy.md)). `item_model_tests()` (EM) tests a shared item with the information of all groups, and a freed item once: the reduced model holds in every group. Fit and classification accuracy are for a single group only."
+msgstr "`Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ（George & Robitzsch, 2014）を、EM または `VB`（飽和分布の `GDINA`・`DINA`・`DINO` 項目。参照実装とは照合していない。[精度と検証](accuracy.md)を参照）で推定する。`item_model_tests()`（EM）は、群間で共通の項目を全群の情報で検定し、群別の項目は「縮約モデルが全群で成り立つ」ことを 1 回で検定する。適合度と分類精度は単一母集団のみ。"
+
+msgid "Common items"
+msgstr "共通項目"
+
+msgid "Forms with common items are estimated together with `Model.with_groups`, or one after the other with `fix_common_items()`, which fixes the common items at the values of an item bank (binary items). `screen_common_items()` compares the common items of two separate fits (item parameter drift): Wald tests, the RMSD of the expected item scores, and a new fit without the flagged items. Not available for MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of `HigherOrder` and the GDM, and observed-score equating, are not available."
+msgstr "共通項目のある複数のフォームは、`Model.with_groups` で同時に推定するか、`fix_common_items()` で共通項目を項目バンクの値に固定して順に推定する（2 値の項目）。`screen_common_items()` は、別々に推定した 2 つの結果の共通項目を比べる（項目パラメタのドリフト）。Wald 検定、期待項目得点の RMSD、フラグした項目を除いた推定のやり直しができる。MC-DINA モデル、混合モデル、共変量、多値の属性には未対応。`HigherOrder` と GDM の能力の尺度のリンキングと、観測得点の等化はできない。"
 
 msgid "Mixture models"
 msgstr "混合モデル"
@@ -252,11 +258,11 @@ msgstr "習得率の固定: `EM(fixed_mastery={\"A1\": 0.4})` は 1 つの属性
 msgid "`item_prior`, `class_prior`, `init` and `fixed_mastery` can be combined with each other and with `squarem=True`; not yet with covariates, multilevel or longitudinal models, and `item_prior` not with the MC-DINA model"
 msgstr "`item_prior`, `class_prior`, `init`, `fixed_mastery` は互いに、また `squarem=True` とも併用できる。共変量、マルチレベルモデル、縦断モデルとはまだ併用できず、`item_prior` は MC-DINA モデルとも併用できない"
 
-msgid "`VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA` and `DINO`, for the MC-DINA model and for longitudinal models (where the class memberships of a person stay dependent across the time points); for the MC-rDINA model normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation"
+msgid "`VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA` and `DINO` (also with multiple groups), for the MC-DINA model and for longitudinal models (where the class memberships of a person stay dependent across the time points); for the MC-rDINA model normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation"
 msgstr ""
-"`VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO`、MC-DINA モデル、\n"
-"縦断モデル（受検者の時点間のクラスの依存は近似に残す）に対応。MC-rDINA モデルでは効用に正規事前分布を置き、stick-breaking と\n"
-"Pólya-Gamma 拡張で推定する"
+"`VB`: 平均場近似の変分ベイズ（共役な Beta・Dirichlet 事前分布）。`GDINA`・`DINA`・`DINO`（多母集団も可）、MC-DINA モデル、\n"
+"縦断モデル（受検者のクラスは時点間で従属のまま）に対応する。MC-rDINA モデルでは、効用に正規事前分布を置き、\n"
+"stick-breaking と Pólya-Gamma 補助変数を使う"
 
 msgid "Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA`, `DINO` and `GDINA` (identity link) items, which may be mixed, and for `LLM` and `GDINA` (logit link) items, with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015; Yamaguchi & Templin, 2022; Balamuta & Culpepper, 2022, with a known Q-matrix; Beta and Dirichlet priors, on the logit scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`, and the monotonicity constraint of G-DINA items with `monotone=True`, for at most 4 required attributes). Posterior means, standard deviations, intervals, R-hat and effective sample sizes, conversion to ArviZ. Not yet for other item models, other attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential, multiple-choice and longitudinal models. Not compared with a reference implementation (see [accuracy and validation](accuracy.md))"
 msgstr ""
@@ -291,6 +297,12 @@ msgstr "欠測・スコアリング・データ生成"
 
 msgid "Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, plausible values (`score(method=\"PV\")`, [pooled by Rubin's rules](guide.md#plausible-values); not for multilevel models), data generation with `simulate` (also for sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class proportions and the transition matrices)."
 msgstr "欠測値（NaN）、AIC / BIC、EAP / MAP / MLE の採点、plausible values（`score(method=\"PV\")`、[Rubin の規則で統合](guide.md#plausible-values)。マルチレベルモデルは非対応）、`simulate` によるデータ生成（sequential、MC-DINA、縦断モデルも対応。縦断モデルでは初期のクラス割合と遷移行列を与える）。"
+
+msgid "Saving results"
+msgstr "結果の保存"
+
+msgid "`to_json()` and `FitResult.from_json()` save and load an EM fit (`FitResult`: single or multiple groups, mixtures, covariates, sequential and MC-DINA models) as strict, versioned JSON without `pickle`. The other results cannot be saved yet."
+msgstr "`to_json()` と `FitResult.from_json()` で EM の推定結果（`FitResult`: 単一群・多母集団、混合、共変量、sequential、MC-DINA）を、`pickle` を使わない厳密なバージョン付き JSON に保存し、読み込む。ほかの結果はまだ保存できない。"
 
 msgid "Figures"
 msgstr "図"

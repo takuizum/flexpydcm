@@ -27,6 +27,7 @@ from flexpydcm._history import (
     hmm_vb_history,
     join_history,
 )
+from flexpydcm._json import UnsupportedJSON
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem as cross_sectional_problem
 from flexpydcm._problem import check_conjugate, vb_item_priors, vb_item_start
@@ -730,7 +731,7 @@ class _LongitudinalTables:
 
 
 @dataclass(frozen=True, eq=False, repr=False)
-class LongitudinalFitResult(_LongitudinalTables):
+class LongitudinalFitResult(UnsupportedJSON, _LongitudinalTables):
     """Result of fitting a longitudinal (hidden Markov) model by EM.
 
     See :meth:`flexpydcm.Model.longitudinal`.
@@ -896,7 +897,7 @@ def fit_longitudinal_vb(
 
 
 @dataclass(frozen=True, eq=False, repr=False)
-class LongitudinalVBFitResult(_LongitudinalTables):
+class LongitudinalVBFitResult(UnsupportedJSON, _LongitudinalTables):
     """Result of fitting a longitudinal (hidden Markov) model by variational Bayes.
 
     See :meth:`flexpydcm.Model.longitudinal` and :class:`flexpydcm.VB`. ``item_class_probs``,

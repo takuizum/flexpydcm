@@ -1606,10 +1606,15 @@ def _kl_beta(a: Array, b: Array, a0: float | Array, b0: float | Array) -> Array:
 
 
 def _kl_dirichlet(alpha: Array, alpha0: Array, class_mask: Array) -> Array:
-    r""":math:`\mathrm{KL}(\mathrm{Dir}(\alpha)\,\|\,\mathrm{Dir}(\alpha_0))`, permitted classes."""
-    total, total0 = alpha.sum(), alpha0.sum()  # excluded classes hold 0
+    r""":math:`\mathrm{KL}(\mathrm{Dir}(\alpha)\,\|\,\mathrm{Dir}(\alpha_0))`, permitted classes.
+
+    With leading axes (the groups) the divergences are summed.
+    """
+    # Excluded classes hold 0.
+    total, total0 = alpha.sum(axis=-1, keepdims=True), alpha0.sum(axis=-1, keepdims=True)
     terms = gammaln(alpha0) - gammaln(alpha) + (alpha - alpha0) * (digamma(alpha) - digamma(total))
-    return gammaln(total) - gammaln(total0) + jnp.sum(jnp.where(class_mask, terms, 0.0))
+    normalisers = jnp.sum(gammaln(total) - gammaln(total0))
+    return normalisers + jnp.sum(jnp.where(class_mask, terms, 0.0))
 
 
 def expected_logs(
@@ -1619,13 +1624,18 @@ def expected_logs(
 
     Returns :math:`E[\log P_{jc}]`, :math:`E[\log(1 - P_{jc})]` (both of shape (J, L)) and
     :math:`E[\log\pi_c]`, which is ``-inf`` for classes excluded by ``class_mask`` (their
-    Dirichlet parameter is 0).
+    Dirichlet parameter is 0). ``dirichlet`` has shape (L,) or, with one posterior per group,
+    (n_groups, L), and so has the last result.
     """
     total = digamma(beta_a + beta_b)
     return (
         jnp.einsum("jg,jlg->jl", digamma(beta_a) - total, H),
         jnp.einsum("jg,jlg->jl", digamma(beta_b) - total, H),
-        jnp.where(class_mask, digamma(dirichlet) - digamma(dirichlet.sum()), -jnp.inf),
+        jnp.where(
+            class_mask,
+            digamma(dirichlet) - digamma(dirichlet.sum(axis=-1, keepdims=True)),
+            -jnp.inf,
+        ),
     )
 
 
@@ -1664,6 +1674,20 @@ def cavi(
     (static; a module-level function) receives ``(iteration, ELBO, max change)`` of every
     iteration through ``jax.debug.callback``.
 
+    ``dirichlet_init`` and ``prior_dirichlet`` have one row per population (``problem.group``),
+    shape (n_groups, L); a single population has one row. The class proportions
+    :math:`\pi_g \sim \mathrm{Dir}(\alpha_0)` of the populations are independent a priori and in
+    :math:`q`, so
+
+    .. math::
+
+        \alpha_{gc} = \alpha_{0c} + \sum_{i:\,g(i) = g} r_{ic}, \qquad
+        r_{ic} \propto \exp\Bigl\{E[\log \pi_{g(i)c}] + \sum_j E[\log p(x_{ij} \mid c)]\Bigr\},
+
+    and the bound has one Dirichlet divergence per population. The Beta update of a shared item
+    pools the expected counts of all persons; an item freed across groups has one row per group,
+    observed (``problem.W``) by the persons of that group only.
+
     ``prior_a`` and ``prior_b`` are scalars or arrays of shape (J, G). With the rows of a
     multiple-choice item, i.e. the steps :math:`s_{jgh} = P(X_j \ge h \mid X_j \ge h - 1)`
     observed by the persons with :math:`X_j \ge h - 1`, and the priors
@@ -1680,13 +1704,14 @@ def cavi(
     every iteration and the convergence criterion of every iteration, as in :func:`em`.
     """
     X, W, H = problem.X, problem.W, problem.H
+    membership = jax.nn.one_hot(problem.group, dirichlet_init.shape[0], dtype=X.dtype)
 
     def update_classes(beta_a: Array, beta_b: Array, dirichlet: Array) -> tuple[Array, Array]:
         log_p, log_1mp, log_class_probs = expected_logs(
             beta_a, beta_b, dirichlet, H, problem.class_mask
         )
         posterior, log_normaliser = class_posterior(
-            log_p, log_1mp, log_class_probs, X, W, complete=complete
+            log_p, log_1mp, log_class_probs[problem.group], X, W, complete=complete
         )
         elbo = (
             log_normaliser
@@ -1694,6 +1719,9 @@ def cavi(
             - _kl_dirichlet(dirichlet, prior_dirichlet, problem.class_mask)
         )
         return posterior, elbo
+
+    def proportions(dirichlet: Array) -> Array:
+        return dirichlet / dirichlet.sum(axis=1, keepdims=True)
 
     def iterate(state: _CAVIState) -> _CAVIState:
         beta_a, beta_b, dirichlet, n_iter, _, history = state
@@ -1704,10 +1732,10 @@ def cavi(
         N_group = jnp.einsum("jl,jlg->jg", N, H)
         beta_a_new = prior_a + R_group
         beta_b_new = prior_b + N_group - R_group
-        dirichlet_new = prior_dirichlet + posterior.sum(axis=0)
+        dirichlet_new = prior_dirichlet + membership.T @ posterior
         change = jnp.maximum(
             jnp.max(jnp.abs(beta_a_new / (beta_a_new + beta_b_new) - beta_a / (beta_a + beta_b))),
-            jnp.max(jnp.abs(dirichlet_new / dirichlet_new.sum() - dirichlet / dirichlet.sum())),
+            jnp.max(jnp.abs(proportions(dirichlet_new) - proportions(dirichlet))),
         )
         history = _record_change(history, n_iter + 1, change)
         _report(on_iteration, n_iter + 1, elbo, change)
