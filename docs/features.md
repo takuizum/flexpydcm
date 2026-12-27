@@ -295,7 +295,9 @@ available for MC-DINA models, mixture models, covariates and monotone items.
 ### Differential item functioning (DIF)
 
 Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with
-`FitResult.dif()`. All other items serve as anchors.
+`FitResult.dif()`. All other items serve as anchors, or those given with `anchors=`. `dif_screen()`
+purifies the anchors: it takes the flagged items out and tests again, by the schemes `"drop"` (a
+single round), `"drop_sequential"` and `"add_sequential"` of R mirt's `DIF()`.
 
 ### Person fit
 

@@ -13,6 +13,7 @@ from flexpydcm._multilevel import MultilevelFitResult
 from flexpydcm.bootstrap import BootstrapResult
 from flexpydcm.cache import enable_compilation_cache
 from flexpydcm.compare import compare_fits
+from flexpydcm.dif import DIFScreenResult, dif_screen
 from flexpydcm.dimensionality import (
     AttributeNumberComparison,
     ParallelAnalysis,
@@ -91,6 +92,7 @@ __all__ = [
     "BetaPrior",
     "BootstrapResult",
     "ClassificationAccuracy",
+    "DIFScreenResult",
     "DirichletPrior",
     "FactorLoading",
     "FactorLoadingEstimate",
@@ -132,6 +134,7 @@ __all__ = [
     "compare_fits",
     "compare_n_attributes",
     "datasets",
+    "dif_screen",
     "enable_compilation_cache",
     "errors",
     "estimate_q_matrix",

@@ -757,7 +757,8 @@ Score (Lagrange multiplier) tests of releasing constraints, without fitting agai
 #### `FitResult.dif`
 
 ```text
-FitResult.dif(data, *, group, items=None, test="wald", p_adjust="holm", item_names=None)
+FitResult.dif(data, *, group, items=None, anchors=None, test="wald", p_adjust="holm",
+    item_names=None)
 ```
 
 DIF test of every item of a multiple-group fit, with the other items as anchors. Returns `item`, `converged`, `x2`, `df`, `p`, `adj_p`.
@@ -765,7 +766,8 @@ DIF test of every item of a multiple-group fit, with the other items as anchors.
 | Argument | Description |
 |---|---|
 | `group` | Group of every person, as in `fit`. |
-| `items` | Items to test; default: all shared items. |
+| `items` | Items to test; default: all shared items, or with `anchors` those that are not anchors. |
+| `anchors` | Items shared across groups; all others are free. Default: all but the tested item. The list may be empty. |
 | `test` | `"wald"` or `"lr"`. |
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
 
@@ -959,6 +961,44 @@ Result of `fit_mc_sdt`. Also has `elbo`, `converged` and `n_iter`.
 | `knowledge` | Probability that a person knows the answer; persons x items. |
 | `option_probs` | Option probabilities with and without knowing the answer. |
 | `options` | Option codes in stick-breaking order. |
+
+## Differential item functioning
+
+[`FitResult.dif`](#fitresultdif) tests the items with given anchors.
+
+### `dif_screen`
+
+```text
+dif_screen(spec, data, *, group, items=None, anchors=None, scheme="drop", test="wald",
+    p_adjust="BH", alpha=0.05, max_iter=10, method=None, se="hessian", item_names=None)
+```
+
+Test the items of a multiple-group model for DIF and purify the anchors. Returns a [`DIFScreenResult`](#difscreenresult).
+
+| Argument | Description |
+|---|---|
+| `spec` | Multiple-group model (`Model.with_groups`). Items it frees across groups stay free. |
+| `items` | Items to test; default: all shared items that are not in `anchors`. The others are always shared. |
+| `anchors` | Items that are never tested and always shared across groups. |
+| `scheme` | `"drop"`: one round, as `FitResult.dif`. `"drop_sequential"`: frees the flagged items and tests the others again, until the flags repeat; a flag is never removed. `"add_sequential"`: starts with all tested items free, then tests the flagged ones again, until the flags repeat. |
+| `test` | `"wald"` or `"lr"`. |
+| `p_adjust` | `"BH"`, `"holm"` or `"none"`, over the tested items. |
+| `alpha` | Level of the flags. |
+| `max_iter` | Largest number of rounds. |
+| `se` | Standard errors of the final fit and of the Wald tests. |
+
+### `DIFScreenResult`
+
+Result of `dif_screen`.
+
+| Attribute or method | Description |
+|---|---|
+| `table` | Tests given the final flags: `item`, `converged`, `x2`, `df`, `p`, `adj_p`, `flagged`. |
+| `flagged_items`, `anchor_items` | Items with DIF, and items shared across groups in the final model. |
+| `history` | One row per round and item: the columns of `table`, `round` and `retested`. |
+| `fit` | `FitResult` of the final model, with the flagged items free. |
+| `scheme`, `test` | As given. |
+| `n_rounds`, `converged` | Number of rounds, and whether the flags repeated. |
 
 ## Q-matrix
 

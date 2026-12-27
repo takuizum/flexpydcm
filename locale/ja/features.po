@@ -326,10 +326,8 @@ msgstr "`FitResult.lagrange()` は、固定した項目パラメタ、項目間�
 msgid "Differential item functioning (DIF)"
 msgstr "特異項目機能（DIF）"
 
-msgid "Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with `FitResult.dif()`. All other items serve as anchors."
-msgstr ""
-"`FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。\n"
-"アンカーは検定しないほかの全項目。"
+msgid "Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with `FitResult.dif()`. All other items serve as anchors, or those given with `anchors=`. `dif_screen()` purifies the anchors: it takes the flagged items out and tests again, by the schemes `\"drop\"` (a single round), `\"drop_sequential\"` and `\"add_sequential\"` of R mirt's `DIF()`."
+msgstr "`FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。アンカーはほかの全項目か、`anchors=` で指定した項目。`dif_screen()` はアンカーを純化する。検出された項目をアンカーから外して検定し直す手順で、方式は R の mirt の `DIF()` にある `\"drop\"`（1 ラウンドのみ）、`\"drop_sequential\"`、`\"add_sequential\"`。"
 
 msgid "Person fit"
 msgstr "個人適合度"

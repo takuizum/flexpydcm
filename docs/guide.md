@@ -500,6 +500,23 @@ fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)  # q3, q7 p
 mg.dif(df, group=group, items=["q1", "q4"])  # DIF tests: item, converged, x2, df, p, adj_p
 ```
 
+`dif()` tests an item with all other items as anchors. If some of those have DIF too, items without
+DIF are flagged as well. Name items known to be free of DIF with `anchors=`, or let `dif_screen()`
+remove the flagged items from the anchors:
+
+```python
+from flexpydcm import dif_screen
+
+screen = dif_screen(grouped, df, group=group, items=["q1", "q2", "q3"], scheme="add_sequential")
+screen.table  # every item tested against the final anchors
+screen.flagged_items, screen.anchor_items
+screen.history  # the tests of every round
+screen.fit  # the model with the flagged items free across groups
+```
+
+With `scheme="drop_sequential"` a flag is never removed, so an item flagged in the first round
+because of the other items stays flagged; read its `adj_p` in `screen.table`.
+
 ### Mixture models
 
 The groups are not observed. Use several starts, because the likelihood can have several maxima:

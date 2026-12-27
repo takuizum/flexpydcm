@@ -550,6 +550,21 @@ msgstr "q3, q7 は群ごとに推定"
 msgid "DIF tests: item, converged, x2, df, p, adj_p"
 msgstr "DIF 検定: item, converged, x2, df, p, adj_p"
 
+msgid "`dif()` tests an item with all other items as anchors. If some of those have DIF too, items without DIF are flagged as well. Name items known to be free of DIF with `anchors=`, or let `dif_screen()` remove the flagged items from the anchors:"
+msgstr "`dif()` はほかの全項目をアンカーにして項目を検定する。その中にも DIF のある項目があると、DIF のない項目まで検出される。DIF がないと分かっている項目を `anchors=` で指定するか、`dif_screen()` で検出された項目をアンカーから外す。"
+
+msgid "every item tested against the final anchors"
+msgstr "最終的なアンカーに対する各項目の検定"
+
+msgid "the tests of every round"
+msgstr "各ラウンドの検定"
+
+msgid "the model with the flagged items free across groups"
+msgstr "検出された項目を群別にしたモデル"
+
+msgid "With `scheme=\"drop_sequential\"` a flag is never removed, so an item flagged in the first round because of the other items stays flagged; read its `adj_p` in `screen.table`."
+msgstr "`scheme=\"drop_sequential\"` では一度付いた検出が外れない。ほかの項目の影響で最初のラウンドに検出された項目は検出されたまま残るので、`screen.table` の `adj_p` を見る。"
+
 msgid "Mixture models"
 msgstr "混合モデル"
 

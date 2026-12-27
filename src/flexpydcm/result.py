@@ -1758,6 +1758,7 @@ class FitResult(_BaseResult):
         *,
         group: Any,
         items: Sequence[str] | None = None,
+        anchors: Sequence[str] | None = None,
         test: ItemModelTest = "wald",
         p_adjust: PAdjust = "holm",
         item_names: Sequence[str] | None = None,
@@ -1767,7 +1768,10 @@ class FitResult(_BaseResult):
         ``self`` is a multiple-group fit (:meth:`Model.with_groups`) whose items are shared
         across groups. For every tested item the model is fitted again with only that item
         freed across groups (:meth:`Model.free_across_groups`), the other items serving as
-        anchors, and
+        anchors. With ``anchors`` only the named items are shared: every other item is free
+        across groups in all the fits, and the tested item is compared between the model that
+        frees it too and the model that shares it. :func:`~flexpydcm.dif_screen` chooses the
+        anchors from the data. The tests are
 
         - ``test="wald"``: its group-specific parameters
           :math:`\beta_j = (\delta^{(1)}_j, \dots, \delta^{(G)}_j)` are compared,
@@ -1782,8 +1786,9 @@ class FitResult(_BaseResult):
           fit's ``se`` (``"opg"`` if it has none), including the covariances between groups;
           R GDINA's ``dif()`` uses ``SE.type = 2`` by default (``"opg"`` is ``SE.type = 3``)
           and leaves out the covariances between groups.
-        - ``test="lr"``: :math:`X^2 = 2(\ell_j - \ell)` against this fit, with :math:`df` the
-          number of added parameters (Ma, Terzi & de la Torre, 2021).
+        - ``test="lr"``: :math:`X^2 = 2(\ell_j - \ell)` against this fit (with ``anchors``,
+          against the fit that shares item :math:`j`), with :math:`df` the number of added
+          parameters (Ma, Terzi & de la Torre, 2021).
 
         An item of a sequential model (:meth:`Model.sequential`; Ma & de la Torre, 2016) is
         freed with all its steps and tested once: :math:`\delta^{(g)}_j` stacks the parameters
@@ -1797,7 +1802,12 @@ class FitResult(_BaseResult):
         group : array-like of shape (n_persons,)
             The persons' groups, as given to :func:`~flexpydcm.fit`.
         items : sequence of str, optional
-            Items to test (default: every item shared across groups).
+            Items to test (default: every item shared across groups; with ``anchors``, those
+            that are not anchors). An anchor can be tested too; the other anchors then serve.
+        anchors : sequence of str, optional
+            The items that are shared across groups (default: every item but the tested one). As
+            the Q-matrix gives the attributes their meaning in every group, the list may be
+            empty: every item is then free across groups.
         test : {"wald", "lr"}
             Wald or likelihood ratio tests.
         p_adjust : {"holm", "BH", "none"}
@@ -1808,7 +1818,7 @@ class FitResult(_BaseResult):
         Returns
         -------
         DataFrame
-            One row per item: ``item``, ``converged`` (of the refit), ``x2``, ``df``, ``p``,
+            One row per item: ``item``, ``converged`` (of the fits compared), ``x2``, ``df``, ``p``,
             ``adj_p``. With ``test="wald"``, ``x2`` and ``p`` are NaN, with a warning, for an
             item whose refit has a success probability at the bound of the EM
             (``probability_bound``) or a covariance of the item's parameters that is not
@@ -1822,66 +1832,50 @@ class FitResult(_BaseResult):
         Raises
         ------
         SpecificationError
-            If the fit has no groups, a requested item is unknown or already freed across
-            groups, or ``test`` is unknown.
+            If the fit has no groups, a requested item or anchor is unknown or already freed
+            across groups, or ``test`` is unknown.
         """
-        from flexpydcm._dif import group_wald_test
+        from flexpydcm._dif import DIFTests, check_dif_model, invalid_wald_message, select_items
 
         check_x64()
-        if self.spec.is_mc:
-            raise SpecificationError("dif() is not available for MC-DINA models yet.")
-        self._binary_attributes("dif()")
-        self._unconstrained("dif()")
-        if not self.groups:
-            raise SpecificationError("dif() needs a multiple-group fit; use Model.with_groups().")
+        check_dif_model(self.spec, "dif()")
         check_p_adjust(p_adjust)
         if test not in get_args(ItemModelTest):
             raise SpecificationError(f"Unknown test={test!r}; use 'wald' or 'lr'.")
         shared = [name for name in self.spec.response_items if name not in self.spec.free_items]
-        if items is None:
-            selected = shared
+        if anchors is None:
+            free: frozenset[str] = frozenset()
         else:
-            selected = list(dict.fromkeys(str(name) for name in items))
-            unknown = [name for name in selected if name not in self.spec.item_names]
-            if unknown:
-                raise SpecificationError(f"Unknown items: {', '.join(unknown)}.")
-            freed = [name for name in selected if name not in shared]
-            if freed:
-                raise SpecificationError(
-                    f"Items already freed across groups cannot be tested: {', '.join(freed)}."
-                )
+            free = frozenset(shared) - frozenset(select_items(self.spec, anchors, "be anchors"))
+        if items is None:
+            selected = shared if anchors is None else [name for name in shared if name in free]
+        else:
+            selected = select_items(self.spec, items, "be tested")
         if not selected:
             raise SpecificationError("No item shared across groups to test.")
-        se = (self.se_method or "opg") if test == "wald" else None
-        rows = []
-        for name in selected:
-            refit = self._refit(
-                self.spec.free_across_groups(items=[name]),
+
+        def refit(spec: Model, se: SEMethod | None) -> FitResult:
+            return self._refit(
+                spec,
                 data,
                 group=group,
                 item_names=item_names,
                 method=replace(self._method, track=False, init=None),
                 se=se,
             )
-            if test == "wald":
-                x2, df, p = group_wald_test(refit, name)
-            else:
-                x2 = 2 * (refit.loglik - self.loglik)
-                df = refit.n_params - self.n_params
-                p = float(stats.chi2.sf(x2, df))
-            rows.append((name, refit.converged, x2, df, p))
-        table = pd.DataFrame(rows, columns=["item", "converged", "x2", "df", "p"])
+
+        tests = DIFTests(
+            self.spec,
+            refit,
+            test,
+            (self.se_method or "opg") if test == "wald" else None,
+            {(frozenset(), None): self},
+        )
+        table = pd.DataFrame([tests.run(name, free) for name in selected])
         table["adj_p"] = adjust_p(table["p"].to_numpy(dtype=float), p_adjust)
         invalid = table.loc[table["x2"].isna(), "item"].tolist()
         if test == "wald" and invalid:
-            warnings.warn(
-                "The Wald statistic is not valid for "
-                f"{', '.join(invalid)}: a success probability is at the bound of the EM or "
-                "the covariance of the item's parameters is not positive semidefinite; x2 and "
-                "p are NaN. Use test='lr' for these items.",
-                FlexpydcmWarning,
-                stacklevel=2,
-            )
+            warnings.warn(invalid_wald_message(invalid), FlexpydcmWarning, stacklevel=2)
         return table
 
     def validate_q_matrix(
