@@ -504,7 +504,8 @@ the other models, because CDM computes a different quantity in two ways:
   classes, between which the chains do not travel: with `relabel=True`, which only adds moves between
   them, the ranks from the usual starting values are uniform with 100 persons (p = 0.45, 0.51 and
   0.014 for three seeds; for the third 0.30 with 40 instead of 10 sweeps per kept draw and 3000 instead
-  of 1000 warm-up sweeps; 0.54 for a fourth seed with 1000 data sets) and with 15 (p = 0.33)
+  of 1000 warm-up sweeps; for a fourth seed with 1000 data sets 0.54, and 0.20 with the longer chains)
+  and with 15 (p = 0.33)
 - The G-DINA model without the monotonicity constraint (6 items, 3 attributes, 100 persons) in the same
   benchmark: p < 0.001 (one seed) from the usual starting values, p = 0.65 and 0.66 with `relabel=True`
 - [`benchmarks/enumerate_gibbs_modes.py`](../benchmarks/enumerate_gibbs_modes.py): every mode of an
