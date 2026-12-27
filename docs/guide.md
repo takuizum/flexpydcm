@@ -224,9 +224,9 @@ What you can do with a weighted fit:
 | Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `parameter_table()` |
 | Fits again with the same weights | `dif()` |
 | Information criteria only, no tests | `compare_fits()`; the fits must have the same weights |
-| `SpecificationError` | `m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `lr_test()`, and `test="lr"` of `item_model_tests()` and `dif()` |
+| `SpecificationError` | `m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `bootstrap()`, `lr_test()`, and `test="lr"` of `item_model_tests()` and `dif()` |
 
-The statistics in the last row count every person once, or their reference distribution does not hold
+The functions in the last row count every person once, or their reference distribution does not hold
 for a weighted likelihood. The Wald tests take their covariance from `se=`, so they too need
 `se="sandwich"`.
 

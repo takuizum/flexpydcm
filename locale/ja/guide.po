@@ -258,11 +258,11 @@ msgstr "情報量規準だけで、検定はしない"
 msgid "`compare_fits()`; the fits must have the same weights"
 msgstr "`compare_fits()`。すべての結果の重みが同じでなければならない"
 
-msgid "`m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `lr_test()`, and `test=\"lr\"` of `item_model_tests()` and `dif()`"
-msgstr "`m2()`・`item_fit()`・`item_pair_fit()`・`classification_accuracy()`・`reliability()`・`validate_q_matrix()`・`lagrange()`・`lr_test()` と、`item_model_tests()`・`dif()` の `test=\"lr\"`"
+msgid "`m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `bootstrap()`, `lr_test()`, and `test=\"lr\"` of `item_model_tests()` and `dif()`"
+msgstr "`m2()`・`item_fit()`・`item_pair_fit()`・`classification_accuracy()`・`reliability()`・`validate_q_matrix()`・`lagrange()`・`bootstrap()`・`lr_test()` と、`item_model_tests()`・`dif()` の `test=\"lr\"`"
 
-msgid "The statistics in the last row count every person once, or their reference distribution does not hold for a weighted likelihood. The Wald tests take their covariance from `se=`, so they too need `se=\"sandwich\"`."
-msgstr "最後の行の統計量は、全員を 1 回ずつ数えるか、重み付き尤度では参照分布が成り立たない。Wald 検定の共分散は `se=` で決まるので、Wald 検定にも `se=\"sandwich\"` が必要になる。"
+msgid "The functions in the last row count every person once, or their reference distribution does not hold for a weighted likelihood. The Wald tests take their covariance from `se=`, so they too need `se=\"sandwich\"`."
+msgstr "最後の行の関数は、全員を 1 回ずつ数えるか、重み付き尤度では参照分布が成り立たない。Wald 検定の共分散は `se=` で決まるので、Wald 検定にも `se=\"sandwich\"` が必要になる。"
 
 msgid "`weights` needs `EM` and does not support covariates, multilevel or longitudinal models yet. Clusters and strata of the sampling design are not taken into account; persons sampled within schools usually have larger standard errors than those reported here. (`cluster=` is the argument of [multilevel models](#multilevel-models), not of the standard errors.)"
 msgstr "`weights` は `EM` だけで使える。共変量、マルチレベルモデル、縦断モデルにはまだ対応していない。標本設計のクラスターと層は考慮しない。学校の中から人を抽出したデータでは、実際の標準誤差はふつうここで報告する値より大きい（`cluster=` は[マルチレベルモデル](#multilevel-models)の引数で、標準誤差の引数ではない）。"

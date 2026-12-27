@@ -1244,9 +1244,9 @@ class FitResult(_BaseResult):
         Raises
         ------
         SpecificationError
-            If an argument is invalid, the data do not match the fit, or the model has
-            covariates, mixture components or multiple-choice items, or attributes whose labels
-            are interchangeable (the same items require them).
+            If an argument is invalid, the data do not match the fit, the fit has sampling
+            weights, or the model has covariates, mixture components or multiple-choice items, or
+            attributes whose labels are interchangeable (the same items require them).
 
         Warns
         -----

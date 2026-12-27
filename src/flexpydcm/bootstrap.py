@@ -167,6 +167,7 @@ def _check_model(result: Any) -> None:
         raise SpecificationError(
             f"bootstrap() needs the FitResult of an EM fit, got {type(result).__name__}."
         )
+    result._unweighted("bootstrap()", "the replicates do not carry the weights.")
     spec = result.spec
     for unsupported, what in (
         (spec.has_covariates, "models with covariates"),

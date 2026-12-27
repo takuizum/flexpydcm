@@ -11,6 +11,7 @@ import sys
 import warnings
 from pathlib import Path
 
+import jax
 import numpy as np
 import pandas as pd
 import pytest
@@ -303,6 +304,7 @@ def test_unsupported_estimators(data, change, method, message):
 # Every public method of FitResult, by what it does for a weighted fit. A new method must be
 # added to one of the two: nothing may silently ignore the weights.
 REFUSED = {
+    "bootstrap": lambda r, d: r.bootstrap(d, key=jax.random.key(0)),
     "classification_accuracy": lambda r, d: r.classification_accuracy(d),
     "reliability": lambda r, d: r.reliability(d),
     "m2": lambda r, d: r.m2(d),

@@ -218,7 +218,7 @@ within the cluster classes is checked against R glca.
   standard errors from `se="sandwich"` (Binder, 1983). `EM` only, for every item model and structural
   model, multiple groups, mixtures, priors, `fixed_mastery`, SQUAREM and several starts; not yet with
   covariates, multilevel or longitudinal models, nor clusters and strata of the sampling design. Fit
-  statistics and likelihood ratio tests are refused for a weighted fit (see the
+  statistics, likelihood ratio tests and the bootstrap are refused for a weighted fit (see the
   [user guide](guide.md#sampling-weights))
 - Starting values: `EM(init=res)` starts from an earlier fit of the same model
 - Fixed mastery proportion: `EM(fixed_mastery={"A1": 0.4})` fixes the mastery proportion of one
