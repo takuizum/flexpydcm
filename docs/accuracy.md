@@ -246,14 +246,21 @@ the other models, because CDM computes a different quantity in two ways:
   the same two distributions, for forms of 12 and 15 items in the new, the old and a synthetic
   population. How the distributions follow from the model has no reference; it is checked with
   `score_distribution()` ([`tests/test_equating.py`](../tests/test_equating.py))
-- `method="local"` has no reference implementation, and it was not compared with the equations or the
-  results of Xin and Zhang (2015), of which only the abstract was available. It applies the same
-  equipercentile method to the distributions within a class, which follows the definition of van der
-  Linden (2000). A form equates to itself, and the results agree with exact rational arithmetic, also
-  for probabilities below 1e-30. In a simulation with forms of 15 items and different populations, the
-  bias within the classes is at most 0.03 score points with 500 persons per form and rounds to 0.00
-  with 2000. The bias of one transformation for everybody is up to 0.10 with both
-  ([`benchmarks/simulate_equating.py`](../benchmarks/simulate_equating.py))
+- `method="local"` has no reference implementation. Its formula and the two ways to choose the
+  transformation of a person are those of van der Linden (2002, Eqs. 18 to 20,
+  [ERIC ED473530](https://eric.ed.gov/?id=ED473530)), with the latent class in place of the ability. The
+  report assumes continuous distributions; the even spread of every score is a choice of flexpydcm. It
+  gives no example that can be recomputed. Only the abstract of Xin and Zhang (2015) was available, so
+  their equations and results were not compared. A form equates to itself, and the results agree with
+  exact rational arithmetic, also for probabilities below 1e-30
+  ([`tests/test_equating.py`](../tests/test_equating.py))
+- In a simulation with forms of 15 items and different populations
+  ([`benchmarks/simulate_equating.py`](../benchmarks/simulate_equating.py)), the bias of the local
+  transformations is at most 0.03 score points with 500 persons per form and rounds to 0.00 with 2000,
+  against up to 0.10 for one transformation for everybody. The class of a person must be estimated too:
+  with 2000 persons the bias of the equated scores of the persons is up to 0.03 by the estimated class
+  and 0.04 by the posterior mean, whose root mean squared error is slightly smaller in three of
+  the four classes. As in van der Linden's simulations, both are less biased than one transformation for everybody
 - [`benchmarks/compare_mixture.py`](../benchmarks/compare_mixture.py): two-component mixtures against R CDM's `gdina` on the DCM
   with the component as one more attribute (saturated distribution; a G-DINA item freed across
   the components requires that attribute too, a freed DINA item has the design `1, Z, eta,

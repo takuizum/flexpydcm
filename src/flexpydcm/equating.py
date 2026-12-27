@@ -253,11 +253,20 @@ def equate_observed_scores(
 
         e_Y(x \mid c) = Q_c^{-1}\bigl(P_c(x)\bigr),
 
-    a family of transformations, one per attribute pattern: the local equating of van der Linden
-    (2000) with the latent class in place of the ability, which Xin and Zhang (2015) proposed for
-    diagnostic models. Within a class the equated scores have the distribution of the old form's
-    scores up to their discreteness, which one transformation for everybody cannot achieve. To
-    use it, choose the class of every person, for example with ``score(method="MAP")``.
+    a family of transformations, one per attribute pattern. This is the local (conditional)
+    equating that van der Linden (2000; 2002, Eq. 18) derived from Lord's criterion of equity, with
+    the latent class in place of the ability; Xin and Zhang (2015) proposed local equating given
+    the attribute pattern. Within a class the equated scores have the distribution of the old
+    form's scores up to their discreteness, which one transformation for everybody cannot achieve.
+    Van der Linden assumes continuous distribution functions; here every score is spread evenly, as
+    above. The result is a table for all classes, since the class of a person is not known. Use the
+    transformation of the estimated class (``score(method="MAP")``; van der Linden, 2002, Eq. 19),
+    or average over the posterior class probabilities :math:`p(c \mid \mathbf{x}_i)` of the person
+    (Eq. 20):
+
+    .. math::
+
+        e_Y(x_i; \mathbf{x}_i) = \sum_c p(c \mid \mathbf{x}_i)\, e_Y(x_i \mid c).
 
     Parameters
     ----------
@@ -293,6 +302,9 @@ def equate_observed_scores(
 
     van der Linden, W. J. (2000). A test-theoretic approach to observed-score equating.
     *Psychometrika*, 65(4), 437-456.
+
+    van der Linden, W. J. (2002). *Estimating equating error in observed-score equating* (Research
+    Report). University of Twente. ERIC ED473530.
 
     Xin, T., & Zhang, J. (2015). Local equating of cognitively diagnostic modeled observed scores.
     *Applied Psychological Measurement*, 39(1), 44-61.

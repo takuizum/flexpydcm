@@ -731,18 +731,20 @@ equate_observed_scores(alone, bank, population="synthetic", synthetic_weight=0.5
 ```
 
 One transformation for everybody does not give persons with the same attributes equivalent scores.
-`method="local"` equates within every latent class (van der Linden, 2000; Xin & Zhang, 2015), and the
-estimated pattern of a person chooses the transformation:
+`method="local"` equates within every latent class (van der Linden, 2000, 2002; Xin & Zhang, 2015). The
+class of a person is not known: use the transformation of the class with the highest posterior
+probability, or the mean of all transformations over the posterior probabilities of the person:
 
 ```python
 local = equate_observed_scores(alone, bank, method="local").table  # pattern, score, equated
-persons = pd.DataFrame(
-    {
-        "pattern": alone.score(form_b, method="MAP").astype(str).agg("".join, axis=1),
-        "score": form_b.sum(axis=1).astype(int),
-    }
-)
-persons.merge(local, on=["pattern", "score"], how="left")
+total = form_b.sum(axis=1).astype(int)
+pattern = alone.score(form_b, method="MAP").astype(str).agg("".join, axis=1)
+persons = pd.DataFrame({"pattern": pattern, "score": total})
+persons.merge(local, on=["pattern", "score"], how="left")  # by the estimated class
+
+per_class = local.pivot(index="score", columns="pattern", values="equated")
+posterior = pd.DataFrame(alone.posterior, columns=alone.classes["pattern"])[per_class.columns]
+(posterior.to_numpy() * per_class.loc[total].to_numpy()).sum(axis=1)  # posterior mean
 ```
 
 There are no standard errors of the equated scores yet. Leave out persons with missing answers: their
