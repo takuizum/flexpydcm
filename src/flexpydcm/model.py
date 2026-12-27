@@ -12,7 +12,7 @@ import pandas as pd
 
 from flexpydcm._polars import q_to_pandas
 from flexpydcm.errors import SpecificationError
-from flexpydcm.items import ItemModel, OptionGroups, OptionUtilities
+from flexpydcm.items import ItemModel, OptionGroups, OptionUtilities, check_item_model
 from flexpydcm.latent import (
     MAX_TETRACHORIC_ATTRIBUTES,
     BayesNet,
@@ -155,6 +155,7 @@ class Model:
                     f"Item {name!r} needs an ItemModel instance such as GDINA(), "
                     f"got {item_model!r}."
                 )
+            check_item_model(item_model)  # a subclass may not have run __post_init__
         if not isinstance(self.latent, LatentSpec):
             raise SpecificationError(
                 f"latent needs a LatentSpec instance such as Saturated(), got {self.latent!r}."

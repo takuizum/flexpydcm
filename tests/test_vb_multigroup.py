@@ -298,7 +298,16 @@ def test_other_functions_refuse_or_work(fitted):
     with pytest.raises(SpecificationError, match=r"to_json.* does not support VBFitResult"):
         shared.to_json()
     # Methods of EM fits only; a VB fit of one population does not have them either.
-    for name in ("m2", "item_fit", "wald", "lagrange", "profile_ci", "bootstrap", "dif"):
+    for name in (
+        "m2",
+        "item_fit",
+        "item_model_tests",
+        "wald",
+        "lagrange",
+        "profile_ci",
+        "bootstrap",
+        "dif",
+    ):
         assert not hasattr(shared, name)
 
 

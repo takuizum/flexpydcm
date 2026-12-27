@@ -248,8 +248,8 @@ Hidden Markov model of this model at several time points. The data have the colu
 
 ## Item models
 
-All item models take `monotone=False`. With `monotone=True` (`GDINA`, `DINA` and `DINO` only) the
-success probability never decreases when an attribute is added.
+All item models take `monotone=False`. With `monotone=True` (`GDINA`, `DINA`, `DINO` and your own
+models with their structures) the success probability never decreases when an attribute is added.
 
 ### `GDINA`
 
@@ -342,7 +342,9 @@ General diagnostic model (von Davier, 2008): the levels themselves on the logit 
 
 ### `ItemModel`
 
-Base class of the item models.
+Base class of the item models. A subclass that defines the class variables `structure`
+(`"saturated"`, `"conjunctive"`, `"disjunctive"` or `"additive"`) and `link` (`"identity"`,
+`"logit"` or `"log"`) is used like a built-in model; see [Your own item models](guide.md#your-own-item-models).
 
 ## Attribute distributions
 
@@ -705,15 +707,18 @@ Bootstrap standard errors and percentile intervals, as a [`BootstrapResult`](#bo
 #### `FitResult.item_model_tests`
 
 ```text
-FitResult.item_model_tests(data=None, *, test="wald", items=None,
+FitResult.item_model_tests(data=None, *, group=None, test="wald", items=None,
     models=(DINA(), DINO(), ACDM(), LLM(), RRUM()), p_adjust="holm", item_names=None)
 ```
 
 Test item by item (step by step in a sequential model) whether a reduced model can replace G-DINA. Returns `item`, `model`, `x2`, `df`, `p`, `adj_p`.
 
+In a multiple-group fit an item is tested once, whether it is shared or free across groups. For an item free across groups the reduced model holds in every group, against G-DINA in every group, with as many times the degrees of freedom as there are groups.
+
 | Argument | Description |
 |---|---|
 | `data` | Needed for `test="lr"` only. |
+| `group` | Group of every person; needed for `test="lr"` of a multiple-group fit only. |
 | `test` | `"wald"`, or `"lr"`, which refits the model for every test. |
 | `items`, `models` | Items and reduced models to test. |
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
@@ -1539,6 +1544,7 @@ is called. The numbers are those of the result's tables. The docstrings give the
 | `plot_profile(res, data, persons=...)` | Mastery probabilities of persons | `score()` or `scores` |
 | `plot_item_pair_fit(res, data)` | Heat map of the pair residuals z | `item_pair_fit()` |
 | `plot_dif(res, item)` | Probabilities per group, or their differences (`kind="difference"`); the item must be free across groups | `item_probabilities` |
+| `plot_dif_effects(result, items=None)` | DIF effect sizes per item: signed (bars) and unsigned (diamonds) differences for each focal group; `level="test"` for the test score | `dif_effect_sizes()` |
 | `plot_q_validation(validation, item)` | Mesa plot of the PVAF | `validate_q_matrix()` |
 | `plot_transitions(res)` | Transition matrix of a longitudinal model | `transitions`, `attribute_transitions` |
 | `plot_history(res)` | Log-likelihood or ELBO by iteration | `history` |

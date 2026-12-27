@@ -168,7 +168,10 @@ def _names(obj: Any) -> tuple[str, ...]:
     """Return the stored field names of a registered dataclass, checked against its fields."""
     cls = type(obj)
     if cls not in SCHEMA_FIELDS:
-        raise SpecificationError(f"to_json() cannot save a {cls.__name__}.")
+        reason = (
+            " User-defined item models are not saved." if isinstance(obj, items.ItemModel) else ""
+        )
+        raise SpecificationError(f"to_json() cannot save a {cls.__name__}.{reason}")
     expected = SCHEMA_FIELDS[cls]
     actual = {f.name for f in fields(obj)} - set(_NOT_STORED.get(cls.__name__, ()))
     if actual != set(expected):
