@@ -1253,6 +1253,23 @@ gibbs = fit_gibbs(independent, df_long, key=jax.random.key(0), n_warmup=300, n_d
 gibbs.summary().loc[["learning_probs", "forgetting_probs"]]  # e.g. pre->post: A1
 ```
 
+The higher-order model ([section 8](#8-the-distribution-of-the-attributes)) works too, for binary and
+MC-DINA items. The intercept and slope of every attribute have the normal priors
+`GibbsPriors(attribute_intercepts=..., attribute_slopes=...)`; the slopes are positive:
+
+```python
+higher = Model.uniform(DINA(), q_matrix=q_matrix).with_latent(HigherOrder(slopes="equal"))
+class_probs = [0.3, 0.1, 0.05, 0.05, 0.1, 0.05, 0.05, 0.3]  # the attributes go together
+data = simulate(higher, 1000, class_probs=class_probs, seed=1).responses
+gibbs = fit_gibbs(higher, data, key=jax.random.key(0), n_warmup=500, n_draws=1000)
+gibbs.summary().loc[["attribute_intercepts", "attribute_slopes"]]  # the common slope is named *
+```
+
+The prior matters more for free slopes (`slopes="free"`) than for a common one, above all with few
+attributes. In this example a prior standard deviation of 1, 2 and 5 gives a common slope of 2.8, 2.9
+and 2.9, but a free slope of `A2` of 3.1, 3.7 and 4.6: repeat the analysis with another prior before
+reading the slopes. An attribute hierarchy cannot be combined with this model.
+
 Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a
 chain or between the chains, which can happen without a monotonicity constraint.
 `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those

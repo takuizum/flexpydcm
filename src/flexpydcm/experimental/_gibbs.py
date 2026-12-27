@@ -40,11 +40,13 @@ from flexpydcm._polya_gamma import polya_gamma
 __all__ = [
     "DINA_ITEMS",
     "GROUP_ITEMS",
+    "HIGHER_ORDER_CLASSES",
     "INDEPENDENT_ATTRIBUTES",
     "LOGIT_ITEMS",
     "MARKOV_CLASSES",
     "OPTION_ITEMS",
     "SATURATED_CLASSES",
+    "AbilityPrior",
     "Data",
     "Draws",
     "GroupPrior",
@@ -54,6 +56,7 @@ __all__ = [
     "Relabelling",
     "TransitionPrior",
     "TwoGroupPrior",
+    "ability_log_probs",
     "draw_classes",
     "draw_dirichlet",
     "draw_paths",
@@ -76,6 +79,12 @@ _MIN_MASS = 1e-290
 _ORDERED_SWEEPS = 20
 """Sweeps over the coefficients of the monotone items per draw of the Pólya-Gamma variates."""
 
+_ABILITY_SCANS = 2
+"""Slice sampling steps per intercept and slope of a higher-order model in every sweep."""
+
+_MAX_SHRINKS = 200
+"""Limit on the shrinkage steps of the slice sampler, after which the value is kept."""
+
 _TINY = 1e-300
 _BELOW_ONE = 1.0 - 2.0**-53
 
@@ -93,6 +102,7 @@ class Data(NamedTuple):
 
     For a longitudinal model the rows are the persons at every time point, person by person
     (N T rows), and ``transitions`` holds the restrictions and the prior of the transitions.
+    ``ability`` holds the quadrature and the priors of a higher-order model.
     """
 
     correct: Array
@@ -103,6 +113,26 @@ class Data(NamedTuple):
     class_concentration: Array
     relabelling: Relabelling | None = None
     transitions: TransitionPrior | None = None
+    ability: AbilityPrior | None = None
+
+
+class AbilityPrior(NamedTuple):
+    r"""Quadrature and priors of the higher-order model.
+
+    ``nodes`` and ``log_weights`` (Q,) are the discrete distribution of the ability
+    :math:`\theta`, the same as for EM, and ``patterns`` (L, K) the attributes of the classes. The
+    intercepts have independent normal priors with ``intercept_mean`` and
+    ``intercept_precision``, the slopes normal priors with ``slope_mean`` and ``slope_precision``
+    (all scalars), truncated to positive values.
+    """
+
+    nodes: Array
+    log_weights: Array
+    patterns: Array
+    intercept_mean: Array
+    intercept_precision: Array
+    slope_mean: Array
+    slope_precision: Array
 
 
 class TransitionPrior(NamedTuple):
@@ -792,6 +822,166 @@ SATURATED_CLASSES = LatentBlock(
     start=_saturated_start, draw=_saturated_draw, draw_classes=_saturated_draw_classes
 )
 """Unrestricted class proportions with a Dirichlet prior."""
+
+
+def _ability_prior(data: Data) -> AbilityPrior:
+    assert data.ability is not None
+    return data.ability
+
+
+def ability_log_probs(intercepts: Array, slopes: Array, prior: AbilityPrior) -> tuple[Array, Array]:
+    r"""Joint and marginal log probabilities of the abilities and the classes.
+
+    With the nodes :math:`\theta_q` and weights :math:`w_q` of the ability (de la Torre & Douglas,
+    2004),
+
+    .. math::
+
+        P(\theta_q, c) = w_q \prod_k \sigma(a_k\theta_q + d_k)^{\alpha_{ck}}
+        \{1 - \sigma(a_k\theta_q + d_k)\}^{1 - \alpha_{ck}}, \qquad
+        \pi_c = \sum_q P(\theta_q, c).
+
+    Returns
+    -------
+    joint : Array, shape (Q, L)
+    log_class_probs : Array, shape (L,)
+    """
+    logits = prior.nodes[:, None] * slopes + intercepts  # (Q, K)
+    log_mastered, log_not = jax.nn.log_sigmoid(logits), jax.nn.log_sigmoid(-logits)
+    joint = log_mastered @ prior.patterns.T + log_not @ (1 - prior.patterns).T
+    joint = joint + prior.log_weights[:, None]
+    marginal = logsumexp(joint, axis=0)
+    return joint, marginal - logsumexp(marginal)
+
+
+def _ability_params(intercepts: Array, slopes: Array, data: Data) -> dict[str, Array]:
+    _, log_class_probs = ability_log_probs(intercepts, slopes, _ability_prior(data))
+    return {
+        "attribute_intercepts": intercepts,
+        "attribute_slopes": slopes,
+        "log_class_probs": log_class_probs,
+    }
+
+
+def _ability_start(key: Array, data: Data, *, slopes: str) -> dict[str, Array]:
+    """Draw intercepts uniform on (-1, 1) and slopes uniform on (0.5, 2)."""
+    n_attributes = _ability_prior(data).patterns.shape[1]
+    intercept_key, slope_key = random.split(key)
+    a = random.uniform(slope_key, (n_attributes,), minval=0.5, maxval=2.0)
+    a = {"free": a, "equal": jnp.full_like(a, a[0]), "fixed": jnp.ones_like(a)}[slopes]
+    d = random.uniform(intercept_key, (n_attributes,), minval=-1.0, maxval=1.0)
+    return _ability_params(d, a, data)
+
+
+def _slice_unit(key: Array, current: Array, log_density: Callable[[Array], Array]) -> Array:
+    """Slice sampling of a density on (0, 1) (Neal, 2003), from the whole interval by shrinkage."""
+    level_key, first_key, shrink_key = random.split(key, 3)
+    level = log_density(current) + jnp.log(random.uniform(level_key))
+
+    def is_outside(state: tuple[Array, Array, Array, Array]) -> Array:
+        proposal, _, _, step = state
+        return ~(log_density(proposal) >= level) & (step < _MAX_SHRINKS)
+
+    def shrink(state: tuple[Array, Array, Array, Array]) -> tuple[Array, Array, Array, Array]:
+        proposal, lower, upper, step = state
+        lower = jnp.where(proposal < current, proposal, lower)
+        upper = jnp.where(proposal < current, upper, proposal)
+        uniform = random.uniform(random.fold_in(shrink_key, step))
+        return lower + (upper - lower) * uniform, lower, upper, step + 1
+
+    start = (random.uniform(first_key), jnp.asarray(0.0), jnp.asarray(1.0), jnp.asarray(0))
+    proposal, _, _, step = lax.while_loop(is_outside, shrink, start)
+    return jnp.where(step < _MAX_SHRINKS, proposal, current)
+
+
+def _ability_draw(
+    key: Array, params: dict[str, Array], classes: Array, data: Data, *, slopes: str
+) -> dict[str, Array]:
+    r"""Update the intercepts and slopes of the attributes by slice sampling.
+
+    Given the classes the parameters depend on the numbers of persons :math:`n_c` alone, with the
+    abilities integrated out,
+
+    .. math::
+
+        p(d, a \mid z) \propto \prod_c \pi_c(d, a)^{n_c} \prod_k \phi(d_k; \mu_d, \sigma_d)\,
+        \phi(a_k; \mu_a, \sigma_a)\,\mathbf 1\{a_k > 0\}
+
+    with :math:`\pi_c` from :func:`ability_log_probs`. A step updates one parameter, picked at
+    random, by slice sampling (Neal, 2003):
+
+    - an intercept :math:`d_k`, given the others;
+    - a slope :math:`a_k`, or the common one, given :math:`\delta_k = d_k / s(a_k)` with
+      :math:`s(a) = \sqrt{1 + a^2 / 1.7^2}`, so that the intercept moves along. As
+      :math:`\delta_k` is about the logit of :math:`P(\alpha_k = 1)`, the slope can go far without
+      changing the proportion of masters. The change of variables multiplies the density by
+      :math:`s(a_k)`, for a common slope by :math:`s(a)^K`.
+
+    The slice is taken on the scale of the prior distribution function of the parameter, which has
+    the bounds 0 and 1 and absorbs its prior density. A draw makes ``_ABILITY_SCANS`` steps per
+    parameter. Every step leaves the distribution above invariant, and as the parameters are
+    picked independently the draw is reversible.
+    """
+    prior = _ability_prior(data)
+    n_attributes = prior.patterns.shape[1]
+    n_slopes = {"free": n_attributes, "equal": 1, "fixed": 0}[slopes]
+    counts = jnp.bincount(classes, length=prior.patterns.shape[0])
+    sd_d, sd_a = 1 / jnp.sqrt(prior.intercept_precision), 1 / jnp.sqrt(prior.slope_precision)
+    positive = ndtr(prior.slope_mean / sd_a)  # prior P(a > 0) before the truncation
+
+    def intercept(u: Array) -> Array:
+        return prior.intercept_mean + sd_d * ndtri(jnp.clip(u, _TINY, _BELOW_ONE))
+
+    def slope(u: Array) -> Array:  # u is the upper tail probability
+        return prior.slope_mean - sd_a * ndtri(jnp.clip(u, _TINY, _BELOW_ONE) * positive)
+
+    def scale(a: Array) -> Array:
+        return jnp.sqrt(1 + (a / 1.7) ** 2)
+
+    def step(i: Array, state: tuple[Array, Array]) -> tuple[Array, Array]:
+        d, a = state
+        pick_key, slice_key = random.split(random.fold_in(key, i))
+        picked = random.randint(pick_key, (), 0, n_attributes + n_slopes)
+        moves_d = jnp.arange(n_attributes) == picked
+        moves_a = jnp.arange(n_attributes) == picked - n_attributes
+        if slopes == "equal":
+            moves_a = jnp.broadcast_to(picked == n_attributes, (n_attributes,))
+        delta = d / scale(a)
+
+        def at(u: Array) -> tuple[Array, Array]:
+            new_a = jnp.where(moves_a, slope(u), a)
+            new_d = jnp.where(moves_d, intercept(u), jnp.where(moves_a, delta * scale(new_a), d))
+            return new_d, new_a
+
+        def log_density(u: Array) -> Array:
+            new_d, new_a = at(u)
+            log_prior = -0.5 * ((new_d - prior.intercept_mean) / sd_d) ** 2
+            with_slope = jnp.where(moves_a, log_prior + jnp.log(scale(new_a)), 0.0)
+            return counts @ ability_log_probs(new_d, new_a, prior)[1] + with_slope.sum()
+
+        current = jnp.where(
+            picked < n_attributes,
+            ndtr((d[picked % n_attributes] - prior.intercept_mean) / sd_d),
+            ndtr((prior.slope_mean - a[jnp.argmax(moves_a)]) / sd_a) / positive,
+        )
+        return at(_slice_unit(slice_key, current, log_density))
+
+    n_steps = _ABILITY_SCANS * (n_attributes + n_slopes)
+    start = (params["attribute_intercepts"], params["attribute_slopes"])
+    d, a = lax.fori_loop(0, n_steps, step, start)
+    return _ability_params(d, a, data)
+
+
+HIGHER_ORDER_CLASSES = {
+    slopes: LatentBlock(
+        start=partial(_ability_start, slopes=slopes),
+        draw=partial(_ability_draw, slopes=slopes),
+        draw_classes=_saturated_draw_classes,
+    )
+    for slopes in ("free", "equal", "fixed")
+}
+"""Class proportions of the higher-order model (de la Torre & Douglas, 2004), by the constraint of
+the slopes. All classes must be permitted."""
 
 
 def _transition_prior(data: Data) -> TransitionPrior:

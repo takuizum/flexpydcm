@@ -664,6 +664,24 @@ the other models, because CDM computes a different quantity in two ways:
   Slow mixing explains a part of the low values: the kept draws of the shorter chains have a median
   autocorrelation of 0.34 (`independent`; 0.08 in the longer ones), with which the test rejects about 9%
   at the level 5%. The rest we take for chance, as the test above does not depend on mixing
+- [`tests/test_experimental_gibbs_higher_order.py`](../tests/test_experimental_gibbs_higher_order.py):
+  `fit_gibbs()` with `HigherOrder` (free, equal and fixed slopes). In problems of 5 and 6 persons and 3
+  or 4 DINA items the posterior means of the intercepts, slopes, class proportions, guessing and slip
+  are within 5 Monte Carlo standard errors (plus 0.001) of the exact ones, by enumeration of the classes
+  of all persons and quasi-Monte Carlo integration over the priors. In simulated data (3000 persons;
+  DINA, monotone G-DINA, LLM and MC-DINA) the intercepts and slopes are within 0.5 posterior standard
+  deviations of the EM estimates, with standard deviations within 25% of the EM standard errors. The
+  class proportions given the parameters are those of EM (1e-12). The steps for the intercepts and
+  slopes keep the joint distribution of the parameters and the classes: in 600,000 draws from it no mean
+  of up to 42 statistics changes by more than 2.3 standard errors
+- The DINA model with the higher-order distribution in the calibration benchmark (100 persons, 6 items,
+  3 attributes, 1000 data sets each, `--thin 3`, chains in both directions of time): p = 0.45, 0.019,
+  0.23, 0.44 and 0.88 with free slopes, 0.007, 0.16, 0.40, 0.88 and 0.37 with a common slope, and 0.63
+  and 0.32 with fixed slopes. As 0.019 and 0.007 were among the first six, we ran the check of the steps
+  above and six more seeds, chosen before their results were known, which show nothing; we take the two
+  for chance. The 12 p-values together give 0.06. Five deliberate errors all give p = 0.001: no Jacobian
+  in the move of a slope, or only once for a common slope, no prior of the intercepts in that move, a
+  wrong scale of the prior of the slopes, and the prior of the intercepts counted twice
 - [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
   effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
   simulated chains (1e-8)

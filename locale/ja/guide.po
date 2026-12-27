@@ -1261,6 +1261,23 @@ msgstr ""
 msgid "e.g. pre->post: A1"
 msgstr "例: pre->post: A1"
 
+msgid "The higher-order model ([section 8](#8-the-distribution-of-the-attributes)) works too, for binary and MC-DINA items. The intercept and slope of every attribute have the normal priors `GibbsPriors(attribute_intercepts=..., attribute_slopes=...)`; the slopes are positive:"
+msgstr ""
+"高次モデル（[8 節](#8-the-distribution-of-the-attributes)）にも、2 値の項目と MC-DINA 項目で使える。属性ごとの切片と傾きには正規分布の事前分布\n"
+"`GibbsPriors(attribute_intercepts=..., attribute_slopes=...)` を置く。傾きは正の値に限る。"
+
+msgid "the attributes go together"
+msgstr "属性の習得は互いに関連する"
+
+msgid "the common slope is named *"
+msgstr "共通の傾きの名前は *"
+
+msgid "The prior matters more for free slopes (`slopes=\"free\"`) than for a common one, above all with few attributes. In this example a prior standard deviation of 1, 2 and 5 gives a common slope of 2.8, 2.9 and 2.9, but a free slope of `A2` of 3.1, 3.7 and 4.6: repeat the analysis with another prior before reading the slopes. An attribute hierarchy cannot be combined with this model."
+msgstr ""
+"事前分布の影響は、共通の傾きよりも属性ごとの自由な傾き（`slopes=\"free\"`）で大きく、属性が少ないときは特に大きい。\n"
+"この例で事前分布の標準偏差を 1・2・5 にすると、共通の傾きは 2.8・2.9・2.9 だが、自由な傾きでは `A2` の値が 3.1・3.7・4.6 になる。\n"
+"傾きを解釈する前に、別の事前分布でも分析してみること。このモデルは属性の階層と併用できない。"
+
 msgid "Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a chain or between the chains, which can happen without a monotonicity constraint. `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those of data sets drawn from the posterior. Neither supports MC-DINA models yet:"
 msgstr ""
 "結果を確かめるメソッドが 2 つある。`label_switching()` は、チェーンの途中やチェーンの間で意味が入れ替わったクラスを探す。\n"

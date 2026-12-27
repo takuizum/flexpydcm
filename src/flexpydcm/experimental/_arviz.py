@@ -33,6 +33,8 @@ DIMS: dict[str, tuple[str, ...]] = {
     "learning_probs": ("interval", "attribute"),
     "forgetting_probs": ("interval", "attribute"),
     "attribute_probs": ("attribute",),
+    "attribute_intercepts": ("attribute",),
+    "attribute_slopes": ("attribute",),
 }
 """Dimensions of every entry of ``GibbsResult.draws`` after (chain, draw); ``attribute_probs`` of a
 longitudinal model has ``time`` before ``attribute``."""
@@ -92,6 +94,10 @@ def to_inference_data(result: GibbsResult) -> Any:
         "prior_learning_b": float(priors.learning.b),
         "prior_forgetting_a": float(priors.forgetting.a),
         "prior_forgetting_b": float(priors.forgetting.b),
+        "prior_attribute_intercepts_mean": float(priors.attribute_intercepts.mean),
+        "prior_attribute_intercepts_sd": float(priors.attribute_intercepts.sd),
+        "prior_attribute_slopes_mean": float(priors.attribute_slopes.mean),
+        "prior_attribute_slopes_sd": float(priors.attribute_slopes.sd),
     }
 
     def dataset(variables: dict[str, tuple[tuple[str, ...], np.ndarray]]) -> Any:

@@ -30,6 +30,7 @@ however slowly the chain mixes.
     uv run python benchmarks/simulate_gibbs_sbc.py --model longitudinal --homogeneous
     uv run python benchmarks/simulate_gibbs_sbc.py --model longitudinal --independent
     uv run python benchmarks/simulate_gibbs_sbc.py --model longitudinal --start fit
+    uv run python benchmarks/simulate_gibbs_sbc.py --model higher-order --slopes free
     uv run python benchmarks/simulate_gibbs_sbc.py --model gdina-free --relabel
     uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina --start fit --relabel
     uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina
@@ -39,7 +40,10 @@ however slowly the chain mixes.
 ``longitudinal`` is the DINA model at three time points, with the initial class proportions and
 every row of the two transition matrices from Dir(1); its transitions can be restricted:
 ``--no-forgetting`` of the first attribute, ``--homogeneous`` and ``--independent`` (uniform
-learning and forgetting probabilities), in any combination. ``gdina-free`` is the G-DINA model
+learning and forgetting probabilities), in any combination. ``higher-order`` is the DINA model with
+3 attributes and the higher-order distribution, with intercepts from N(0, 2²) and slopes from
+N(0, 2²) truncated to positive values; ``--slopes`` may be ``free``, ``equal`` or ``fixed``.
+``gdina-free`` is the G-DINA model
 without the monotonicity constraint, whose posterior has modes with other labels of the classes,
 like that of the MC-DINA model. About a minute each (G-DINA, lcdm, llm and longitudinal: three to
 seven; with ``--relabel`` up to ten).
@@ -60,11 +64,12 @@ from scipy.stats import chi2, chisquare, kstest
 
 jax.config.update("jax_enable_x64", True)
 
-from flexpydcm import DINA, DINO, GDINA, LLM, Model, NormalPrior  # noqa: E402
+from flexpydcm import DINA, DINO, GDINA, LLM, HigherOrder, Model, NormalPrior  # noqa: E402
 from flexpydcm._data import expand_responses  # noqa: E402
 from flexpydcm._design import compile_design  # noqa: E402
 from flexpydcm.experimental import GibbsPriors, _gibbs  # noqa: E402
 from flexpydcm.experimental.gibbs import (  # noqa: E402
+    _ability_prior,
     _group_prior,
     _logit_prior,
     _option_prior,
@@ -246,6 +251,105 @@ def random_position(rng: np.random.Generator, n_sets: int) -> tuple[np.ndarray, 
     return np.arange(n_sets)[:, None], np.where(forward, 0, 1), draw
 
 
+def run_all(
+    sample: Any, keys: jax.Array, rows: jax.Array, start: Any, rng: np.random.Generator | None
+) -> np.ndarray:
+    """Draws of all data sets by ``sample(key, responses, start, backward)``.
+
+    With ``rng`` the chains start at the truth and give it a random position.
+    """
+    run = jax.jit(jax.vmap(sample, in_axes=(0, 0, 0, None)), static_argnums=3)
+    if rng is None:
+        return np.asarray(jax.device_get(run(keys, rows, start, False)))
+    keys = jax.vmap(jax.random.split)(keys)
+    both = [jax.device_get(run(keys[:, i], rows, start, i == 1)) for i in range(2)]
+    drawn: np.ndarray = np.stack(both, axis=1)[random_position(rng, len(rows))]
+    return drawn
+
+
+def sample_higher_order(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.ndarray]:
+    r"""The same for the DINA model with the higher-order distribution of 3 attributes.
+
+    The chain is reversed as for the longitudinal model: given the classes, the draw of the
+    intercepts and slopes is reversible, as its steps pick the parameters at random.
+    """
+    n_sets, (n_items, n_attributes) = args.n_data_sets, Q_THREE.shape
+    spec = Model.uniform(DINA(), q_matrix=Q_THREE).with_latent(HigherOrder(slopes=args.slopes))
+    design = compile_design(spec)
+    prior = _ability_prior(design, GibbsPriors())
+    rng = np.random.default_rng(args.seed)
+    success = np.stack([ordered_uniform(rng, n_sets, 2) for _ in range(n_items)], axis=1)
+    by_class = np.einsum("jlg,rjg->rjl", design.H[:, :, :2], success)
+    intercepts = 2 * rng.standard_normal((n_sets, n_attributes))
+    slopes = 2 * abs(rng.standard_normal((n_sets, n_attributes)))
+    if args.slopes != "free":
+        slopes = slopes[:, :1] if args.slopes == "equal" else np.ones((n_sets, 1))
+        slopes = np.repeat(slopes, n_attributes, axis=1)
+    responses = np.empty((n_sets, N_PERSONS, n_items))
+    log_class_probs = np.empty((n_sets, len(design.patterns)))
+    for r in range(n_sets):
+        joint, log_class_probs[r] = _gibbs.ability_log_probs(intercepts[r], slopes[r], prior)
+        _, z = np.divmod(
+            rng.choice(joint.size, N_PERSONS, p=np.exp(joint).ravel() / np.exp(joint).sum()),
+            joint.shape[1],
+        )
+        probs = by_class[r][:, z].T
+        responses[r] = rng.random(probs.shape) < probs
+    one = jnp.asarray(1.0)
+    at_truth = args.start == "truth"
+    n_slopes = {"free": n_attributes, "equal": 1, "fixed": 0}[args.slopes]
+
+    def sample(key: jax.Array, x: jax.Array, start: Any, backward: bool) -> jax.Array:
+        item_block, latent_block = _gibbs.DINA_ITEMS, _gibbs.HIGHER_ORDER_CLASSES[args.slopes]
+        if at_truth:
+            item_block = item_block._replace(start=lambda key, data: start[0])
+            latent_block = latent_block._replace(start=lambda key, data: start[1])
+        if backward:
+            item_block = item_block._replace(draw=slip_first)
+        out = _gibbs.run_chains(
+            key,
+            _gibbs.Data(
+                correct=x,
+                incorrect=1 - x,
+                H=jnp.asarray(design.H),
+                class_mask=jnp.asarray(design.class_mask),
+                item_prior=_gibbs.TwoGroupPrior(one, one, one, one),
+                class_concentration=one,
+                ability=prior,
+            ),
+            item_block=item_block,
+            latent_block=latent_block,
+            n_chains=1,
+            n_warmup=0 if at_truth else args.n_warmup,
+            n_draws=N_DRAWS,
+            thin=args.thin,
+            store_classes=False,
+        )
+        parts = (
+            out.items["guessing"][0],
+            1 - out.items["slip"][0],
+            out.latent["attribute_intercepts"][0],
+            out.latent["attribute_slopes"][0, :, :n_slopes],
+        )
+        return jnp.concatenate(parts, axis=1)
+
+    latent_truth = {
+        "attribute_intercepts": intercepts,
+        "attribute_slopes": slopes,
+        "log_class_probs": log_class_probs,
+    }
+    start = ({"guessing": success[:, :, 0], "slip": 1 - success[:, :, 1]}, latent_truth)
+    keys = jax.random.split(jax.random.key(args.seed), n_sets)
+    samples = run_all(sample, keys, jnp.asarray(responses), start, rng if at_truth else None)
+    names = [
+        *(f"item[{j + 1},{g}]" for g in range(2) for j in range(n_items)),
+        *(f"intercept[{k}]" for k in range(n_attributes)),
+        *(f"slope[{k}]" for k in range(n_slopes)),
+    ]
+    truth = [success[:, :, 0], success[:, :, 1], intercepts, slopes[:, :n_slopes]]
+    return names, np.concatenate(truth, axis=1), samples
+
+
 def sample_longitudinal(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.ndarray]:
     r"""The same for the longitudinal DINA model with ``N_TIMES`` time points.
 
@@ -341,13 +445,7 @@ def sample_longitudinal(args: argparse.Namespace) -> tuple[list[str], np.ndarray
 
     keys = jax.random.split(jax.random.key(args.seed), n_sets)
     rows = jnp.asarray(responses.reshape(n_sets, N_PERSONS * N_TIMES, n_items))
-    run = jax.jit(jax.vmap(sample, in_axes=(0, 0, 0, None)), static_argnums=3)
-    if at_truth:
-        keys = jax.vmap(jax.random.split)(keys)
-        both = [jax.device_get(run(keys[:, i], rows, start, i == 1)) for i in range(2)]
-        samples = np.stack(both, axis=1)[random_position(rng, n_sets)]
-    else:
-        samples = jax.device_get(run(keys, rows, start, False))
+    samples = run_all(sample, keys, rows, start, rng if at_truth else None)
     moves = [learn, forget[:, :, can_forget]] if args.independent else [transition[:, :, allowed]]
     truth = np.concatenate(
         [
@@ -415,7 +513,8 @@ def pooled_p_value(truth: np.ndarray, samples: np.ndarray, n_replicates: int = 1
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", choices=(*MODELS, "mcdina", "longitudinal"), default="dina")
+    models = (*MODELS, "mcdina", "longitudinal", "higher-order")
+    parser.add_argument("--model", choices=models, default="dina")
     parser.add_argument("--n-data-sets", type=int, default=300)
     parser.add_argument("--n-warmup", type=int, default=300)
     parser.add_argument("--thin", type=int, default=10)
@@ -424,12 +523,15 @@ def main() -> None:
         "--start",
         choices=("fit", "truth"),
         default="truth",
-        help="mcdina, longitudinal: start of the chains",
+        help="mcdina, longitudinal, higher-order: start of the chains",
     )
     parser.add_argument(
         "--relabel", action="store_true", help="mcdina, gdina-free: redraw the labels every sweep"
     )
     parser.add_argument("--n-persons", type=int, default=N_PERSONS, help="mcdina only")
+    parser.add_argument(
+        "--slopes", choices=("free", "equal", "fixed"), default="free", help="higher-order"
+    )
     restrictions = ("no_forgetting", "homogeneous", "independent")
     for name in restrictions:
         parser.add_argument(f"--{name.replace('_', '-')}", action="store_true", help="longitudinal")
@@ -445,6 +547,9 @@ def main() -> None:
         names, truth, samples = sample_mc_dina(args)
     elif args.model == "longitudinal":
         names, truth, samples = sample_longitudinal(args)
+    elif args.model == "higher-order":
+        names, truth, samples = sample_higher_order(args)
+        restricted = [args.slopes]
     else:
         names, truth, samples = sample_binary(args)
     ranks = (samples < truth[:, None, :]).sum(axis=1)  # 0, ..., N_DRAWS
