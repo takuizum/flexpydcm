@@ -3,27 +3,43 @@ r"""Linking the ability scales of higher-order models (Shell layer).
 Items need no transformation between forms (:mod:`flexpydcm.linking`), but the ability behind
 :class:`~flexpydcm.HigherOrder` has no origin and unit of its own: every fit gives its population
 the mean 0 and the standard deviation 1. :func:`link_abilities` uses the attributes, which have
-the same meaning in all forms, as the common items of the scale.
+the same meaning in all forms, as the common items of the scale. :func:`chain_ability_links` follows
+the links from form to form.
 """
 
 from __future__ import annotations
 
 import warnings
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 from scipy import stats
 
-from flexpydcm._ability_linking import METHODS, AbilityLinkMethod, AbilityScale, estimate_link
+from flexpydcm._ability_linking import (
+    METHODS,
+    AbilityLinkMethod,
+    AbilityScale,
+    compose_links,
+    estimate_link,
+)
 from flexpydcm._precision import check_x64
 from flexpydcm._wald import usable_covariance
 from flexpydcm.errors import FlexpydcmWarning, SpecificationError
 from flexpydcm.linking import _group_index
 from flexpydcm.result import FitResult
 
-__all__ = ["AbilityLinkMethod", "AbilityLinkResult", "link_abilities"]
+__all__ = [
+    "AbilityChainResult",
+    "AbilityLinkMethod",
+    "AbilityLinkResult",
+    "chain_ability_links",
+    "link_abilities",
+]
 
 
 @dataclass(frozen=True, eq=False, repr=False)
@@ -67,6 +83,39 @@ class AbilityLinkResult:
         if np.isfinite(self.x2):
             lines.append(f"Invariance: x2({self.df}) = {self.x2:.3f}, p = {self.p:.4f}")
         return "\n".join([*lines, self.attributes.to_string(index=False)])
+
+
+@dataclass(frozen=True, eq=False, repr=False)
+class AbilityChainResult:
+    """Result of :func:`chain_ability_links`: the ability of every form on the scale of the last."""
+
+    table: pd.DataFrame
+    """One row per form in the order of the chain: ``form``, ``A`` (standard deviation of the
+    ability in its population on the scale of the last form), ``A_se``, ``B`` (mean) and ``B_se``.
+    The last form has ``A`` 1 and ``B`` 0."""
+    vcov: np.ndarray
+    """Covariance matrix of ``(A, B)`` of the first form, ``(A, B)`` of the second, and so on, shape
+    (2 x forms, 2 x forms)."""
+    links: tuple[AbilityLinkResult, ...]
+    """The links from every form to the next one."""
+
+    def __repr__(self) -> str:
+        """Return the table."""
+        header = f"Ability chain ({self.links[0].method}) of {len(self.table)} forms"
+        return f"{header}\n{self.table.to_string(index=False)}"
+
+
+@dataclass(frozen=True, eq=False)
+class _Link:
+    """A link with what the covariance along a chain needs."""
+
+    result: AbilityLinkResult
+    derivative: tuple[np.ndarray, np.ndarray]
+    """Derivatives of ``(A, B)`` by the parameters of the source and of the target."""
+    rows: tuple[np.ndarray, np.ndarray]
+    """Positions of these parameters in the covariance matrices of the fits."""
+    signs: tuple[int, int]
+    """-1 for a fit whose ability was mirrored."""
 
 
 def link_abilities(
@@ -147,6 +196,152 @@ def link_abilities(
     *Applied Psychological Measurement*, 7(2), 201-210.
     """
     check_x64()
+    return _link(source, target, attributes, method, source_group, target_group).result
+
+
+def chain_ability_links(
+    fits: Mapping[str, FitResult] | Sequence[FitResult],
+    *,
+    attributes: Sequence[Iterable[str] | Mapping[str, str] | None] | None = None,
+    method: AbilityLinkMethod = "minimum_distance",
+    groups: Sequence[str | None] | None = None,
+) -> AbilityChainResult:
+    r"""Link the ability of three or more forms or occasions through a chain.
+
+    :func:`link_abilities` links every form to the next one,
+    :math:`\theta_{i+1} = A_i\theta_i + B_i`, and the links are followed to the last form:
+
+    .. math::
+
+        A_i^* = A_{i+1}^* A_i, \qquad B_i^* = B_{i+1}^* + A_{i+1}^* B_i.
+
+    Two neighbouring links use the estimates of the form between them, so they are dependent. With
+    :math:`\gamma_i` the parameters of the attributes in form :math:`i` and :math:`V` the covariance
+    of all of them, the covariance of the constants is (Battauz, 2013)
+
+    .. math::
+
+        \frac{\partial (A^*, B^*)}{\partial\gamma^\top}\, V\,
+        \frac{\partial (A^*, B^*)^\top}{\partial\gamma}.
+
+    Parameters
+    ----------
+    fits : mapping of str to FitResult, or sequence of FitResult
+        The fits in the order of the chain, at least two; the last one gives the scale. The keys of
+        a mapping name the forms in the table; otherwise they are numbered from 1. For the fits see
+        :func:`link_abilities`: different fits must have different persons.
+    attributes : sequence, optional
+        For every link the attributes to link by, as in :func:`link_abilities` (``None``: all with
+        the same name). Only neighbouring forms need common attributes.
+    method : {"minimum_distance", "haebara", "stocking_lord"}
+    groups : sequence of str or None, optional
+        The group of every fit, ``None`` for a fit without groups. Groups of the same multiple-group
+        fit can be parts of the chain; the covariance between them is then used.
+
+    Returns
+    -------
+    AbilityChainResult
+
+    Warns
+    -----
+    FlexpydcmWarning
+        If a link has no minimum with a positive ``A``; the constants of the forms before it are
+        then NaN.
+
+    Raises
+    ------
+    SpecificationError
+        If two neighbouring forms cannot be linked, a population occurs twice, or the lengths of the
+        arguments do not match.
+
+    Notes
+    -----
+    The errors of the links add up. If the first and the last form have enough attributes in common
+    whose parameters are the same in both, :func:`link_abilities` links them directly.
+
+    References
+    ----------
+    Battauz, M. (2013). IRT test equating in complex linkage plans. *Psychometrika*, 78(3), 464-480.
+    """
+    check_x64()
+    if isinstance(fits, FitResult) or not isinstance(fits, Mapping | Sequence):
+        raise SpecificationError("fits must be a sequence or a mapping of FitResult objects.")
+    names = [str(name) for name in fits] if isinstance(fits, Mapping) else None
+    chain = list(fits.values()) if isinstance(fits, Mapping) else list(fits)
+    n = len(chain)
+    if n < 2:
+        raise SpecificationError("A chain needs at least two fits.")
+    if names is None:
+        names = [str(i + 1) for i in range(n)]
+    by = [None] * (n - 1) if attributes is None else _per_part(attributes, n - 1, "attributes")
+    group = [None] * n if groups is None else _per_part(groups, n, "groups")
+    for i in range(n):
+        for j in range(i):
+            if chain[i] is chain[j] and group[i] == group[j]:
+                raise SpecificationError(
+                    f"Forms {names[j]} and {names[i]} are the same population."
+                )
+
+    links = []
+    for i in range(n - 1):
+        try:
+            links.append(_link(chain[i], chain[i + 1], by[i], method, group[i], group[i + 1]))
+        except SpecificationError as error:
+            message = f"Link from form {names[i]} (source) to {names[i + 1]} (target): {error}"
+            raise SpecificationError(message) from error
+
+    # Sum the derivatives by the parameters of every form over the two links that use it.
+    by_form = [np.zeros((2 * (n - 1), len(np.asarray(fit.vcov)))) for fit in chain]
+    for i, link in enumerate(links):
+        for side in (0, 1):
+            by_form[i + side][np.ix_([2 * i, 2 * i + 1], link.rows[side])] += link.derivative[side]
+    V = np.zeros((2 * (n - 1), 2 * (n - 1)))
+    for i in range(n):
+        for j in range(n):
+            if chain[i] is chain[j]:
+                V += by_form[i] @ np.asarray(chain[i].vcov) @ by_form[j].T
+
+    constants = jnp.array([[link.result.A, link.result.B] for link in links])
+    mirrored = [links[i].signs[1] * links[i + 1].signs[0] for i in range(n - 2)]
+    signs = jnp.asarray(np.cumprod([1.0, *mirrored[::-1]])[::-1].copy())
+    composed = np.asarray(compose_links(constants, signs))
+    J = np.asarray(jax.jacfwd(compose_links)(constants, signs)).reshape(2 * (n - 1), 2 * (n - 1))
+    vcov = np.zeros((2 * n, 2 * n))
+    for i in range(n - 1):  # the constants of form i depend only on the links from i on
+        for j in range(n - 1):
+            left, right = J[2 * i : 2 * i + 2, 2 * i :], J[2 * j : 2 * j + 2, 2 * j :]
+            vcov[2 * i : 2 * i + 2, 2 * j : 2 * j + 2] = left @ V[2 * i :, 2 * j :] @ right.T
+    se = np.sqrt(np.diag(vcov)).reshape(n, 2)
+    composed = np.vstack([composed, [1.0, 0.0]])
+    table = pd.DataFrame(
+        {
+            "form": names,
+            "A": composed[:, 0],
+            "A_se": se[:, 0],
+            "B": composed[:, 1],
+            "B_se": se[:, 1],
+        }
+    )
+    return AbilityChainResult(table=table, vcov=vcov, links=tuple(link.result for link in links))
+
+
+def _per_part(values: Any, length: int, name: str) -> list[Any]:
+    """Check an argument with one entry per link or per form."""
+    if isinstance(values, str | Mapping) or len(entries := list(values)) != length:
+        unit = "link" if name == "attributes" else "fit"
+        raise SpecificationError(f"{name} must have one entry per {unit}, {length} in all.")
+    return entries
+
+
+def _link(
+    source: FitResult,
+    target: FitResult,
+    attributes: Iterable[str] | Mapping[str, str] | None,
+    method: AbilityLinkMethod,
+    source_group: str | None,
+    target_group: str | None,
+) -> _Link:
+    """Link two fits; the public functions call it directly (``stacklevel`` of the warning)."""
     if method not in METHODS:
         raise SpecificationError(f"Unknown method={method!r}; use {', '.join(METHODS)}.")
     for role, result in (("source", source), ("target", target)):
@@ -196,13 +391,18 @@ def link_abilities(
             "FitResult.latent."
         )
     # The model is the same after changing the sign of the ability: make the slopes positive.
+    m = K + n_slopes
+    orientation = np.ones(2 * m)
+    signs = [1, 1]
     if n_slopes:
-        for start in (K, 2 * K + n_slopes):
+        for side, start in enumerate((K, m + K)):
             block = slice(start, start + n_slopes)
             if x[block].sum() < 0:
                 x[block] *= -1
                 V[block] *= -1
                 V[:, block] *= -1
+                orientation[block] = -1
+                signs[side] = -1
 
     design = target._design
     estimate = estimate_link(scale, x, V, method, design.nodes, np.exp(design.log_weights))
@@ -211,7 +411,7 @@ def link_abilities(
             "No minimum with a positive A was found, so the constants are NaN: the slopes may be "
             "near 0, too imprecise, or differ between the populations.",
             FlexpydcmWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
     fixed = scale.n_constants == 1
     A, B = (1.0, estimate.constants[0]) if fixed else estimate.constants
@@ -221,7 +421,9 @@ def link_abilities(
     tested = method == "minimum_distance" and df > 0 and estimate.converged
     x2 = estimate.criterion if tested else np.nan
     A_se, B_se = np.sqrt(np.diag(vcov))
-    return AbilityLinkResult(
+    derivative = np.zeros((2, 2 * m))
+    derivative[int(fixed) :] = estimate.derivative * orientation
+    linked = AbilityLinkResult(
         A=float(A),
         B=float(B),
         A_se=float(A_se),
@@ -233,6 +435,12 @@ def link_abilities(
         p=float(stats.chi2.sf(x2, df)) if tested else float("nan"),
         criterion=estimate.criterion,
         method=method,
+    )
+    return _Link(
+        result=linked,
+        derivative=(derivative[:, :m], derivative[:, m:]),
+        rows=(rows[0], rows[1]),
+        signs=(signs[0], signs[1]),
     )
 
 

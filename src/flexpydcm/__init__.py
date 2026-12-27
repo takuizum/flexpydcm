@@ -25,7 +25,12 @@ from flexpydcm._identifiability import QMatrixIdentifiability, check_identifiabi
 from flexpydcm._longitudinal import LongitudinalFitResult, LongitudinalVBFitResult
 from flexpydcm._mc_rdina import UtilityVBFitResult
 from flexpydcm._multilevel import MultilevelFitResult
-from flexpydcm.ability_linking import AbilityLinkResult, link_abilities
+from flexpydcm.ability_linking import (
+    AbilityChainResult,
+    AbilityLinkResult,
+    chain_ability_links,
+    link_abilities,
+)
 from flexpydcm.bootstrap import BootstrapResult
 from flexpydcm.cache import enable_compilation_cache
 from flexpydcm.compare import compare_fits
@@ -111,6 +116,7 @@ __all__ = [
     "RRUM",
     "SPCDM",
     "VB",
+    "AbilityChainResult",
     "AbilityLinkResult",
     "AlphaResult",
     "AttributeNumberComparison",
@@ -160,6 +166,7 @@ __all__ = [
     "VBFitResult",
     "__version__",
     "align_q_matrix",
+    "chain_ability_links",
     "check_identifiability",
     "classify",
     "coefficient_alpha",
