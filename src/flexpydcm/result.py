@@ -5,7 +5,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal, get_args
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 import jax
 import jax.numpy as jnp
@@ -42,6 +42,9 @@ from flexpydcm.items import ACDM, DINA, DINO, LLM, RRUM, ItemModel
 from flexpydcm.method import EM
 from flexpydcm.model import Model
 from flexpydcm.plausible import check_plausible_arguments, plausible_frame
+
+if TYPE_CHECKING:
+    from flexpydcm.bootstrap import BootstrapMethod, BootstrapResult
 
 __all__ = [
     "ClassificationAccuracy",
@@ -1132,6 +1135,109 @@ class FitResult(_BaseResult):
             }
         )
 
+    def bootstrap(
+        self,
+        data: Any,
+        *,
+        n_replicates: int = 200,
+        method: BootstrapMethod = "nonparametric",
+        key: jax.Array,
+        group: Any = None,
+        item_names: Sequence[str] | None = None,
+        level: float = 0.95,
+        batch_size: int | None = None,
+        progress: bool = False,
+        verbose: bool | int = False,
+    ) -> BootstrapResult:
+        r"""Bootstrap standard errors and percentile intervals.
+
+        Every replicate is a data set with as many persons as the data of the fit (in every
+        group of a multiple-group model):
+
+        - ``"nonparametric"``: persons drawn with replacement, with their missing responses
+          (Efron & Tibshirani, 1993, ch. 6);
+        - ``"parametric"``: attribute patterns drawn from the estimated class proportions and
+          responses from the estimated item probabilities, as :func:`flexpydcm.simulate` does,
+          with the missing responses of the data.
+
+        The model is estimated on every replicate with the settings of the fit (one start; the
+        priors and the fixed mastery proportion of :class:`~flexpydcm.EM` included),
+        from the estimates of the fit so that the replicates stay at the same maximum. The
+        proportions of the saturated distribution start with a weight of 0.01 on the uniform
+        distribution, because EM cannot move a proportion away from 0. With :math:`B`
+        converged replicates :math:`\hat\theta^{*}_b`,
+
+        .. math::
+
+            \widehat{\mathrm{se}} = \sqrt{\frac{1}{B - 1}
+            \sum_b \bigl(\hat\theta^{*}_b - \bar\theta^{*}\bigr)^2},
+
+        and the interval at level :math:`1 - \alpha` runs from the :math:`\alpha / 2` to the
+        :math:`1 - \alpha / 2` quantile of the :math:`\hat\theta^{*}_b` (Efron & Tibshirani,
+        1993, ch. 13). The replicates keep the order constraints of monotone items, which the
+        asymptotic standard errors ignore. When an estimate is at the boundary of the parameter
+        space the bootstrap distribution is not consistent either (Andrews, 2000), so its
+        intervals are only a rough guide there.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to.
+        n_replicates : int
+            Number of replicates, at least 2. Intervals need more than standard errors (1000
+            or more).
+        method : {"nonparametric", "parametric"}
+            How the replicates are drawn.
+        key : jax.Array
+            JAX PRNG key, e.g. ``jax.random.key(0)``; the same key gives the same replicates.
+        group : array-like of shape (n_persons,), optional
+            Group of every person, as in :func:`flexpydcm.fit`.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        level : float
+            Level of the percentile intervals, in (0, 1).
+        batch_size : int, optional
+            Replicates estimated together (default: up to 16, fewer for large data). It changes
+            the speed and the memory use, not the draws.
+        progress : bool
+            Show the number of finished replicates on ``sys.stderr``.
+        verbose : bool or int
+            Log to the ``flexpydcm`` logger, as in :func:`flexpydcm.fit`.
+
+        Returns
+        -------
+        BootstrapResult
+            Tables of the item parameters, class proportions and attribute prevalences.
+
+        Raises
+        ------
+        SpecificationError
+            If an argument is invalid, the data do not match the fit, or the model has
+            covariates, mixture components or multiple-choice items, or attributes whose labels
+            are interchangeable (the same items require them).
+
+        Warns
+        -----
+        ConvergenceWarning
+            If replicates did not converge or had an item (step) without responses. They are
+            left out; see :attr:`BootstrapResult.converged`.
+        """
+        from flexpydcm.bootstrap import bootstrap
+
+        return bootstrap(
+            self,
+            data,
+            n_replicates=n_replicates,
+            method=method,
+            key=key,
+            group=group,
+            item_names=item_names,
+            level=level,
+            batch_size=batch_size,
+            progress=progress,
+            verbose=verbose,
+        )
+
     def _item_fit_tables(
         self, data: Any, item_names: Sequence[str] | None, p_adjust: PAdjust
     ) -> ItemFitTables:
@@ -1366,7 +1472,9 @@ class FitResult(_BaseResult):
         with :math:`df` the number of parameters the release adds (Rao, 1948). In large samples
         and under small violations it agrees with the likelihood ratio and Wald tests of the
         same constraint, which need the released model to be fitted. What is left of the score
-        of the other parameters when EM stops is removed to first order.
+        of the other parameters when EM stops is removed to first order. After a fit with priors
+        (``EM(item_prior=..., class_prior=...)``) the log posterior takes the place of the
+        log-likelihood.
 
         Parameters
         ----------
@@ -1425,8 +1533,10 @@ class FitResult(_BaseResult):
         ------
         SpecificationError
             If the model has no such constraint, a name is not a constrained parameter, or
-            ``data`` are not those of the fit. Not available yet for MC-DINA models, mixture
-            models, covariates and monotone items.
+            ``data`` are not those of the fit. Also for ``"group"`` and ``"item_model"`` with an
+            item that has a prior, which does not determine the prior of the released
+            parameters. Not available yet for MC-DINA models, mixture models, covariates,
+            monotone items and ``EM(fixed_mastery=...)``.
         """
         from flexpydcm.lagrange import lagrange
 
@@ -1439,6 +1549,78 @@ class FitResult(_BaseResult):
             item_names=item_names,
             information=information,
             p_adjust=p_adjust,
+        )
+
+    def profile_ci(
+        self,
+        data: Any,
+        *,
+        parameters: Sequence[str] | None = None,
+        level: float = 0.95,
+        group: Any = None,
+        item_names: Sequence[str] | None = None,
+    ) -> pd.DataFrame:
+        r"""Profile-likelihood confidence intervals of item parameters and mastery proportions.
+
+        The interval of a parameter :math:`\psi` holds the values that the likelihood ratio test
+        does not reject,
+
+        .. math::
+
+            \{v : 2\,[\ell(\hat\theta) - \max_{\theta: \psi = v} \ell(\theta)]
+            \le \chi^2_{1,\,\text{level}}\}
+
+        (Venzon & Moolgavkar, 1988). Unlike an interval from the standard error it need not be
+        symmetric, stays in the range of the parameter and exists for an estimate at or near a
+        probability of 0 or 1. Every end point takes several EM fits with the parameter fixed
+        (as with :meth:`Model.fix` and ``EM(fixed_mastery=...)``), started from the estimates.
+
+        For a true value at the boundary, :math:`\chi^2_1` is not the limiting distribution of the
+        likelihood ratio, so the coverage is not exactly ``level`` there.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like
+            The responses the model was fitted to.
+        parameters : sequence of str, optional
+            Item parameters named as in :meth:`free_parameter_names`, and ``"mastery.<attribute>"``
+            for the mastery proportion of an attribute (a single group with binary attributes and
+            the ``Saturated`` distribution). Default: all of these, except the parameters of
+            monotone items, which are not available yet. Nor are the parameters of the latent
+            distribution (``latent.*``).
+        level : float
+            Confidence level.
+        group : array-like, optional
+            Group labels, for a multiple-group model.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+
+        Returns
+        -------
+        DataFrame
+            Columns ``parameter``, ``estimate`` (of a fit with a tighter tolerance), ``lower``,
+            ``upper``, ``lower_at_bound`` and ``upper_at_bound``. An end point is at the bound if
+            the test rejects no value on that side; it is then the end of the range: 0 or 1 for a
+            mastery proportion, and for an item parameter the last value that keeps the success
+            probabilities inside ``probability_bound``.
+
+        Warns
+        -----
+        ConvergenceWarning
+            If an interval is NaN, because a fit did not converge or found a larger likelihood
+            than the estimates.
+
+        Raises
+        ------
+        SpecificationError
+            For an unknown or unavailable parameter, or if ``data`` are not those of the fit. Not
+            available yet for sequential, MC-DINA and mixture models, covariates, and fits with
+            ``EM(item_prior=..., class_prior=..., fixed_mastery=...)``.
+        """
+        from flexpydcm._profile import profile_ci
+
+        return profile_ci(
+            self, data, parameters=parameters, level=level, group=group, item_names=item_names
         )
 
     def item_model_tests(
@@ -1652,6 +1834,7 @@ class FitResult(_BaseResult):
         *,
         group: Any,
         items: Sequence[str] | None = None,
+        anchors: Sequence[str] | None = None,
         test: ItemModelTest = "wald",
         p_adjust: PAdjust = "holm",
         item_names: Sequence[str] | None = None,
@@ -1661,7 +1844,10 @@ class FitResult(_BaseResult):
         ``self`` is a multiple-group fit (:meth:`Model.with_groups`) whose items are shared
         across groups. For every tested item the model is fitted again with only that item
         freed across groups (:meth:`Model.free_across_groups`), the other items serving as
-        anchors, and
+        anchors. With ``anchors`` only the named items are shared: every other item is free
+        across groups in all the fits, and the tested item is compared between the model that
+        frees it too and the model that shares it. :func:`~flexpydcm.dif_screen` chooses the
+        anchors from the data. The tests are
 
         - ``test="wald"``: its group-specific parameters
           :math:`\beta_j = (\delta^{(1)}_j, \dots, \delta^{(G)}_j)` are compared,
@@ -1676,8 +1862,9 @@ class FitResult(_BaseResult):
           fit's ``se`` (``"opg"`` if it has none), including the covariances between groups;
           R GDINA's ``dif()`` uses ``SE.type = 2`` by default (``"opg"`` is ``SE.type = 3``)
           and leaves out the covariances between groups.
-        - ``test="lr"``: :math:`X^2 = 2(\ell_j - \ell)` against this fit, with :math:`df` the
-          number of added parameters (Ma, Terzi & de la Torre, 2021).
+        - ``test="lr"``: :math:`X^2 = 2(\ell_j - \ell)` against this fit (with ``anchors``,
+          against the fit that shares item :math:`j`), with :math:`df` the number of added
+          parameters (Ma, Terzi & de la Torre, 2021).
 
         An item of a sequential model (:meth:`Model.sequential`; Ma & de la Torre, 2016) is
         freed with all its steps and tested once: :math:`\delta^{(g)}_j` stacks the parameters
@@ -1691,7 +1878,12 @@ class FitResult(_BaseResult):
         group : array-like of shape (n_persons,)
             The persons' groups, as given to :func:`~flexpydcm.fit`.
         items : sequence of str, optional
-            Items to test (default: every item shared across groups).
+            Items to test (default: every item shared across groups; with ``anchors``, those
+            that are not anchors). An anchor can be tested too; the other anchors then serve.
+        anchors : sequence of str, optional
+            The items that are shared across groups (default: every item but the tested one). As
+            the Q-matrix gives the attributes their meaning in every group, the list may be
+            empty: every item is then free across groups.
         test : {"wald", "lr"}
             Wald or likelihood ratio tests.
         p_adjust : {"holm", "BH", "none"}
@@ -1702,7 +1894,7 @@ class FitResult(_BaseResult):
         Returns
         -------
         DataFrame
-            One row per item: ``item``, ``converged`` (of the refit), ``x2``, ``df``, ``p``,
+            One row per item: ``item``, ``converged`` (of the fits compared), ``x2``, ``df``, ``p``,
             ``adj_p``. With ``test="wald"``, ``x2`` and ``p`` are NaN, with a warning, for an
             item whose refit has a success probability at the bound of the EM
             (``probability_bound``) or a covariance of the item's parameters that is not
@@ -1716,66 +1908,50 @@ class FitResult(_BaseResult):
         Raises
         ------
         SpecificationError
-            If the fit has no groups, a requested item is unknown or already freed across
-            groups, or ``test`` is unknown.
+            If the fit has no groups, a requested item or anchor is unknown or already freed
+            across groups, or ``test`` is unknown.
         """
-        from flexpydcm._dif import group_wald_test
+        from flexpydcm._dif import DIFTests, check_dif_model, invalid_wald_message, select_items
 
         check_x64()
-        if self.spec.is_mc:
-            raise SpecificationError("dif() is not available for MC-DINA models yet.")
-        self._binary_attributes("dif()")
-        self._unconstrained("dif()")
-        if not self.groups:
-            raise SpecificationError("dif() needs a multiple-group fit; use Model.with_groups().")
+        check_dif_model(self.spec, "dif()")
         check_p_adjust(p_adjust)
         if test not in get_args(ItemModelTest):
             raise SpecificationError(f"Unknown test={test!r}; use 'wald' or 'lr'.")
         shared = [name for name in self.spec.response_items if name not in self.spec.free_items]
-        if items is None:
-            selected = shared
+        if anchors is None:
+            free: frozenset[str] = frozenset()
         else:
-            selected = list(dict.fromkeys(str(name) for name in items))
-            unknown = [name for name in selected if name not in self.spec.item_names]
-            if unknown:
-                raise SpecificationError(f"Unknown items: {', '.join(unknown)}.")
-            freed = [name for name in selected if name not in shared]
-            if freed:
-                raise SpecificationError(
-                    f"Items already freed across groups cannot be tested: {', '.join(freed)}."
-                )
+            free = frozenset(shared) - frozenset(select_items(self.spec, anchors, "be anchors"))
+        if items is None:
+            selected = shared if anchors is None else [name for name in shared if name in free]
+        else:
+            selected = select_items(self.spec, items, "be tested")
         if not selected:
             raise SpecificationError("No item shared across groups to test.")
-        se = (self.se_method or "opg") if test == "wald" else None
-        rows = []
-        for name in selected:
-            refit = self._refit(
-                self.spec.free_across_groups(items=[name]),
+
+        def refit(spec: Model, se: SEMethod | None) -> FitResult:
+            return self._refit(
+                spec,
                 data,
                 group=group,
                 item_names=item_names,
                 method=replace(self._method, track=False, init=None),
                 se=se,
             )
-            if test == "wald":
-                x2, df, p = group_wald_test(refit, name)
-            else:
-                x2 = 2 * (refit.loglik - self.loglik)
-                df = refit.n_params - self.n_params
-                p = float(stats.chi2.sf(x2, df))
-            rows.append((name, refit.converged, x2, df, p))
-        table = pd.DataFrame(rows, columns=["item", "converged", "x2", "df", "p"])
+
+        tests = DIFTests(
+            self.spec,
+            refit,
+            test,
+            (self.se_method or "opg") if test == "wald" else None,
+            {(frozenset(), None): self},
+        )
+        table = pd.DataFrame([tests.run(name, free) for name in selected])
         table["adj_p"] = adjust_p(table["p"].to_numpy(dtype=float), p_adjust)
         invalid = table.loc[table["x2"].isna(), "item"].tolist()
         if test == "wald" and invalid:
-            warnings.warn(
-                "The Wald statistic is not valid for "
-                f"{', '.join(invalid)}: a success probability is at the bound of the EM or "
-                "the covariance of the item's parameters is not positive semidefinite; x2 and "
-                "p are NaN. Use test='lr' for these items.",
-                FlexpydcmWarning,
-                stacklevel=2,
-            )
+            warnings.warn(invalid_wald_message(invalid), FlexpydcmWarning, stacklevel=2)
         return table
 
     def validate_q_matrix(

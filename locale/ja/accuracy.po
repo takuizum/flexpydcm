@@ -653,6 +653,22 @@ msgstr "[`benchmarks/compare_reliability.py`](../benchmarks/compare_reliability.
 msgid "[`tests/test_reliability.py`](../tests/test_reliability.py) also checks a test of one item calculated by hand, and that the measures agree within 0.025 with 40,000 simulated persons who take the test twice"
 msgstr "[`tests/test_reliability.py`](../tests/test_reliability.py) では、手計算した 1 項目のテストの値との一致と、テストを 2 回受ける 40,000 人のシミュレーションとの差が 0.025 以内であることも確かめる"
 
+msgid "Bootstrap"
+msgstr "ブートストラップ"
+
+msgid "[`benchmarks/compare_bootstrap.py`](../benchmarks/compare_bootstrap.py): standard errors of `bootstrap()` against R GDINA `bootSE()` with 500 replicates each, on 800 simulated persons and 10 items (DINA nonparametric and parametric, G-DINA nonparametric, ACDM parametric). The two draw different replicates, so they agree up to Monte Carlo error (a standard deviation of about 4.5% per ratio): the ratios are 0.89 to 1.10, their means per model 0.99 to 1.01 for the item parameters and 0.96 to 1.03 for the class proportions ([`tests/test_bootstrap_gdina.py`](../tests/test_bootstrap_gdina.py))"
+msgstr ""
+"[`benchmarks/compare_bootstrap.py`](../benchmarks/compare_bootstrap.py): `bootstrap()` の標準誤差を R GDINA の `bootSE()` と、反復 500 回ずつで比べた。データは\n"
+"模擬の 800 人・10 項目（DINA のノンパラメトリックとパラメトリック、G-DINA のノンパラメトリック、ACDM のパラメトリック）。\n"
+"両者の反復は別々に抽出するので、一致するのはモンテカルロ誤差の範囲まで（比の標準偏差は約 4.5%）。比は 0.89〜1.10、\n"
+"モデルごとの平均は項目パラメタで 0.99〜1.01、クラスの割合で 0.96〜1.03（[`tests/test_bootstrap_gdina.py`](../tests/test_bootstrap_gdina.py)）"
+
+msgid "[`tests/test_bootstrap.py`](../tests/test_bootstrap.py): with 5,000 persons and the G-DINA model the standard errors agree with the asymptotic ones (mean ratio within 3%, 800 replicates), and single replicates agree with `fit()` on the same resampled data, also with multiple groups, sequential items, polytomous attributes, the independence model, monotone, fixed and equal parameters, and `EM` with priors or a fixed mastery proportion. `bootSE()` was not compared for those models"
+msgstr ""
+"[`tests/test_bootstrap.py`](../tests/test_bootstrap.py): 5,000 人の G-DINA モデルで、標準誤差が漸近標準誤差と一致する（比の平均が 3% 以内、\n"
+"反復 800 回）。1 回ごとの反復は、同じ再標本データに対する `fit()` と一致する。多母集団、sequential 項目、多値属性、独立モデル、\n"
+"単調性の制約、固定・等値のパラメタ、`EM` の事前分布と習得率の固定でも確かめた。これらのモデルは `bootSE()` とは比べていない"
+
 msgid "Plausible values"
 msgstr "plausible values"
 
@@ -682,6 +698,9 @@ msgstr "`FitResult.wald()` は R と直接は照合していない。線形の�
 msgid "`FitResult.lagrange()` has no reference implementation in R for diagnostic models. The score agrees with numerical derivatives of a likelihood in plain NumPy, and the observed information with those of the score ([`tests/test_lagrange.py`](../tests/test_lagrange.py)). In simulated samples of 10000 to 20000 persons the statistics agree with the likelihood ratio and Wald tests of the released models within 3 to 10% ([`tests/test_lagrange_lr.py`](../tests/test_lagrange_lr.py)). When the DINA model holds, 5% tests of the item models reject in 8.0% of the cases with 500 persons and 6.5% with 2000 ([`benchmarks/lagrange_size.py`](../benchmarks/lagrange_size.py)), so p-values are somewhat too small in small samples. For items of the ECPE data that the DINA model does not fit, the default (`information=\"opg\"`) stays close to the likelihood ratio, while the observed information gives a statistic several times larger (E7) or none (E12)"
 msgstr "`FitResult.lagrange()` には、診断分類モデルの参照実装が R にない。スコアは NumPy だけで書いた尤度の数値微分と、観測情報量はスコアの数値微分と一致する（[`tests/test_lagrange.py`](../tests/test_lagrange.py)）。10000〜20000 人のシミュレーションで、統計量は制約を外したモデルの尤度比検定・Wald 検定と 3〜10% の範囲で一致する（[`tests/test_lagrange_lr.py`](../tests/test_lagrange_lr.py)）。DINA モデルが正しいとき、項目モデルの 5% 検定の棄却率は 500 人で 8.0%、2000 人で 6.5% で（[`benchmarks/lagrange_size.py`](../benchmarks/lagrange_size.py)）、小標本の p 値はやや小さめに出る。ECPE データで DINA モデルが合わない項目では、既定（`information=\"opg\"`）は尤度比に近いが、観測情報量では統計量が数倍になる（E7）か、計算できない（E12）"
 
+msgid "`FitResult.profile_ci()` has no reference implementation in R. At its end points the likelihood ratio computed with a plain NumPy likelihood maximised by SciPy equals the critical value to 0.005, also for an item with a guessing probability of 0; the intervals agree with a grid of fits with the parameter fixed (`Model.fix()`, `EM(fixed_mastery=...)`), do not depend on the link, and are within 6% of the intervals from the standard errors with 20000 persons ([`tests/test_profile_ci.py`](../tests/test_profile_ci.py)). The coverage has not been simulated"
+msgstr "`FitResult.profile_ci()` には R の参照実装がない。区間の端点で、NumPy だけで書いた尤度を SciPy で最大化して求めた尤度比が臨界値と 0.005 以内で一致する（当て推量の確率が 0 の項目を含む）。区間は、パラメタを固定した当てはめ（`Model.fix()`、`EM(fixed_mastery=...)`）の格子探索と一致し、リンクの取り方によらず、20000 人では標準誤差による区間と 6% 以内で一致する（[`tests/test_profile_ci.py`](../tests/test_profile_ci.py)）。被覆率はシミュレーションで確かめていない"
+
 msgid "[`benchmarks/compare_dif.py`](../benchmarks/compare_dif.py): the DIF Wald test agrees with R GDINA `dif(SE.type = 3)` (when the covariance between groups is left out as in GDINA; flexpydcm includes it by default, which gives larger values), and the likelihood ratio test agrees with the log-likelihood difference from refitting in CDM with the item group-specific ([`tests/test_dif.py`](../tests/test_dif.py))"
 msgstr ""
 "[`benchmarks/compare_dif.py`](../benchmarks/compare_dif.py): DIF の Wald 検定が R の GDINA `dif(SE.type = 3)` と一致し（GDINA と同じく群の間の\n"
@@ -698,6 +717,15 @@ msgstr ""
 "1 回検定する（GDINA の `dif()` はこの値を返さない）。この値は、GDINA の `dif()` が当てはめるモデルの推定値と\n"
 "共分散から R で同じ二次形式を計算した値と相対 2.5e-7 で一致する。尤度比検定は項目 14 を検出する（DINA では項目 16 も）\n"
 "（[`tests/test_sequential_dif.py`](../tests/test_sequential_dif.py)）"
+
+msgid "[`benchmarks/compare_dif_screen.py`](../benchmarks/compare_dif_screen.py): the likelihood ratio tests of `dif(anchors=)` with six anchors and with none agree with R GDINA `dif(method = \"LR\", anchor.items =)` to 3e-4 (GDINA at its default convergence criterion; DINA, two groups, 10 items of which four have DIF). On these data `dif_screen(scheme=\"add_sequential\", p_adjust=\"none\")` ends with the same anchors and tests as GDINA's forward anchor item search (Ma, Terzi & de la Torre, 2021), though the search tests every item again in every round. The Wald tests with given anchors, `\"drop_sequential\"` and the adjusted p-values within the rounds have not been compared with R: the rounds are checked against `dif()` and against models fitted one by one ([`tests/test_dif_screen.py`](../tests/test_dif_screen.py))"
+msgstr "[`benchmarks/compare_dif_screen.py`](../benchmarks/compare_dif_screen.py): `dif(anchors=)` の尤度比検定が、アンカーが 6 項目の場合もない場合も、R の GDINA の `dif(method = \"LR\", anchor.items =)` と 3e-4 以内で一致する（GDINA は既定の収束基準。DINA、2 群、10 項目のうち 4 項目に DIF）。このデータでは `dif_screen(scheme=\"add_sequential\", p_adjust=\"none\")` の最終的なアンカーと検定が、GDINA の前向きのアンカー探索（Ma, Terzi & de la Torre, 2021）と同じになる。ただし、この探索は毎ラウンド全項目を検定し直す点が異なる。アンカーを指定した Wald 検定、`\"drop_sequential\"`、ラウンドの中で補正した p 値は R と照合していない。ラウンドの手順は、`dif()` と、1 つずつ推定したモデルとで確かめた（[`tests/test_dif_screen.py`](../tests/test_dif_screen.py)）"
+
+msgid "[`benchmarks/simulate_dif_screen.py`](../benchmarks/simulate_dif_screen.py): the same design in 100 simulated data sets, with unadjusted likelihood ratio tests at level 0.05. Without purification (`\"drop\"`) 42% of the items without DIF are flagged; with `\"add_sequential\"` 4.3%. `\"drop_sequential\"` never removes a flag, so 44% stay flagged, but its tests against the final anchors reject 5.0% (5.3% for `\"add_sequential\"`). Every item with DIF is found by all schemes"
+msgstr "[`benchmarks/simulate_dif_screen.py`](../benchmarks/simulate_dif_screen.py): 同じ設計の模擬データ 100 組に、補正なしの尤度比検定を水準 0.05 で適用した。純化しない `\"drop\"` では DIF のない項目の 42% が検出され、`\"add_sequential\"` では 4.3% になる。`\"drop_sequential\"` は検出を外さないので 44% が検出されたまま残るが、最終的なアンカーに対する検定で棄却されるのは 5.0%（`\"add_sequential\"` は 5.3%）。DIF のある項目はどの方式でもすべて検出された"
+
+msgid "`dif_effect_sizes()` has not been compared with R. [`tests/test_dif_effect_sizes.py`](../tests/test_dif_effect_sizes.py) checks it against values calculated by hand from the item parameters and class proportions, for binary and sequential items. The definitions of the signed, unsigned and maximum difference were checked against the source of `empirical_ES()` in R mirt, not the text of the articles"
+msgstr "`dif_effect_sizes()` は R と照合していない。[`tests/test_dif_effect_sizes.py`](../tests/test_dif_effect_sizes.py) で、2 値の項目と段階のある項目について、項目パラメタとクラスの割合から手計算した値と照合している。符号つき・符号なし・最大の差の定義は R の mirt の `empirical_ES()` のソースで確かめており、論文の本文では確かめていない"
 
 msgid "Q-matrix and number of attributes"
 msgstr "Q 行列と属性数"

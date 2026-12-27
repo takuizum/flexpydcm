@@ -1,8 +1,23 @@
-"""flexpydcm: diagnostic classification models, built on JAX."""
+"""flexpydcm: diagnostic classification models, built on JAX.
+
+The analyses that need no model (``item_analysis``, ``coefficient_alpha``, ``mantel_haenszel``,
+...) are defined in flexpyctt and re-exported here.
+"""
 
 from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version
+
+from flexpyctt.dif import DIFResult, logistic_dif, mantel_haenszel
+from flexpyctt.item_analysis import (
+    AlphaResult,
+    OmegaResult,
+    coefficient_alpha,
+    coefficient_omega,
+    distractor_analysis,
+    item_analysis,
+    score_responses,
+)
 
 from flexpydcm import datasets, errors
 from flexpydcm._history import History
@@ -10,8 +25,10 @@ from flexpydcm._identifiability import QMatrixIdentifiability, check_identifiabi
 from flexpydcm._longitudinal import LongitudinalFitResult, LongitudinalVBFitResult
 from flexpydcm._mc_rdina import UtilityVBFitResult
 from flexpydcm._multilevel import MultilevelFitResult
+from flexpydcm.bootstrap import BootstrapResult
 from flexpydcm.cache import enable_compilation_cache
 from flexpydcm.compare import compare_fits
+from flexpydcm.dif import DIFScreenResult, dif_effect_sizes, dif_screen
 from flexpydcm.dimensionality import (
     AttributeNumberComparison,
     ParallelAnalysis,
@@ -85,10 +102,14 @@ __all__ = [
     "RRUM",
     "SPCDM",
     "VB",
+    "AlphaResult",
     "AttributeNumberComparison",
     "BayesNet",
     "BetaPrior",
+    "BootstrapResult",
     "ClassificationAccuracy",
+    "DIFResult",
+    "DIFScreenResult",
     "DirichletPrior",
     "FactorLoading",
     "FactorLoadingEstimate",
@@ -108,6 +129,7 @@ __all__ = [
     "MultilevelFitResult",
     "NPCResult",
     "NormalPrior",
+    "OmegaResult",
     "ParallelAnalysis",
     "PenalizedEM",
     "PenalizedEMEstimate",
@@ -127,17 +149,26 @@ __all__ = [
     "align_q_matrix",
     "check_identifiability",
     "classify",
+    "coefficient_alpha",
+    "coefficient_omega",
     "compare_fits",
     "compare_n_attributes",
     "datasets",
+    "dif_effect_sizes",
+    "dif_screen",
+    "distractor_analysis",
     "enable_compilation_cache",
     "errors",
     "estimate_q_matrix",
     "fit",
     "fit_mc_sdt",
+    "item_analysis",
+    "logistic_dif",
     "lr_test",
+    "mantel_haenszel",
     "parallel_analysis",
     "pool_plausible_values",
     "refine_q_matrix",
+    "score_responses",
     "simulate",
 ]

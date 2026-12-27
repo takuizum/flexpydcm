@@ -495,6 +495,20 @@ the other models, because CDM computes a different quantity in two ways:
 - [`tests/test_reliability.py`](../tests/test_reliability.py) also checks a test of one item calculated by hand, and that
   the measures agree within 0.025 with 40,000 simulated persons who take the test twice
 
+### Bootstrap
+
+- [`benchmarks/compare_bootstrap.py`](../benchmarks/compare_bootstrap.py): standard errors of `bootstrap()` against R GDINA
+  `bootSE()` with 500 replicates each, on 800 simulated persons and 10 items (DINA nonparametric
+  and parametric, G-DINA nonparametric, ACDM parametric). The two draw different replicates, so
+  they agree up to Monte Carlo error (a standard deviation of about 4.5% per ratio): the ratios
+  are 0.89 to 1.10, their means per model 0.99 to 1.01 for the item parameters and 0.96 to 1.03
+  for the class proportions ([`tests/test_bootstrap_gdina.py`](../tests/test_bootstrap_gdina.py))
+- [`tests/test_bootstrap.py`](../tests/test_bootstrap.py): with 5,000 persons and the G-DINA model the standard errors
+  agree with the asymptotic ones (mean ratio within 3%, 800 replicates), and single replicates
+  agree with `fit()` on the same resampled data, also with multiple groups, sequential items,
+  polytomous attributes, the independence model, monotone, fixed and equal parameters, and `EM`
+  with priors or a fixed mastery proportion. `bootSE()` was not compared for those models
+
 ### Plausible values
 
 The frequencies of the drawn patterns converge to posteriors computed separately with NumPy; for
@@ -530,6 +544,12 @@ freedom) and mice `pool.scalar()` (Barnard-Rubin degrees of freedom)
   small in small samples. For items of the ECPE data that the DINA model does not fit, the default
   (`information="opg"`) stays close to the likelihood ratio, while the observed information gives a
   statistic several times larger (E7) or none (E12)
+- `FitResult.profile_ci()` has no reference implementation in R. At its end points the likelihood
+  ratio computed with a plain NumPy likelihood maximised by SciPy equals the critical value to 0.005,
+  also for an item with a guessing probability of 0; the intervals agree with a grid of fits with the
+  parameter fixed (`Model.fix()`, `EM(fixed_mastery=...)`), do not depend on the link, and are within
+  6% of the intervals from the standard errors with 20000 persons
+  ([`tests/test_profile_ci.py`](../tests/test_profile_ci.py)). The coverage has not been simulated
 - [`benchmarks/compare_dif.py`](../benchmarks/compare_dif.py): the DIF Wald test agrees with R GDINA `dif(SE.type = 3)` (when the
   covariance between groups is left out as in GDINA; flexpydcm includes it by default, which
   gives larger values), and the likelihood ratio test agrees with the log-likelihood difference
@@ -545,6 +565,23 @@ freedom) and mice `pool.scalar()` (Barnard-Rubin degrees of freedom)
   agrees to a relative 2.5e-7 with the same quadratic form computed in R from the estimates
   and the covariance of the model that GDINA's `dif()` fits. The likelihood ratio test
   flags item 14 (with the DINA also item 16) ([`tests/test_sequential_dif.py`](../tests/test_sequential_dif.py))
+- [`benchmarks/compare_dif_screen.py`](../benchmarks/compare_dif_screen.py): the likelihood ratio tests of `dif(anchors=)` with six
+  anchors and with none agree with R GDINA `dif(method = "LR", anchor.items =)` to 3e-4 (GDINA at
+  its default convergence criterion; DINA, two groups, 10 items of which four have DIF). On these
+  data `dif_screen(scheme="add_sequential", p_adjust="none")` ends with the same anchors and tests
+  as GDINA's forward anchor item search (Ma, Terzi & de la Torre, 2021), though the search tests
+  every item again in every round. The Wald tests with given anchors, `"drop_sequential"` and the
+  adjusted p-values within the rounds have not been compared with R: the rounds are checked
+  against `dif()` and against models fitted one by one ([`tests/test_dif_screen.py`](../tests/test_dif_screen.py))
+- [`benchmarks/simulate_dif_screen.py`](../benchmarks/simulate_dif_screen.py): the same design in 100 simulated data sets, with
+  unadjusted likelihood ratio tests at level 0.05. Without purification (`"drop"`) 42% of the
+  items without DIF are flagged; with `"add_sequential"` 4.3%. `"drop_sequential"` never removes
+  a flag, so 44% stay flagged, but its tests against the final anchors reject 5.0% (5.3% for
+  `"add_sequential"`). Every item with DIF is found by all schemes
+- `dif_effect_sizes()` has not been compared with R. [`tests/test_dif_effect_sizes.py`](../tests/test_dif_effect_sizes.py) checks it
+  against values calculated by hand from the item parameters and class proportions, for binary
+  and sequential items. The definitions of the signed, unsigned and maximum difference were
+  checked against the source of `empirical_ES()` in R mirt, not the text of the articles
 
 ### Q-matrix and number of attributes
 
