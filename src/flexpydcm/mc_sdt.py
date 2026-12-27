@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from flexpydcm import _core, _progress, _verbose
-from flexpydcm._json import UnsupportedJSON
+from flexpydcm._json import JSONResult
 from flexpydcm._polars import frame_to_pandas
 from flexpydcm._precision import check_x64
 from flexpydcm._report import run_reported
@@ -356,7 +356,7 @@ def fit_mc_sdt(
 
 
 @dataclass(frozen=True, eq=False, repr=False)
-class MCSDTResult(UnsupportedJSON):
+class MCSDTResult(JSONResult):
     r"""Result of :func:`fit_mc_sdt`.
 
     The posterior of every item's parameters is normal, that of every person's

@@ -313,7 +313,7 @@ proportions and the transition matrices).
 
 ### Saving results
 
-`to_json()` and `from_json()` save and load the results of EM (`FitResult`: single or multiple groups, mixtures, covariates, sequential and MC-DINA models) and of variational Bayes (`VBFitResult`, `UtilityVBFitResult`) as strict, versioned JSON without `pickle`. The longitudinal, multilevel and MC-SDT results cannot be saved yet.
+`to_json()` and `from_json()` save and load the results of every model that `fit` and `fit_mc_sdt` estimate (EM, variational Bayes, longitudinal, multilevel and MC-SDT) as strict, versioned JSON without `pickle`. Labels of clusters or persons that are dates, categories or tuples cannot be saved, nor can the results of the experimental Gibbs sampler or of the nonparametric classifications.
 
 ### Figures
 
