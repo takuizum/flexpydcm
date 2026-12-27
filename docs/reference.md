@@ -248,8 +248,8 @@ Hidden Markov model of this model at several time points. The data have the colu
 
 ## Item models
 
-All item models take `monotone=False`. With `monotone=True` (`GDINA`, `DINA` and `DINO` only) the
-success probability never decreases when an attribute is added.
+All item models take `monotone=False`. With `monotone=True` (`GDINA`, `DINA`, `DINO` and your own
+models with their structures) the success probability never decreases when an attribute is added.
 
 ### `GDINA`
 
@@ -342,7 +342,9 @@ General diagnostic model (von Davier, 2008): the levels themselves on the logit 
 
 ### `ItemModel`
 
-Base class of the item models.
+Base class of the item models. A subclass that defines the class variables `structure`
+(`"saturated"`, `"conjunctive"`, `"disjunctive"` or `"additive"`) and `link` (`"identity"`,
+`"logit"` or `"log"`) is used like a built-in model; see [Your own item models](guide.md#your-own-item-models).
 
 ## Attribute distributions
 
