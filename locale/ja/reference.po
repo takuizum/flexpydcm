@@ -931,6 +931,57 @@ msgstr "比べる項目。テスト全体の行はこれらを合計する。既
 msgid "Group whose class proportions weight the differences: `\"focal\"` or `\"reference\"`."
 msgstr "差の重みにするクラスの割合をどちらの群から取るか。`\"focal\"` か `\"reference\"`。"
 
+msgid "Common items"
+msgstr "共通項目"
+
+msgid "A `Model` with the common items of `spec` fixed at the values of an item bank, after a check that they have the same item model and parameters. For binary items."
+msgstr "`spec` の共通項目を項目バンクの値に固定した `Model` を返す。項目モデルとパラメタが同じかを先に確かめる。2 値の項目用。"
+
+msgid "Model of the new form."
+msgstr "新しいフォームのモデル。"
+
+msgid "An earlier fit, or its `parameter_table()` (e.g. read from a file)."
+msgstr "以前の推定結果、またはその `parameter_table()`（ファイルから読んだものでもよい）。"
+
+msgid "Common items, or a mapping from the names in `spec` to those in `bank`; default: the same names."
+msgstr "共通項目、または `spec` での名前から `bank` での名前への対応。既定は同じ名前の項目。"
+
+msgid "Compare the common items of two separate EM fits to different persons (item parameter drift). Returns a [`CommonItemScreeningResult`](#commonitemscreeningresult)."
+msgstr "異なる受検者について別々に EM で推定した 2 つの結果の共通項目を比べる（項目パラメタのドリフト）。[`CommonItemScreeningResult`](#commonitemscreeningresult) を返す。"
+
+msgid "Fits of the new form and of the item bank."
+msgstr "新しいフォームと項目バンクの推定結果。"
+
+msgid "Common items, or a mapping from the names in `source` to those in `target`; default: the same names."
+msgstr "共通項目、または `source` での名前から `target` での名前への対応。既定は同じ名前の項目。"
+
+msgid "`\"wald\"` flags items with `adj_p < alpha`, `\"rmsd\"` those with an RMSD above `threshold`."
+msgstr "`\"wald\"` は `adj_p < alpha` の項目を、`\"rmsd\"` は RMSD が `threshold` を超える項目をフラグする。"
+
+msgid "Group to compare, for a multiple-group fit."
+msgstr "多母集団の推定結果で、比べる群。"
+
+msgid "Responses of the source; if given, the source is fitted again, with the same sampling weights, and the unflagged items fixed at the values of the target."
+msgstr "source の反応。渡すと、フラグのない共通項目を target の値に固定し、同じ標本ウェイトで source を推定し直す。"
+
+msgid "Result of `screen_common_items`."
+msgstr "`screen_common_items` の結果。"
+
+msgid "Attribute"
+msgstr "属性"
+
+msgid "One row per common item: `item`, `target_item`, `x2`, `df`, `p`, `adj_p`, `rmsd`, `maximum_difference`, `flagged`."
+msgstr "共通項目ごとに 1 行: `item`、`target_item`、`x2`、`df`、`p`、`adj_p`、`rmsd`、`maximum_difference`、`flagged`。"
+
+msgid "One row per parameter: `item`, `target_item`, `step` (sequential models), `param`, `source`, `target`, `difference`, `se`."
+msgstr "パラメタごとに 1 行: `item`、`target_item`、`step`（逐次モデル）、`param`、`source`、`target`、`difference`、`se`。"
+
+msgid "Names in the source."
+msgstr "source での名前。"
+
+msgid "The new fit of the source, or `None` without `data`."
+msgstr "source を推定し直した結果。`data` がなければ `None`。"
+
 msgid "Q-matrix"
 msgstr "Q 行列"
 
@@ -1392,3 +1443,6 @@ msgstr "各標本での受検者のクラス（`store_classes=True` のとき）
 
 msgid "Convert to ArviZ (extra `flexpydcm[arviz]`)."
 msgstr "ArviZ の形式に変換する（extra の `flexpydcm[arviz]`）。"
+
+#~ msgid "Responses of the source; if given, the source is fitted again with the unflagged items fixed at the values of the target."
+#~ msgstr "source の反応。渡すと、フラグのない共通項目を target の値に固定して source を推定し直す。"
