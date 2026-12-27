@@ -2257,7 +2257,8 @@ class VBFitResult(UnsupportedJSON, _BaseResult):
     beta_b: np.ndarray
     """Second shape parameter of the Beta posteriors, shape (n_items, n_groups)."""
     dirichlet: np.ndarray
-    """Parameters of the Dirichlet posterior of the class proportions, shape (n_classes,)."""
+    """Parameters of the Dirichlet posterior of the class proportions, shape (n_classes,), or
+    (n_groups, n_classes) for a multiple-group model."""
 
     def _group_moments(self) -> tuple[np.ndarray, np.ndarray]:
         """Posterior mean and variance of the group success probabilities."""
@@ -2268,7 +2269,8 @@ class VBFitResult(UnsupportedJSON, _BaseResult):
     def item_probabilities(self) -> pd.DataFrame:
         """Posterior of the success probability for each reduced pattern of each item.
 
-        Columns ``item``, ``pattern``, ``probability`` (posterior mean) and ``sd``.
+        Columns ``item``, ``pattern``, ``probability`` (posterior mean) and ``sd``; a
+        multiple-group model has a ``group`` column after ``item`` (``None`` for a shared item).
         """
         variance = np.einsum("jg,jlg->jl", self._group_moments()[1], self._design.H)
         return self._per_reduced_pattern(
@@ -2277,18 +2279,21 @@ class VBFitResult(UnsupportedJSON, _BaseResult):
 
     @property
     def classes(self) -> pd.DataFrame:
-        """Posterior of the class proportions: ``pattern``, ``proportion`` (mean) and ``sd``."""
-        mean, total = self.class_probs, self.dirichlet.sum()
-        return super().classes.assign(sd=np.sqrt(mean * (1 - mean) / (total + 1)))
+        """Posterior of the class proportions: ``pattern``, ``proportion`` (mean) and ``sd``.
+
+        A multiple-group model has a leading ``group`` column.
+        """
+        mean, total = self.class_probs, self.dirichlet.sum(axis=-1, keepdims=True)
+        return super().classes.assign(sd=np.ravel(np.sqrt(mean * (1 - mean) / (total + 1))))
 
     @property
     def parameters(self) -> pd.DataFrame:
         """Posterior of the item parameters: columns ``item``, ``param``, ``mean`` and ``sd``.
 
-        Exact for the identity link, where the parameters are linear in the success
-        probabilities. For an MC-DINA model (:meth:`Model.mc_dina`): ``item``, ``group`` (the
-        options coded for the group), ``option``, ``mean`` and ``sd`` of the option
-        probabilities, whose posterior is Dirichlet.
+        A multiple-group model has a ``group`` column (``None`` for a shared item). Exact for the
+        identity link, where the parameters are linear in the success probabilities. For an MC-DINA
+        model (:meth:`Model.mc_dina`): ``item``, ``group`` (the options coded for the group),
+        ``option``, ``mean`` and ``sd`` of the option probabilities, whose posterior is Dirichlet.
 
         Raises
         ------

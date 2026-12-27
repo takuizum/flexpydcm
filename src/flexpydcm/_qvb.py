@@ -67,7 +67,12 @@ def _problem(X: Array, W: Array, H: Array, patterns: Array) -> _core.Problem:
     fields: dict[str, Any] = dict.fromkeys(_core.Problem._fields, empty)
     fields["regression"] = None
     fields.update(
-        X=X, W=W, H=H, patterns=patterns, class_mask=jnp.ones(patterns.shape[0], dtype=bool)
+        X=X,
+        W=W,
+        H=H,
+        patterns=patterns,
+        class_mask=jnp.ones(patterns.shape[0], dtype=bool),
+        group=jnp.zeros(X.shape[0], dtype=int),
     )
     return _core.Problem(**fields)
 
@@ -109,7 +114,7 @@ def update_q(
     eta = candidate_ideal_responses(patterns, q)  # (J, L)
     H = jnp.stack([1 - eta, eta], axis=-1)
     start = jnp.tile(jnp.array([START_GUESSING, 1 - START_GUESSING]), (n_items, 1))
-    dirichlet0 = jnp.full(n_classes, prior_dirichlet)
+    dirichlet0 = jnp.full((1, n_classes), prior_dirichlet)  # one population
     out = _core.cavi(
         _problem(X, W, H, patterns),
         1 + START_WEIGHT * start,

@@ -34,7 +34,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Higher-order model of polytomous attributes | R mirt (structural part) |
 | `BayesNet` | likelihood maximised directly in R |
 | Covariates | R nnet, `glm` and `optim` (structural part); R poLCA (one whole model) |
-| Multiple groups | R CDM, GDINA |
+| Multiple groups | R CDM, GDINA (EM); no reference for VB (separate fits, direct implementation in NumPy) |
 | Mixture models | R CDM (saturated distribution) |
 | Multilevel models | R glca (saturated distribution) |
 | MC-DINA | R CDM (EM), R variationalDCM (VB) |
@@ -395,6 +395,15 @@ the other models, because CDM computes a different quantity in two ways:
   enumerated), that it increases monotonically, that the fit tends to the cross-sectional
   VB fit when the second time point is unobserved and the transition prior is made strong,
   and that simulated parameters are recovered
+
+- [`tests/test_vb_multigroup.py`](../tests/test_vb_multigroup.py): VB for multiple-group models. No other package fits this
+  model, so it is not compared with R. With every item free across groups the fit equals the
+  separate fits of the groups (bound 1e-7, posterior parameters relative 1e-6, also with missing
+  responses). With shared and free items, one iteration and the bound equal a direct NumPy
+  implementation (relative 1e-9), which gives those of a single population for one group; the
+  converged fit is a fixed point of its update. The bound never decreases and is below the exact
+  log evidence of a tiny problem (all memberships enumerated), and simulated class proportions and
+  item probabilities are recovered
 
 ### Gibbs sampling
 

@@ -336,8 +336,8 @@ def fit(
                 stacklevel=3,
             )
         return utility  # type: ignore[return-value]
-    if isinstance(method, VB) and spec.groups is not None:
-        raise SpecificationError("VB does not support multiple-group models; use EM.")
+    if isinstance(method, VB) and spec.groups is not None and spec.is_mc:
+        raise SpecificationError("VB does not support multiple-group MC-DINA models yet; use EM.")
     if isinstance(method, VB) and spec.constrained_items:
         raise SpecificationError("VB does not support fixed or equal item parameters; use EM.")
     if isinstance(method, VB) and spec.is_sequential and not spec.is_mc:
@@ -1051,7 +1051,12 @@ def _fit_vb(
         )
     n_persons = int(problem.X.shape[0])
     class_mask = design.class_mask
-    prior_dirichlet = np.where(class_mask, float(method.class_prior.concentration), 0.0)
+    # One row per group (one row for a single population).
+    group_sizes = np.bincount(np.asarray(problem.group), minlength=design.n_groups)
+    prior_dirichlet = np.tile(
+        np.where(class_mask, float(method.class_prior.concentration), 0.0), (design.n_groups, 1)
+    )
+    uniform = class_mask / class_mask.sum()
     prior_a, prior_b = vb_item_priors(design, method)
     beta_a0, beta_b0 = vb_item_start(design, problem)
     out = run_reported(
@@ -1060,7 +1065,7 @@ def _fit_vb(
             problem,
             jnp.asarray(beta_a0),
             jnp.asarray(beta_b0),
-            jnp.asarray(prior_dirichlet + class_mask * n_persons / class_mask.sum()),
+            jnp.asarray(prior_dirichlet + group_sizes[:, None] * uniform),
             prior_a=jnp.asarray(prior_a),
             prior_b=jnp.asarray(prior_b),
             prior_dirichlet=jnp.asarray(prior_dirichlet),
@@ -1079,13 +1084,15 @@ def _fit_vb(
     history: History | None = vb_history(design, history_arrays(out)) if method.track else None
     beta_a, beta_b = np.asarray(out.beta_a), np.asarray(out.beta_b)
     dirichlet = np.asarray(out.dirichlet)
+    if not design.group_names:
+        dirichlet = dirichlet[0]
     expected_logs = _core.expected_logs(
-        out.beta_a, out.beta_b, out.dirichlet, problem.H, problem.class_mask
+        out.beta_a, out.beta_b, jnp.asarray(dirichlet), problem.H, problem.class_mask
     )
     return VBFitResult(
         spec=spec,
         item_class_probs=np.einsum("jg,jlg->jl", beta_a / (beta_a + beta_b), design.H),
-        class_probs=dirichlet / dirichlet.sum(),
+        class_probs=dirichlet / dirichlet.sum(axis=-1, keepdims=True),
         posterior=np.asarray(out.posterior),
         n_persons=n_persons,
         n_iter=int(out.n_iter),

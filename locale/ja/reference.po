@@ -691,6 +691,9 @@ msgstr "`VB` による `fit` の結果。`item_probabilities`, `classes`, `attri
 msgid "Evidence lower bound."
 msgstr "対数周辺尤度の下限。"
 
+msgid "Parameters of the Dirichlet posterior of the class proportions; one row per group for a multiple-group model."
+msgstr "クラスの割合の Dirichlet 事後分布のパラメタ。多母集団モデルでは群ごとに 1 行。"
+
 msgid "`item`, `param`, `mean`, `sd` (`group` and `option` for MC-DINA)."
 msgstr "`item`, `param`, `mean`, `sd`（MC-DINA では `group` と `option`）。"
 

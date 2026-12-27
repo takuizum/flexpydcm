@@ -846,6 +846,7 @@ Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`,
 | Attribute or method | Description |
 |---|---|
 | `elbo` | Evidence lower bound. |
+| `dirichlet` | Parameters of the Dirichlet posterior of the class proportions; one row per group for a multiple-group model. |
 | `parameters` | `item`, `param`, `mean`, `sd` (`group` and `option` for MC-DINA). |
 
 ### `pool_plausible_values`
