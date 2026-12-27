@@ -136,6 +136,8 @@ has the details and limits.
 
 - [User guide](guide.md): specifying and fitting models, reading
   the results, and how to use each feature
+- [Tutorials and case studies](https://github.com/takuizum/flexpydcm-tutorials): notebooks by kind of
+  analysis, with every result explained, ready to run on Google Colab
 - [Examples](examples.md): analyses of the bundled data sets
 - [Features](features.md): what flexpydcm can do, with the limits
 - [API reference](reference.md): public classes and functions and

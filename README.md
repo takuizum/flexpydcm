@@ -144,6 +144,8 @@ has the details and limits.
 
 - [User guide](https://takuizum.github.io/flexpydcm/guide/): specifying and fitting models, reading
   the results, and how to use each feature
+- [Tutorials and case studies](https://github.com/takuizum/flexpydcm-tutorials): notebooks by kind of
+  analysis, with every result explained, ready to run on Google Colab
 - [Examples](https://takuizum.github.io/flexpydcm/examples/): analyses of the bundled data sets
 - [Features](https://takuizum.github.io/flexpydcm/features/): what flexpydcm can do, with the limits
 - [API reference](https://takuizum.github.io/flexpydcm/reference/): public classes and functions and

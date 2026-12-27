@@ -10,11 +10,12 @@ msgstr ""
 msgid "User guide"
 msgstr "ユーザーガイド"
 
-msgid "How to specify, fit and interpret diagnostic classification models with flexpydcm. The code on this page runs top to bottom as one script, on simulated data. For analyses of real data with their output, see the [examples](examples.md); for the limits of each feature, [features](features.md); for the arguments of each function, the [API reference](reference.md)."
+msgid "How to specify, fit and interpret diagnostic classification models with flexpydcm. The code on this page runs top to bottom as one script, on simulated data. For analyses of real data with their output, see the [examples](examples.md); for one kind of analysis at a time, explained step by step in notebooks, the [tutorials](https://github.com/takuizum/flexpydcm-tutorials); for the limits of each feature, [features](features.md); for the arguments of each function, the [API reference](reference.md)."
 msgstr ""
 "flexpydcm で診断分類モデルを指定し、推定し、結果を読む方法をまとめる。このページのコードは、シミュレーションデータを\n"
-"使い、上から順に 1 つのスクリプトとして動く。実データの分析と出力は[分析例](examples.md)、機能ごとの制限は\n"
-"[機能一覧](features.md)、関数の引数は [API リファレンス](reference.md)を参照。"
+"使い、上から順に 1 つのスクリプトとして動く。実データの分析と出力は[分析例](examples.md)、分析の種類ごとに手順を 1 つずつ説明する\n"
+"ノートブックは[チュートリアル](https://github.com/takuizum/flexpydcm-tutorials)、機能ごとの制限は[機能一覧](features.md)、関数の引数は\n"
+"[API リファレンス](reference.md)を参照。"
 
 msgid "[Setup and data](#1-setup-and-data)"
 msgstr "[準備とデータ](#1-setup-and-data)"
@@ -1033,9 +1034,3 @@ msgid "`LLM` has no monotonicity constraint. If the meaning of a class changes a
 msgstr ""
 "`LLM` には単調性の制約がない。チェーンの途中でクラスの意味が変わると、`rhat` が大きくなる。この例のように効果の事前平均を正にすると、\n"
 "起こりにくくなる。"
-
-#~ msgid "`dif()`; `dif_screen()` takes `weights=` itself"
-#~ msgstr "`dif()`。`dif_screen()` には `weights=` を直接渡す"
-
-#~ msgid "The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and only `FitResult` can be saved yet (not the variational Bayes, longitudinal, multilevel or MC-SDT results)."
-#~ msgstr "ファイルにはスキーマのバージョンがあり、厳密に読む。未知のフィールドや欠けたフィールド、この flexpydcm が知らないバージョンはエラーになる。当てはめた受検者全員のクラス事後確率（使った場合は標本ウェイトも）が入るので、データと同じように扱うこと。`EM(init=...)` と利用者が定義した項目モデルは保存できない。保存できるのは今のところ `FitResult` だけ（変分ベイズ、縦断、マルチレベル、MC-SDT の結果はまだ保存できない）。"

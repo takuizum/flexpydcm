@@ -35,6 +35,7 @@ hooks:
 nav:
   - Home: index.md
   - User guide: guide.md
+  - Tutorials: https://github.com/takuizum/flexpydcm-tutorials
   - Examples: examples.md
   - Features: features.md
   - API reference: reference.md
@@ -60,6 +61,7 @@ plugins:
           nav_translations:
             Home: ホーム
             User guide: ユーザーガイド
+            Tutorials: チュートリアル
             Examples: 分析例
             Features: 機能一覧
             API reference: API リファレンス
