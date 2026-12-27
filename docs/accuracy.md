@@ -30,6 +30,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Sequential models | R GDINA |
 | Polytomous attributes: pG-DINA, GDM | R GDINA, CDM |
 | Polytomous attributes: hierarchies, multiple groups, monotone items | R GDINA |
+| Polytomous attributes: item fit, DIF tests | R GDINA |
 | Polytomous attributes: `SPCDM`, `FAM`, GDM-PA | no reference (special cases, independent likelihood) |
 | Tetrachoric structural models | R mvtnorm (class proportions and structural part) |
 | Higher-order model of polytomous attributes | R mirt (structural part) |
@@ -349,6 +350,17 @@ the other models, because CDM computes a different quantity in two ways:
   (GDINA keeps the order only to 1e-9). The isotonic regression on the order of the levels is
   also checked against a general constrained optimizer, and freeing every item gives one fit
   per group ([`tests/test_polytomous_groups.py`](../tests/test_polytomous_groups.py))
+- [`benchmarks/compare_polytomous_diagnostics.py`](../benchmarks/compare_polytomous_diagnostics.py): item fit and DIF tests with
+  polytomous attributes (2 attributes with 3 levels, two groups of 1500 persons, two items with
+  DIF) against R GDINA, for the pG-DINA (G-DINA and DINA) and for the sp-CDM as GDINA's G-DINA on
+  the dummy attributes. `itemfit()`: the observed proportions, correlations and log odds ratios
+  agree to 1e-12, and the expected values and z within GDINA's simulation error (largest
+  difference in z 0.09). Likelihood ratios of the DIF tests against the deviances of
+  `GDINA(group = )` with the item group-specific: 2e-10, with the same degrees of freedom. Wald
+  tests of the pG-DINA against `dif(method = "wald", SE.type = 3)`, without the covariance
+  between groups as in GDINA: a relative 2e-7. GDINA has no Wald reference for the sp-CDM here.
+  For the fA-M and GDM the Wald and likelihood ratio tests are only compared with each other
+  ([`tests/test_polytomous_diagnostics.py`](../tests/test_polytomous_diagnostics.py))
 
 ### Multiple-choice models
 

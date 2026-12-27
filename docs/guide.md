@@ -952,6 +952,13 @@ monotone_spec = Model.uniform(SPCDM(monotone=True), q_matrix=q_levels, attribute
 fit(monotone_spec, df_levels).item_probabilities
 ```
 
+Item fit and the DIF tests are called as for binary attributes:
+
+```python
+level_res.item_fit(df_levels)
+fit(two_groups, df_levels, group=form).dif(df_levels, group=form, items=["p5"])
+```
+
 ## 15. Nonparametric classification
 
 `classify()` estimates no item parameters and no distribution of the attribute patterns, so it suits

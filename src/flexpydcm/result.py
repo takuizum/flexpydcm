@@ -202,11 +202,14 @@ class _BaseResult:
         return None
 
     def _binary(self, feature: str) -> None:
+        self._binary_responses(feature)
+        self._binary_attributes(feature)
+
+    def _binary_responses(self, feature: str) -> None:
         if self.spec.is_sequential:
             raise SpecificationError(
                 f"{feature} is not available for {self.spec.polytomous_kind} yet."
             )
-        self._binary_attributes(feature)
 
     def _binary_attributes(self, feature: str) -> None:
         if self.spec.has_polytomous_attributes:
@@ -1335,7 +1338,7 @@ class FitResult(_BaseResult):
     ) -> ItemFitTables:
         check_x64()
         self._unweighted("Item fit")
-        self._binary("Item fit")
+        self._binary_responses("Item fit")
         self._single_group("Item fit")
         check_p_adjust(p_adjust)
         if self.spec.n_items < 2:
@@ -1369,6 +1372,8 @@ class FitResult(_BaseResult):
         from the estimated item and class probabilities, computed exactly. R GDINA's
         ``itemfit()`` approximates them by simulating responses. :math:`N_j` and
         :math:`N_{jk}` count the persons who answered the item(s); R GDINA uses all persons.
+        The statistics compare the responses with the probabilities of the latent classes, so
+        they are the same for binary and polytomous attributes.
 
         Parameters
         ----------
@@ -1998,6 +2003,11 @@ class FitResult(_BaseResult):
         freed with all its steps and tested once: :math:`\delta^{(g)}_j` stacks the parameters
         of the steps and :math:`p_j` is their total number. R GDINA's
         ``dif(sequential = TRUE)`` tests every step by itself instead.
+
+        With polytomous attributes :math:`\delta^{(g)}_j` are the parameters of the item's model
+        in group :math:`g`: effects of the indicators :math:`1\{\alpha_k \ge q_{jk}\}` for the
+        pG-DINA, of the levels for :class:`~flexpydcm.SPCDM`, :class:`~flexpydcm.FAM` and
+        :class:`~flexpydcm.GDM`.
 
         Parameters
         ----------
