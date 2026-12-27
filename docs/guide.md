@@ -818,11 +818,13 @@ posterior = pd.DataFrame(alone.posterior, columns=alone.classes["pattern"])[per_
 (posterior.to_numpy() * per_class.loc[total].to_numpy()).sum(axis=1)  # posterior mean
 ```
 
-Compare the Q-matrices before you equate, which the function does not do. Xin and Zhang (2015) ask that
+Compare the Q-matrices before you equate. Xin and Zhang (2015) ask that
 they are equal, or that both contain the reachability matrix of the attribute hierarchy (without a
 hierarchy an item for every single attribute) and are similar: in their study the forms have the same
 number of items that require one, two and three attributes. Forms with very different Q-matrices, such
 as tests for different grades, should not be equated, even with the same attributes and hierarchy.
+`method="local"` warns if the Q-matrices differ and one of them does not contain the reachability
+matrix. Whether they are similar is for you to judge.
 
 There are no standard errors of the equated scores yet. Leave out persons with missing answers: their
 total score is too low.

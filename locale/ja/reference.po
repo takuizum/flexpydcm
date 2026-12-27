@@ -1621,3 +1621,6 @@ msgstr "観測した適合度の統計量と、事後分布から生成したデ
 
 msgid "Convert to ArviZ (extra `flexpydcm[arviz]`)."
 msgstr "ArviZ の形式に変換する（extra の `flexpydcm[arviz]`）。"
+
+#~ msgid "`VBFitResult` and `UtilityVBFitResult` have `to_json` and `from_json` with the same arguments."
+#~ msgstr "`VBFitResult` と `UtilityVBFitResult` にも同じ引数の `to_json` と `from_json` がある。"
