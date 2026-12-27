@@ -275,7 +275,7 @@ What you can do with a weighted fit:
 
 | | |
 |---|---|
-| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()`, `fix_common_items()`, `screen_common_items()` |
+| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()`, `fix_common_items()`, `screen_common_items()`, `score_distribution()`, `equate_observed_scores()` |
 | Fits again with the same weights | `dif()`, `screen_common_items(data=...)`; `dif_screen()` takes `weights=` itself |
 | Information criteria only, no tests | `compare_fits()`; the fits must have the same weights |
 | `SpecificationError` | `m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `bootstrap()`, `profile_ci()`, `lr_test()`, and `test="lr"` of `item_model_tests()`, `dif()` and `dif_screen()` |
@@ -322,6 +322,22 @@ res.score(df)  # "EAP": posterior mastery probability of each attribute
 res.score(df, method="MAP")  # 0/1 pattern with the highest posterior probability
 res.score(df, method="MLE")  # 0/1 pattern with the highest likelihood
 ```
+
+### Total scores
+
+`score_distribution()` gives the distribution of the total score that the model implies, for example to
+compare it with the observed scores or to see how well the total score separates the classes:
+
+```python
+from flexpydcm import score_distribution
+
+score_distribution(res)  # score, probability
+score_distribution(res, items=["q1", "q2", "q3"])  # of these items only
+score_distribution(res, by_class=True)  # pattern, score, probability: one per class
+```
+
+It is the distribution of complete answers. If persons took only some of the items, name these items.
+A sequential item scores the steps completed, and a multiple-group model needs `group=`.
 
 ### Bootstrap
 
@@ -621,7 +637,11 @@ mg.score(df, group=group)
 fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)  # q3, q7 per group
 fit(grouped, df, group=group, method=VB()).classes  # group, pattern, proportion, sd
 mg.dif(df, group=group, items=["q1", "q4"])  # DIF tests: item, converged, x2, df, p, adj_p
+mg.item_model_tests()  # reduced models, with the information of all groups
 ```
+
+`item_model_tests()` tests an item that is free across groups once: the reduced model holds in every
+group. To test a group by itself, fit the model to that group only.
 
 `dif()` tests an item with all other items as anchors. If some of those have DIF too, items without
 DIF are flagged as well. Name items known to be free of DIF with `anchors=`, or let `dif_screen()`
@@ -650,7 +670,8 @@ freed = fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)
 dif_effect_sizes(freed)  # signed_, unsigned_ and maximum_difference; also takes `screen`
 ```
 
-Items shared across groups have differences of 0.
+Items shared across groups have differences of 0. `flexpydcm.plotting.plot_dif_effects(freed)` draws
+the signed and unsigned differences of the freed items ([Figures](#17-figures)).
 
 ### Forms with common items
 
@@ -695,6 +716,37 @@ The Wald tests flag small changes in large samples; `statistic="rmsd"` flags by 
 difference instead. An item model that does not fit also makes the parameters differ between
 populations. To test the common items within the joint model use `dif_screen(both, forms, group=form,
 items=[...])` with the names of the common items.
+
+### Equating total scores
+
+`equate_observed_scores()` gives the total score on an old form that is equivalent to each score on a
+new one. Under the model the forms need no common items for this, only the same attributes with the same
+meaning (common items are a way to check that):
+
+```python
+from flexpydcm import equate_observed_scores
+
+equate_observed_scores(alone, bank).table  # score, equated: in the population of the new form
+equate_observed_scores(alone, bank, population="synthetic", synthetic_weight=0.5).table
+```
+
+One transformation for everybody does not give persons with the same attributes equivalent scores.
+`method="local"` equates within every latent class (van der Linden, 2000; Xin & Zhang, 2015), and the
+estimated pattern of a person chooses the transformation:
+
+```python
+local = equate_observed_scores(alone, bank, method="local").table  # pattern, score, equated
+persons = pd.DataFrame(
+    {
+        "pattern": alone.score(form_b, method="MAP").astype(str).agg("".join, axis=1),
+        "score": form_b.sum(axis=1).astype(int),
+    }
+)
+persons.merge(local, on=["pattern", "score"], how="left")
+```
+
+There are no standard errors of the equated scores yet. Leave out persons with missing answers: their
+total score is too low.
 
 ### Mixture models
 

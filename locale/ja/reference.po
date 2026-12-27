@@ -575,8 +575,14 @@ msgstr "まとめて推定する反復の数（既定は最大 16）。速度と
 msgid "Test item by item (step by step in a sequential model) whether a reduced model can replace G-DINA. Returns `item`, `model`, `x2`, `df`, `p`, `adj_p`."
 msgstr "G-DINA を縮約モデルに置き換えられるかを、項目ごと（sequential モデルでは段階ごと）に検定する。`item`, `model`, `x2`, `df`, `p`, `adj_p` を返す。"
 
+msgid "In a multiple-group fit an item is tested once, whether it is shared or free across groups. For an item free across groups the reduced model holds in every group, against G-DINA in every group, with as many times the degrees of freedom as there are groups."
+msgstr "多母集団の当てはめでは、群間で共通の項目も群別の項目も 1 回だけ検定する。群別の項目では、縮約モデルが全群で成り立つことを、全群で G-DINA とするモデルに対して検定し、自由度は群の数の倍になる。"
+
 msgid "Needed for `test=\"lr\"` only."
 msgstr "`test=\"lr\"` のときだけ必要。"
+
+msgid "Group of every person; needed for `test=\"lr\"` of a multiple-group fit only."
+msgstr "各受検者の群。多母集団の当てはめで `test=\"lr\"` を使うときだけ必要。"
 
 msgid "`\"wald\"`, or `\"lr\"`, which refits the model for every test."
 msgstr "`\"wald\"` か、検定ごとに推定し直す `\"lr\"`。"
@@ -980,6 +986,60 @@ msgstr "source での名前。"
 msgid "The new fit of the source, or `None` without `data`."
 msgstr "source を推定し直した結果。`data` がなければ `None`。"
 
+msgid "Total scores"
+msgstr "合計得点"
+
+msgid "Distribution of the total score that a fitted model implies (Lord & Wingersky, 1984). Returns `score` and `probability`."
+msgstr "推定したモデルから導かれる合計得点の分布（Lord & Wingersky, 1984）。`score` と `probability` を返す。"
+
+msgid "A `FitResult` or `VBFitResult`."
+msgstr "`FitResult` または `VBFitResult`。"
+
+msgid "Items of the total score; default: all."
+msgstr "合計得点に使う項目。既定は全項目。"
+
+msgid "Group whose class proportions and items are used; required for a multiple-group model."
+msgstr "クラスの比率と項目を使う群。多母集団のモデルでは必須。"
+
+msgid "One distribution per latent class, with a leading `pattern` column."
+msgstr "潜在クラスごとの分布を返す（先頭に `pattern` 列）。"
+
+msgid "Equate the total scores of a new form to those of an old form under fitted models with the same attributes. Returns an [`EquatingResult`](#equatingresult)."
+msgstr "属性が同じ 2 つの推定結果から、新しいフォームの合計得点を古いフォームの得点に等化する。[`EquatingResult`](#equatingresult) を返す。"
+
+msgid "Fits that contain the forms; may be the same fit."
+msgstr "各フォームを含む推定結果。同じ推定結果でもよい。"
+
+msgid "`\"equipercentile\"`: one transformation for a population. `\"local\"`: one per latent class."
+msgstr "`\"equipercentile\"` は母集団に 1 つの変換、`\"local\"` は潜在クラスごとに 1 つの変換。"
+
+msgid "Items of each form; default: all items of the fit."
+msgstr "各フォームの項目。既定は推定結果の全項目。"
+
+msgid "Group whose items and class proportions are used, for a multiple-group fit."
+msgstr "多母集団の推定結果で、項目とクラスの比率を使う群。"
+
+msgid "Population of `\"equipercentile\"`: `\"new\"`, `\"old\"` or `\"synthetic\"`, a mixture of both."
+msgstr "`\"equipercentile\"` の母集団。`\"new\"`、`\"old\"`、または両者を混ぜた `\"synthetic\"`。"
+
+msgid "Weight of the population of the new form in the mixture, from 0 to 1."
+msgstr "混ぜるときの、新しいフォームの母集団の比率（0〜1）。"
+
+msgid "Result of `equate_observed_scores`."
+msgstr "`equate_observed_scores` の結果。"
+
+msgid "`score` and `equated`; for `\"local\"` with a leading `pattern` column."
+msgstr "`score` と `equated`。`\"local\"` では先頭に `pattern` 列がある。"
+
+msgid "The distributions that were equated, as from `score_distribution`."
+msgstr "等化に使った分布。形は `score_distribution` と同じ。"
+
+msgid "Method and items used."
+msgstr "使った方法と項目。"
+
+msgid "Weight of the population of the new form (1 for `\"new\"`, 0 for `\"old\"`), or `None` for `\"local\"`."
+msgstr "新しいフォームの母集団の比率（`\"new\"` は 1、`\"old\"` は 0）。`\"local\"` では `None`。"
+
 msgid "Q-matrix"
 msgstr "Q 行列"
 
@@ -1324,6 +1384,9 @@ msgstr "項目対の残差 z のヒートマップ"
 
 msgid "Probabilities per group, or their differences (`kind=\"difference\"`); the item must be free across groups"
 msgstr "群ごとの確率、またはその差（`kind=\"difference\"`）。項目は群間で自由に推定しておく"
+
+msgid "DIF effect sizes per item: signed (bars) and unsigned (diamonds) differences for each focal group; `level=\"test\"` for the test score"
+msgstr "項目ごとの DIF の効果量。焦点群ごとに、符号つきの差（棒）と符号なしの差（ひし形）を描く。`level=\"test\"` はテスト得点の差"
 
 msgid "Mesa plot of the PVAF"
 msgstr "PVAF の mesa plot"
