@@ -1611,16 +1611,21 @@ msgstr "各標本の周辺対数尤度。"
 msgid "Class of every person in every draw, with `store_classes=True`."
 msgstr "各標本での受検者のクラス（`store_classes=True` のとき）。"
 
-msgid "Classes that change their meaning along a chain (`within`) or between chains (`between`); `chains` has a row per chain, `permutations` the matching of every draw."
+msgid "Classes that change their meaning along a chain (`within`) or between chains (`between`); `chains` has a row per chain (longitudinal with `invariant=False`: per chain and time point), `permutations` the matching of every draw. Not for MC-DINA models."
 msgstr ""
-"チェーンの途中（`within`）やチェーンの間（`between`）で意味が入れ替わったクラス。`chains` はチェーンごとに 1 行、\n"
-"`permutations` は各標本のクラスの対応。"
+"チェーンの途中（`within`）やチェーンの間（`between`）で意味が入れ替わったクラス。`chains` はチェーンごとに 1 行\n"
+"（`invariant=False` の縦断モデルではチェーンと時点の組ごと）、`permutations` は各標本のクラスの対応。MC-DINA モデルには使えない。"
 
-msgid "Observed fit statistics against data sets drawn from the posterior: the tables `items` and `pairs`, and the `overall` p-values."
-msgstr "観測した適合度の統計量と、事後分布から生成したデータの比較。表 `items`・`pairs` と、全体の p 値 `overall`。"
+msgid "Observed fit statistics against data sets drawn from the posterior: the tables `items` and `pairs`, and the `overall` p-values. For a longitudinal model the items are the data columns of all time points. Not for MC-DINA models."
+msgstr ""
+"観測した適合度の統計量と、事後分布から生成したデータの比較。表 `items`・`pairs` と、全体の p 値 `overall`。\n"
+"縦断モデルの項目は、全時点のデータの列。MC-DINA モデルには使えない。"
 
 msgid "Convert to ArviZ (extra `flexpydcm[arviz]`)."
 msgstr "ArviZ の形式に変換する（extra の `flexpydcm[arviz]`）。"
+
+#~ msgid "One row per attribute and parameter: `attribute`, `target_attribute`, `param`, `source`, `linked` (on the scale of the target), `target`, `difference`, `se`."
+#~ msgstr "属性とパラメタごとに 1 行: `attribute`、`target_attribute`、`param`、`source`、`linked`（`target` の尺度に移した値）、`target`、`difference`、`se`。"
 
 #~ msgid "`VBFitResult` and `UtilityVBFitResult` have `to_json` and `from_json` with the same arguments."
 #~ msgstr "`VBFitResult` と `UtilityVBFitResult` にも同じ引数の `to_json` と `from_json` がある。"

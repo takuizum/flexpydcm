@@ -322,22 +322,24 @@ class GibbsResult:
         )
 
     def _check_binary(self) -> None:
-        """Raise for a multiple-choice or longitudinal model."""
-        if self.spec.is_mc or self.spec.is_longitudinal:
-            what = "MC-DINA" if self.spec.is_mc else "longitudinal"
+        """Raise for a multiple-choice model."""
+        if self.spec.is_mc:
             raise SpecificationError(
-                f"label_switching() and posterior_predictive_check() do not support {what} models "
+                "label_switching() and posterior_predictive_check() do not support MC-DINA models "
                 "yet."
             )
 
     def _item_class_probs(self) -> np.ndarray:
-        """Success probability of every item in every class at every draw, (M, S, J, C)."""
+        """Success probability of every item in every class at every draw, (M, S, J, C).
+
+        The items are those of ``spec.measurement_model()``.
+        """
         self._check_binary()
         if "success_probs" in self.draws:
             groups = np.nan_to_num(self.draws["success_probs"])
         else:
             groups = np.stack([self.draws["guessing"], 1 - self.draws["slip"]], axis=-1)
-        H = compile_design(self.spec).H
+        H = compile_design(self.spec.measurement_model()).H
         probs: np.ndarray = np.einsum("jcg,msjg->msjc", H, groups, optimize=True)
         return probs
 
@@ -354,6 +356,11 @@ class GibbsResult:
         with the attributes. When there are switches, use ``GDINA(monotone=True)``, or a prior on
         the effects with a positive mean for items on the logit scale.
 
+        In a longitudinal model with invariant item parameters the labels are the same at all time
+        points and change together. Without invariance the classes of every time point can exchange
+        their roles separately, so every time point is matched for itself: ``chains`` has a row
+        per chain and time point, and ``permutations`` an axis for the time points.
+
         Returns
         -------
         LabelSwitching
@@ -362,19 +369,41 @@ class GibbsResult:
         Raises
         ------
         SpecificationError
-            For an MC-DINA or longitudinal model.
+            For an MC-DINA model.
         """
         permitted = np.flatnonzero(self.class_mask)
         labels = pattern_labels(self.patterns[permitted])
-        found = _checks.find_label_switching(
-            self._item_class_probs()[..., permitted],
-            self.draws["class_probs"][..., permitted],
-            self.posterior.shape[0],
-            list(labels),
+
+        def find(success: np.ndarray, class_probs: np.ndarray) -> _checks.LabelSwitching:
+            found = _checks.find_label_switching(
+                success[..., permitted],
+                class_probs[..., permitted],
+                self.posterior.shape[0],
+                list(labels),
+            )
+            permutations = np.tile(np.arange(len(self.patterns)), (self.n_chains, self.n_draws, 1))
+            permutations[..., permitted] = permitted[found.permutations]
+            return _checks.LabelSwitching(chains=found.chains, permutations=permutations)
+
+        success, times = self._item_class_probs(), self.spec.times
+        if not times:
+            return find(success, self.draws["class_probs"])
+        by_time = _checks.time_marginals(
+            self.draws["initial_probs"], self.draws["transition_probs"]
         )
-        permutations = np.tile(np.arange(len(self.patterns)), (self.n_chains, self.n_draws, 1))
-        permutations[..., permitted] = permitted[found.permutations]
-        return _checks.LabelSwitching(chains=found.chains, permutations=permutations)
+        if self.spec.invariant:
+            return find(success, by_time.sum(axis=2))
+        n_items = success.shape[2] // len(times)
+        every = [
+            find(success[:, :, t * n_items : (t + 1) * n_items], by_time[:, :, t])
+            for t in range(len(times))
+        ]
+        for time, found in zip(times, every, strict=True):
+            found.chains.insert(1, "time", time)
+        return _checks.LabelSwitching(
+            chains=pd.concat([found.chains for found in every], ignore_index=True),
+            permutations=np.stack([found.permutations for found in every], axis=2),
+        )
 
     def posterior_predictive_check(
         self,
@@ -399,6 +428,14 @@ class GibbsResult:
         one is weak evidence of fit. The proportions correct in particular are fitted almost
         exactly by most models.
 
+        The items of a longitudinal model are the columns of its data, one per item and time point
+        (e.g. ``item1_pre``), and the pairs include those of different time points. A new person
+        gets a path of classes. With invariant item parameters the proportions correct are no
+        longer fitted freely, so their p-values show items whose difficulty changes over time.
+        With many classes and few persons per class the default prior of the transitions makes the
+        classes less stable than they are, which shows as p-values near 0 of the pairs of
+        different time points.
+
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
@@ -418,7 +455,7 @@ class GibbsResult:
         Raises
         ------
         SpecificationError
-            For an MC-DINA or longitudinal model, or ``data`` other than those of the fit.
+            For an MC-DINA model, or ``data`` other than those of the fit.
         """
         self._check_binary()
         check_x64()
@@ -437,14 +474,24 @@ class GibbsResult:
                 f"n_replicates must be at most the {n_total} draws, got {n_replicates}."
             )
         chosen = np.linspace(0, n_total - 1, n_replicates).round().astype(int)
-        success = self._item_class_probs()
+
+        def thinned(values: np.ndarray) -> np.ndarray:
+            picked: np.ndarray = values.reshape(n_total, *values.shape[2:])[chosen]
+            return picked
+
+        success, transitions = thinned(self._item_class_probs()), None
+        if self.spec.is_longitudinal:
+            transitions = thinned(self.draws["transition_probs"])
+            if self.spec.invariant:
+                success = np.tile(success, (1, len(self.spec.times), 1))
         return _checks.predictive_check(
             key,
-            success.reshape(n_total, *success.shape[2:])[chosen],
-            self.draws["class_probs"].reshape(n_total, -1)[chosen],
+            success,
+            thinned(self.draws["class_probs" if transitions is None else "initial_probs"]),
             np.where(observed > 0, responses, 0.0),
             np.asarray(observed, dtype=float),
-            self.spec.item_names,
+            self.spec.response_items,
+            transitions,
         )
 
     def to_inference_data(self) -> Any:

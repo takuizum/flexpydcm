@@ -293,12 +293,6 @@ def test_stored_classes_checks_and_inference_data(large):
     table = result.summary()
     assert "a->b: 00->01" in table.loc["transition_probs"].index
     assert "item1_a" in table.loc["guessing"].index
-    for check in (
-        result.label_switching,
-        lambda: result.posterior_predictive_check(data, key=jax.random.key(0)),
-    ):
-        with pytest.raises(SpecificationError, match="do not support longitudinal models"):
-            check()
     pytest.importorskip("arviz")
     posterior = result.to_inference_data()["posterior"]
     assert posterior["transition_probs"].dims == ("chain", "draw", "interval", "class", "to_class")
