@@ -108,7 +108,8 @@ def test_reference_signatures(doc: str) -> None:
         documented = ast.parse(f"def {text.replace(name, 'f', 1)}: ...").body[0]
         assert isinstance(documented, ast.FunctionDef)
         args = documented.args
-        shown = [a.arg for a in [*args.args, *args.kwonlyargs, args.kwarg] if a is not None]
+        named = [*args.args, args.vararg, *args.kwonlyargs, args.kwarg]
+        shown = [a.arg for a in named if a is not None]
         obj: object = flexpydcm
         for part in name.split("."):
             obj = getattr(obj, part)
