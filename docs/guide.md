@@ -110,6 +110,45 @@ guessing stays below one minus slip):
 fit(Model.uniform(GDINA(monotone=True), q_matrix=q_matrix), df)
 ```
 
+### Your own item models
+
+A subclass of `ItemModel` is an item model. It defines two class variables, which choose the
+effects of the required attributes and the scale on which they add up:
+
+| `structure` | Effects in the model | Built-in models |
+|---|---|---|
+| `"saturated"` | every main effect and interaction | `GDINA` |
+| `"conjunctive"` | having all required attributes | `DINA` |
+| `"disjunctive"` | having at least one required attribute | `DINO` |
+| `"additive"` | main effects only | `ACDM`, `LLM`, `RRUM` |
+
+`link` is `"identity"`, `"logit"` or `"log"`. For example, DINO on the logit scale:
+
+```python
+from typing import ClassVar
+
+from flexpydcm import ItemModel
+
+
+class LogitDINO(ItemModel):
+    structure: ClassVar = "disjunctive"
+    link: ClassVar = "logit"
+
+
+fit(Model.uniform(LogitDINO(), q_matrix=q_matrix), df)
+```
+
+A subclass works like the built-in model with the same `structure` and `link`: estimation,
+standard errors, scoring, model fit and the diagnostics of the result. `VB` and `monotone=True`
+take the saturated, conjunctive and disjunctive structures only, and the experimental Gibbs sampler
+takes `DINA` and `DINO` themselves only.
+
+This is all that a subclass can change. flexpydcm does not read methods or other fields that you
+add, so a new response function or design matrix cannot be written this way. A missing or unknown
+`structure` or `link` raises `SpecificationError`. Leave the class variables `uses_levels` and
+`level_effects` of polytomous attributes `False`: items then use mastery of the required level, as
+the pG-DINA does.
+
 ### Fixed and equal parameters
 
 Parameters have the names of `res.parameters` and values on the scale of the item's link:

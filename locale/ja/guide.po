@@ -149,6 +149,39 @@ msgstr "単調な項目"
 msgid "With `monotone=True` the success probability never decreases when an attribute is added (for DINA, guessing stays below one minus slip):"
 msgstr "`monotone=True` にすると、属性が増えても正答確率が下がらない（DINA では当て推量が 1 − slip を超えない）。"
 
+msgid "Your own item models"
+msgstr "独自の項目モデル"
+
+msgid "A subclass of `ItemModel` is an item model. It defines two class variables, which choose the effects of the required attributes and the scale on which they add up:"
+msgstr "`ItemModel` のサブクラスは項目モデルです。2 つのクラス変数を定義します。必要な属性のどの効果を入れるかと、その効果をどの尺度で足し合わせるかを選ぶ変数です。"
+
+msgid "Effects in the model"
+msgstr "モデルに入る効果"
+
+msgid "Built-in models"
+msgstr "組み込みのモデル"
+
+msgid "every main effect and interaction"
+msgstr "すべての主効果と交互作用"
+
+msgid "having all required attributes"
+msgstr "必要な属性をすべて習得している"
+
+msgid "having at least one required attribute"
+msgstr "必要な属性を 1 つ以上習得している"
+
+msgid "main effects only"
+msgstr "主効果のみ"
+
+msgid "`link` is `\"identity\"`, `\"logit\"` or `\"log\"`. For example, DINO on the logit scale:"
+msgstr "`link` は `\"identity\"`、`\"logit\"`、`\"log\"` のいずれかです。たとえば、ロジット尺度の DINO は次のように書きます。"
+
+msgid "A subclass works like the built-in model with the same `structure` and `link`: estimation, standard errors, scoring, model fit and the diagnostics of the result. `VB` and `monotone=True` take the saturated, conjunctive and disjunctive structures only, and the experimental Gibbs sampler takes `DINA` and `DINO` themselves only."
+msgstr "サブクラスは、`structure` と `link` が同じ組み込みモデルと同じように動きます。推定、標準誤差、採点、モデル適合、結果の診断が使えます。`VB` と `monotone=True` が受け付ける構造は saturated、conjunctive、disjunctive だけです。実験的なギブスサンプラーは `DINA` と `DINO` そのものだけを受け付けます。"
+
+msgid "This is all that a subclass can change. flexpydcm does not read methods or other fields that you add, so a new response function or design matrix cannot be written this way. A missing or unknown `structure` or `link` raises `SpecificationError`. Leave the class variables `uses_levels` and `level_effects` of polytomous attributes `False`: items then use mastery of the required level, as the pG-DINA does."
+msgstr "サブクラスで変えられるのはこれだけです。追加したメソッドやほかのフィールドを flexpydcm は読まないので、この方法では新しい反応関数や設計行列は書けません。`structure` や `link` がないか未知の値であれば `SpecificationError` になります。多値属性に関わるクラス変数 `uses_levels` と `level_effects` は `False` のままにしてください。この場合、項目は pG-DINA と同じく、要求されるレベルの習得の有無を使います。"
+
 msgid "Fixed and equal parameters"
 msgstr "パラメタの固定と等値"
 
