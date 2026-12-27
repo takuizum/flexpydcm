@@ -80,6 +80,9 @@ msgstr "多値属性: pG-DINA, GDM"
 msgid "Polytomous attributes: hierarchies, multiple groups, monotone items"
 msgstr "多値属性: 階層、多母集団、単調な項目"
 
+msgid "Polytomous attributes: item fit, DIF tests"
+msgstr "多値属性: 項目適合、DIF 検定"
+
 msgid "Polytomous attributes: `SPCDM`, `FAM`, GDM-PA"
 msgstr "多値属性: `SPCDM`, `FAM`, GDM-PA"
 
@@ -526,6 +529,9 @@ msgstr ""
 "R にない単調な sp-CDM は、同じモデルである、ダミー属性 `1{A >= m}` に線形階層を置いた GDINA の単調な G-DINA と比べ、8e-8・5e-8・2e-9 で一致する\n"
 "（GDINA は順序を 1e-9 までしか守らない）。水準の順序での単調回帰は汎用の制約付き最適化とも照合し、すべての項目を群ごとに分けると群ごとの推定と一致する\n"
 "（[`tests/test_polytomous_groups.py`](../tests/test_polytomous_groups.py)）"
+
+msgid "[`benchmarks/compare_polytomous_diagnostics.py`](../benchmarks/compare_polytomous_diagnostics.py): item fit and DIF tests with polytomous attributes (2 attributes with 3 levels, two groups of 1500 persons, two items with DIF) against R GDINA, for the pG-DINA (G-DINA and DINA) and for the sp-CDM as GDINA's G-DINA on the dummy attributes. `itemfit()`: the observed proportions, correlations and log odds ratios agree to 1e-12, and the expected values and z within GDINA's simulation error (largest difference in z 0.09). Likelihood ratios of the DIF tests against the deviances of `GDINA(group = )` with the item group-specific: 2e-10, with the same degrees of freedom. Wald tests of the pG-DINA against `dif(method = \"wald\", SE.type = 3)`, without the covariance between groups as in GDINA: a relative 2e-7. GDINA has no Wald reference for the sp-CDM here. For the fA-M and GDM the Wald and likelihood ratio tests are only compared with each other ([`tests/test_polytomous_diagnostics.py`](../tests/test_polytomous_diagnostics.py))"
+msgstr "[`benchmarks/compare_polytomous_diagnostics.py`](../benchmarks/compare_polytomous_diagnostics.py): 多値属性の項目適合と DIF 検定（3 水準の属性 2 個、1500 人ずつの 2 群、DIF のある項目 2 個）を R GDINA と照合した。pG-DINA（G-DINA と DINA）と、ダミー属性の上の GDINA の G-DINA として書いた sp-CDM が対象。`itemfit()` とは、正答率・相関・対数オッズ比の観測値が 1e-12 で一致し、期待値と z は GDINA のシミュレーション誤差の範囲で一致する（z の差は最大 0.09）。DIF の尤度比は、項目を群ごとに分けた `GDINA(group = )` の逸脱度の差と 2e-10 で一致し、自由度も同じ。pG-DINA の Wald 検定は、GDINA と同じく群間の共分散を除くと `dif(method = \"wald\", SE.type = 3)` と相対 2e-7 で一致する。sp-CDM の Wald 検定は GDINA の参照値を取っていない。fA-M と GDM は、Wald 検定と尤度比検定を互いに比べただけである（[`tests/test_polytomous_diagnostics.py`](../tests/test_polytomous_diagnostics.py)）"
 
 msgid "Multiple-choice models"
 msgstr "多肢選択のモデル"

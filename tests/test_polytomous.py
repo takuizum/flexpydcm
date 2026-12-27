@@ -145,7 +145,7 @@ def test_unsupported_features(simulated):
     with pytest.raises(SpecificationError, match="VB does not support polytomous"):
         fit(spec, data.responses, method=VB())
     result = fit(spec, data.responses)
-    for method in (result.m2, result.item_fit, result.classification_accuracy, result.person_fit):
+    for method in (result.m2, result.classification_accuracy, result.person_fit):
         with pytest.raises(SpecificationError, match="polytomous attributes"):
             method(data.responses)
     with pytest.raises(SpecificationError, match="polytomous attributes"):

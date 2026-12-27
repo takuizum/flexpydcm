@@ -1018,6 +1018,9 @@ msgstr "1 人に 1 つのラベル"
 msgid "group, attribute, level, proportion"
 msgstr "群・属性・水準・割合"
 
+msgid "Item fit and the DIF tests are called as for binary attributes:"
+msgstr "項目適合と DIF 検定の呼び方は 2 値属性と同じです。"
+
 msgid "15. Nonparametric classification"
 msgstr "15. ノンパラメトリックな分類"
 
