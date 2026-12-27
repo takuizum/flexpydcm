@@ -12,7 +12,7 @@ import pandas as pd
 
 from flexpydcm._polars import q_to_pandas
 from flexpydcm.errors import SpecificationError
-from flexpydcm.items import ItemModel, OptionGroups, OptionUtilities
+from flexpydcm.items import ItemModel, OptionGroups, OptionUtilities, check_item_model
 from flexpydcm.latent import (
     MAX_TETRACHORIC_ATTRIBUTES,
     BayesNet,
@@ -46,7 +46,8 @@ class Model:
     latent : LatentSpec
         Distribution of the attribute patterns (see :meth:`with_latent`).
     prerequisites : tuple of (str, str)
-        Attribute hierarchy as (prerequisite, attribute) pairs (see :meth:`with_hierarchy`).
+        Attribute hierarchy as (prerequisite, attribute) pairs, each an attribute name or
+        ``"name>=level"`` (see :meth:`with_hierarchy`).
     groups : tuple of (str, LatentSpec) or None
         Groups of a multiple-group model and their latent distributions (see
         :meth:`with_groups`); ``None`` for a single population.
@@ -155,6 +156,7 @@ class Model:
                     f"Item {name!r} needs an ItemModel instance such as GDINA(), "
                     f"got {item_model!r}."
                 )
+            check_item_model(item_model)  # a subclass may not have run __post_init__
         if not isinstance(self.latent, LatentSpec):
             raise SpecificationError(
                 f"latent needs a LatentSpec instance such as Saturated(), got {self.latent!r}."
@@ -174,14 +176,11 @@ class Model:
             )
         if isinstance(self.latent, Tetrachoric):
             self._validate_tetrachoric(self.latent)
-        for prerequisite, attribute in self.prerequisites:
-            unknown = {prerequisite, attribute} - set(self.attribute_names)
-            if unknown:
+        for first, _, second, _ in self.hierarchy_steps:
+            if first == second:
                 raise SpecificationError(
-                    f"Unknown attribute in the hierarchy: {', '.join(sorted(unknown))}."
+                    f"{self.attribute_names[first]!r} cannot be its own prerequisite."
                 )
-            if prerequisite == attribute:
-                raise SpecificationError(f"{attribute!r} cannot be its own prerequisite.")
         if isinstance(self.latent, BayesNet):
             self._validate_bayes_net(self.latent)
         self._validate_groups()
@@ -256,27 +255,18 @@ class Model:
             raise SpecificationError(
                 f"A required level exceeds the highest level of {', '.join(too_high)}."
             )
-        if self.has_polytomous_attributes:
-            if (
-                self.steps
-                or self.groups is not None
-                or self.fixed
-                or self.equal_items
-                or self.prerequisites
-                or self.times
-                or not isinstance(self.latent, Saturated | HigherOrder)
-            ):
-                raise SpecificationError(
-                    "Polytomous attributes are available for single-population models of binary "
-                    "items with the saturated or higher-order attribute distribution and no "
-                    "hierarchy, fixed or equal parameters yet."
-                )
-            monotone = [name for name, model in self.items if model.monotone]
-            if monotone:
-                raise SpecificationError(
-                    f"monotone=True is not available with polytomous attributes yet "
-                    f"({', '.join(monotone)})."
-                )
+        if self.has_polytomous_attributes and (
+            self.steps
+            or self.fixed
+            or self.equal_items
+            or self.times
+            or not isinstance(self.latent, Saturated | HigherOrder)
+        ):
+            raise SpecificationError(
+                "Polytomous attributes are available for models of binary items with the "
+                "saturated or higher-order attribute distribution and no fixed or equal "
+                "parameters yet."
+            )
 
     def _validate_times(self) -> None:
         if len(self.times) < 2 or len(set(self.times)) != len(self.times):
@@ -334,12 +324,12 @@ class Model:
 
     def _validate_bayes_net(self, latent: BayesNet) -> None:
         parents = latent.parents(self.attribute_names)
-        index = {name: k for k, name in enumerate(self.attribute_names)}
-        for prerequisite, attribute in self.prerequisites:
-            if index[prerequisite] not in parents[index[attribute]]:
+        names = self.attribute_names
+        for first, _, second, _ in self.hierarchy_steps:
+            if first not in parents[second]:
                 raise SpecificationError(
                     f"With BayesNet, every prerequisite must be a parent of its attribute: add "
-                    f"the edge ({prerequisite!r}, {attribute!r})."
+                    f"the edge ({names[first]!r}, {names[second]!r})."
                 )
 
     def _validate_covariates(self) -> None:
@@ -1153,21 +1143,46 @@ class Model:
         return replace(self, free_items=tuple(n for n in self.response_items if n in chosen))
 
     def with_hierarchy(self, prerequisites: Iterable[tuple[str, str]]) -> Model:
-        """Return a model whose attribute patterns respect an attribute hierarchy.
+        r"""Return a model whose attribute patterns respect an attribute hierarchy.
 
         Patterns that master an attribute without all of its prerequisites get probability
-        zero (GDINA's ``att.str``).
+        zero (GDINA's ``att.str``; Leighton, Gierl & Hunka, 2004).
+
+        For polytomous attributes a prerequisite is a relation between levels: a pair with the
+        levels :math:`m` and :math:`n` permits only the patterns with
+
+        .. math::
+
+            \alpha_{cl} \ge n \implies \alpha_{ck} \ge m .
+
+        An attribute with M levels is equivalent to :math:`M - 1` binary attributes
+        :math:`1\{\alpha_k \ge m\}` in a linear hierarchy (de la Torre, Qiu & Santos, 2025), so
+        that this is the usual hierarchy among these binary attributes. The papers do not
+        define prerequisites between two polytomous attributes; this definition is
+        flexpydcm's.
 
         Parameters
         ----------
         prerequisites : iterable of (str, str)
             Pairs ``(prerequisite, attribute)``: ``attribute`` can only be mastered when
             ``prerequisite`` is. A linear hierarchy A1 → A2 → A3 is
-            ``[("A1", "A2"), ("A2", "A3")]``.
+            ``[("A1", "A2"), ("A2", "A3")]``. ``"A1>=2"`` names a level of a polytomous
+            attribute, and an attribute name alone means level 1 or higher:
+            ``("A1>=2", "A2")`` permits level 1 of A2 only from level 2 of A1. For a level of
+            A2 that never exceeds the level of A1 (with three levels) give
+            ``[("A1", "A2"), ("A1>=2", "A2>=2")]``.
 
         Returns
         -------
         Model
+
+        References
+        ----------
+        - Leighton, J. P., Gierl, M. J., & Hunka, S. M. (2004). The attribute hierarchy method
+          for cognitive assessment. *Journal of Educational Measurement, 41*, 205-237.
+        - de la Torre, J., Qiu, X.-L., & Santos, K. C. (2025). The generalized cognitive
+          diagnosis model framework for polytomous attributes. *Psychometrika*.
+          doi:10.1017/psy.2024.16
         """
         self._cross_sectional_only("with_hierarchy()")
         pairs = tuple((str(first), str(second)) for first, second in prerequisites)
@@ -1370,6 +1385,34 @@ class Model:
     def levels(self) -> tuple[int, ...]:
         """Number of levels of every attribute (2 for binary attributes)."""
         return self.attribute_levels or (2,) * len(self.attribute_names)
+
+    @property
+    def hierarchy_steps(self) -> tuple[tuple[int, int, int, int], ...]:
+        r"""The attribute hierarchy as (k, m, l, n) with attribute indices and levels.
+
+        Each entry permits only the patterns with :math:`\alpha_l \ge n \implies
+        \alpha_k \ge m` (see :meth:`with_hierarchy`).
+        """
+        return tuple(
+            (*self._attribute_step(first), *self._attribute_step(second))
+            for first, second in self.prerequisites
+        )
+
+    def _attribute_step(self, label: str) -> tuple[int, int]:
+        """Read ``"A1"`` or ``"A1>=2"`` as an attribute index and a level."""
+        names = self.attribute_names
+        if label in names:
+            return names.index(label), 1
+        name, separator, level = label.rpartition(">=")
+        name, level = name.strip(), level.strip()
+        if not separator or name not in names:
+            raise SpecificationError(f"Unknown attribute in the hierarchy: {label}.")
+        k = names.index(name)
+        if not (level.isascii() and level.isdigit() and 1 <= int(level) < self.levels[k]):
+            raise SpecificationError(
+                f"{label!r} in the hierarchy needs a level from 1 to {self.levels[k] - 1}."
+            )
+        return k, int(level)
 
     @property
     def has_polytomous_attributes(self) -> bool:
