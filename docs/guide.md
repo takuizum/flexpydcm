@@ -73,6 +73,19 @@ polars DataFrames are accepted wherever a DataFrame is (`pip install "flexpydcm[
 - one row per item: a first string column gives the item names; without one, the rows are in item order, as for an array;
 - one row per (item, option) or (item, step): the first two columns are those two.
 
+### Item analysis before fitting
+
+Before specifying a model, the items can be checked without one. These functions come from [flexpyctt](https://pypi.org/project/flexpyctt/), which is installed with flexpydcm (it needs only NumPy, SciPy and pandas); flexpydcm re-exports them as they are, as flexpyirt does. They take a pandas DataFrame or a NumPy array.
+
+```python
+from flexpydcm import coefficient_alpha, item_analysis, mantel_haenszel
+
+item_analysis(df)  # difficulty, item-total and item-rest correlations
+coefficient_alpha(df).alpha
+group = np.where(np.arange(len(df)) % 2 == 0, "r", "f")
+mantel_haenszel(df, group=group, focal="f").table  # DIF matched on the observed score
+```
+
 ## 2. Specifying a model
 
 A `Model` holds the item models, the Q-matrix and the distribution of the attributes. It is
@@ -221,7 +234,7 @@ What you can do with a weighted fit:
 
 | | |
 |---|---|
-| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `parameter_table()` |
+| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()` |
 | Fits again with the same weights | `dif()` |
 | Information criteria only, no tests | `compare_fits()`; the fits must have the same weights |
 | `SpecificationError` | `m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `bootstrap()`, `lr_test()`, and `test="lr"` of `item_model_tests()` and `dif()` |
@@ -229,6 +242,8 @@ What you can do with a weighted fit:
 The functions in the last row count every person once, or their reference distribution does not hold
 for a weighted likelihood. The Wald tests take their covariance from `se=`, so they too need
 `se="sandwich"`.
+
+`dif_screen()` fits the models itself and takes no weights yet.
 
 `weights` needs `EM` and does not support covariates, multilevel or longitudinal models yet. Clusters and
 strata of the sampling design are not taken into account; persons sampled within schools usually have
@@ -544,6 +559,35 @@ mg.score(df, group=group)
 fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)  # q3, q7 per group
 mg.dif(df, group=group, items=["q1", "q4"])  # DIF tests: item, converged, x2, df, p, adj_p
 ```
+
+`dif()` tests an item with all other items as anchors. If some of those have DIF too, items without
+DIF are flagged as well. Name items known to be free of DIF with `anchors=`, or let `dif_screen()`
+remove the flagged items from the anchors:
+
+```python
+from flexpydcm import dif_screen
+
+screen = dif_screen(grouped, df, group=group, items=["q1", "q2", "q3"], scheme="add_sequential")
+screen.table  # every item tested against the final anchors
+screen.flagged_items, screen.anchor_items
+screen.history  # the tests of every round
+screen.fit  # the model with the flagged items free across groups
+```
+
+With `scheme="drop_sequential"` a flag is never removed, so an item flagged in the first round
+because of the other items stays flagged; read its `adj_p` in `screen.table`.
+
+In a large sample a small difference is significant too. `dif_effect_sizes()` gives the size of the
+differences between the groups in score points, per item and for the whole test:
+
+```python
+from flexpydcm import dif_effect_sizes
+
+freed = fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)
+dif_effect_sizes(freed)  # signed_, unsigned_ and maximum_difference; also takes `screen`
+```
+
+Items shared across groups have differences of 0.
 
 ### Mixture models
 

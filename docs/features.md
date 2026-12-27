@@ -296,12 +296,21 @@ estimate at the boundary, where the test is not valid.
 parameters, parameters equal across items, items shared across groups (DIF) and reduced item models,
 without fitting again, and the change of the parameters expected on release. In small samples it
 rejects somewhat too often (see [accuracy](accuracy.md#item-level-model-tests-and-dif)). Not yet
-available for MC-DINA models, mixture models, covariates and monotone items.
+available for MC-DINA models, mixture models, covariates, monotone items and `EM(fixed_mastery=...)`.
+After a fit with priors it uses the log posterior; items with an `item_prior` cannot be tested for DIF
+or another item model then.
 
 ### Differential item functioning (DIF)
 
 Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with
-`FitResult.dif()`. All other items serve as anchors.
+`FitResult.dif()`. All other items serve as anchors, or those given with `anchors=`. `dif_screen()`
+purifies the anchors: it takes the flagged items out and tests again, by the schemes `"drop"` (a
+single round), `"drop_sequential"` and `"add_sequential"` of R mirt's `DIF()`.
+
+`dif_effect_sizes()` gives the signed, unsigned and maximum difference of the expected scores
+between groups, per item (Meade, 2010) and for the test (DTF; Chalmers, Counsell & Flora, 2016). The
+indices are defined for item response models; here the sum over the latent classes replaces the
+average over the trait. They are checked by hand calculation only, not against R.
 
 ### Person fit
 
@@ -327,6 +336,10 @@ of Johnson & Sinharay (2018) for the accuracy and the consistency of the classif
 attribute (agreement, kappa, lambda, Youden's index, tetrachoric correlation, sensitivity,
 specificity), for both EM and VB. Not with polytomous attributes, multiple groups, mixtures or
 covariates.
+
+## Classical item analysis
+
+Analyses that use no model, from [flexpyctt](https://pypi.org/project/flexpyctt/) and re-exported as they are: item difficulty and item-total and item-rest correlations (`item_analysis`), coefficient alpha and omega (`coefficient_alpha`, `coefficient_omega`), scoring with an answer key (`score_responses`), option analysis of multiple-choice items (`distractor_analysis`; useful before MC-DINA, MC-rDINA or MC-SDT), and DIF matched on the observed score for 0/1 items and two groups (`mantel_haenszel`, `logistic_dif`). flexpydcm's tests only check that they are passed through; their validation is documented by flexpyctt.
 
 ## Q-matrix
 

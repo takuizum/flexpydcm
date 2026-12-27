@@ -114,6 +114,18 @@ msgstr "1 項目 1 行: 先頭が文字列の列ならそれが項目名。そ�
 msgid "one row per (item, option) or (item, step): the first two columns are those two."
 msgstr "（項目, 選択肢）または（項目, 段階）ごとに 1 行: 先頭の 2 列がその 2 つ。"
 
+msgid "Item analysis before fitting"
+msgstr "推定の前の項目分析"
+
+msgid "Before specifying a model, the items can be checked without one. These functions come from [flexpyctt](https://pypi.org/project/flexpyctt/), which is installed with flexpydcm (it needs only NumPy, SciPy and pandas); flexpydcm re-exports them as they are, as flexpyirt does. They take a pandas DataFrame or a NumPy array."
+msgstr "モデルを指定する前に、モデルを使わずに項目を確かめられる。以下の関数は [flexpyctt](https://pypi.org/project/flexpyctt/)（flexpydcm と一緒に入る。依存は NumPy・SciPy・pandas だけ）のもので、flexpyirt と同じく、flexpydcm はそのまま再公開している。引数は pandas の DataFrame か NumPy の配列。"
+
+msgid "difficulty, item-total and item-rest correlations"
+msgstr "難易度、項目-合計・項目-残りの相関"
+
+msgid "DIF matched on the observed score"
+msgstr "観測得点でマッチングする DIF"
+
 msgid "2. Specifying a model"
 msgstr "2. モデルの指定"
 
@@ -263,6 +275,9 @@ msgstr "`m2()`・`item_fit()`・`item_pair_fit()`・`classification_accuracy()`�
 
 msgid "The functions in the last row count every person once, or their reference distribution does not hold for a weighted likelihood. The Wald tests take their covariance from `se=`, so they too need `se=\"sandwich\"`."
 msgstr "最後の行の関数は、全員を 1 回ずつ数えるか、重み付き尤度では参照分布が成り立たない。Wald 検定の共分散は `se=` で決まるので、Wald 検定にも `se=\"sandwich\"` が必要になる。"
+
+msgid "`dif_screen()` fits the models itself and takes no weights yet."
+msgstr "`dif_screen()` は自分でモデルを推定し、重みはまだ受け取らない。"
 
 msgid "`weights` needs `EM` and does not support covariates, multilevel or longitudinal models yet. Clusters and strata of the sampling design are not taken into account; persons sampled within schools usually have larger standard errors than those reported here. (`cluster=` is the argument of [multilevel models](#multilevel-models), not of the standard errors.)"
 msgstr "`weights` は `EM` だけで使える。共変量、マルチレベルモデル、縦断モデルにはまだ対応していない。標本設計のクラスターと層は考慮しない。学校の中から人を抽出したデータでは、実際の標準誤差はふつうここで報告する値より大きい（`cluster=` は[マルチレベルモデル](#multilevel-models)の引数で、標準誤差の引数ではない）。"
@@ -603,6 +618,30 @@ msgstr "q3, q7 は群ごとに推定"
 
 msgid "DIF tests: item, converged, x2, df, p, adj_p"
 msgstr "DIF 検定: item, converged, x2, df, p, adj_p"
+
+msgid "`dif()` tests an item with all other items as anchors. If some of those have DIF too, items without DIF are flagged as well. Name items known to be free of DIF with `anchors=`, or let `dif_screen()` remove the flagged items from the anchors:"
+msgstr "`dif()` はほかの全項目をアンカーにして項目を検定する。その中にも DIF のある項目があると、DIF のない項目まで検出される。DIF がないと分かっている項目を `anchors=` で指定するか、`dif_screen()` で検出された項目をアンカーから外す。"
+
+msgid "every item tested against the final anchors"
+msgstr "最終的なアンカーに対する各項目の検定"
+
+msgid "the tests of every round"
+msgstr "各ラウンドの検定"
+
+msgid "the model with the flagged items free across groups"
+msgstr "検出された項目を群別にしたモデル"
+
+msgid "With `scheme=\"drop_sequential\"` a flag is never removed, so an item flagged in the first round because of the other items stays flagged; read its `adj_p` in `screen.table`."
+msgstr "`scheme=\"drop_sequential\"` では一度付いた検出が外れない。ほかの項目の影響で最初のラウンドに検出された項目は検出されたまま残るので、`screen.table` の `adj_p` を見る。"
+
+msgid "In a large sample a small difference is significant too. `dif_effect_sizes()` gives the size of the differences between the groups in score points, per item and for the whole test:"
+msgstr "標本が大きいと小さな差も有意になる。`dif_effect_sizes()` は群の間の差の大きさを、項目ごととテスト全体について得点の単位で示す。"
+
+msgid "signed_, unsigned_ and maximum_difference; also takes `screen`"
+msgstr "signed_・unsigned_・maximum_difference。`screen` も渡せる"
+
+msgid "Items shared across groups have differences of 0."
+msgstr "群の間で共通の項目の差は 0 になる。"
 
 msgid "Mixture models"
 msgstr "混合モデル"

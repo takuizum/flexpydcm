@@ -17,6 +17,8 @@ from flexpydcm import (
     EM,
     GDINA,
     LLM,
+    BetaPrior,
+    DirichletPrior,
     Model,
     fit,
     simulate,
@@ -223,3 +225,73 @@ def test_errors(small):
     data = simulate(DINA_SPEC, 300, seed=0).responses
     with pytest.raises(SpecificationError, match="monotone"):
         fit(monotone, data, se=None).lagrange(data, release="item_model")
+
+
+ITEM_PRIOR = {"item2": BetaPrior(8, 25), "item7": BetaPrior(3, 6)}
+
+
+def log_prior(result):
+    """Log density of ``ITEM_PRIOR`` and Dirichlet(6), up to a constant, in NumPy."""
+    total = 5 * np.log(result.class_probs).sum()
+    for item, prior in ITEM_PRIOR.items():
+        for p in np.unique(np.round(result.item_class_probs[int(item[4:]) - 1], 14)):
+            total += (prior.a - 1) * np.log(p) + (prior.b - 1) * np.log(1 - p)
+    return total
+
+
+@pytest.mark.parametrize("information", ["opg", "hessian"])
+def test_priors_use_the_log_posterior(information):
+    method = EM(tol=1e-9, max_iter=5000, item_prior=ITEM_PRIOR, class_prior=DirichletPrior(6))
+    data = simulate(DINA_SPEC, 1000, seed=11).responses
+    restricted = fit(DINA_SPEC.fix(item="item1", intercept=0.24), data, method=method, se=None)
+    released = release_constraints(restricted, DINA_SPEC)
+    problem = build_problem(released.design, data.to_numpy(float), np.ones(data.shape))
+    counts = np.zeros((14, 2))
+    for item, prior in ITEM_PRIOR.items():
+        counts[int(item[4:]) - 1] = prior.a - 1, prior.b - 1
+    plain, _ = score_and_information(
+        released.parameterization, problem, released.theta, information
+    )
+    score, matrix = score_and_information(
+        released.parameterization,
+        problem,
+        released.theta,
+        information,
+        item_pseudo_counts=counts,
+        class_pseudo_count=5.0,
+    )
+    # The gradient of the log posterior vanishes at the mode; that of the likelihood does not.
+    assert np.abs(released.basis.T @ score).max() < 1e-3
+    assert np.abs(released.basis.T @ plain).max() > 1
+    x2 = restricted.lagrange(data, release="fixed", information=information).loc[0, "x2"]
+    assert np.isclose(x2, score @ np.linalg.solve(matrix, score), rtol=1e-4)
+    # Twice the gain in the log posterior of the released model, up to higher-order terms.
+    full = fit(DINA_SPEC, data, method=method, se=None)
+    gain = 2 * (full.loglik + log_prior(full) - restricted.loglik - log_prior(restricted))
+    assert np.isclose(x2, gain, rtol=0.15)
+
+
+def test_flat_priors_change_nothing():
+    data = simulate(DINA_SPEC, 500, seed=12).responses
+    spec = DINA_SPEC.fix(item="item1", intercept=0.24)
+    flat = {"item_prior": {"item2": BetaPrior(1, 1)}, "class_prior": DirichletPrior(1)}
+    tables = [
+        fit(spec, data, method=EM(tol=1e-8, **prior), se=None).lagrange(data, release="fixed")
+        for prior in ({}, flat)
+    ]
+    assert np.isclose(tables[0].loc[0, "x2"], tables[1].loc[0, "x2"], rtol=1e-8)
+
+
+def test_priors_and_fixed_mastery_that_cannot_be_tested():
+    data = simulate(DINA_SPEC, 300, seed=0).responses
+    result = fit(DINA_SPEC, data, method=EM(item_prior={"item7": BetaPrior(2, 2)}), se=None)
+    with pytest.raises(SpecificationError, match=r"items with a prior \(item7\)"):
+        result.lagrange(data, release="item_model")
+    table = result.lagrange(data, release="item_model", items=["item8"])
+    assert np.isfinite(table.loc[0, "x2"])
+    spec = DINA_SPEC.fix(item="item1", intercept=0.2)
+    result = fit(spec, data, method=EM(fixed_mastery={"A1": 0.4}), se=None)
+    with pytest.raises(SpecificationError, match="fixed_mastery"):
+        result.lagrange(data, release="fixed")
+    with pytest.raises(SpecificationError, match="fixed_mastery"):
+        result.wald({"item2.intercept": 1})

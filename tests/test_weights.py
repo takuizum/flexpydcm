@@ -34,6 +34,7 @@ from flexpydcm import (
     Saturated,
     Tetrachoric,
     compare_fits,
+    dif_effect_sizes,
     fit,
     lr_test,
     simulate,
@@ -354,6 +355,7 @@ def test_likelihood_ratio_tests_are_refused(weighted, data, sampling):
         lr_test(dina, weighted)
     groups = weighted.spec.with_groups(a=Saturated(), b=Saturated())
     grouped = fit(groups, data, group=GROUP, weights=sampling, se=None)
+    assert np.isfinite(dif_effect_sizes(grouped)["signed_difference"]).all()
     with pytest.raises(SpecificationError, match="sampling weights"):
         grouped.dif(data, group=GROUP, test="lr")
 

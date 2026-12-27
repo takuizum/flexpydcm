@@ -561,6 +561,23 @@ freedom) and mice `pool.scalar()` (Barnard-Rubin degrees of freedom)
   agrees to a relative 2.5e-7 with the same quadratic form computed in R from the estimates
   and the covariance of the model that GDINA's `dif()` fits. The likelihood ratio test
   flags item 14 (with the DINA also item 16) ([`tests/test_sequential_dif.py`](../tests/test_sequential_dif.py))
+- [`benchmarks/compare_dif_screen.py`](../benchmarks/compare_dif_screen.py): the likelihood ratio tests of `dif(anchors=)` with six
+  anchors and with none agree with R GDINA `dif(method = "LR", anchor.items =)` to 3e-4 (GDINA at
+  its default convergence criterion; DINA, two groups, 10 items of which four have DIF). On these
+  data `dif_screen(scheme="add_sequential", p_adjust="none")` ends with the same anchors and tests
+  as GDINA's forward anchor item search (Ma, Terzi & de la Torre, 2021), though the search tests
+  every item again in every round. The Wald tests with given anchors, `"drop_sequential"` and the
+  adjusted p-values within the rounds have not been compared with R: the rounds are checked
+  against `dif()` and against models fitted one by one ([`tests/test_dif_screen.py`](../tests/test_dif_screen.py))
+- [`benchmarks/simulate_dif_screen.py`](../benchmarks/simulate_dif_screen.py): the same design in 100 simulated data sets, with
+  unadjusted likelihood ratio tests at level 0.05. Without purification (`"drop"`) 42% of the
+  items without DIF are flagged; with `"add_sequential"` 4.3%. `"drop_sequential"` never removes
+  a flag, so 44% stay flagged, but its tests against the final anchors reject 5.0% (5.3% for
+  `"add_sequential"`). Every item with DIF is found by all schemes
+- `dif_effect_sizes()` has not been compared with R. [`tests/test_dif_effect_sizes.py`](../tests/test_dif_effect_sizes.py) checks it
+  against values calculated by hand from the item parameters and class proportions, for binary
+  and sequential items. The definitions of the signed, unsigned and maximum difference were
+  checked against the source of `empirical_ES()` in R mirt, not the text of the articles
 
 ### Q-matrix and number of attributes
 
