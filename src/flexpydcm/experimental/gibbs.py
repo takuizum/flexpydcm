@@ -7,6 +7,7 @@ r"""Bayesian estimation of diagnostic classification models by Gibbs sampling (e
 
 from __future__ import annotations
 
+import itertools
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -20,6 +21,7 @@ import scipy.special
 
 from flexpydcm._data import expand_responses, prepare_responses
 from flexpydcm._design import Design, compile_design, option_step_probs, pattern_labels
+from flexpydcm._longitudinal import time_arrays
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import vb_item_priors
 from flexpydcm._progress import check_progress
@@ -55,7 +57,8 @@ class GibbsPriors:
     logit scale (LLM, and G-DINA with the logit link) have independent normal priors on the
     intercept and on the effects, truncated to the constraint for ``monotone=True``. The option
     probabilities of every group of an MC-DINA item are
-    :math:`\mathrm{Dir}(a, \dots, a)` (Yamaguchi, 2020).
+    :math:`\mathrm{Dir}(a, \dots, a)` (Yamaguchi, 2020). Every row of every transition matrix of a
+    longitudinal model is :math:`\mathrm{Dir}(\epsilon, \dots, \epsilon)`.
 
     Parameters
     ----------
@@ -65,7 +68,7 @@ class GibbsPriors:
         Prior of every slip probability :math:`s_j` (not of the success probability
         :math:`1 - s_j`), before truncation.
     class_probs : DirichletPrior
-        Prior of the latent class proportions.
+        Prior of the latent class proportions (of a longitudinal model, at the first time point).
     success : BetaPrior
         Prior of every success probability of the G-DINA items with the identity link, before
         truncation.
@@ -76,6 +79,8 @@ class GibbsPriors:
         truncation.
     options : DirichletPrior
         Prior of the option probabilities in every group of an MC-DINA item.
+    transitions : DirichletPrior
+        Prior of every row of the transition matrices of a longitudinal model.
     """
 
     guessing: BetaPrior = field(default_factory=BetaPrior)
@@ -85,6 +90,7 @@ class GibbsPriors:
     intercept: NormalPrior = field(default_factory=NormalPrior)
     effects: NormalPrior = field(default_factory=NormalPrior)
     options: DirichletPrior = field(default_factory=DirichletPrior)
+    transitions: DirichletPrior = field(default_factory=DirichletPrior)
 
     def __post_init__(self) -> None:
         """Validate the types of the priors."""
@@ -94,7 +100,7 @@ class GibbsPriors:
         for name in ("intercept", "effects"):
             if not isinstance(getattr(self, name), NormalPrior):
                 raise SpecificationError(f"{name} must be a NormalPrior.")
-        for name in ("class_probs", "options"):
+        for name in ("class_probs", "options", "transitions"):
             if not isinstance(getattr(self, name), DirichletPrior):
                 raise SpecificationError(f"{name} must be a DirichletPrior.")
 
@@ -111,14 +117,18 @@ class GibbsResult:
     on the logit scale also ``item_params`` (n_items, n_params), the intercept and the effects of
     ``param_names`` (NaN where an item has fewer); for an MC-DINA model ``option_probs`` (n_items,
     n_groups, n_options); ``class_probs`` (n_classes) and ``attribute_probs``, the attribute
-    prevalences (n_attributes). The groups of an item are named by ``group_labels``;
-    ``success_probs`` is NaN where an item has fewer groups or only forbidden classes belong to
-    the group."""
+    prevalences (n_attributes). A longitudinal model has instead of ``class_probs``
+    ``initial_probs`` (n_classes), the proportions at the first time point, and
+    ``transition_probs`` (n_times - 1, n_classes, n_classes), from the row to the column class;
+    its ``attribute_probs`` are (n_times, n_attributes). The groups of an item are named by
+    ``group_labels``; ``success_probs`` is NaN where an item has fewer groups or only forbidden
+    classes belong to the group."""
     loglik: np.ndarray
     """Marginal log-likelihood (class memberships summed out) at every kept draw, shape
     (n_chains, n_draws)."""
     posterior: np.ndarray
-    """Posterior class membership of the persons, shape (n_persons, n_classes): the conditional
+    """Posterior class membership of the persons, shape (n_persons, n_classes), for a longitudinal
+    model (n_persons, n_times, n_classes): the conditional
     class probabilities averaged over the draws of all chains, so that the uncertainty of the
     parameters is included."""
     patterns: np.ndarray
@@ -133,7 +143,8 @@ class GibbsResult:
     """``n_chains``, ``n_warmup``, ``n_draws`` and ``thin``."""
     classes: np.ndarray | None = None
     """Draws of the persons' class (row of ``patterns``), shape (n_chains, n_draws, n_persons),
-    with ``store_classes=True``."""
+    for a longitudinal model (n_chains, n_draws, n_persons, n_times), with
+    ``store_classes=True``."""
     group_labels: tuple[tuple[str, ...], ...] = ()
     """For ``success_probs``, the groups of every item: the reduced attribute patterns of a
     G-DINA item (over its required attributes in Q-matrix column order, e.g. ``"10"``), and
@@ -157,10 +168,24 @@ class GibbsResult:
 
     def _entries(self) -> list[tuple[str, str, np.ndarray]]:
         """Return (parameter, name, draws) of every free scalar quantity."""
-        labels: dict[tuple[str, ...], tuple[str, ...]] = {
-            ("item",): self.spec.item_names,
-            ("class",): tuple(pattern_labels(self.patterns)),
-            ("attribute",): self.spec.attribute_names,
+        item_names = self.spec.measurement_model().item_names
+        classes, times = pattern_labels(self.patterns), self.spec.times
+        labels: dict[str, list[str]] = {
+            "guessing": list(item_names),
+            "slip": list(item_names),
+            "class_probs": classes,
+            "initial_probs": classes,
+            "transition_probs": [
+                f"{before}->{after}: {origin}->{destination}"
+                for before, after in itertools.pairwise(times)
+                for origin in classes
+                for destination in classes
+            ],
+            "attribute_probs": [
+                f"{name}_{time}" if times else name
+                for time in times or ("",)
+                for name in self.spec.attribute_names
+            ],
         }
         by_item = {"success_probs": self.group_labels, "item_params": self.param_names}
         entries = []
@@ -177,14 +202,15 @@ class GibbsResult:
             if parameter in by_item:
                 entries += [
                     (parameter, f"{item}[{label}]", values[:, :, j, g])
-                    for j, item in enumerate(self.spec.item_names)
+                    for j, item in enumerate(item_names)
                     for g, label in enumerate(by_item[parameter][j])
                     if not np.isnan(values[0, 0, j, g])
                 ]
                 continue
+            flat = values.reshape(*values.shape[:2], -1)
             entries += [
-                (parameter, name, values[:, :, i])
-                for i, name in enumerate(labels[_arviz.DIMS[parameter]])
+                (parameter, name, flat[:, :, i])
+                for i, name in enumerate(labels[parameter])
                 if parameter != "class_probs" or self.class_mask[i]
             ]
         return entries
@@ -200,9 +226,12 @@ class GibbsResult:
             and coefficient (e.g. ``item3[A1:A2]``), or ``option_probs`` per item, group and option
             (e.g. ``item3[2]:1``, option 1 in the group coded to option 2),
             ``class_probs`` per permitted attribute pattern and ``attribute_probs`` (prevalence)
-            per attribute. Columns ``mean``, ``sd``, ``q2.5``, ``q50``, ``q97.5`` (the central
-            95% interval and the median), ``mcse_mean``, ``rhat`` (rank-normalized
-            split-:math:`\hat R`), ``ess_bulk`` and ``ess_tail`` (Vehtari et al., 2021).
+            per attribute. For a longitudinal model ``initial_probs`` per pattern,
+            ``transition_probs`` (e.g. ``pre->post: 00->10``) and ``attribute_probs`` per attribute
+            and time point (e.g. ``A1_pre``). Columns ``mean``, ``sd``, ``q2.5``, ``q50``,
+            ``q97.5`` (the central 95% interval and the median), ``mcse_mean``, ``rhat``
+            (rank-normalized split-:math:`\hat R`), ``ess_bulk`` and ``ess_tail``
+            (Vehtari et al., 2021).
         """
         rows = []
         for parameter, name, x in self._entries():
@@ -236,24 +265,33 @@ class GibbsResult:
         Returns
         -------
         DataFrame
-            One row per person and one column per attribute.
+            One row per person and one column per attribute; for a longitudinal model the columns
+            are (``time``, ``attribute``).
         """
         if method not in get_args(ProfileMethod):
             raise SpecificationError(f"Unknown method={method!r}; use 'EAP' or 'MAP'.")
         values = (
             self.posterior @ self.patterns
             if method == "EAP"
-            else self.patterns[self.posterior.argmax(axis=1)].astype(int)
+            else self.patterns[self.posterior.argmax(axis=-1)].astype(int)
         )
+        if self.spec.is_longitudinal:
+            columns = pd.MultiIndex.from_product(
+                [self.spec.times, self.spec.attribute_names], names=["time", "attribute"]
+            )
+            return pd.DataFrame(
+                values.reshape(len(values), -1), index=self.person_index, columns=columns
+            )
         return pd.DataFrame(
             values, index=self.person_index, columns=list(self.spec.attribute_names)
         )
 
     def _check_binary(self) -> None:
-        """Raise for a multiple-choice model, which has no success probabilities."""
-        if self.spec.is_mc:
+        """Raise for a multiple-choice or longitudinal model."""
+        if self.spec.is_mc or self.spec.is_longitudinal:
+            what = "MC-DINA" if self.spec.is_mc else "longitudinal"
             raise SpecificationError(
-                "label_switching() and posterior_predictive_check() do not support MC-DINA models "
+                f"label_switching() and posterior_predictive_check() do not support {what} models "
                 "yet."
             )
 
@@ -289,7 +327,7 @@ class GibbsResult:
         Raises
         ------
         SpecificationError
-            For an MC-DINA model.
+            For an MC-DINA or longitudinal model.
         """
         permitted = np.flatnonzero(self.class_mask)
         labels = pattern_labels(self.patterns[permitted])
@@ -345,7 +383,7 @@ class GibbsResult:
         Raises
         ------
         SpecificationError
-            For an MC-DINA model, or ``data`` other than those of the fit.
+            For an MC-DINA or longitudinal model, or ``data`` other than those of the fit.
         """
         self._check_binary()
         check_x64()
@@ -386,7 +424,9 @@ class GibbsResult:
             same groups) under ArviZ 1.x. Group ``posterior`` holds ``draws`` with the dims
             ``chain``, ``draw`` and ``item``, ``class`` or ``attribute`` (and ``classes``, dim
             ``person``, when stored); ``success_probs`` has the dims ``item`` and ``group``, and
-            ``item_params`` ``item`` and ``param``. The
+            ``item_params`` ``item`` and ``param``; for a longitudinal model ``transition_probs``
+            has the dims ``interval``, ``class`` and ``to_class``, and ``attribute_probs`` and
+            ``classes`` also ``time``. The
             proportions of classes that the attribute hierarchy forbids are 0. Group
             ``sample_stats`` holds ``loglik`` and group ``constant_data`` the ``q_matrix`` (and
             ``group_labels`` and ``param_names``). The ``attrs`` hold the settings and the priors.
@@ -409,7 +449,10 @@ class GibbsResult:
 def _check_supported(spec: Model) -> None:
     """Raise unless the sampler covers the items and the latent distribution of ``spec``."""
     unsupported = [
-        (spec.is_longitudinal, "longitudinal models"),
+        (
+            bool(spec.no_forgetting) or spec.transition_kind != "unrestricted" or spec.homogeneous,
+            "restricted transitions",
+        ),
         (spec.is_mc_rdina, "MC-rDINA models"),
         (spec.is_sequential and not spec.is_mc, "sequential models"),
         (bool(spec.group_names), "multiple-group models"),
@@ -662,6 +705,15 @@ def fit_gibbs(
     coded options, and need not visit modes of the posterior in which the classes have other
     labels.
 
+    In a longitudinal model (:meth:`Model.longitudinal`) the classes of a person follow a Markov
+    chain with the initial proportions :math:`\pi` and transition matrices :math:`\tau^{(t)}`. Step
+    1 then counts the responses at all time points (with ``invariant=False``, at the time point of
+    the item). Step 2 draws :math:`\pi` from the counts at the first time point, and every row
+    :math:`\tau^{(t)}_{c\cdot}` from :math:`\mathrm{Dir}(\epsilon + n^{(t)}_{c1}, \dots,
+    \epsilon + n^{(t)}_{cC})`, :math:`n^{(t)}_{cc'}` the number of persons who move from class
+    :math:`c` to :math:`c'`. Step 3 draws the whole path of a person at once by forward filtering
+    and backward sampling (Carter & Kohn, 1994).
+
     Missing responses (NaN) are skipped. The item models may be mixed, except items on the logit
     scale with others, and an attribute hierarchy
     (:meth:`Model.with_hierarchy`) restricts the classes; the success probability of a pattern
@@ -674,6 +726,7 @@ def fit_gibbs(
         :class:`~flexpydcm.GDINA` (identity link) items, or with :class:`~flexpydcm.LLM` and
         :class:`~flexpydcm.GDINA` (logit link) items, or an MC-DINA model
         (:meth:`Model.mc_dina`), and the :class:`~flexpydcm.Saturated` latent distribution.
+        Binary models may be longitudinal, with unrestricted transitions.
     data : DataFrame or array-like, shape (n_persons, n_items)
         Responses coded 0/1, or the option codes of an MC-DINA model; NaN is missing.
     key : jax.Array
@@ -728,6 +781,9 @@ def fit_gibbs(
     monotonicity requirements under Pólya-gamma data augmentation. Psychometrika, 87(3), 903-945.
     doi:10.1007/s11336-021-09815-9
 
+    Carter, C. K., & Kohn, R. (1994). On Gibbs sampling for state space models. Biometrika, 81(3),
+    541-553. doi:10.1093/biomet/81.3.541
+
     Culpepper, S. A. (2015). Bayesian estimation of the DINA model with Gibbs sampling. Journal
     of Educational and Behavioral Statistics, 40(5), 454-476. doi:10.3102/1076998615595403
 
@@ -755,7 +811,14 @@ def fit_gibbs(
         raise SpecificationError("priors must be a GibbsPriors.")
     _check_supported(spec)
     responses, observed, index = prepare_responses(spec, data, item_names=item_names)
-    design = compile_design(spec)
+    n_persons, n_times = len(responses), len(spec.times)
+    # The items of the design: for a longitudinal model those of one time point or, without
+    # measurement invariance, of every time point.
+    items_spec = spec.measurement_model()
+    design = compile_design(items_spec)
+    if spec.is_longitudinal:
+        by_time = time_arrays(spec, design, responses, observed)
+        responses, observed = (x.reshape(n_persons * n_times, -1) for x in by_time)
     if spec.is_mc:
         one_group = np.zeros(len(responses), dtype=int)
         responses, observed = expand_responses(design, responses, observed, one_group)
@@ -777,7 +840,7 @@ def fit_gibbs(
         item_prior = _logit_prior(design, priors)
     else:
         item_block = _gibbs.GROUP_ITEMS
-        item_prior = _group_prior(spec, design, priors)
+        item_prior = _group_prior(items_spec, design, priors)
     settings = {"n_chains": n_chains, "n_warmup": n_warmup, "n_draws": n_draws, "thin": thin}
     with stage("Gibbs sampling", progress=progress):
         out = jax.device_get(
@@ -790,14 +853,36 @@ def fit_gibbs(
                     class_mask=jnp.asarray(design.class_mask),
                     item_prior=item_prior,
                     class_concentration=jnp.asarray(float(priors.class_probs.concentration)),
+                    transition_concentration=(
+                        jnp.full(n_times - 1, float(priors.transitions.concentration))
+                        if spec.is_longitudinal
+                        else None
+                    ),
                 ),
                 item_block=item_block,
-                latent_block=_gibbs.SATURATED_CLASSES,
+                latent_block=(
+                    _gibbs.MARKOV_CLASSES if spec.is_longitudinal else _gibbs.SATURATED_CLASSES
+                ),
                 store_classes=bool(store_classes),
                 **settings,
             )
         )
-    class_probs = np.exp(out.latent["log_class_probs"])
+    posterior = np.asarray(out.posterior).mean(axis=0)
+    classes = None if out.classes is None else np.asarray(out.classes)
+    latent_draws = {
+        name.removeprefix("log_"): np.exp(values) for name, values in out.latent.items()
+    }
+    if spec.is_longitudinal:
+        posterior = posterior.reshape(n_persons, n_times, -1)
+        if classes is not None:
+            classes = classes.reshape(*classes.shape[:2], n_persons, n_times)
+        proportions = [latent_draws["initial_probs"]]
+        for t in range(n_times - 1):
+            step = latent_draws["transition_probs"][:, :, t]
+            proportions.append(np.einsum("msc,mscd->msd", proportions[-1], step))
+        latent_draws["attribute_probs"] = np.stack(proportions, axis=2) @ design.patterns
+    else:
+        latent_draws["attribute_probs"] = latent_draws["class_probs"] @ design.patterns
     item_draws = {name: np.asarray(values) for name, values in out.items.items()}
     if "item_params" in item_draws:
         logits = np.einsum("...jp,jgp->...jg", item_draws["item_params"], _group_rows(design))
@@ -816,22 +901,18 @@ def fit_gibbs(
             for j in range(spec.n_items)
         )
     elif not has_guessing:
-        group_labels = _group_labels(spec, design)
+        group_labels = _group_labels(items_spec, design)
     result = GibbsResult(
         spec=spec,
-        draws={
-            **item_draws,
-            "class_probs": class_probs,
-            "attribute_probs": class_probs @ design.patterns,
-        },
+        draws={**item_draws, **latent_draws},
         loglik=np.asarray(out.loglik),
-        posterior=np.asarray(out.posterior).mean(axis=0),
+        posterior=posterior,
         patterns=design.patterns,
         class_mask=np.asarray(design.class_mask, dtype=bool),
         person_index=index,
         priors=priors,
         settings=settings,
-        classes=None if out.classes is None else np.asarray(out.classes),
+        classes=classes,
         group_labels=group_labels,
         param_names=tuple(design.param_names) if "item_params" in item_draws else (),
         option_codes=tuple(spec.options) if spec.is_mc else (),
@@ -845,7 +926,8 @@ def _warn_convergence(result: GibbsResult) -> None:
     values = [(rhat(x), parameter, name) for parameter, name, x in result._entries()]
     high = [value for value in values if value[0] > RHAT_LIMIT]
     if high:
-        method = "" if result.spec.is_mc else " and label_switching()"
+        is_checked = not (result.spec.is_mc or result.spec.is_longitudinal)
+        method = "" if not is_checked else " and label_switching()"
         largest, parameter, name = max(high)
         warnings.warn(
             f"R-hat exceeds {RHAT_LIMIT} for {len(high)} of {len(values)} parameters (largest "

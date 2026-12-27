@@ -1147,11 +1147,25 @@ msgstr ""
 "チェーンは、各グループが自分にコードされた選択肢を選びやすい状態から始まるが、そうなるように強制はしない。選択肢がグループをよく\n"
 "分けないときは、クラスの別のラベルも同じくらい当てはまることがある。チェーンがそれらを訪れるとは限らず、`rhat` にも表れない。"
 
-msgid "Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a chain or between the chains, which can happen without a monotonicity constraint. `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those of data sets drawn from the posterior. Neither supports MC-DINA models yet:"
+msgid "A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws the whole path of a person at once. Restricted transitions are not supported yet:"
+msgstr ""
+"2 値の項目の縦断モデル（[13 節](#13-longitudinal-data)）にも同じように使える。遷移行列の各行にはディリクレ事前分布\n"
+"`GibbsPriors(transitions=...)` を置き、1 回の更新で受検者の経路全体を一度に引く。制約のある遷移にはまだ使えない。"
+
+msgid "one row per move, e.g. pre->post: 000->100"
+msgstr "遷移ごとに 1 行。例: pre->post: 000->100"
+
+msgid "chains x draws x time points x attributes"
+msgstr "チェーン × 標本 × 時点 × 属性"
+
+msgid "When few persons are in a class, the data say little about the moves from it, and the posterior of that row stays close to the prior."
+msgstr "あるクラスの受検者が少ないと、そこからの遷移についてデータからわかることは少なく、その行の事後分布は事前分布に近いままになる。"
+
+msgid "Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a chain or between the chains, which can happen without a monotonicity constraint. `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those of data sets drawn from the posterior. Neither supports MC-DINA or longitudinal models yet:"
 msgstr ""
 "結果を確かめるメソッドが 2 つある。`label_switching()` は、チェーンの途中やチェーンの間で意味が入れ替わったクラスを探す。\n"
 "単調性の制約がないと起こりうる。`posterior_predictive_check()` は、`item_fit()` と `item_pair_fit()` の統計量を、\n"
-"事後分布から生成したデータの統計量と比べる。どちらも MC-DINA モデルにはまだ使えない。"
+"事後分布から生成したデータの統計量と比べる。どちらも MC-DINA モデルと縦断モデルにはまだ使えない。"
 
 msgid "both False here"
 msgstr "ここではどちらも False"

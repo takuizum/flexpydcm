@@ -1107,10 +1107,24 @@ The chains start where every group prefers the options coded to it, but nothing 
 options do not separate the groups, other labels of the classes may fit as well; the chains then
 need not visit them, and `rhat` does not show it.
 
+A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every
+row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws
+the whole path of a person at once. Restricted transitions are not supported yet:
+
+```python
+gibbs = fit_gibbs(long_spec, df_long, key=jax.random.key(0), n_warmup=300, n_draws=500)
+gibbs.summary().loc["transition_probs"]  # one row per move, e.g. pre->post: 000->100
+gibbs.draws["attribute_probs"]  # chains x draws x time points x attributes
+gibbs.profiles()  # mastery per person; columns (time, attribute)
+```
+
+When few persons are in a class, the data say little about the moves from it, and the posterior of that
+row stays close to the prior.
+
 Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a
 chain or between the chains, which can happen without a monotonicity constraint.
 `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those
-of data sets drawn from the posterior. Neither supports MC-DINA models yet:
+of data sets drawn from the posterior. Neither supports MC-DINA or longitudinal models yet:
 
 ```python
 dina = Model.uniform(DINA(), q_matrix=q_matrix)
