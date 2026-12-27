@@ -138,6 +138,23 @@ def test_local_equating_within_the_classes(fits):
     assert max(distance["one"]) > 2 * max(distance["local"])
 
 
+def test_equity_within_the_classes():
+    """Equity (van der Linden, 2002, Eq. 6): e(X) is distributed as Y, for continuous scores."""
+    rng = np.random.default_rng(1)
+    new, old = (rng.uniform(0.1, 0.9, n) for n in (12, 15))
+    f, g = (lord_wingersky([np.array([[1 - p], [p]]) for p in s])[:, 0] for s in (new, old))
+    # Scores spread evenly over [x - 0.5, x + 0.5): x is any point there, not only an integer.
+    points = rng.choice(len(f), 200_000, p=f) + rng.uniform(-0.5, 0.5, 200_000)
+    limits_new, limits_old = np.arange(len(f) + 1) - 0.5, np.arange(len(g) + 1) - 0.5
+    F, G = (np.concatenate([[0], np.cumsum(p)]) for p in (f, g))
+    equated = np.interp(np.interp(points, limits_new, F), G, limits_old)
+    counts = np.bincount(np.floor(equated + 0.5).astype(int), minlength=len(g))
+    assert np.allclose(counts / len(points), g, atol=5e-3)
+    # The kernel is this function at the integer scores.
+    at_scores = np.interp(np.interp(np.arange(len(f)), limits_new, F), G, limits_old)
+    assert np.allclose(equipercentile(f, g), at_scores, atol=1e-8)
+
+
 def test_one_fit_of_both_forms_and_other_models():
     """Forms with common items in one two-group fit; VB; attributes that differ."""
     q = pd.DataFrame([[1, 0], [0, 1], [1, 1]] * 4, columns=["A1", "A2"])
