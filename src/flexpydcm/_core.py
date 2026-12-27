@@ -17,6 +17,8 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.special import digamma, gammaln, log_ndtr, logsumexp, ndtr
 
+from flexpydcm._polya_gamma import log_cosh_half, polya_gamma_mean
+
 __all__ = [
     "CAVIOutput",
     "EMOutput",
@@ -1744,22 +1746,6 @@ class UtilityCAVIOutput(NamedTuple):
 
 _UtilityState = tuple[Array, Array, Array, Array, Array]
 
-PG_SMALL = 1e-6
-r"""Below this :math:`c`, :math:`\tanh(c/2)/(2c)` is replaced by its Taylor series."""
-
-
-def _log_cosh_half(c: Array) -> Array:
-    r""":math:`\log\cosh(c/2)`, stable for large :math:`|c|`."""
-    a = jnp.abs(c) / 2
-    return a + jnp.log1p(jnp.exp(-2 * a)) - jnp.log(2.0)
-
-
-def polya_gamma_mean(c: Array) -> Array:
-    r"""Mean of :math:`\mathrm{PG}(1, c)`: :math:`\tanh(c/2) / (2c)`, and :math:`1/4` at 0."""
-    small = jnp.abs(c) < PG_SMALL
-    safe = jnp.where(small, 1.0, c)
-    return jnp.where(small, 0.25 - c**2 / 48, jnp.tanh(safe / 2) / (2 * safe))
-
 
 def utility_moments(
     mean: Array, cov: Array, branch_design: Array, offsets: Array, row_item: Array
@@ -1803,7 +1789,7 @@ def utility_expected_logs(
     2000). Also returns :math:`E[\log\pi_c]` (``-inf`` for excluded classes).
     """
     mu, c = utility_moments(mean, cov, branch_design, offsets, row_item)
-    common = -jnp.log(2.0) - _log_cosh_half(c)
+    common = -jnp.log(2.0) - log_cosh_half(c)
     return (
         jnp.einsum("jg,jlg->jl", -mu / 2 + common, H),
         jnp.einsum("jg,jlg->jl", mu / 2 + common, H),
@@ -1991,7 +1977,7 @@ def mc_sdt_expected_logs(
     """
     mu, c = mc_sdt_branch_moments(mean, cov, branch_design, offsets)
     return jnp.einsum("ijt,jts->ijs", chosen - reached / 2, mu) - jnp.einsum(
-        "ijt,jts->ijs", reached, jnp.log(2.0) + _log_cosh_half(c)
+        "ijt,jts->ijs", reached, jnp.log(2.0) + log_cosh_half(c)
     )
 
 
