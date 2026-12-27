@@ -24,7 +24,7 @@ from flexpydcm._precision import check_x64
 from flexpydcm._progress import check_progress
 from flexpydcm._report import stage
 from flexpydcm.errors import ConvergenceWarning, SpecificationError
-from flexpydcm.experimental import _arviz, _gibbs
+from flexpydcm.experimental import _arviz, _checks, _gibbs
 from flexpydcm.experimental._warnings import ExperimentalWarning
 from flexpydcm.experimental.diagnostics import ess_bulk, ess_tail, mcse_mean, rhat
 from flexpydcm.items import DINA, DINO, GDINA, LLM
@@ -225,6 +225,111 @@ class GibbsResult:
         )
         return pd.DataFrame(
             values, index=self.person_index, columns=list(self.spec.attribute_names)
+        )
+
+    def _item_class_probs(self) -> np.ndarray:
+        """Success probability of every item in every class at every draw, (M, S, J, C)."""
+        if "success_probs" in self.draws:
+            groups = np.nan_to_num(self.draws["success_probs"])
+        else:
+            groups = np.stack([self.draws["guessing"], 1 - self.draws["slip"]], axis=-1)
+        H = compile_design(self.spec).H
+        probs: np.ndarray = np.einsum("jcg,msjg->msjc", H, groups, optimize=True)
+        return probs
+
+    def label_switching(self) -> _checks.LabelSwitching:
+        r"""Look for classes that change their meaning along a chain or between the chains.
+
+        Without a monotonicity constraint the posterior can have modes in which classes exchange
+        their roles (for example mastery and non-mastery of an attribute). Averages over such
+        draws mean nothing. The classes of every draw are matched to common labels by their success
+        probabilities; a draw counts as relabelled when another labelling fits better by more than
+        10 units of expected log-likelihood (Stephens, 2000, gives the general approach).
+
+        Labels that all chains share are not questioned: check that the success probabilities rise
+        with the attributes. When there are switches, use ``GDINA(monotone=True)``, or a prior on
+        the effects with a positive mean for items on the logit scale.
+
+        Returns
+        -------
+        LabelSwitching
+            ``within`` and ``between`` (bool), the table ``chains`` and the ``permutations``.
+        """
+        permitted = np.flatnonzero(self.class_mask)
+        labels = pattern_labels(self.patterns[permitted])
+        found = _checks.find_label_switching(
+            self._item_class_probs()[..., permitted],
+            self.draws["class_probs"][..., permitted],
+            self.posterior.shape[0],
+            list(labels),
+        )
+        permutations = np.tile(np.arange(len(self.patterns)), (self.n_chains, self.n_draws, 1))
+        permutations[..., permitted] = permitted[found.permutations]
+        return _checks.LabelSwitching(chains=found.chains, permutations=permutations)
+
+    def posterior_predictive_check(
+        self,
+        data: Any,
+        *,
+        key: jax.Array,
+        n_replicates: int = 500,
+        item_names: Sequence[str] | None = None,
+    ) -> _checks.PosteriorPredictiveCheck:
+        r"""Compare fit statistics of the data with data sets drawn from the posterior.
+
+        The statistics are those of :meth:`FitResult.item_fit` and :meth:`FitResult.item_pair_fit`:
+        the proportion correct of every item, the correlation and the log odds ratio of every item
+        pair, and the largest :math:`|z|` over the pairs of an item. For ``n_replicates`` draws of
+        the parameters, evenly spaced over all chains, new classes and responses are drawn for as
+        many persons as in the data, with the same missing responses. The posterior predictive
+        p-value of a statistic is the share of the replicates that reach the observed value
+        (Gelman, Meng & Stern, 1996).
+
+        The data are used twice, to estimate and to check, so these p-values are not uniform under
+        the right model but closer to 0.5: an extreme value is evidence of misfit, an inconspicuous
+        one is weak evidence of fit. The proportions correct in particular are fitted almost
+        exactly by most models.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to (0/1, NaN missing).
+        key : jax.Array
+            PRNG key of the replicates.
+        n_replicates : int
+            Number of replicated data sets, at most the number of draws over all chains.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+
+        Returns
+        -------
+        PosteriorPredictiveCheck
+            The tables ``items`` and ``pairs`` and the ``overall`` p-values.
+        """
+        check_x64()
+        _check_count("n_replicates", n_replicates, 1)
+        if self.spec.n_items < 2:
+            raise SpecificationError("posterior_predictive_check() needs at least two items.")
+        responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
+        if len(responses) != len(self.posterior):
+            raise SpecificationError(
+                f"data must be the {len(self.posterior)} persons the model was fitted to, got "
+                f"{len(responses)}."
+            )
+        n_total = self.n_chains * self.n_draws
+        if n_replicates > n_total:
+            raise SpecificationError(
+                f"n_replicates must be at most the {n_total} draws, got {n_replicates}."
+            )
+        chosen = np.linspace(0, n_total - 1, n_replicates).round().astype(int)
+        success = self._item_class_probs()
+        return _checks.predictive_check(
+            key,
+            success.reshape(n_total, *success.shape[2:])[chosen],
+            self.draws["class_probs"].reshape(n_total, -1)[chosen],
+            np.where(observed > 0, responses, 0.0),
+            np.asarray(observed, dtype=float),
+            self.spec.item_names,
         )
 
     def to_inference_data(self) -> Any:
@@ -633,7 +738,7 @@ def _warn_convergence(result: GibbsResult) -> None:
         warnings.warn(
             f"R-hat exceeds {RHAT_LIMIT} for {len(high)} of {len(values)} parameters (largest "
             f"{largest:.3f}, {parameter} of {name}): the chains have not mixed. Increase n_warmup "
-            "and n_draws, and compare the chains; see GibbsResult.summary().",
+            "and n_draws, and compare the chains; see GibbsResult.summary() and label_switching().",
             ConvergenceWarning,
             stacklevel=3,
         )

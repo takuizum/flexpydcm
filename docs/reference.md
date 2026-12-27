@@ -1515,4 +1515,6 @@ the logit scale) and `class_probs` (`DirichletPrior`).
 | `posterior` | Posterior class probabilities, persons x classes. |
 | `loglik` | Marginal log-likelihood of every draw. |
 | `classes` | Class of every person in every draw, with `store_classes=True`. |
+| `label_switching()` | Classes that change their meaning along a chain (`within`) or between chains (`between`); `chains` has a row per chain, `permutations` the matching of every draw. |
+| `posterior_predictive_check(data, *, key, n_replicates=500, item_names=None)` | Observed fit statistics against data sets drawn from the posterior: the tables `items` and `pairs`, and the `overall` p-values. |
 | `to_inference_data()` | Convert to ArviZ (extra `flexpydcm[arviz]`). |

@@ -1381,5 +1381,13 @@ msgstr "各標本の周辺対数尤度。"
 msgid "Class of every person in every draw, with `store_classes=True`."
 msgstr "各標本での受検者のクラス（`store_classes=True` のとき）。"
 
+msgid "Classes that change their meaning along a chain (`within`) or between chains (`between`); `chains` has a row per chain, `permutations` the matching of every draw."
+msgstr ""
+"チェーンの途中（`within`）やチェーンの間（`between`）で意味が入れ替わったクラス。`chains` はチェーンごとに 1 行、\n"
+"`permutations` は各標本のクラスの対応。"
+
+msgid "Observed fit statistics against data sets drawn from the posterior: the tables `items` and `pairs`, and the `overall` p-values."
+msgstr "観測した適合度の統計量と、事後分布から生成したデータの比較。表 `items`・`pairs` と、全体の p 値 `overall`。"
+
 msgid "Convert to ArviZ (extra `flexpydcm[arviz]`)."
 msgstr "ArviZ の形式に変換する（extra の `flexpydcm[arviz]`）。"
