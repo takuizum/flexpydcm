@@ -2,7 +2,8 @@
 
 English | [日本語](https://takuizum.github.io/flexpydcm/ja/reference/)
 
-The public API of flexpydcm: everything that `from flexpydcm import ...` offers. The
+The public API of flexpydcm: everything that `from flexpydcm import ...` offers, and the
+[experimental](#experimental) estimators. The
 [user guide](guide.md) shows how the pieces fit together. The docstrings add the formulas and the
 sources (`help(flexpydcm.fit)` and so on).
 
@@ -13,9 +14,10 @@ A polars DataFrame may be given wherever a DataFrame is expected (see the [user 
 
 - Model: [`Model`](#model), [item models](#item-models), [attribute distributions](#attribute-distributions)
 - Fitting: [`fit`](#fit), [`EM`](#em), [`VB`](#vb), [priors](#priors), [`fit_mc_sdt`](#fit_mc_sdt)
-- Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test)
+- Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test), [`compare_fits`](#compare_fits)
 - Q-matrix: [`check_identifiability`](#check_identifiability), [`estimate_q_matrix`](#estimate_q_matrix), [`refine_q_matrix`](#refine_q_matrix), [number of attributes](#number-of-attributes)
 - [Nonparametric classification](#nonparametric-classification), [simulation and data sets](#simulation-and-data-sets), [errors and warnings](#errors-and-warnings)
+- [Experimental](#experimental): `fit_gibbs`
 
 ## Model
 
@@ -209,6 +211,23 @@ Make parameters equal across items.
 |---|---|
 | `items` | Items, or `None` for all. |
 | `params` | Parameter names. |
+
+#### `Model.parameter_table`
+
+```text
+Model.parameter_table()
+```
+
+Table of all parameters, to edit with pandas and pass to `fit(..., table=...)`. The index names the rows as in [`FitResult.free_parameter_names`](#fitresultfree_parameter_names): `q3.A1:A2`, and `latent.101` for the latent distribution (`item == "__latent__"`). Rows can be reordered, but not added or removed.
+
+| Column | Meaning |
+|---|---|
+| `item`, `param` (`step`, `group`, `component`) | Row identifiers. |
+| `value` | Value of a fixed parameter, starting value of a free one, on the scale of the item's link; class proportions for `Saturated`. |
+| `free` | `False` fixes the parameter at `value`. Always `True` for the latent distribution. |
+| `lower`, `upper` | Range that valid probabilities allow, for information; changing it is an error. |
+| `prior` | `BetaPrior` on every success probability of the item, or `None`. The same in all rows of an item. |
+| `free_id` | Number of the free parameter, `-1` if fixed. Rows of different items with the same number are one common parameter. |
 
 #### `Model.longitudinal`
 
@@ -405,8 +424,8 @@ Base class of the attribute distributions.
 ### `fit`
 
 ```text
-fit(spec, data, *, group=None, covariates=None, cluster=None, item_names=None, method=None,
-    se="hessian", progress=False, verbose=False)
+fit(spec, data, *, group=None, covariates=None, cluster=None, table=None, item_names=None,
+    method=None, se="hessian", progress=False, verbose=False)
 ```
 
 Estimate a model. Returns a [`FitResult`](#fitresult) for `EM` and a [`VBFitResult`](#vbfitresult) for `VB`, or the [result of another model](#results-of-other-models).
@@ -418,6 +437,7 @@ Estimate a model. Returns a [`FitResult`](#fitresult) for `EM` and a [`VBFitResu
 | `group` | Group of every person (`Model.with_groups`). |
 | `covariates` | DataFrame of numeric covariates, one row per person in the order of `data` (`Model.with_covariates`). |
 | `cluster` | Cluster of every person (`Model.with_clusters`). |
+| `table` | Edited [parameter table](#modelparameter_table), which replaces the fixed and equal parameters of `spec`. `EM` only; not with `EM(init=...)`, nor priors both here and in `EM(item_prior=...)`. |
 | `item_names` | Column names when `data` is an array. |
 | `method` | `EM()` (default) or `VB()`. |
 | `se` | Standard errors for `EM`: `"hessian"` (observed information), `"opg"` (outer product of scores), `"sandwich"` or `None`. |
@@ -553,7 +573,8 @@ Result of `fit` with `EM`.
 #### `FitResult.score`
 
 ```text
-FitResult.score(data, *, group=None, covariates=None, item_names=None, method="EAP")
+FitResult.score(data, *, group=None, covariates=None, item_names=None, method="EAP", n_draws=5,
+    key=None)
 ```
 
 Attribute profile of every person, for the fitted or for new persons.
@@ -561,7 +582,9 @@ Attribute profile of every person, for the fitted or for new persons.
 | Argument | Description |
 |---|---|
 | `group`, `covariates` | As in `fit`, for models that need them. |
-| `method` | `"EAP"`: posterior mastery probabilities (of every level for polytomous attributes); `"MAP"` / `"MLE"`: the pattern with the highest posterior / likelihood. |
+| `method` | `"EAP"`: posterior mastery probabilities (of every level for polytomous attributes); `"MAP"` / `"MLE"`: the pattern with the highest posterior / likelihood; `"PV"`: [plausible values](guide.md#plausible-values), columns (`draw`, `attribute`). |
+| `n_draws` | Number of plausible values per person (`"PV"`). |
+| `key` | JAX PRNG key; required for, and only used by, `"PV"`. |
 
 #### `FitResult.m2`
 
@@ -643,6 +666,24 @@ Reliability of every attribute; also a method of `VBFitResult`. Returns `attribu
 |---|---|
 | `method` | How an attribute is classified: `"EAP"` (posterior probability of at least 0.5), or as in the `"MAP"` or `"MLE"` pattern, for which `accuracy` and `consistency` are those of `classification_accuracy()`. |
 
+#### `FitResult.bootstrap`
+
+```text
+FitResult.bootstrap(data, *, n_replicates=200, method="nonparametric", key, group=None,
+    item_names=None, level=0.95, batch_size=None, progress=False, verbose=False)
+```
+
+Bootstrap standard errors and percentile intervals, as a [`BootstrapResult`](#bootstrapresult). Every replicate is estimated from the estimates of the fit, with its settings.
+
+| Argument | Description |
+|---|---|
+| `data`, `group` | The data (and groups) of the fit. |
+| `n_replicates` | Number of replicates; intervals need 1000 or more. |
+| `method` | `"nonparametric"` draws persons with replacement (within groups), `"parametric"` simulates from the fitted model. Both keep the missing responses. |
+| `key` | JAX PRNG key, such as `jax.random.key(0)`; the same key gives the same replicates. |
+| `level` | Level of the intervals. |
+| `batch_size` | Replicates estimated together (default: up to 16); affects speed and memory only. |
+
 #### `FitResult.item_model_tests`
 
 ```text
@@ -658,6 +699,14 @@ Test item by item (step by step in a sequential model) whether a reduced model c
 | `test` | `"wald"`, or `"lr"`, which refits the model for every test. |
 | `items`, `models` | Items and reduced models to test. |
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
+
+#### `FitResult.parameter_table`
+
+```text
+FitResult.parameter_table()
+```
+
+The [parameter table](#modelparameter_table) of the fitted model with the estimates as `value`.
 
 #### `FitResult.free_parameter_names`
 
@@ -722,7 +771,8 @@ Profile-likelihood confidence intervals, by refitting the model with the paramet
 #### `FitResult.dif`
 
 ```text
-FitResult.dif(data, *, group, items=None, test="wald", p_adjust="holm", item_names=None)
+FitResult.dif(data, *, group, items=None, anchors=None, test="wald", p_adjust="holm",
+    item_names=None)
 ```
 
 DIF test of every item of a multiple-group fit, with the other items as anchors. Returns `item`, `converged`, `x2`, `df`, `p`, `adj_p`.
@@ -730,7 +780,8 @@ DIF test of every item of a multiple-group fit, with the other items as anchors.
 | Argument | Description |
 |---|---|
 | `group` | Group of every person, as in `fit`. |
-| `items` | Items to test; default: all shared items. |
+| `items` | Items to test; default: all shared items, or with `anchors` those that are not anchors. |
+| `anchors` | Items shared across groups; all others are free. Default: all but the tested item. The list may be empty. |
 | `test` | `"wald"` or `"lr"`. |
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
 
@@ -779,6 +830,32 @@ Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`,
 | `elbo` | Evidence lower bound. |
 | `parameters` | `item`, `param`, `mean`, `sd` (`group` and `option` for MC-DINA). |
 
+### `pool_plausible_values`
+
+```text
+pool_plausible_values(estimates, variances, *, df_complete=None, names=None)
+```
+
+Pool the estimates of an analysis repeated on every set of plausible values by Rubin's rules, as a [`PooledEstimate`](#pooledestimate).
+
+| Argument | Description |
+|---|---|
+| `estimates` | One row per set: (M,) or (M, K). |
+| `variances` | Their sampling variances, (M,) or (M, K), or covariance matrices, (M, K, K). |
+| `df_complete` | Complete-data degrees of freedom (Barnard & Rubin, 1999); `None`: infinitely many. |
+| `names` | Names of the quantities. |
+
+### `PooledEstimate`
+
+Result of `pool_plausible_values`.
+
+| Attribute or method | Description |
+|---|---|
+| `estimate`, `se` | Pooled estimates and standard errors. |
+| `within`, `between`, `total` | Covariance matrices within and between the sets, and their total. |
+| `df`, `relative_increase`, `fraction_missing` | Degrees of freedom, relative increase in variance, fraction of missing information. |
+| `summary(level=0.95)` | One row per quantity with the t test and the interval. |
+
 ### `lr_test`
 
 ```text
@@ -791,6 +868,19 @@ Likelihood ratio test of two nested models fitted to the same data. Whether they
 |---|---|
 | `restricted`, `full` | The `FitResult` with fewer and with more parameters. |
 
+### `compare_fits`
+
+```text
+compare_fits(*results, names=None)
+```
+
+Compare two or more models fitted to the same data. Returns one row per model: `n_params`, `loglik`, `deviance`, `aic`, `bic`, `caic`, `sabic`, and `x2`, `df`, `p` of the likelihood ratio test against the previous row (NaN unless the model has more parameters than that one). Whether the models are nested is not checked otherwise.
+
+| Argument | Description |
+|---|---|
+| `results` | The `FitResult` objects, nested models from the most restricted to the least restricted. |
+| `names` | Distinct labels of the rows. Default `model1`, `model2`, ... |
+
 ### `ClassificationAccuracy`
 
 Result of `classification_accuracy()`.
@@ -801,6 +891,20 @@ Result of `classification_accuracy()`.
 | `attributes` | The same per attribute. |
 | `classes` | Accuracy per latent class. |
 | `confusion` | Probability of every classification (columns) given the true pattern (rows). |
+
+### `BootstrapResult`
+
+Result of `FitResult.bootstrap()`. The tables have the columns `estimate`, `boot_mean`, `boot_se`, `bias`, `lower` and `upper`.
+
+| Attribute or method | Description |
+|---|---|
+| `parameters` | Item parameters, with the standard error `se` of the fit. |
+| `classes`, `attributes` | Class proportions and attribute prevalences. |
+| `replicates` | Estimates of every replicate, one row each (NaN if it was left out). |
+| `n_replicates`, `n_converged`, `converged` | Replicates drawn, the number that converged, and which ones. |
+| `method`, `level` | How the replicates were drawn, and the level of the intervals. |
+| `interval(level=0.95)` | Percentile intervals at another level. |
+| `summary()` | Readable text. |
 
 ### `QMatrixValidation`
 
@@ -834,7 +938,7 @@ Longitudinal model by `EM`. Also has `parameters`, `loglik`, `aic`, `bic`, `vcov
 | `attribute_transitions` | Transitions of every attribute. |
 | `attribute_transition_params` | Learning and forgetting probabilities with `se` (`transitions="independent"`). |
 | `classes`, `attributes` | Class proportions and prevalences per time point. |
-| `score(data)` | Mastery probabilities; columns (time, attribute). |
+| `score(data)` | Mastery probabilities; columns (time, attribute). With `method="PV"`, `n_draws` and `key`, plausible values of whole paths; columns (draw, time, attribute). |
 
 ### `LongitudinalVBFitResult`
 
@@ -871,6 +975,59 @@ Result of `fit_mc_sdt`. Also has `elbo`, `converged` and `n_iter`.
 | `knowledge` | Probability that a person knows the answer; persons x items. |
 | `option_probs` | Option probabilities with and without knowing the answer. |
 | `options` | Option codes in stick-breaking order. |
+
+## Differential item functioning
+
+[`FitResult.dif`](#fitresultdif) tests the items with given anchors.
+
+### `dif_screen`
+
+```text
+dif_screen(spec, data, *, group, items=None, anchors=None, scheme="drop", test="wald",
+    p_adjust="BH", alpha=0.05, max_iter=10, method=None, se="hessian", item_names=None)
+```
+
+Test the items of a multiple-group model for DIF and purify the anchors. Returns a [`DIFScreenResult`](#difscreenresult).
+
+| Argument | Description |
+|---|---|
+| `spec` | Multiple-group model (`Model.with_groups`). Items it frees across groups stay free. |
+| `items` | Items to test; default: all shared items that are not in `anchors`. The others are always shared. |
+| `anchors` | Items that are never tested and always shared across groups. |
+| `scheme` | `"drop"`: one round, as `FitResult.dif`. `"drop_sequential"`: frees the flagged items and tests the others again, until the flags repeat; a flag is never removed. `"add_sequential"`: starts with all tested items free, then tests the flagged ones again, until the flags repeat. |
+| `test` | `"wald"` or `"lr"`. |
+| `p_adjust` | `"BH"`, `"holm"` or `"none"`, over the tested items. |
+| `alpha` | Level of the flags. |
+| `max_iter` | Largest number of rounds. |
+| `se` | Standard errors of the final fit and of the Wald tests. |
+
+### `DIFScreenResult`
+
+Result of `dif_screen`.
+
+| Attribute or method | Description |
+|---|---|
+| `table` | Tests given the final flags: `item`, `converged`, `x2`, `df`, `p`, `adj_p`, `flagged`. |
+| `flagged_items`, `anchor_items` | Items with DIF, and items shared across groups in the final model. |
+| `history` | One row per round and item: the columns of `table`, `round` and `retested`. |
+| `fit` | `FitResult` of the final model, with the flagged items free. |
+| `scheme`, `test` | As given. |
+| `n_rounds`, `converged` | Number of rounds, and whether the flags repeated. |
+
+### `dif_effect_sizes`
+
+```text
+dif_effect_sizes(result, *, focal=None, items=None, weights="focal")
+```
+
+Sizes of the differences between groups, in score points: focal minus reference (the first group). Returns `group` (the focal group), `level` (`"item"` or `"test"`), `item`, `signed_difference`, `unsigned_difference`, `maximum_difference`. The rows with `level="test"` compare the expected scores summed over the items. Items shared across groups have differences of 0.
+
+| Argument | Description |
+|---|---|
+| `result` | EM fit of a multiple-group model with the items of interest free across groups, or a `DIFScreenResult`. |
+| `focal` | Focal group or groups; default: all but the first. |
+| `items` | Items to compare and to sum over; default: all. |
+| `weights` | Group whose class proportions weight the differences: `"focal"` or `"reference"`. |
 
 ## Q-matrix
 
@@ -1073,6 +1230,82 @@ Estimate a Q-matrix by factor loadings for every number of attributes and compar
 
 Result of `compare_n_attributes`: `n_attributes`, `criterion`, `table` (one row per candidate) and `q_matrices`.
 
+## Classical item analysis
+
+Functions of [flexpyctt](https://pypi.org/project/flexpyctt/), re-exported as they are; they use no model. `data` is a pandas DataFrame or a NumPy array (persons x items). The formulas are in the docstrings.
+
+### `item_analysis`
+
+```text
+item_analysis(data, *, correlation="pearson", missing="pairwise")
+```
+
+Difficulty and item-total and item-rest correlations of every item; a DataFrame.
+
+### `coefficient_alpha`
+
+```text
+coefficient_alpha(data, *, missing="pairwise", confidence_level=0.95)
+```
+
+Coefficient alpha with Feldt's interval; an [`AlphaResult`](#alpharesult).
+
+### `coefficient_omega`
+
+```text
+coefficient_omega(data, *, correlation="pearson")
+```
+
+McDonald's omega total from a one-factor model; an [`OmegaResult`](#omegaresult).
+
+### `score_responses`
+
+```text
+score_responses(data, *, key, missing="incorrect")
+```
+
+0/1 scores of chosen options against the answer key `key`; a DataFrame.
+
+### `distractor_analysis`
+
+```text
+distractor_analysis(data, *, key, n_groups=3)
+```
+
+How often every option is chosen, overall and by total-score group; a DataFrame.
+
+### `mantel_haenszel`
+
+```text
+mantel_haenszel(data, *, group, focal, items=None, anchor_items=None, matching=None,
+    purify=False, max_iter=10, p_adjust="none", alpha=0.05, continuity_correction=True,
+    classification="ets")
+```
+
+Mantel-Haenszel DIF for 0/1 items and two groups; a [`DIFResult`](#difresult).
+
+### `logistic_dif`
+
+```text
+logistic_dif(data, *, group, focal, items=None, anchor_items=None, matching=None,
+    purify=False, max_iter=10, p_adjust="none", alpha=0.05, kind="both",
+    test="likelihood_ratio")
+```
+
+Logistic-regression DIF for 0/1 items and two groups; a [`DIFResult`](#difresult).
+
+### `AlphaResult`
+
+Result of `coefficient_alpha`: `alpha`, `standardized_alpha`, `confidence_interval` and `if_deleted`.
+
+### `OmegaResult`
+
+Result of `coefficient_omega`: `omega`, `loadings` and `uniquenesses`.
+
+### `DIFResult`
+
+Result of `mantel_haenszel` and `logistic_dif`: `table` (one row per item), `anchor_items` and `converged`.
+
 ## Nonparametric classification
 
 ### `classify`
@@ -1229,3 +1462,49 @@ The estimation stopped at `max_iter`.
 ### `IdentificationWarning`
 
 Some parameters seem not to be identified, or diverge.
+
+## Experimental
+
+In `flexpydcm.experimental`. The interface may change without a deprecation period, and every call
+emits an `ExperimentalWarning`.
+
+### `fit_gibbs`
+
+Draw from the posterior of a DINA or DINO model by Gibbs sampling (see the
+[guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult).
+
+```text
+fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
+    priors=None, item_names=None, store_classes=False, progress=False)
+```
+
+| Argument | Description |
+|---|---|
+| `spec` | `Model` with `DINA` and `DINO` items and the `Saturated` distribution. |
+| `data` | 0/1 responses. |
+| `key` | JAX random key, for example `jax.random.key(0)`. |
+| `n_chains` | Number of chains, run together from random starts. |
+| `n_warmup` | Sweeps discarded at the start of every chain. |
+| `n_draws` | Draws kept per chain. |
+| `thin` | Sweeps per kept draw. |
+| `priors` | [`GibbsPriors`](#gibbspriors); uniform by default. |
+| `item_names` | Column names of an array. |
+| `store_classes` | Keep the draws of the class of every person. |
+| `progress` | Show a status line. |
+
+### `GibbsPriors`
+
+The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to
+`guessing < 1 - slip`) and `class_probs` (`DirichletPrior`).
+
+### `GibbsResult`
+
+| Attribute or method | Description |
+|---|---|
+| `summary()` | Mean, sd, 2.5%, 50% and 97.5% quantiles, Monte Carlo error, R-hat and effective sample sizes of every parameter. |
+| `draws` | Draws (chains x draws x ...) of `guessing`, `slip`, `class_probs` and `attribute_probs`. |
+| `profiles(method="EAP")` | Mastery probabilities of the persons, or the most probable pattern (`"MAP"`). |
+| `posterior` | Posterior class probabilities, persons x classes. |
+| `loglik` | Marginal log-likelihood of every draw. |
+| `classes` | Class of every person in every draw, with `store_classes=True`. |
+| `to_inference_data()` | Convert to ArviZ (extra `flexpydcm[arviz]`). |

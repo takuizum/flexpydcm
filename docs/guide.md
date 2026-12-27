@@ -23,6 +23,8 @@ for the arguments of each function, the [API reference](reference.md).
 14. [Polytomous attributes](#14-polytomous-attributes)
 15. [Nonparametric classification](#15-nonparametric-classification)
 16. [Errors and warnings](#16-errors-and-warnings)
+17. [Figures](#17-figures)
+18. [Gibbs sampling (experimental)](#18-gibbs-sampling-experimental)
 
 ## 1. Setup and data
 
@@ -37,7 +39,7 @@ jax.config.update("jax_enable_x64", True)
 import numpy as np
 import pandas as pd
 
-from flexpydcm import DINA, EM, GDINA, VB, Model, fit, simulate
+from flexpydcm import DINA, EM, GDINA, VB, Model, fit, pool_plausible_values, simulate
 ```
 
 - **Responses**: a DataFrame with one row per person and one column per item. Values are 0/1, and
@@ -70,6 +72,19 @@ polars DataFrames are accepted wherever a DataFrame is (`pip install "flexpydcm[
 
 - one row per item: a first string column gives the item names; without one, the rows are in item order, as for an array;
 - one row per (item, option) or (item, step): the first two columns are those two.
+
+### Item analysis before fitting
+
+Before specifying a model, the items can be checked without one. These functions come from [flexpyctt](https://pypi.org/project/flexpyctt/), which is installed with flexpydcm (it needs only NumPy, SciPy and pandas); flexpydcm re-exports them as they are, as flexpyirt does. They take a pandas DataFrame or a NumPy array.
+
+```python
+from flexpydcm import coefficient_alpha, item_analysis, mantel_haenszel
+
+item_analysis(df)  # difficulty, item-total and item-rest correlations
+coefficient_alpha(df).alpha
+group = np.where(np.arange(len(df)) % 2 == 0, "r", "f")
+mantel_haenszel(df, group=group, focal="f").table  # DIF matched on the observed score
+```
 
 ## 2. Specifying a model
 
@@ -160,6 +175,34 @@ profile = {
 }
 ```
 
+### Editing the parameter table
+
+`Model.parameter_table()` lists every parameter with its starting value, whether it is free, its prior
+and its number `free_id`. Edit the table with pandas and pass it to `fit(..., table=...)`:
+
+```python
+table = spec.parameter_table()
+table.loc["q4.intercept", ["value", "free"]] = [0.2, False]  # fix the intercept of q4 at 0.2
+table.loc["q2.intercept", "free_id"] = table.loc["q1.intercept", "free_id"]  # make them equal
+table.loc["q3.intercept", "value"] = 0.1  # change only the starting value
+edited = fit(spec, df, table=table)
+```
+
+The table replaces the fixed and equal parameters of the model. Settings that it cannot express raise
+an error that names the rows.
+
+`FitResult.parameter_table()` is the same table with the estimates as values. Rows have the same names
+in every model, so the values of an item bank can be copied into the table of a new form:
+
+```python
+bank = res.parameter_table()
+common = table.index[table["item"].isin(["q1", "q2", "q3"])]
+new = spec.parameter_table()
+new.loc[common, "value"] = bank.loc[common, "value"]
+new.loc[common, "free"] = False
+fit(spec, df, table=new).n_params  # the other items and the class proportions
+```
+
 ### Watching a fit
 
 `fit(..., progress=True)` shows one status line on `stderr`, and `verbose=1` or `2` logs through the
@@ -193,6 +236,52 @@ res.score(df)  # "EAP": posterior mastery probability of each attribute
 res.score(df, method="MAP")  # 0/1 pattern with the highest posterior probability
 res.score(df, method="MLE")  # 0/1 pattern with the highest likelihood
 ```
+
+### Bootstrap
+
+`bootstrap()` gives standard errors and percentile intervals of the item parameters, class
+proportions and attribute prevalences without relying on the asymptotic approximation:
+
+```python
+import jax
+
+boot = res.bootstrap(df, n_replicates=1000, key=jax.random.key(0))
+boot.parameters  # item, param, estimate, se, boot_mean, boot_se, bias, lower, upper
+boot.classes, boot.attributes  # the same columns, without se
+boot.interval(0.9)  # intervals at another level
+boot.n_converged  # replicates that converged; the others are left out
+```
+
+`method="nonparametric"` (the default) draws persons with replacement and `method="parametric"`
+simulates responses from the fitted model.
+
+### Plausible values
+
+A point estimate hides how uncertain a classification is, so analyses that relate mastery to other
+variables should not treat it as observed. Plausible values are draws of each person's attribute
+pattern from its posterior distribution. Run the analysis on every set and combine the results by
+Rubin's rules:
+
+```python
+pv = res.score(df, method="PV", n_draws=20, key=jax.random.key(0))
+pv[1]  # the first set; columns A1, A2, A3
+sets = [pv[m]["A1"] for m in range(1, 21)]
+pooled = pool_plausible_values(
+    [a.mean() for a in sets], [a.var() / len(a) for a in sets], names=["prevalence of A1"]
+)
+pooled.summary()
+```
+
+The `key` is required: the same key, data and model give the same draws. `"PV"` works wherever the
+EAP does: single and multiple groups (`group=`), covariates (`covariates=`, each person's own
+prior), mixtures (the pattern is drawn, not the component), sequential, multiple-choice and
+polytomous-attribute models (levels are drawn), EM and variational Bayes. A longitudinal result
+draws whole paths over the time points (`long.score(df_long, method="PV", key=key)`), so the changes
+within a set are draws too. Multilevel results have no `score()` and so no plausible values.
+
+The draws are conditional on the estimated parameters (the variational expectations for VB): they
+carry the uncertainty about a person's pattern, not about the parameters. To relate the pattern to a
+variable without bias, put that variable into the model as a covariate.
 
 ## 5. Variational Bayes
 
@@ -234,6 +323,19 @@ lr_test(dina, res)  # restricted model first
 opg = fit(spec, df, se="opg")
 opg.item_model_tests()  # Wald tests: item, model, x2, df, p, adj_p
 opg.item_model_tests(df, test="lr", items=["q4"])  # likelihood ratio tests, refitting the item
+```
+
+`compare_fits()` puts any number of models in one table: the information criteria (AIC, BIC, CAIC,
+SABIC) and the likelihood ratio test of each model against the one before it. Give nested models
+from the most restricted to the least restricted. The test is left out (NaN) when a model does not
+have more parameters than the one before it. As in `lr_test()`, nothing else about the nesting is
+checked, so read the test only for models that are nested:
+
+```python
+from flexpydcm import ACDM, compare_fits
+
+acdm = fit(Model.uniform(ACDM(), q_matrix=q_matrix), df)
+compare_fits(dina, acdm, res, names=["DINA", "ACDM", "G-DINA"])
 ```
 
 `wald()` tests your own hypotheses about the free parameters, linear or not:
@@ -421,6 +523,35 @@ mg.score(df, group=group)
 fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)  # q3, q7 per group
 mg.dif(df, group=group, items=["q1", "q4"])  # DIF tests: item, converged, x2, df, p, adj_p
 ```
+
+`dif()` tests an item with all other items as anchors. If some of those have DIF too, items without
+DIF are flagged as well. Name items known to be free of DIF with `anchors=`, or let `dif_screen()`
+remove the flagged items from the anchors:
+
+```python
+from flexpydcm import dif_screen
+
+screen = dif_screen(grouped, df, group=group, items=["q1", "q2", "q3"], scheme="add_sequential")
+screen.table  # every item tested against the final anchors
+screen.flagged_items, screen.anchor_items
+screen.history  # the tests of every round
+screen.fit  # the model with the flagged items free across groups
+```
+
+With `scheme="drop_sequential"` a flag is never removed, so an item flagged in the first round
+because of the other items stays flagged; read its `adj_p` in `screen.table`.
+
+In a large sample a small difference is significant too. `dif_effect_sizes()` gives the size of the
+differences between the groups in score points, per item and for the whole test:
+
+```python
+from flexpydcm import dif_effect_sizes
+
+freed = fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)
+dif_effect_sizes(freed)  # signed_, unsigned_ and maximum_difference; also takes `screen`
+```
+
+Items shared across groups have differences of 0.
 
 ### Mixture models
 
@@ -665,3 +796,33 @@ plotting.plot_q_validation(result.validate_q_matrix(ecpe.responses), "E1")
 plotting.plot_history(result)
 ```
 
+## 18. Gibbs sampling (experimental)
+
+`flexpydcm.experimental` holds estimators whose interface may still change; calling one emits an
+`ExperimentalWarning`. `fit_gibbs()` draws from the posterior of a DINA or DINO model
+(Culpepper, 2015) with `guessing < 1 - slip`. Unlike variational Bayes it does not approximate the
+posterior, so its standard deviations are not too small. It needs a random `key`; the same key gives
+the same draws.
+
+```python
+import warnings
+
+from flexpydcm.experimental import ExperimentalWarning, GibbsPriors, fit_gibbs
+
+warnings.simplefilter("ignore", ExperimentalWarning)
+gibbs = fit_gibbs(
+    Model.uniform(DINA(), q_matrix=q_matrix),
+    simulate(Model.uniform(DINA(), q_matrix=q_matrix), 1000, seed=1).responses,
+    key=jax.random.key(0),
+    n_warmup=500,
+    n_draws=500,
+    priors=GibbsPriors(slip=BetaPrior(1, 1)),
+)
+gibbs.summary()  # mean, sd, 95% interval, R-hat and effective sample sizes per parameter
+gibbs.draws["slip"]  # chains x draws x items
+gibbs.profiles()  # posterior mastery probabilities of the persons
+```
+
+Check `rhat` (close to 1; a `ConvergenceWarning` above 1.05) and the effective sample sizes before
+using the results. `gibbs.to_inference_data()` converts the draws for ArviZ, which the extra
+`flexpydcm[arviz]` installs.

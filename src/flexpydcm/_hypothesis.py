@@ -207,6 +207,11 @@ def wald_test(
     reason : str or None
         Why the statistic is not valid.
     """
+    if result._method.fixed_mastery is not None:
+        raise SpecificationError(
+            "wald() is not available for fits with EM(fixed_mastery=...), which have no standard "
+            "errors."
+        )
     if result.vcov is None:
         raise SpecificationError(
             "wald() needs the covariance of the estimates; fit with se='hessian', 'opg' or "

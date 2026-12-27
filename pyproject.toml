@@ -29,6 +29,9 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
+    # flexpyctt is released from its own repository. Before 1.0 its minor version is the unit of
+    # compatibility.
+    "flexpyctt>=0.1,<0.2",
     "jax>=0.4.30",
     "numpy>=1.26",
     "pandas>=2.1",
@@ -43,6 +46,8 @@ Issues = "https://github.com/takuizum/flexpydcm/issues"
 Releases = "https://github.com/takuizum/flexpydcm/releases"
 
 [project.optional-dependencies]
+# GibbsResult.to_inference_data() (imported lazily).
+arviz = ["arviz>=0.20"]
 polars = ["polars>=1.0"]
 plot = [
     "matplotlib>=3.8",
@@ -110,7 +115,7 @@ strict = true
 files = ["src/flexpydcm", "scripts"]
 
 [[tool.mypy.overrides]]
-module = ["scipy.*"]
+module = ["scipy.*", "arviz", "arviz.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

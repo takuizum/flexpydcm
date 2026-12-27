@@ -10,9 +10,9 @@ msgstr ""
 msgid "API reference"
 msgstr "API リファレンス"
 
-msgid "The public API of flexpydcm: everything that `from flexpydcm import ...` offers. The [user guide](guide.md) shows how the pieces fit together. The docstrings add the formulas and the sources (`help(flexpydcm.fit)` and so on)."
+msgid "The public API of flexpydcm: everything that `from flexpydcm import ...` offers, and the [experimental](#experimental) estimators. The [user guide](guide.md) shows how the pieces fit together. The docstrings add the formulas and the sources (`help(flexpydcm.fit)` and so on)."
 msgstr ""
-"flexpydcm の公開 API（`from flexpydcm import ...` で使えるもの）をまとめる。組み合わせ方は\n"
+"flexpydcm の公開 API（`from flexpydcm import ...` で使えるもの）と、[experimental](#experimental) の推定法をまとめる。組み合わせ方は\n"
 "[ユーザーガイド](guide.md)を参照。式と出典は docstring にある（`help(flexpydcm.fit)` など。英語）。"
 
 msgid "Most arguments are keyword-only (after `*`). Wherever a function takes `data`, it is a DataFrame of responses (persons x items, NaN for missing) or an array with the column names in `item_names`."
@@ -29,14 +29,17 @@ msgstr "モデル: [`Model`](#model)、[項目モデル](#item-models)、[属性
 msgid "Fitting: [`fit`](#fit), [`EM`](#em), [`VB`](#vb), [priors](#priors), [`fit_mc_sdt`](#fit_mc_sdt)"
 msgstr "推定: [`fit`](#fit)、[`EM`](#em)、[`VB`](#vb)、[事前分布](#priors)、[`fit_mc_sdt`](#fit_mc_sdt)"
 
-msgid "Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test)"
-msgstr "結果: [`FitResult`](#fitresult)、[`VBFitResult`](#vbfitresult)、[そのほかのモデルの結果](#results-of-other-models)、[`lr_test`](#lr_test)"
+msgid "Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test), [`compare_fits`](#compare_fits)"
+msgstr "結果: [`FitResult`](#fitresult)、[`VBFitResult`](#vbfitresult)、[そのほかのモデルの結果](#results-of-other-models)、[`lr_test`](#lr_test)、[`compare_fits`](#compare_fits)"
 
 msgid "Q-matrix: [`check_identifiability`](#check_identifiability), [`estimate_q_matrix`](#estimate_q_matrix), [`refine_q_matrix`](#refine_q_matrix), [number of attributes](#number-of-attributes)"
 msgstr "Q 行列: [`check_identifiability`](#check_identifiability)、[`estimate_q_matrix`](#estimate_q_matrix)、[`refine_q_matrix`](#refine_q_matrix)、[属性数](#number-of-attributes)"
 
 msgid "[Nonparametric classification](#nonparametric-classification), [simulation and data sets](#simulation-and-data-sets), [errors and warnings](#errors-and-warnings)"
 msgstr "[ノンパラメトリックな分類](#nonparametric-classification)、[データ生成とデータセット](#simulation-and-data-sets)、[エラーと警告](#errors-and-warnings)"
+
+msgid "[Experimental](#experimental): `fit_gibbs`"
+msgstr "[Experimental](#experimental): `fit_gibbs`"
 
 msgid "Model"
 msgstr "モデル"
@@ -163,6 +166,33 @@ msgstr "項目。`None` なら全項目。"
 
 msgid "Parameter names."
 msgstr "パラメタの名前。"
+
+msgid "Table of all parameters, to edit with pandas and pass to `fit(..., table=...)`. The index names the rows as in [`FitResult.free_parameter_names`](#fitresultfree_parameter_names): `q3.A1:A2`, and `latent.101` for the latent distribution (`item == \"__latent__\"`). Rows can be reordered, but not added or removed."
+msgstr "すべてのパラメタの表。pandas で編集して `fit(..., table=...)` に渡す。索引は [`FitResult.free_parameter_names`](#fitresultfree_parameter_names) と同じ付け方の行の名前（`q3.A1:A2`）で、属性の分布の行は `latent.101` のようになる（`item == \"__latent__\"`）。行は並べ替えてよいが、追加や削除はできない。"
+
+msgid "Column"
+msgstr "列"
+
+msgid "Meaning"
+msgstr "意味"
+
+msgid "Row identifiers."
+msgstr "行の識別子。"
+
+msgid "Value of a fixed parameter, starting value of a free one, on the scale of the item's link; class proportions for `Saturated`."
+msgstr "固定したパラメタの値、または自由なパラメタの初期値。項目のリンク関数の尺度で書く。`Saturated` ではクラスの割合。"
+
+msgid "`False` fixes the parameter at `value`. Always `True` for the latent distribution."
+msgstr "`False` ならパラメタを `value` に固定する。属性の分布では常に `True`。"
+
+msgid "Range that valid probabilities allow, for information; changing it is an error."
+msgstr "確率として有効な値の範囲。参考用で、変えるとエラーになる。"
+
+msgid "`BetaPrior` on every success probability of the item, or `None`. The same in all rows of an item."
+msgstr "項目のすべての正答確率に置く `BetaPrior`、または `None`。1 つの項目の行はすべて同じにする。"
+
+msgid "Number of the free parameter, `-1` if fixed. Rows of different items with the same number are one common parameter."
+msgstr "自由なパラメタの番号。固定なら `-1`。番号が同じ別々の項目の行は、共通の 1 つのパラメタになる。"
 
 msgid "Hidden Markov model of this model at several time points. The data have the columns `f\"{item}_{time}\"`."
 msgstr "このモデルを複数の時点で観測する隠れマルコフモデル。データの列名は `f\"{item}_{time}\"`。"
@@ -297,6 +327,9 @@ msgstr "数値の共変量の DataFrame。受検者ごとに 1 行で `data` と
 
 msgid "Cluster of every person (`Model.with_clusters`)."
 msgstr "受検者ごとのクラスタ（`Model.with_clusters`）。"
+
+msgid "Edited [parameter table](#modelparameter_table), which replaces the fixed and equal parameters of `spec`. `EM` only; not with `EM(init=...)`, nor priors both here and in `EM(item_prior=...)`."
+msgstr "編集した[パラメタ表](#modelparameter_table)。`spec` の固定・等値の指定を置き換える。`EM` のみ。`EM(init=...)` とは併用できず、事前分布を表と `EM(item_prior=...)` の両方で指定することもできない。"
 
 msgid "Column names when `data` is an array."
 msgstr "`data` が配列のときの列名。"
@@ -463,8 +496,14 @@ msgstr "受検者ごとの属性の習得状態。推定に使った受検者に
 msgid "As in `fit`, for models that need them."
 msgstr "`fit` と同じ。必要なモデルでだけ渡す。"
 
-msgid "`\"EAP\"`: posterior mastery probabilities (of every level for polytomous attributes); `\"MAP\"` / `\"MLE\"`: the pattern with the highest posterior / likelihood."
-msgstr "`\"EAP\"` は事後習得確率（多値属性では各水準の確率）。`\"MAP\"`・`\"MLE\"` は事後確率・尤度が最も高いパターン。"
+msgid "`\"EAP\"`: posterior mastery probabilities (of every level for polytomous attributes); `\"MAP\"` / `\"MLE\"`: the pattern with the highest posterior / likelihood; `\"PV\"`: [plausible values](guide.md#plausible-values), columns (`draw`, `attribute`)."
+msgstr "`\"EAP\"`: 事後習得確率（多値属性ではすべての水準の確率）。`\"MAP\"` / `\"MLE\"`: 事後確率 / 尤度が最大のパターン。`\"PV\"`: [plausible values](guide.md#plausible-values)。列は (`draw`, `attribute`)。"
+
+msgid "Number of plausible values per person (`\"PV\"`)."
+msgstr "受検者 1 人あたりの plausible values の数（`\"PV\"`）。"
+
+msgid "JAX PRNG key; required for, and only used by, `\"PV\"`."
+msgstr "JAX の PRNG key。`\"PV\"` では必須で、ほかの方法では使えません。"
 
 msgid "Limited-information fit. Returns one row: `m2`, `df`, `p`, `rmsea`, its interval, `srmsr`, `tli` and `cfi`. TLI and CFI compare M2 with that of the model of mutually independent items; they are NaN for polytomous responses, and when the independence model fits no worse than the fitted model or than a true model would."
 msgstr "限定情報の適合度。`m2`, `df`, `p`, `rmsea`、その信頼区間、`srmsr`, `tli`, `cfi` の 1 行を返す。TLI と CFI は、M2 を項目が互いに独立なモデルの M2 と比べる。多値反応のときと、独立モデルの適合が当てはめたモデルや真のモデルに期待される適合より悪くないときは NaN。"
@@ -502,6 +541,27 @@ msgstr "属性ごとの信頼性。`VBFitResult` にもある。列は `attribut
 msgid "How an attribute is classified: `\"EAP\"` (posterior probability of at least 0.5), or as in the `\"MAP\"` or `\"MLE\"` pattern, for which `accuracy` and `consistency` are those of `classification_accuracy()`."
 msgstr "属性の分類のしかた。`\"EAP\"`（事後確率が 0.5 以上なら習得）、または `\"MAP\"`・`\"MLE\"` のパターンによる分類。後の 2 つでは `accuracy` と `consistency` が `classification_accuracy()` の値と同じ。"
 
+msgid "Bootstrap standard errors and percentile intervals, as a [`BootstrapResult`](#bootstrapresult). Every replicate is estimated from the estimates of the fit, with its settings."
+msgstr "ブートストラップによる標準誤差とパーセンタイル区間。[`BootstrapResult`](#bootstrapresult) を返す。各反復は、元の推定値から始めて元と同じ設定で推定する。"
+
+msgid "The data (and groups) of the fit."
+msgstr "推定に使ったデータ（と集団）。"
+
+msgid "Number of replicates; intervals need 1000 or more."
+msgstr "反復の数。区間には 1000 以上が必要。"
+
+msgid "`\"nonparametric\"` draws persons with replacement (within groups), `\"parametric\"` simulates from the fitted model. Both keep the missing responses."
+msgstr "`\"nonparametric\"` は受検者を（集団の中で）復元抽出し、`\"parametric\"` は当てはめたモデルから生成する。どちらも欠測を保つ。"
+
+msgid "JAX PRNG key, such as `jax.random.key(0)`; the same key gives the same replicates."
+msgstr "JAX の乱数キー（`jax.random.key(0)` など）。同じキーなら同じ反復になる。"
+
+msgid "Level of the intervals."
+msgstr "区間の水準。"
+
+msgid "Replicates estimated together (default: up to 16); affects speed and memory only."
+msgstr "まとめて推定する反復の数（既定は最大 16）。速度とメモリにだけ影響する。"
+
 msgid "Test item by item (step by step in a sequential model) whether a reduced model can replace G-DINA. Returns `item`, `model`, `x2`, `df`, `p`, `adj_p`."
 msgstr "G-DINA を縮約モデルに置き換えられるかを、項目ごと（sequential モデルでは段階ごと）に検定する。`item`, `model`, `x2`, `df`, `p`, `adj_p` を返す。"
 
@@ -513,6 +573,9 @@ msgstr "`\"wald\"` か、検定ごとに推定し直す `\"lr\"`。"
 
 msgid "Items and reduced models to test."
 msgstr "検定する項目と縮約モデル。"
+
+msgid "The [parameter table](#modelparameter_table) of the fitted model with the estimates as `value`."
+msgstr "当てはめたモデルの[パラメタ表](#modelparameter_table)。`value` に推定値が入る。"
 
 msgid "Names of the free parameters, in the order of `vcov` and `free_parameters`. A fixed parameter is left out, and equal parameters have the name of the first item. The names follow a fixed convention:"
 msgstr "自由パラメタの名前。`vcov` と `free_parameters` と同じ順に並ぶ。固定したパラメタは含まず、等しいパラメタは最初の項目の名前になる。名前の規約は次のとおり:"
@@ -577,8 +640,11 @@ msgstr "多母集団の推定について、ほかの項目をアンカーにし
 msgid "Group of every person, as in `fit`."
 msgstr "受検者ごとの群。`fit` と同じ。"
 
-msgid "Items to test; default: all shared items."
-msgstr "検定する項目。既定は群の間で共通の全項目。"
+msgid "Items to test; default: all shared items, or with `anchors` those that are not anchors."
+msgstr "検定する項目。既定は群の間で共通の全項目、`anchors` を指定したときはアンカー以外の項目。"
+
+msgid "Items shared across groups; all others are free. Default: all but the tested item. The list may be empty."
+msgstr "群の間で共通にする項目。ほかはすべて群別になる。既定は検定する項目以外の全項目。空のリストでもよい。"
 
 msgid "`\"wald\"` or `\"lr\"`."
 msgstr "`\"wald\"` か `\"lr\"`。"
@@ -616,11 +682,50 @@ msgstr "対数周辺尤度の下限。"
 msgid "`item`, `param`, `mean`, `sd` (`group` and `option` for MC-DINA)."
 msgstr "`item`, `param`, `mean`, `sd`（MC-DINA では `group` と `option`）。"
 
+msgid "Pool the estimates of an analysis repeated on every set of plausible values by Rubin's rules, as a [`PooledEstimate`](#pooledestimate)."
+msgstr "plausible values の組ごとに繰り返した分析の推定値を Rubin の規則で統合し、[`PooledEstimate`](#pooledestimate) を返します。"
+
+msgid "One row per set: (M,) or (M, K)."
+msgstr "1 組が 1 行: (M,) または (M, K)。"
+
+msgid "Their sampling variances, (M,) or (M, K), or covariance matrices, (M, K, K)."
+msgstr "推定値の標本分散 (M,) または (M, K)、または共分散行列 (M, K, K)。"
+
+msgid "Complete-data degrees of freedom (Barnard & Rubin, 1999); `None`: infinitely many."
+msgstr "完全データの自由度（Barnard & Rubin, 1999）。`None` は無限大。"
+
+msgid "Names of the quantities."
+msgstr "量の名前。"
+
+msgid "Result of `pool_plausible_values`."
+msgstr "`pool_plausible_values` の結果。"
+
+msgid "Pooled estimates and standard errors."
+msgstr "統合した推定値と標準誤差。"
+
+msgid "Covariance matrices within and between the sets, and their total."
+msgstr "組内と組間の共分散行列と、その合計。"
+
+msgid "Degrees of freedom, relative increase in variance, fraction of missing information."
+msgstr "自由度、分散の相対増加、欠測情報の割合。"
+
+msgid "One row per quantity with the t test and the interval."
+msgstr "量ごとに 1 行。t 検定と区間。"
+
 msgid "Likelihood ratio test of two nested models fitted to the same data. Whether they are nested is not checked. Returns `loglik`, `n_params`, `aic`, `bic`, `x2`, `df`, `p`."
 msgstr "同じデータに当てはめた入れ子の 2 つのモデルの尤度比検定。入れ子かどうかは調べない。`loglik`, `n_params`, `aic`, `bic`, `x2`, `df`, `p` を返す。"
 
 msgid "The `FitResult` with fewer and with more parameters."
 msgstr "パラメタの少ない方と多い方の `FitResult`。"
+
+msgid "Compare two or more models fitted to the same data. Returns one row per model: `n_params`, `loglik`, `deviance`, `aic`, `bic`, `caic`, `sabic`, and `x2`, `df`, `p` of the likelihood ratio test against the previous row (NaN unless the model has more parameters than that one). Whether the models are nested is not checked otherwise."
+msgstr "同じデータに当てはめた 2 つ以上のモデルを比べる。モデルごとに 1 行で、`n_params`, `loglik`, `deviance`, `aic`, `bic`, `caic`, `sabic` と、1 つ前の行に対する尤度比検定の `x2`, `df`, `p`（1 つ前のモデルよりパラメタ数が多くなければ NaN）を返す。入れ子かどうかをそれ以上は確かめない。"
+
+msgid "The `FitResult` objects, nested models from the most restricted to the least restricted."
+msgstr "`FitResult`。入れ子のモデルは制約の強い順に渡す。"
+
+msgid "Distinct labels of the rows. Default `model1`, `model2`, ..."
+msgstr "行の名前（重複不可）。既定は `model1`, `model2`, ..."
 
 msgid "Result of `classification_accuracy()`."
 msgstr "`classification_accuracy()` の結果。"
@@ -636,6 +741,30 @@ msgstr "潜在クラスごとの精度。"
 
 msgid "Probability of every classification (columns) given the true pattern (rows)."
 msgstr "真のパターン（行）ごとの、各パターン（列）に分類される確率。"
+
+msgid "Result of `FitResult.bootstrap()`. The tables have the columns `estimate`, `boot_mean`, `boot_se`, `bias`, `lower` and `upper`."
+msgstr "`FitResult.bootstrap()` の結果。表は `estimate`, `boot_mean`, `boot_se`, `bias`, `lower`, `upper` の列をもつ。"
+
+msgid "Item parameters, with the standard error `se` of the fit."
+msgstr "項目パラメタ。元の推定の標準誤差 `se` を含む。"
+
+msgid "Class proportions and attribute prevalences."
+msgstr "クラスの割合と属性の習得率。"
+
+msgid "Estimates of every replicate, one row each (NaN if it was left out)."
+msgstr "各反復の推定値、1 行ずつ（除いた反復は NaN）。"
+
+msgid "Replicates drawn, the number that converged, and which ones."
+msgstr "反復の数、収束した数、どの反復が収束したか。"
+
+msgid "How the replicates were drawn, and the level of the intervals."
+msgstr "反復の作り方と、区間の水準。"
+
+msgid "Percentile intervals at another level."
+msgstr "別の水準のパーセンタイル区間。"
+
+msgid "Readable text."
+msgstr "読みやすいテキスト。"
 
 msgid "Result of `validate_q_matrix()`."
 msgstr "`validate_q_matrix()` の結果。"
@@ -676,8 +805,8 @@ msgstr "習得と忘却の確率と `se`（`transitions=\"independent\"`）。"
 msgid "Class proportions and prevalences per time point."
 msgstr "時点ごとのクラスの割合と習得率。"
 
-msgid "Mastery probabilities; columns (time, attribute)."
-msgstr "習得確率。列は (time, attribute)。"
+msgid "Mastery probabilities; columns (time, attribute). With `method=\"PV\"`, `n_draws` and `key`, plausible values of whole paths; columns (draw, time, attribute)."
+msgstr "習得確率。列は (time, attribute)。`method=\"PV\"`、`n_draws`、`key` を指定すると経路全体の plausible values。列は (draw, time, attribute)。"
 
 msgid "The same by `VB`, with `elbo` and posterior standard deviations."
 msgstr "縦断モデルの `VB` の結果。`elbo` と事後標準偏差を持つ。"
@@ -714,6 +843,75 @@ msgstr "正答を知っているときと知らないときの、選択肢の確
 
 msgid "Option codes in stick-breaking order."
 msgstr "stick-breaking の順に並べた選択肢のコード。"
+
+msgid "Differential item functioning"
+msgstr "特異項目機能（DIF）"
+
+msgid "[`FitResult.dif`](#fitresultdif) tests the items with given anchors."
+msgstr "指定したアンカーによる検定は [`FitResult.dif`](#fitresultdif)。"
+
+msgid "Test the items of a multiple-group model for DIF and purify the anchors. Returns a [`DIFScreenResult`](#difscreenresult)."
+msgstr "多母集団モデルの項目の DIF を検定し、アンカーを純化する。[`DIFScreenResult`](#difscreenresult) を返す。"
+
+msgid "Multiple-group model (`Model.with_groups`). Items it frees across groups stay free."
+msgstr "多母集団モデル（`Model.with_groups`）。すでに群別の項目は群別のまま。"
+
+msgid "Items to test; default: all shared items that are not in `anchors`. The others are always shared."
+msgstr "検定する項目。既定は `anchors` 以外の共通の全項目。検定しない項目は常に群の間で共通。"
+
+msgid "Items that are never tested and always shared across groups."
+msgstr "検定せず、常に群の間で共通にする項目。"
+
+msgid "`\"drop\"`: one round, as `FitResult.dif`. `\"drop_sequential\"`: frees the flagged items and tests the others again, until the flags repeat; a flag is never removed. `\"add_sequential\"`: starts with all tested items free, then tests the flagged ones again, until the flags repeat."
+msgstr "`\"drop\"`: 1 ラウンドのみ。`FitResult.dif` と同じ。`\"drop_sequential\"`: 検出された項目を群別にし、残りを検定し直す。検出が前のラウンドと同じになるまで繰り返す。一度付いた検出は外れない。`\"add_sequential\"`: 検定する全項目を群別にして始め、検出された項目だけを検定し直す。検出が前のラウンドと同じになるまで繰り返す。"
+
+msgid "`\"BH\"`, `\"holm\"` or `\"none\"`, over the tested items."
+msgstr "`\"BH\"`、`\"holm\"`、`\"none\"`。検定する項目の全体で補正する。"
+
+msgid "Level of the flags."
+msgstr "検出の有意水準。"
+
+msgid "Largest number of rounds."
+msgstr "ラウンド数の上限。"
+
+msgid "Standard errors of the final fit and of the Wald tests."
+msgstr "最終的な推定と Wald 検定の標準誤差。"
+
+msgid "Result of `dif_screen`."
+msgstr "`dif_screen` の結果。"
+
+msgid "Tests given the final flags: `item`, `converged`, `x2`, `df`, `p`, `adj_p`, `flagged`."
+msgstr "最終的な検出のもとでの検定: `item`, `converged`, `x2`, `df`, `p`, `adj_p`, `flagged`。"
+
+msgid "Items with DIF, and items shared across groups in the final model."
+msgstr "DIF が検出された項目と、最終的なモデルで群の間で共通の項目。"
+
+msgid "One row per round and item: the columns of `table`, `round` and `retested`."
+msgstr "ラウンドと項目ごとに 1 行。`table` の列と `round`、`retested`。"
+
+msgid "`FitResult` of the final model, with the flagged items free."
+msgstr "最終的なモデルの `FitResult`。検出された項目は群別。"
+
+msgid "As given."
+msgstr "指定した値。"
+
+msgid "Number of rounds, and whether the flags repeated."
+msgstr "ラウンド数と、検出が前のラウンドと同じになったか。"
+
+msgid "Sizes of the differences between groups, in score points: focal minus reference (the first group). Returns `group` (the focal group), `level` (`\"item\"` or `\"test\"`), `item`, `signed_difference`, `unsigned_difference`, `maximum_difference`. The rows with `level=\"test\"` compare the expected scores summed over the items. Items shared across groups have differences of 0."
+msgstr "群の間の差の大きさを得点の単位で求める。焦点群から参照群（最初の群）を引いた値。`group`（焦点群）、`level`（`\"item\"` か `\"test\"`）、`item`、`signed_difference`、`unsigned_difference`、`maximum_difference` を返す。`level=\"test\"` の行は、項目について合計した期待得点を比べる。群の間で共通の項目の差は 0 になる。"
+
+msgid "EM fit of a multiple-group model with the items of interest free across groups, or a `DIFScreenResult`."
+msgstr "調べたい項目を群別にした多母集団モデルの EM の結果か、`DIFScreenResult`。"
+
+msgid "Focal group or groups; default: all but the first."
+msgstr "焦点群（複数可）。既定は最初の群以外のすべて。"
+
+msgid "Items to compare and to sum over; default: all."
+msgstr "比べる項目。テスト全体の行はこれらを合計する。既定は全項目。"
+
+msgid "Group whose class proportions weight the differences: `\"focal\"` or `\"reference\"`."
+msgstr "差の重みにするクラスの割合をどちらの群から取るか。`\"focal\"` か `\"reference\"`。"
 
 msgid "Q-matrix"
 msgstr "Q 行列"
@@ -892,6 +1090,42 @@ msgstr "項目モデル（既定は `GDINA()`）と `EM` の設定。"
 msgid "Result of `compare_n_attributes`: `n_attributes`, `criterion`, `table` (one row per candidate) and `q_matrices`."
 msgstr "`compare_n_attributes` の結果。`n_attributes`, `criterion`, `table`（候補ごとに 1 行）, `q_matrices` を持つ。"
 
+msgid "Classical item analysis"
+msgstr "古典的項目分析"
+
+msgid "Functions of [flexpyctt](https://pypi.org/project/flexpyctt/), re-exported as they are; they use no model. `data` is a pandas DataFrame or a NumPy array (persons x items). The formulas are in the docstrings."
+msgstr "[flexpyctt](https://pypi.org/project/flexpyctt/) の関数をそのまま再公開している。モデルは使わない。`data` は pandas の DataFrame か NumPy の配列（受検者 × 項目）。数式は docstring にある。"
+
+msgid "Difficulty and item-total and item-rest correlations of every item; a DataFrame."
+msgstr "難易度（正答率）と項目-合計・項目-残りの相関。DataFrame。"
+
+msgid "Coefficient alpha with Feldt's interval; an [`AlphaResult`](#alpharesult)."
+msgstr "Feldt の信頼区間つきの α 係数。[`AlphaResult`](#alpharesult)。"
+
+msgid "McDonald's omega total from a one-factor model; an [`OmegaResult`](#omegaresult)."
+msgstr "1 因子モデルによる McDonald の ω total。[`OmegaResult`](#omegaresult)。"
+
+msgid "0/1 scores of chosen options against the answer key `key`; a DataFrame."
+msgstr "選んだ選択肢を正答キー `key` で 0/1 に採点する。DataFrame。"
+
+msgid "How often every option is chosen, overall and by total-score group; a DataFrame."
+msgstr "選択肢ごとの選択率を、全体と合計得点の群ごとに出す。DataFrame。"
+
+msgid "Mantel-Haenszel DIF for 0/1 items and two groups; a [`DIFResult`](#difresult)."
+msgstr "0/1 項目・2 群の Mantel-Haenszel 法による DIF。[`DIFResult`](#difresult)。"
+
+msgid "Logistic-regression DIF for 0/1 items and two groups; a [`DIFResult`](#difresult)."
+msgstr "0/1 項目・2 群のロジスティック回帰による DIF。[`DIFResult`](#difresult)。"
+
+msgid "Result of `coefficient_alpha`: `alpha`, `standardized_alpha`, `confidence_interval` and `if_deleted`."
+msgstr "`coefficient_alpha` の結果: `alpha`、`standardized_alpha`、`confidence_interval`、`if_deleted`。"
+
+msgid "Result of `coefficient_omega`: `omega`, `loadings` and `uniquenesses`."
+msgstr "`coefficient_omega` の結果: `omega`、`loadings`、`uniquenesses`。"
+
+msgid "Result of `mantel_haenszel` and `logistic_dif`: `table` (one row per item), `anchor_items` and `converged`."
+msgstr "`mantel_haenszel` と `logistic_dif` の結果: `table`（1 項目 1 行）、`anchor_items`、`converged`。"
+
 msgid "Nonparametric classification"
 msgstr "ノンパラメトリックな分類"
 
@@ -1062,3 +1296,70 @@ msgstr "`max_iter` で推定が止まった。"
 
 msgid "Some parameters seem not to be identified, or diverge."
 msgstr "識別されていないか、発散しているパラメタがある。"
+
+msgid "Experimental"
+msgstr "Experimental"
+
+msgid "In `flexpydcm.experimental`. The interface may change without a deprecation period, and every call emits an `ExperimentalWarning`."
+msgstr "`flexpydcm.experimental` にある。使い方は予告なく変わりうる。呼び出すたびに `ExperimentalWarning` が出る。"
+
+msgid "Draw from the posterior of a DINA or DINO model by Gibbs sampling (see the [guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult)."
+msgstr ""
+"ギブスサンプリングで DINA・DINO モデルの事後分布から標本を引く（[ガイド](guide.md#18-gibbs-sampling-experimental)を参照）。\n"
+"[`GibbsResult`](#gibbsresult) を返す。"
+
+msgid "`Model` with `DINA` and `DINO` items and the `Saturated` distribution."
+msgstr "`DINA`・`DINO` 項目と `Saturated` 分布の `Model`。"
+
+msgid "0/1 responses."
+msgstr "0/1 の反応。"
+
+msgid "JAX random key, for example `jax.random.key(0)`."
+msgstr "JAX の乱数の key。例: `jax.random.key(0)`。"
+
+msgid "Number of chains, run together from random starts."
+msgstr "チェーンの数。ランダムな初期値から同時に走る。"
+
+msgid "Sweeps discarded at the start of every chain."
+msgstr "各チェーンの最初に捨てる反復数。"
+
+msgid "Draws kept per chain."
+msgstr "チェーンごとに残す標本の数。"
+
+msgid "Sweeps per kept draw."
+msgstr "標本 1 つあたりの反復数。"
+
+msgid "[`GibbsPriors`](#gibbspriors); uniform by default."
+msgstr "[`GibbsPriors`](#gibbspriors)。既定は一様分布。"
+
+msgid "Column names of an array."
+msgstr "配列を渡すときの列名。"
+
+msgid "Keep the draws of the class of every person."
+msgstr "各受検者のクラスの標本を残す。"
+
+msgid "The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to `guessing < 1 - slip`) and `class_probs` (`DirichletPrior`)."
+msgstr ""
+"`fit_gibbs` の事前分布。`guessing` と `slip`（`BetaPrior`。`guessing < 1 - slip` で切断する前の分布）、\n"
+"`class_probs`（`DirichletPrior`）。"
+
+msgid "Mean, sd, 2.5%, 50% and 97.5% quantiles, Monte Carlo error, R-hat and effective sample sizes of every parameter."
+msgstr "各パラメタの平均、標準偏差、2.5%・50%・97.5% 分位点、モンテカルロ誤差、R-hat、有効標本サイズ。"
+
+msgid "Draws (chains x draws x ...) of `guessing`, `slip`, `class_probs` and `attribute_probs`."
+msgstr "`guessing`・`slip`・`class_probs`・`attribute_probs` の標本（チェーン × 標本 × …）。"
+
+msgid "Mastery probabilities of the persons, or the most probable pattern (`\"MAP\"`)."
+msgstr "受検者の習得確率、または最も確率の高いパターン（`\"MAP\"`）。"
+
+msgid "Posterior class probabilities, persons x classes."
+msgstr "クラスの事後確率（受検者 × クラス）。"
+
+msgid "Marginal log-likelihood of every draw."
+msgstr "各標本の周辺対数尤度。"
+
+msgid "Class of every person in every draw, with `store_classes=True`."
+msgstr "各標本での受検者のクラス（`store_classes=True` のとき）。"
+
+msgid "Convert to ArviZ (extra `flexpydcm[arviz]`)."
+msgstr "ArviZ の形式に変換する（extra の `flexpydcm[arviz]`）。"

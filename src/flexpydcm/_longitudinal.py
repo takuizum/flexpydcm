@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 import jax
 import jax.numpy as jnp
@@ -37,6 +37,7 @@ from flexpydcm._tables import parameter_frame
 from flexpydcm.errors import SpecificationError
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
+from flexpydcm.plausible import check_plausible_arguments, plausible_path_frame
 
 __all__ = ["LongitudinalFitResult", "LongitudinalVBFitResult"]
 
@@ -660,25 +661,66 @@ class _LongitudinalTables:
             rows, columns=["from_time", "to_time", "attribute", "from", "to", "probability"]
         )
 
-    def score(self, data: Any, *, item_names: Any = None) -> pd.DataFrame:
-        r"""Posterior mastery probability of every attribute at every time point.
+    def score(
+        self,
+        data: Any,
+        *,
+        item_names: Any = None,
+        method: Literal["EAP", "PV"] = "EAP",
+        n_draws: int = 5,
+        key: jax.Array | None = None,
+    ) -> pd.DataFrame:
+        r"""Posterior mastery probability of every attribute at every time point, or draws.
 
         :math:`P(\alpha_{ikt} = 1 \mid x_i)` by the forward-backward algorithm, using the
         responses at all time points. A variational Bayes result uses the expected log
         parameters, as its fit does.
 
+        With ``method="PV"``, plausible values: each draws a person's whole path of attribute
+        patterns from its joint posterior (forward filtering, backward sampling), so that the
+        changes between time points within a set are draws too.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like
+            Responses at all time points, as for :func:`~flexpydcm.fit`.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        method : {"EAP", "PV"}
+            Posterior probabilities or plausible values.
+        n_draws : int, default 5
+            Number of plausible values per person (``"PV"`` only).
+        key : JAX PRNG key, optional
+            E.g. ``jax.random.key(0)``; required for ``"PV"`` and only used by it.
+
         Returns
         -------
         DataFrame
-            One row per person (the index of ``data``) and columns (``time``, ``attribute``).
+            One row per person (the index of ``data``) and columns (``time``, ``attribute``),
+            for ``"PV"`` (``draw``, ``time``, ``attribute``) with 0/1 values.
         """
         check_x64()
+        if method not in ("EAP", "PV"):
+            raise SpecificationError(f"Unknown method={method!r}; use 'EAP' or 'PV'.")
+        check_plausible_arguments(method, n_draws, key)
         responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
         problem = build_problem(self.spec, self._design, responses, observed)
         log_p, log_1mp, log_initial, log_transition = self._log_parameters()
         emission = _core.time_log_likelihoods(
             jnp.asarray(log_p), jnp.asarray(log_1mp), problem.X, problem.W
         )
+        if key is not None:  # method="PV"
+            return plausible_path_frame(
+                emission,
+                log_initial,
+                log_transition,
+                self._design.patterns,
+                n_draws=n_draws,
+                key=key,
+                index=index,
+                times=self.spec.times,
+                attribute_names=self.spec.attribute_names,
+            )
         posterior = np.asarray(_forward_backward(emission, log_initial, log_transition)[0])
         mastery = posterior @ self._design.patterns  # (N, T, K)
         columns = pd.MultiIndex.from_product(

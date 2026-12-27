@@ -149,6 +149,12 @@ msgstr "変分ベイズ"
 msgid "R variationalDCM"
 msgstr "R の variationalDCM"
 
+msgid "Gibbs sampling (experimental)"
+msgstr "ギブスサンプリング（experimental）"
+
+msgid "no reference (exact posterior of small problems, simulation-based calibration, EM and VB estimates); R posterior (R-hat, effective sample sizes)"
+msgstr "参照なし（小さい問題の厳密な事後分布、simulation-based calibration、EM・VB の推定値）。R の posterior（R-hat、有効標本サイズ）"
+
 msgid "M2, RMSEA2, SRMSR, item fit"
 msgstr "M2・RMSEA2・SRMSR、項目適合度"
 
@@ -311,6 +317,9 @@ msgstr "[`tests/test_squarem.py`](../tests/test_squarem.py): SQUAREM による�
 
 msgid "[`tests/test_em_options.py`](../tests/test_em_options.py): the posterior modes (`EM(item_prior=..., class_prior=...)`) and the fixed mastery proportion (`EM(fixed_mastery=...)`), which no R package fits, checked without a reference against an EM written in NumPy from the M-step formulas: the estimates are a fixed point of it to 1e-8 with the same log-likelihood. Flat priors, and a mastery proportion fixed at its estimate, give back the maximum likelihood. With `squarem=True` the fits reach the same estimates, the log posterior never decreases and the mastery proportion stays fixed"
 msgstr "[`tests/test_em_options.py`](../tests/test_em_options.py): 事後モード（`EM(item_prior=..., class_prior=...)`）と習得率の固定（`EM(fixed_mastery=...)`）。これらを推定する R のパッケージはないので、参照実装なしで、M ステップの式から NumPy で書いた EM と比べて確かめた: 推定値はその EM の不動点になり（1e-8 以内）、対数尤度も一致する。一様な事前分布や、習得率を推定値に固定した場合は、最尤推定に戻る。`squarem=True` でも同じ推定値に達し、対数事後確率は下がらず、習得率は固定した値のまま"
+
+msgid "[`tests/test_parameter_table.py`](../tests/test_parameter_table.py): fits with an edited parameter table (`fit(..., table=...)`) take as many iterations and give the same estimates as `Model.fix`, `Model.equal_across_items` and `EM(item_prior=...)`, and a table with the estimates of a converged fit stops within 2 iterations"
+msgstr "[`tests/test_parameter_table.py`](../tests/test_parameter_table.py): 編集したパラメタ表での推定（`fit(..., table=...)`）は、`Model.fix`・`Model.equal_across_items`・`EM(item_prior=...)` と反復回数も推定値も同じになる。収束した推定値を入れた表からは 2 反復以内で止まる"
 
 msgid "Distribution of the attributes"
 msgstr "属性の分布"
@@ -532,8 +541,43 @@ msgstr ""
 "厳密な対数周辺尤度を ELBO が超えないこと、ELBO が単調に増えること、第 2 時点が未観測で遷移の事前分布を\n"
 "強くすると横断の VB に近づくこと、シミュレーションでパラメタが回復することを確かめている"
 
+msgid "Gibbs sampling"
+msgstr "ギブスサンプリング"
+
+msgid "[`tests/test_experimental_gibbs.py`](../tests/test_experimental_gibbs.py): `fit_gibbs()` for the DINA and DINO models, without a reference implementation of the sampler. In a problem of 6 persons and 3 items (with missing responses, uniform and informative priors, and an attribute hierarchy) the posterior means of the guessing, slip and class probabilities are within 5 Monte Carlo standard errors of the exact ones, computed by enumerating every assignment of the persons to the classes. In simulated data of 3000 persons and 14 items the posterior means are within a quarter of a standard error of the EM estimates, the posterior standard deviations within 12% of the EM standard errors, and the means within 0.003 of those of VB"
+msgstr ""
+"[`tests/test_experimental_gibbs.py`](../tests/test_experimental_gibbs.py): DINA・DINO モデルの `fit_gibbs()`。サンプラーの\n"
+"参照実装とは照合していない。6 人・3 項目の問題（欠測あり、一様な事前分布と情報のある事前分布、属性の階層あり）で、\n"
+"当て推量・スリップ・クラスの割合の事後平均が、受検者のクラスへの割り当てをすべて列挙して計算した厳密な値と、モンテカルロ標準誤差の\n"
+"5 倍以内で一致する。3000 人・14 項目のシミュレーションでは、事後平均と EM の推定値の差が標準誤差の 4 分の 1 以内、事後標準偏差と EM の\n"
+"標準誤差の差が 12% 以内、VB の事後平均との差が 0.003 以内"
+
+msgid "[`benchmarks/simulate_gibbs_sbc.py`](../benchmarks/simulate_gibbs_sbc.py): simulation-based calibration (Talts et al., 2018) with parameters drawn from the priors, 100 persons, 6 items and 2 attributes. The ranks of the true values among the draws are uniform for all 16 parameters: in 600 data sets per model, the combined chi-square tests give p = 0.71 and 0.60 (DINA) and 0.78 and 0.48 (DINO), each from 300 data sets"
+msgstr ""
+"[`benchmarks/simulate_gibbs_sbc.py`](../benchmarks/simulate_gibbs_sbc.py): simulation-based calibration（Talts et al., 2018）。\n"
+"パラメタを事前分布から生成する（100 人、6 項目、2 属性）。事後の標本の中での真値の順位は、16 個のパラメタすべてで\n"
+"一様とみなせる。モデルごとに 600 個のデータセットで、カイ二乗検定を統合した p 値は DINA が 0.71 と 0.60、\n"
+"DINO が 0.78 と 0.48（それぞれ 300 個のデータセット）"
+
+msgid "[`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat, effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of simulated chains (1e-8)"
+msgstr ""
+"[`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat・有効標本サイズ・\n"
+"モンテカルロ標準誤差を、R の posterior 1.8.1 と 6 組の模擬チェーンで比較（1e-8 で一致）"
+
+msgid "The article of Culpepper (2015) was not available; the full conditionals were checked against the source of its R package dina, whose draws are not compared"
+msgstr ""
+"Culpepper (2015) の論文本文は入手できなかった。完全条件付き分布は、同じ著者の R パッケージ dina のソースコードと\n"
+"照合した。dina が出力する標本とは比べていない"
+
 msgid "Model, item and person fit"
 msgstr "モデル・項目・個人の適合度"
+
+msgid "[`benchmarks/compare_model_comparison.py`](../benchmarks/compare_model_comparison.py): `compare_fits()` of DINA, DINO, ACDM and G-DINA on the ECPE data against R GDINA `anova()` (AIC, BIC, CAIC, SABIC and the tests against G-DINA) and R CDM `IRT.compareModels()` (all pairs with different numbers of parameters; no SABIC). The deviances agree within 0.001 with GDINA and within 0.04 with CDM, whose ACDM fit stops slightly below the maximum of the likelihood ([`tests/test_compare.py`](../tests/test_compare.py))"
+msgstr ""
+"[`benchmarks/compare_model_comparison.py`](../benchmarks/compare_model_comparison.py): ECPE データの DINA・DINO・ACDM・G-DINA の\n"
+"`compare_fits()` を、R の GDINA `anova()`（AIC・BIC・CAIC・SABIC と G-DINA に対する検定）と CDM\n"
+"`IRT.compareModels()`（パラメタ数の異なるすべての組。SABIC はない）と比較。逸脱度は GDINA と 0.001 以内、CDM と\n"
+"0.04 以内で一致する（CDM の ACDM は尤度の最大値のわずか手前で止まる）（[`tests/test_compare.py`](../tests/test_compare.py)）"
 
 msgid "[`benchmarks/compare_m2.py`](../benchmarks/compare_m2.py): M2, RMSEA2 and SRMSR against R GDINA `modelfit()`. For DINA, DINO, LLM and RRUM (including missing data) the values evaluated at GDINA's estimates agree ([`tests/test_m2.py`](../tests/test_m2.py)). When the marginal probabilities do not locally identify the model (ACDM with the saturated distribution, G-DINA items requiring all three attributes, ...), flexpydcm counts the degrees of freedom from the rank of the Jacobian while GDINA counts parameters, so M2 differs. With structural models GDINA uses the mean of the posterior probabilities for the marginal probabilities, so the values differ as well"
 msgstr ""
@@ -604,6 +648,28 @@ msgstr "[`benchmarks/compare_reliability.py`](../benchmarks/compare_reliability.
 msgid "[`tests/test_reliability.py`](../tests/test_reliability.py) also checks a test of one item calculated by hand, and that the measures agree within 0.025 with 40,000 simulated persons who take the test twice"
 msgstr "[`tests/test_reliability.py`](../tests/test_reliability.py) では、手計算した 1 項目のテストの値との一致と、テストを 2 回受ける 40,000 人のシミュレーションとの差が 0.025 以内であることも確かめる"
 
+msgid "Bootstrap"
+msgstr "ブートストラップ"
+
+msgid "[`benchmarks/compare_bootstrap.py`](../benchmarks/compare_bootstrap.py): standard errors of `bootstrap()` against R GDINA `bootSE()` with 500 replicates each, on 800 simulated persons and 10 items (DINA nonparametric and parametric, G-DINA nonparametric, ACDM parametric). The two draw different replicates, so they agree up to Monte Carlo error (a standard deviation of about 4.5% per ratio): the ratios are 0.89 to 1.10, their means per model 0.99 to 1.01 for the item parameters and 0.96 to 1.03 for the class proportions ([`tests/test_bootstrap_gdina.py`](../tests/test_bootstrap_gdina.py))"
+msgstr ""
+"[`benchmarks/compare_bootstrap.py`](../benchmarks/compare_bootstrap.py): `bootstrap()` の標準誤差を R GDINA の `bootSE()` と、反復 500 回ずつで比べた。データは\n"
+"模擬の 800 人・10 項目（DINA のノンパラメトリックとパラメトリック、G-DINA のノンパラメトリック、ACDM のパラメトリック）。\n"
+"両者の反復は別々に抽出するので、一致するのはモンテカルロ誤差の範囲まで（比の標準偏差は約 4.5%）。比は 0.89〜1.10、\n"
+"モデルごとの平均は項目パラメタで 0.99〜1.01、クラスの割合で 0.96〜1.03（[`tests/test_bootstrap_gdina.py`](../tests/test_bootstrap_gdina.py)）"
+
+msgid "[`tests/test_bootstrap.py`](../tests/test_bootstrap.py): with 5,000 persons and the G-DINA model the standard errors agree with the asymptotic ones (mean ratio within 3%, 800 replicates), and single replicates agree with `fit()` on the same resampled data, also with multiple groups, sequential items, polytomous attributes, the independence model, monotone, fixed and equal parameters, and `EM` with priors or a fixed mastery proportion. `bootSE()` was not compared for those models"
+msgstr ""
+"[`tests/test_bootstrap.py`](../tests/test_bootstrap.py): 5,000 人の G-DINA モデルで、標準誤差が漸近標準誤差と一致する（比の平均が 3% 以内、\n"
+"反復 800 回）。1 回ごとの反復は、同じ再標本データに対する `fit()` と一致する。多母集団、sequential 項目、多値属性、独立モデル、\n"
+"単調性の制約、固定・等値のパラメタ、`EM` の事前分布と習得率の固定でも確かめた。これらのモデルは `bootSE()` とは比べていない"
+
+msgid "Plausible values"
+msgstr "plausible values"
+
+msgid "The frequencies of the drawn patterns converge to posteriors computed separately with NumPy; for longitudinal models, to the joint posterior of every path by enumeration. `pool_plausible_values()` matches R mitools `MIcombine()` (estimate, total variance, degrees of freedom) and mice `pool.scalar()` (Barnard-Rubin degrees of freedom) (`benchmarks/compare_plausible_pooling.py`)."
+msgstr "引いたパターンの頻度が、NumPy で別に計算した事後確率（縦断モデルは全経路を列挙した同時事後確率）に収束することを確認している。`pool_plausible_values()` は R の mitools `MIcombine()`（推定値、全分散、自由度）と mice `pool.scalar()`（Barnard-Rubin の自由度）と一致する（`benchmarks/compare_plausible_pooling.py`）。"
+
 msgid "Item-level model tests and DIF"
 msgstr "項目ごとのモデルの検定と DIF"
 
@@ -646,6 +712,15 @@ msgstr ""
 "1 回検定する（GDINA の `dif()` はこの値を返さない）。この値は、GDINA の `dif()` が当てはめるモデルの推定値と\n"
 "共分散から R で同じ二次形式を計算した値と相対 2.5e-7 で一致する。尤度比検定は項目 14 を検出する（DINA では項目 16 も）\n"
 "（[`tests/test_sequential_dif.py`](../tests/test_sequential_dif.py)）"
+
+msgid "[`benchmarks/compare_dif_screen.py`](../benchmarks/compare_dif_screen.py): the likelihood ratio tests of `dif(anchors=)` with six anchors and with none agree with R GDINA `dif(method = \"LR\", anchor.items =)` to 3e-4 (GDINA at its default convergence criterion; DINA, two groups, 10 items of which four have DIF). On these data `dif_screen(scheme=\"add_sequential\", p_adjust=\"none\")` ends with the same anchors and tests as GDINA's forward anchor item search (Ma, Terzi & de la Torre, 2021), though the search tests every item again in every round. The Wald tests with given anchors, `\"drop_sequential\"` and the adjusted p-values within the rounds have not been compared with R: the rounds are checked against `dif()` and against models fitted one by one ([`tests/test_dif_screen.py`](../tests/test_dif_screen.py))"
+msgstr "[`benchmarks/compare_dif_screen.py`](../benchmarks/compare_dif_screen.py): `dif(anchors=)` の尤度比検定が、アンカーが 6 項目の場合もない場合も、R の GDINA の `dif(method = \"LR\", anchor.items =)` と 3e-4 以内で一致する（GDINA は既定の収束基準。DINA、2 群、10 項目のうち 4 項目に DIF）。このデータでは `dif_screen(scheme=\"add_sequential\", p_adjust=\"none\")` の最終的なアンカーと検定が、GDINA の前向きのアンカー探索（Ma, Terzi & de la Torre, 2021）と同じになる。ただし、この探索は毎ラウンド全項目を検定し直す点が異なる。アンカーを指定した Wald 検定、`\"drop_sequential\"`、ラウンドの中で補正した p 値は R と照合していない。ラウンドの手順は、`dif()` と、1 つずつ推定したモデルとで確かめた（[`tests/test_dif_screen.py`](../tests/test_dif_screen.py)）"
+
+msgid "[`benchmarks/simulate_dif_screen.py`](../benchmarks/simulate_dif_screen.py): the same design in 100 simulated data sets, with unadjusted likelihood ratio tests at level 0.05. Without purification (`\"drop\"`) 42% of the items without DIF are flagged; with `\"add_sequential\"` 4.3%. `\"drop_sequential\"` never removes a flag, so 44% stay flagged, but its tests against the final anchors reject 5.0% (5.3% for `\"add_sequential\"`). Every item with DIF is found by all schemes"
+msgstr "[`benchmarks/simulate_dif_screen.py`](../benchmarks/simulate_dif_screen.py): 同じ設計の模擬データ 100 組に、補正なしの尤度比検定を水準 0.05 で適用した。純化しない `\"drop\"` では DIF のない項目の 42% が検出され、`\"add_sequential\"` では 4.3% になる。`\"drop_sequential\"` は検出を外さないので 44% が検出されたまま残るが、最終的なアンカーに対する検定で棄却されるのは 5.0%（`\"add_sequential\"` は 5.3%）。DIF のある項目はどの方式でもすべて検出された"
+
+msgid "`dif_effect_sizes()` has not been compared with R. [`tests/test_dif_effect_sizes.py`](../tests/test_dif_effect_sizes.py) checks it against values calculated by hand from the item parameters and class proportions, for binary and sequential items. The definitions of the signed, unsigned and maximum difference were checked against the source of `empirical_ES()` in R mirt, not the text of the articles"
+msgstr "`dif_effect_sizes()` は R と照合していない。[`tests/test_dif_effect_sizes.py`](../tests/test_dif_effect_sizes.py) で、2 値の項目と段階のある項目について、項目パラメタとクラスの割合から手計算した値と照合している。符号つき・符号なし・最大の差の定義は R の mirt の `empirical_ES()` のソースで確かめており、論文の本文では確かめていない"
 
 msgid "Q-matrix and number of attributes"
 msgstr "Q 行列と属性数"

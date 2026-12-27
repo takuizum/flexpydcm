@@ -42,6 +42,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Longitudinal models | R CDM as called by TDCM (EM), R variationalDCM (VB) |
 | Restricted transitions | R CDM; likelihood maximised directly in R |
 | Variational Bayes | R variationalDCM |
+| Gibbs sampling (experimental) | no reference (exact posterior of small problems, simulation-based calibration, EM and VB estimates); R posterior (R-hat, effective sample sizes) |
 | M2, RMSEA2, SRMSR, item fit | R GDINA |
 | Person fit | R CDM (appropriateness); `lz` only against its formula |
 | Classification accuracy | R CDM, GDINA |
@@ -133,6 +134,10 @@ the other models, because CDM computes a different quantity in two ways:
   point of it to 1e-8 with the same log-likelihood. Flat priors, and a mastery proportion fixed at
   its estimate, give back the maximum likelihood. With `squarem=True` the fits reach the same
   estimates, the log posterior never decreases and the mastery proportion stays fixed
+- [`tests/test_parameter_table.py`](../tests/test_parameter_table.py): fits with an edited parameter table (`fit(..., table=...)`)
+  take as many iterations and give the same estimates as `Model.fix`, `Model.equal_across_items`
+  and `EM(item_prior=...)`, and a table with the estimates of a converged fit stops within 2
+  iterations
 
 ### Distribution of the attributes
 
@@ -379,8 +384,34 @@ the other models, because CDM computes a different quantity in two ways:
   VB fit when the second time point is unobserved and the transition prior is made strong,
   and that simulated parameters are recovered
 
+### Gibbs sampling
+
+- [`tests/test_experimental_gibbs.py`](../tests/test_experimental_gibbs.py): `fit_gibbs()` for the
+  DINA and DINO models, without a reference implementation of the sampler. In a problem of 6 persons
+  and 3 items (with missing responses, uniform and informative priors, and an attribute hierarchy)
+  the posterior means of the guessing, slip and class probabilities are within 5 Monte Carlo
+  standard errors of the exact ones, computed by enumerating every assignment of the persons to the
+  classes. In simulated data of 3000 persons and 14 items the posterior means are within a quarter
+  of a standard error of the EM estimates, the posterior standard deviations within 12% of the EM
+  standard errors, and the means within 0.003 of those of VB
+- [`benchmarks/simulate_gibbs_sbc.py`](../benchmarks/simulate_gibbs_sbc.py): simulation-based
+  calibration (Talts et al., 2018) with parameters drawn from the priors, 100 persons, 6 items and
+  2 attributes. The ranks of the true values among the draws are uniform for all 16 parameters: in
+  600 data sets per model, the combined chi-square tests give p = 0.71 and 0.60 (DINA) and 0.78 and
+  0.48 (DINO), each from 300 data sets
+- [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
+  effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
+  simulated chains (1e-8)
+- The article of Culpepper (2015) was not available; the full conditionals were checked against the
+  source of its R package dina, whose draws are not compared
+
 ### Model, item and person fit
 
+- [`benchmarks/compare_model_comparison.py`](../benchmarks/compare_model_comparison.py): `compare_fits()` of DINA, DINO, ACDM and
+  G-DINA on the ECPE data against R GDINA `anova()` (AIC, BIC, CAIC, SABIC and the tests against
+  G-DINA) and R CDM `IRT.compareModels()` (all pairs with different numbers of parameters; no
+  SABIC). The deviances agree within 0.001 with GDINA and within 0.04 with CDM, whose ACDM fit
+  stops slightly below the maximum of the likelihood ([`tests/test_compare.py`](../tests/test_compare.py))
 - [`benchmarks/compare_m2.py`](../benchmarks/compare_m2.py): M2, RMSEA2 and SRMSR against R GDINA `modelfit()`. For DINA, DINO,
   LLM and RRUM (including missing data) the values evaluated at GDINA's estimates agree
   ([`tests/test_m2.py`](../tests/test_m2.py)). When the marginal probabilities do not locally identify the model (ACDM
@@ -454,6 +485,28 @@ the other models, because CDM computes a different quantity in two ways:
 - [`tests/test_reliability.py`](../tests/test_reliability.py) also checks a test of one item calculated by hand, and that
   the measures agree within 0.025 with 40,000 simulated persons who take the test twice
 
+### Bootstrap
+
+- [`benchmarks/compare_bootstrap.py`](../benchmarks/compare_bootstrap.py): standard errors of `bootstrap()` against R GDINA
+  `bootSE()` with 500 replicates each, on 800 simulated persons and 10 items (DINA nonparametric
+  and parametric, G-DINA nonparametric, ACDM parametric). The two draw different replicates, so
+  they agree up to Monte Carlo error (a standard deviation of about 4.5% per ratio): the ratios
+  are 0.89 to 1.10, their means per model 0.99 to 1.01 for the item parameters and 0.96 to 1.03
+  for the class proportions ([`tests/test_bootstrap_gdina.py`](../tests/test_bootstrap_gdina.py))
+- [`tests/test_bootstrap.py`](../tests/test_bootstrap.py): with 5,000 persons and the G-DINA model the standard errors
+  agree with the asymptotic ones (mean ratio within 3%, 800 replicates), and single replicates
+  agree with `fit()` on the same resampled data, also with multiple groups, sequential items,
+  polytomous attributes, the independence model, monotone, fixed and equal parameters, and `EM`
+  with priors or a fixed mastery proportion. `bootSE()` was not compared for those models
+
+### Plausible values
+
+The frequencies of the drawn patterns converge to posteriors computed separately with NumPy; for
+longitudinal models, to the joint posterior of every path by enumeration.
+`pool_plausible_values()` matches R mitools `MIcombine()` (estimate, total variance, degrees of
+freedom) and mice `pool.scalar()` (Barnard-Rubin degrees of freedom)
+(`benchmarks/compare_plausible_pooling.py`).
+
 ### Item-level model tests and DIF
 
 - [`benchmarks/compare_item_model_tests.py`](../benchmarks/compare_item_model_tests.py): the Wald tests per item agree with R GDINA
@@ -502,6 +555,23 @@ the other models, because CDM computes a different quantity in two ways:
   agrees to a relative 2.5e-7 with the same quadratic form computed in R from the estimates
   and the covariance of the model that GDINA's `dif()` fits. The likelihood ratio test
   flags item 14 (with the DINA also item 16) ([`tests/test_sequential_dif.py`](../tests/test_sequential_dif.py))
+- [`benchmarks/compare_dif_screen.py`](../benchmarks/compare_dif_screen.py): the likelihood ratio tests of `dif(anchors=)` with six
+  anchors and with none agree with R GDINA `dif(method = "LR", anchor.items =)` to 3e-4 (GDINA at
+  its default convergence criterion; DINA, two groups, 10 items of which four have DIF). On these
+  data `dif_screen(scheme="add_sequential", p_adjust="none")` ends with the same anchors and tests
+  as GDINA's forward anchor item search (Ma, Terzi & de la Torre, 2021), though the search tests
+  every item again in every round. The Wald tests with given anchors, `"drop_sequential"` and the
+  adjusted p-values within the rounds have not been compared with R: the rounds are checked
+  against `dif()` and against models fitted one by one ([`tests/test_dif_screen.py`](../tests/test_dif_screen.py))
+- [`benchmarks/simulate_dif_screen.py`](../benchmarks/simulate_dif_screen.py): the same design in 100 simulated data sets, with
+  unadjusted likelihood ratio tests at level 0.05. Without purification (`"drop"`) 42% of the
+  items without DIF are flagged; with `"add_sequential"` 4.3%. `"drop_sequential"` never removes
+  a flag, so 44% stay flagged, but its tests against the final anchors reject 5.0% (5.3% for
+  `"add_sequential"`). Every item with DIF is found by all schemes
+- `dif_effect_sizes()` has not been compared with R. [`tests/test_dif_effect_sizes.py`](../tests/test_dif_effect_sizes.py) checks it
+  against values calculated by hand from the item parameters and class proportions, for binary
+  and sequential items. The definitions of the signed, unsigned and maximum difference were
+  checked against the source of `empirical_ES()` in R mirt, not the text of the articles
 
 ### Q-matrix and number of attributes
 
