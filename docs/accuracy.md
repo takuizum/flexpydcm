@@ -109,6 +109,17 @@ the other models, because CDM computes a different quantity in two ways:
   log-likelihood, number of parameters, item probabilities, class proportions and person
   mastery probabilities agree with R GDINA `GDINA()` ([`tests/test_datasets.py`](../tests/test_datasets.py); see
   [Comparison with R on the bundled data](#comparison-with-r-on-the-bundled-data))
+- [`benchmarks/compare_additive_bound.py`](../benchmarks/compare_additive_bound.py): additive items (ACDM, LLM and
+  RRUM) with estimates at `EM(probability_bound=...)`, on three data sets of 300 persons, against R
+  GDINA `GDINA()`, which has the same bounds. The log-likelihood agrees within 2e-7 for the ACDM.
+  For the LLM and the RRUM GDINA is lower by up to 0.014 and 0.004; its RRUM fits had not
+  converged after 2000 iterations. Without a reference,
+  [`tests/test_additive_bound.py`](../tests/test_additive_bound.py) checks that these estimates, and those of FAM and
+  GDM items, satisfy the Karush-Kuhn-Tucker conditions of the maximum within the bounds (to 1e-6
+  per person) and that the log-likelihood never decreases. Versions before the fix of issue #210
+  could report convergence with a lower log-likelihood when an estimate of an additive item was
+  at or close to a bound: the differences were between 0.01 and 51 in 30 A-CDM and LLM fits
+  to data of 500 persons, mostly DINA data. Fits without estimates at a bound are unchanged
 - [`benchmarks/compare_se.py`](../benchmarks/compare_se.py): the covariance of the item parameters with `se="opg"` agrees with
   R GDINA `vcov(fit, SE.type = 3)` ([`tests/test_se.py`](../tests/test_se.py)). Parameters on the probability boundary
   are differentiated as interior points, as in GDINA
