@@ -32,6 +32,10 @@ __all__ = ["AbilityLinkMethod", "AbilityScale", "LinkEstimate", "estimate_link"]
 Array = jax.Array
 AbilityLinkMethod = Literal["minimum_distance", "haebara", "stocking_lord"]
 METHODS = get_args(AbilityLinkMethod)
+GRID_A = np.geomspace(0.1, 10.0, 21)
+GRID_B = np.linspace(-4.0, 4.0, 33)
+"""Constants compared before the search: a slope that diverges in one fit gives the criteria several
+minima, and the least squares start can be far from the lowest one."""
 
 
 @dataclass(frozen=True)
@@ -152,6 +156,12 @@ def _second(scale: AbilityScale, method: str, c: Array, *data: Array) -> tuple[A
     return by_c, by_x
 
 
+@partial(jax.jit, static_argnums=(0, 1))
+def _values(scale: AbilityScale, method: str, points: Array, *data: Array) -> Array:
+    """Criterion at every row of ``points``."""
+    return jax.vmap(lambda c: _criterion(scale, method, c, *data))(points)
+
+
 def _differences(scale: AbilityScale, c: Array, x: Array) -> Array:
     """Linked source minus target: intercepts, then slopes."""
     d_linked, a_linked = scale.linked(c, x)
@@ -190,7 +200,20 @@ def estimate_link(
     d, a, d_target, a_target = (np.asarray(part) for part in scale.split(data[0]))
     start = np.array([a @ a_target, a_target @ (d - d_target)]) / (a_target @ a_target)
     start = np.array([np.log(max(start[0], 0.05)), start[1]]) if scale.n_slopes else start[1:]
-    found = minimize(search, start, jac=True, method="BFGS", options={"gtol": 1e-10})
+    if scale.n_slopes:
+        grid = np.stack(np.meshgrid(GRID_A, GRID_B), axis=-1).reshape(-1, 2)
+    else:
+        grid = GRID_B[:, None]
+    lowest = grid[np.nanargmin(np.asarray(_values(scale, method, jnp.asarray(grid), *data)))]
+    if scale.n_slopes:
+        lowest = np.array([np.log(lowest[0]), lowest[1]])
+    found = min(
+        (
+            minimize(search, point, jac=True, method="BFGS", options={"gtol": 1e-10})
+            for point in (start, lowest)
+        ),
+        key=lambda result: result.fun if np.isfinite(result.fun) else np.inf,
+    )
     c = constants(found.x)
     for _ in range(20):  # Newton steps: the search stops at the rounding error of its line search
         H, _, positive = second(c)

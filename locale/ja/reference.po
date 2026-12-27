@@ -1041,7 +1041,7 @@ msgid "Result of `link_abilities`."
 msgstr "`link_abilities` の結果。"
 
 msgid "Standard deviation and mean of the ability in the source population on the scale of the target. `A` is 1 for `HigherOrder(slopes=\"fixed\")`."
-msgstr "`source` の母集団の能力の標準偏差と平均（`target` の尺度）。`HigherOrder(slopes=\"fixed\")` では `A` は 1。"
+msgstr "移す側の母集団の能力の標準偏差と平均（相手の尺度）。`HigherOrder(slopes=\"fixed\")` では `A` は 1。"
 
 msgid "Standard errors and covariance matrix of `(A, B)`."
 msgstr "`(A, B)` の標準誤差と共分散行列。"

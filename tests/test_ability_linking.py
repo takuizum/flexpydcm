@@ -214,6 +214,18 @@ def test_an_attribute_that_changed_is_detected(forms):
     assert without.p > 0.05
 
 
+def test_a_diverging_slope_has_several_minima(forms):
+    """The lowest minimum is found although least squares starts near another one."""
+    source, target = forms
+    pairs = {"A1": "A1", "A2": "A2", "A3": "A3"}
+    ours, theirs = source._latent_params.copy(), target._latent_params.copy()
+    ours[[0, 1, 2, 5, 6, 7]] = [1.57, 0.18, 25.48, 0.92, 0.75, 44.04]
+    theirs[[0, 1, 2, 5, 6, 7]] = [0.46, -0.37, 0.16, 1.22, 1.22, 1.73]
+    fits = with_latent(source, ours), with_latent(target, theirs)
+    link = link_abilities(*fits, attributes=pairs, method="haebara")
+    assert np.allclose([link.A, link.B, link.criterion], [0.651, 0.666, 0.0787], atol=5e-3)
+
+
 def test_loaded_results(forms):
     source, target = (FitResult.from_json(f.to_json()) for f in forms)
     link, loaded = link_abilities(*forms), link_abilities(source, target)
