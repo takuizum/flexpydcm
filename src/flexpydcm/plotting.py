@@ -24,10 +24,14 @@ from flexpydcm.errors import MissingDependencyError, SpecificationError
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
+    from flexpydcm.dif import DIFScreenResult, EffectWeights
+    from flexpydcm.result import FitResult
+
 __all__ = [
     "plot_attributes",
     "plot_classes",
     "plot_dif",
+    "plot_dif_effects",
     "plot_history",
     "plot_item_pair_fit",
     "plot_item_probabilities",
@@ -38,6 +42,7 @@ __all__ = [
 ]
 
 DIFKind = Literal["probability", "difference"]
+DIFLevel = Literal["item", "test"]
 PairStatistic = Literal["correlation", "log_odds_ratio"]
 MesaKind = Literal["best", "all"]
 
@@ -451,6 +456,110 @@ def plot_dif(
         )  # fmt: skip
         axes.set_ylim(-0.02, 1.02)
     axes.set_title(title)
+    return axes
+
+
+def plot_dif_effects(
+    result: FitResult | DIFScreenResult,
+    items: Sequence[str] | None = None,
+    *,
+    level: DIFLevel = "item",
+    focal: str | Sequence[str] | None = None,
+    weights: EffectWeights = "focal",
+    ax: Axes | None = None,
+) -> Axes:
+    r"""Plot the effect sizes of DIF, or of differential test functioning (DTF).
+
+    The numbers are those of :func:`~flexpydcm.dif_effect_sizes`, in score points, focal minus
+    reference (the first group). For every item and focal group the bar is the signed difference
+    and the diamond the unsigned difference. The two have the same size when the difference has
+    the same sign in every latent class; a diamond far above a short bar means that differences
+    of opposite signs cancel. ``level="test"`` draws the same two of the test score.
+
+    Parameters
+    ----------
+    result : FitResult or DIFScreenResult
+        A multiple-group fit; for a :class:`~flexpydcm.DIFScreenResult`, its ``fit``.
+    items : sequence of str, optional
+        Items to draw or, with ``level="test"``, to sum over. Default: for the items, those that
+        are free across groups (an item shared across groups has differences of 0); for the
+        test, every item.
+    level : {"item", "test"}
+        Item differences, or the difference of the test score.
+    focal : str or sequence of str, optional
+        Focal groups (default: every group but the first).
+    weights : {"focal", "reference"}
+        Group whose class proportions weight the differences.
+    ax : matplotlib Axes, optional
+        Axes to draw into (default: a new figure).
+
+    Returns
+    -------
+    matplotlib Axes
+
+    Raises
+    ------
+    MissingDependencyError
+        If matplotlib is not installed.
+    SpecificationError
+        As :func:`~flexpydcm.dif_effect_sizes`, for an unknown ``level``, or when no item is
+        free across groups and ``items`` is not given.
+    """
+    from flexpydcm.dif import DIFScreenResult, dif_effect_sizes
+
+    _check_choice("level", level, DIFLevel)
+    table = dif_effect_sizes(result, focal=focal, items=items, weights=weights)
+    table = table[table["level"] == level]
+    fitted = result.fit if isinstance(result, DIFScreenResult) else result
+    if items is None and level == "item":
+        table = table[table["item"].isin(fitted.spec.free_items)]
+        if table.empty:
+            raise SpecificationError(
+                "Every item is shared across groups, so all differences are 0; free the items "
+                "with Model.free_across_groups(items=[...]) or pass items= to draw some anyway."
+            )
+    axes = _new_axes(ax)
+    names = list(dict.fromkeys(table["item"]))
+    positions = np.arange(len(names), dtype=float)
+    focal_groups = list(dict.fromkeys(table["group"]))
+    width = _GROUP_WIDTH / len(focal_groups)
+    signed: list[Any] = []
+    unsigned: list[Any] = []
+    for g, group in enumerate(focal_groups):
+        rows = table[table["group"] == group]
+        at = positions + (g - (len(focal_groups) - 1) / 2) * width
+        bars = axes.bar(
+            at,
+            rows["signed_difference"].to_numpy(dtype=float),
+            0.9 * width,
+            label=f"{group}: signed",
+        )
+        signed.append(bars)
+        unsigned += axes.plot(
+            at,
+            rows["unsigned_difference"].to_numpy(dtype=float),
+            linestyle="none",
+            marker="D",
+            markersize=7,
+            markerfacecolor="none",
+            markeredgewidth=1.5,
+            markeredgecolor=bars.patches[0].get_facecolor(),
+            label=f"{group}: unsigned",
+        )
+    axes.axhline(0.0, color="0.3", linewidth=0.8)
+    axes.set_xticks(positions, names, rotation=90 if len(names) > 8 else 0)
+    axes.set_xlim(-0.6, len(names) - 0.4)
+    axes.set_xlabel("item" if level == "item" else "")
+    axes.set_ylabel(f"expected score, focal - {fitted.groups[0]}")
+    # Above the axes, where it hides no mark: one row per focal group.
+    axes.legend(
+        handles=[*signed, *unsigned],
+        loc="lower left",
+        bbox_to_anchor=(0.0, 1.0),
+        ncols=2,
+        fontsize="small",
+        frameon=False,
+    )
     return axes
 
 

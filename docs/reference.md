@@ -1493,6 +1493,7 @@ is called. The numbers are those of the result's tables. The docstrings give the
 | `plot_profile(res, data, persons=...)` | Mastery probabilities of persons | `score()` or `scores` |
 | `plot_item_pair_fit(res, data)` | Heat map of the pair residuals z | `item_pair_fit()` |
 | `plot_dif(res, item)` | Probabilities per group, or their differences (`kind="difference"`); the item must be free across groups | `item_probabilities` |
+| `plot_dif_effects(result, items=None)` | DIF effect sizes per item: signed (bars) and unsigned (diamonds) differences for each focal group; `level="test"` for the test score | `dif_effect_sizes()` |
 | `plot_q_validation(validation, item)` | Mesa plot of the PVAF | `validate_q_matrix()` |
 | `plot_transitions(res)` | Transition matrix of a longitudinal model | `transitions`, `attribute_transitions` |
 | `plot_history(res)` | Log-likelihood or ELBO by iteration | `history` |

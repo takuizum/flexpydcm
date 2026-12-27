@@ -609,7 +609,8 @@ freed = fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)
 dif_effect_sizes(freed)  # signed_, unsigned_ and maximum_difference; also takes `screen`
 ```
 
-Items shared across groups have differences of 0.
+Items shared across groups have differences of 0. `flexpydcm.plotting.plot_dif_effects(freed)` draws
+the signed and unsigned differences of the freed items ([Figures](#17-figures)).
 
 ### Forms with common items
 
