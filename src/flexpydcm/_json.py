@@ -735,7 +735,8 @@ class JSONResult:
         Raises
         ------
         SpecificationError
-            If the model holds something that cannot be saved (a user-defined item model).
+            If the result holds something that cannot be saved (a user-defined item model, or
+            labels that are dates, categories or tuples).
         """
         return dump_result(self, path, indent=indent)
 
