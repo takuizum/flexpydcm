@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any, get_args, overload
 
 import jax
@@ -19,7 +20,7 @@ from flexpydcm._covariates import (
     covariate_frame,
     prepare_covariates,
 )
-from flexpydcm._data import prepare_groups, prepare_responses
+from flexpydcm._data import prepare_groups, prepare_responses, prepare_weights
 from flexpydcm._design import Design, compile_design, starting_delta
 from flexpydcm._history import History, em_history, history_arrays, join_history, vb_history
 from flexpydcm._longitudinal import (
@@ -46,7 +47,12 @@ from flexpydcm._report import run_reported, stage
 from flexpydcm._se import SEMethod
 from flexpydcm._starts import StartingValues, constrained_start, multi_start, random_start
 from flexpydcm._tables import option_parameter_frame, parameter_frame
-from flexpydcm.errors import ConvergenceWarning, IdentificationWarning, SpecificationError
+from flexpydcm.errors import (
+    ConvergenceWarning,
+    FlexpydcmWarning,
+    IdentificationWarning,
+    SpecificationError,
+)
 from flexpydcm.latent import Saturated
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
@@ -90,6 +96,7 @@ def fit(
     group: Any = ...,
     covariates: Any = ...,
     cluster: Any = ...,
+    weights: Any = ...,
     table: pd.DataFrame | None = ...,
     item_names: Sequence[str] | None = ...,
     method: EM | None = ...,
@@ -105,6 +112,7 @@ def fit(
     group: Any = ...,
     covariates: Any = ...,
     cluster: Any = ...,
+    weights: Any = ...,
     table: pd.DataFrame | None = ...,
     item_names: Sequence[str] | None = ...,
     method: VB,
@@ -120,6 +128,7 @@ def fit(
     group: Any = None,
     covariates: Any = None,
     cluster: Any = None,
+    weights: Any = None,
     table: pd.DataFrame | None = None,
     item_names: Sequence[str] | None = None,
     method: EM | VB | None = None,
@@ -152,6 +161,16 @@ def fit(
     cluster : array-like of shape (n_persons,), optional
         Cluster (school, class) of every person, for a multilevel model
         (:meth:`Model.with_clusters`; required there and not allowed otherwise).
+    weights : array-like of shape (n_persons,), optional
+        Sampling (survey) weights, one finite non-negative number per person in the order of
+        ``data``. The estimates maximise the weighted marginal log-likelihood
+        :math:`\sum_i w_i \log L_i`. The weights are used as given (not rescaled): ``loglik``,
+        AIC and BIC are on the scale of the weights, and BIC uses :math:`\log\sum_i w_i`.
+        Persons with weight 0 do not enter the estimation or ``n_persons``; they keep their row
+        in ``posterior``. Integer weights are equivalent to repeating rows. Use
+        ``se="sandwich"`` with sampling weights. :class:`EM` only, and not for covariates,
+        multilevel or longitudinal models. Statistics whose reference distribution assumes
+        unweighted data are not available for the result (see the user guide).
     table : DataFrame, optional
         Edited parameter table (:meth:`Model.parameter_table` or
         :meth:`FitResult.parameter_table`): fixed values, equal parameters, item priors and
@@ -168,7 +187,11 @@ def fit(
         ``"hessian"`` inverts the observed information, ``"opg"`` the outer product of the
         per-person scores (R GDINA's default for Wald tests) and ``"sandwich"`` combines both,
         robust to misspecification; all by automatic differentiation of the marginal
-        log-likelihood. Ignored for :class:`VB`, which reports posterior standard deviations.
+        log-likelihood. With ``weights``, ``"sandwich"`` is the design-based covariance
+        :math:`H^{+}(\sum_i w_i^2 s_i s_i^\top)H^{+}` (Binder, 1983), with :math:`H` the
+        information of the weighted log-likelihood and :math:`s_i` the score of person
+        :math:`i`; ``"hessian"`` and ``"opg"`` are valid for frequency weights only.
+        Ignored for :class:`VB`, which reports posterior standard deviations.
     progress : bool, default False
         If ``True``, show the iteration, the log-likelihood (the evidence lower bound for
         :class:`VB`) and the largest parameter change on ``sys.stderr`` while fitting (one line,
@@ -211,6 +234,14 @@ def fit(
         of :class:`~flexpydcm.HigherOrder` or :class:`~flexpydcm.LogLinear` beyond
         :math:`\pm 20` on their logit or log scale (diverging towards the boundary).
         ``converged`` only says that the EM stopped.
+    FlexpydcmWarning
+        If ``weights`` is used with ``se="hessian"`` or ``"opg"``, which are valid variance
+        estimates only when the weights are frequencies (repeated rows).
+
+    References
+    ----------
+    Binder, D. A. (1983). On the variances of asymptotically normal estimators from complex
+    surveys. *International Statistical Review*, 51(3), 279-292.
     """
     check_x64()
     _progress.check_progress(progress)
@@ -232,6 +263,8 @@ def fit(
         _check_squarem(spec)
     if isinstance(method, EM):
         _check_em_options(spec, method, se)
+    if weights is not None:
+        _check_weighted_model(spec, method)
     if spec.is_longitudinal:
         if group is not None:
             raise SpecificationError("group is given, but the model has no groups.")
@@ -303,8 +336,8 @@ def fit(
                 stacklevel=3,
             )
         return utility  # type: ignore[return-value]
-    if isinstance(method, VB) and spec.groups is not None:
-        raise SpecificationError("VB does not support multiple-group models; use EM.")
+    if isinstance(method, VB) and spec.groups is not None and spec.is_mc:
+        raise SpecificationError("VB does not support multiple-group MC-DINA models yet; use EM.")
     if isinstance(method, VB) and spec.constrained_items:
         raise SpecificationError("VB does not support fixed or equal item parameters; use EM.")
     if isinstance(method, VB) and spec.is_sequential and not spec.is_mc:
@@ -313,6 +346,11 @@ def fit(
         raise SpecificationError("VB does not support polytomous attributes yet; use EM.")
     responses, observed, index = prepare_responses(spec, data, item_names=item_names)
     group_index = prepare_groups(spec, group, responses.shape[0])
+    person_weight = (
+        None if weights is None else prepare_weights(weights, group_index, spec.group_names)
+    )
+    # Persons with weight 0 do not enter the estimation.
+    used = slice(None) if person_weight is None else person_weight > 0
     covariate_matrix = prepare_covariates(
         spec,
         covariates,
@@ -325,14 +363,17 @@ def fit(
     covariate = covariate_design(spec, design) if spec.has_covariates else None
     problem = build_problem(
         design,
-        responses,
-        observed,
-        group_index,
+        responses[used],
+        observed[used],
+        group_index[used],
+        person_weight=None if person_weight is None else person_weight[used],
         regression=None if covariate is None else covariate.regression(covariate_matrix),
     )
     if _verbose.enabled(_verbose.INFO):
         _verbose.info(
-            f"fit: {responses.shape[0]} persons, {len(spec.items)} items, "
+            f"fit: {problem.X.shape[0]} persons"
+            + ("" if person_weight is None else f" (sum of weights {person_weight.sum():.6g})")
+            + f", {len(spec.items)} items, "
             f"{len(spec.attribute_names)} attributes, {int(design.class_mask.sum())} classes, "
             f"{type(method).__name__}" + (f", se={se}" if isinstance(method, EM) else "")
         )
@@ -341,6 +382,21 @@ def fit(
         if isinstance(method, EM)
         else _fit_vb(spec, design, problem, method, progress=progress)
     )
+    if isinstance(result, FitResult) and person_weight is not None:
+        result = replace(result, _weights=person_weight)
+        if not (person_weight > 0).all():  # one row per person of the data
+            posterior = result._posterior(
+                responses, observed, uniform_prior=False, group_index=group_index
+            )
+            result = replace(result, posterior=posterior)
+        if se in ("hessian", "opg"):
+            warnings.warn(
+                f"se={se!r} with weights= inverts the information of the weighted log-likelihood. "
+                "That is a valid variance estimate only when the weights are frequencies "
+                "(repeated rows); with sampling weights use se='sandwich' (design-based).",
+                FlexpydcmWarning,
+                stacklevel=3,
+            )
     if not result.converged:
         warnings.warn(
             f"{type(method).__name__} did not converge in {method.max_iter} iterations "
@@ -351,6 +407,19 @@ def fit(
     if isinstance(result, FitResult):
         _warn_identification(result, covariate_matrix.std(axis=0) if spec.has_covariates else None)
     return result
+
+
+def _check_weighted_model(spec: Model, method: EM | VB) -> None:
+    """Reject ``weights=`` for the estimators that do not take sampling weights (yet)."""
+    unsupported = [
+        (isinstance(method, VB), "VB"),
+        (spec.is_longitudinal, "longitudinal models"),
+        (bool(spec.cluster_classes), "multilevel models"),
+        (spec.has_covariates, "covariates"),
+    ]
+    for unsupported_now, what in unsupported:
+        if unsupported_now:
+            raise SpecificationError(f"fit(..., weights=...) does not support {what} yet.")
 
 
 def _check_squarem(spec: Model) -> None:
@@ -620,16 +689,18 @@ def _fit_em(
     else:
         latent_start = design.latent_start
     latent0 = np.tile(latent_start, (design.n_groups, 1))
-    delta0 = starting_delta(design)
-    if design.has_constraints:
-        delta0 = constrained_start(design, delta0, method.probability_bound)
+    if method.init is None:
+        delta0 = starting_delta(design)
+        if design.has_constraints:
+            delta0 = constrained_start(design, delta0, method.probability_bound)
+    else:
+        # The default start is not used, so it need not satisfy the constraints.
+        delta0, latent0 = _initial_values(design, method.init, method.probability_bound)
     pseudo_counts = _item_pseudo_counts(spec, design, method)
     class_pseudo = (
         None if method.class_prior is None else jnp.asarray(method.class_prior.concentration - 1.0)
     )
     mastery = _mastery_constraint(spec, design, method)
-    if method.init is not None:
-        delta0, latent0 = _initial_values(design, method.init, method.probability_bound)
     if mastery is not None:
         latent0 = np.asarray(_core.fix_mastery(jnp.asarray(latent0), *mastery))
 
@@ -821,6 +892,11 @@ def covariance(
     ``class_pseudo_count``; see :class:`EM`) :math:`H` is the negative Hessian of the log
     posterior :math:`\ell(\theta) + \log p(\theta)` at the mode; the scores stay those of the
     likelihood.
+
+    With sampling weights (``problem.person_weight``) :math:`\ell` is the weighted
+    log-likelihood, and the outer product has the weights :math:`w_i^2` for ``"sandwich"``, the
+    design-based covariance of Binder (1983), and :math:`w_i` for ``"opg"`` (see
+    :mod:`flexpydcm._se`).
     """
     complete = is_complete(problem)
 
@@ -841,6 +917,7 @@ def covariance(
         theta,
         kind,
         n_values=_largest_array(problem),
+        weights=None if problem.person_weight is None else np.asarray(problem.person_weight),
     )
 
 
@@ -976,7 +1053,12 @@ def _fit_vb(
         )
     n_persons = int(problem.X.shape[0])
     class_mask = design.class_mask
-    prior_dirichlet = np.where(class_mask, float(method.class_prior.concentration), 0.0)
+    # One row per group (one row for a single population).
+    group_sizes = np.bincount(np.asarray(problem.group), minlength=design.n_groups)
+    prior_dirichlet = np.tile(
+        np.where(class_mask, float(method.class_prior.concentration), 0.0), (design.n_groups, 1)
+    )
+    uniform = class_mask / class_mask.sum()
     prior_a, prior_b = vb_item_priors(design, method)
     beta_a0, beta_b0 = vb_item_start(design, problem)
     out = run_reported(
@@ -985,7 +1067,7 @@ def _fit_vb(
             problem,
             jnp.asarray(beta_a0),
             jnp.asarray(beta_b0),
-            jnp.asarray(prior_dirichlet + class_mask * n_persons / class_mask.sum()),
+            jnp.asarray(prior_dirichlet + group_sizes[:, None] * uniform),
             prior_a=jnp.asarray(prior_a),
             prior_b=jnp.asarray(prior_b),
             prior_dirichlet=jnp.asarray(prior_dirichlet),
@@ -1004,13 +1086,15 @@ def _fit_vb(
     history: History | None = vb_history(design, history_arrays(out)) if method.track else None
     beta_a, beta_b = np.asarray(out.beta_a), np.asarray(out.beta_b)
     dirichlet = np.asarray(out.dirichlet)
+    if not design.group_names:
+        dirichlet = dirichlet[0]
     expected_logs = _core.expected_logs(
-        out.beta_a, out.beta_b, out.dirichlet, problem.H, problem.class_mask
+        out.beta_a, out.beta_b, jnp.asarray(dirichlet), problem.H, problem.class_mask
     )
     return VBFitResult(
         spec=spec,
         item_class_probs=np.einsum("jg,jlg->jl", beta_a / (beta_a + beta_b), design.H),
-        class_probs=dirichlet / dirichlet.sum(),
+        class_probs=dirichlet / dirichlet.sum(axis=-1, keepdims=True),
         posterior=np.asarray(out.posterior),
         n_persons=n_persons,
         n_iter=int(out.n_iter),

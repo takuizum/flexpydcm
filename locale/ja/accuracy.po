@@ -50,6 +50,12 @@ msgstr "標準誤差（`se=\"opg\"`）"
 msgid "R GDINA"
 msgstr "R の GDINA"
 
+msgid "Sampling weights"
+msgstr "標本ウェイト"
+
+msgid "R CDM (estimates), R survey with numDeriv (design-based standard errors), repeated rows"
+msgstr "R CDM（推定値）、R survey と numDeriv（設計に基づく標準誤差）、行を繰り返したデータ"
+
 msgid "Monotone items"
 msgstr "単調な項目"
 
@@ -100,6 +106,18 @@ msgstr "R の nnet・`glm`・`optim`（構造の部分）、R の poLCA（モデ
 
 msgid "Multiple groups"
 msgstr "多母集団"
+
+msgid "R CDM, GDINA (EM); no reference for VB (separate fits, direct implementation in NumPy)"
+msgstr "R の CDM・GDINA（EM）。VB は参照実装なし（群ごとの推定、NumPy による直接の実装）"
+
+msgid "Forms with common items: estimated together, or with fixed items"
+msgstr "共通項目のある複数フォーム: 同時推定、項目の固定"
+
+msgid "Screening of common items"
+msgstr "共通項目のスクリーニング"
+
+msgid "no reference (one fit of both forms, simulation)"
+msgstr "参照なし（両フォームの同時推定、シミュレーション）"
 
 msgid "Mixture models"
 msgstr "混合モデル"
@@ -291,6 +309,9 @@ msgstr ""
 "[`benchmarks/compare_se.py`](../benchmarks/compare_se.py): `se=\"opg\"` の項目パラメタの共分散が R の GDINA `vcov(fit, SE.type = 3)` と\n"
 "一致する（[`tests/test_se.py`](../tests/test_se.py)）。確率の境界に張り付いたパラメタは、GDINA と同じく内点として微分する"
 
+msgid "[`benchmarks/compare_weights.py`](../benchmarks/compare_weights.py): fits with sampling weights (`fit(..., weights=...)`) agree with R CDM `gdina(weights =)` for DINA and G-DINA, one population and two groups: the log-likelihood to 6e-12, the item probabilities to 1e-9 and the class proportions to 2e-8. CDM has no design-based standard errors. For the DINA model the covariance of the item parameters with `se=\"sandwich\"` agrees to a relative 1e-5 with R survey `svytotal()` of the influence values, which come from numerical derivatives (numDeriv) of the likelihood written in R; survey's factor $n / (n - 1)$ is divided out ([`tests/test_weights.py`](../tests/test_weights.py)). The same tests check that integer weights give the estimates, log-likelihood, AIC, BIC and the `\"hessian\"` and `\"opg\"` covariances of data with repeated rows, also with missing responses, additive, monotone, sequential and MC-DINA items, fixed parameters, structural models, freed items, priors, a fixed mastery proportion, SQUAREM and several starts; for a mixture model without the covariance"
+msgstr "[`benchmarks/compare_weights.py`](../benchmarks/compare_weights.py): 標本ウェイト付きの推定（`fit(..., weights=...)`）は、DINA と G-DINA、1 母集団と 2 群のそれぞれで R CDM の `gdina(weights =)` と一致する（対数尤度は 6e-12、項目の正答確率は 1e-9、クラスの割合は 2e-8 まで）。CDM には設計に基づく標準誤差がない。そこで DINA モデルでは、`se=\"sandwich\"` の項目パラメタの共分散を、R survey の `svytotal()` で求めた影響関数の値の合計の共分散と比べ、相対 1e-5 で一致した。影響関数の値は、R で書いた尤度の数値微分（numDeriv）による。survey の係数 $n / (n - 1)$ は割り戻した（[`tests/test_weights.py`](../tests/test_weights.py)）。同じテストで、整数の重みの推定値・対数尤度・AIC・BIC と `\"hessian\"`・`\"opg\"` の共分散が、行を繰り返したデータと一致することも確かめている。欠測、加法型・単調・逐次・MC-DINA の項目、固定パラメタ、構造モデル、群間で解放した項目、事前分布、固定した習得率、SQUAREM、複数の初期値を含む。混合モデルは共分散を除いて確かめた"
+
 msgid "[`benchmarks/compare_monotone.py`](../benchmarks/compare_monotone.py): monotone items against R GDINA `mono.constraint = TRUE` (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free; DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and class probabilities to 3e-7 ([`tests/test_monotone.py`](../tests/test_monotone.py)). With the reversed items GDINA's optimizer leaves masters 5e-7 below non-masters and stops at its iteration limit, 5e-4 above flexpydcm's log-likelihood, which keeps the order exactly. The constrained likelihood can have several local maxima; on noisy data the two programs, starting from different values, can stop at different ones"
 msgstr ""
 "[`benchmarks/compare_monotone.py`](../benchmarks/compare_monotone.py): 単調な項目を R の GDINA `mono.constraint = TRUE` と比較（ECPE の G-DINA、属性が\n"
@@ -385,6 +406,12 @@ msgstr ""
 "[`benchmarks/compare_multigroup.py`](../benchmarks/compare_multigroup.py): 2 群の DINA・G-DINA で、全項目共通・2 項目群別・全項目群別の推定が\n"
 "R の CDM `gdina(group =, invariance =)`（全項目共通は GDINA `GDINA(group =)` とも）と対数尤度・パラメタ数・\n"
 "項目確率・群ごとのクラス割合で一致する（[`tests/test_multigroup.py`](../tests/test_multigroup.py)）"
+
+msgid "[`benchmarks/compare_linking.py`](../benchmarks/compare_linking.py): two forms with 5 common items and different populations, DINA and G-DINA. Estimated together, with the items of the other form missing, the log-likelihood, number of parameters, item probabilities and class proportions agree to 1e-7 with R CDM `gdina(group =)` and GDINA `GDINA(group =)`; with the common items fixed by `fix_common_items()` they agree with CDM `gdina(delta.fixed =)` ([`tests/test_linking.py`](../tests/test_linking.py))"
+msgstr "[`benchmarks/compare_linking.py`](../benchmarks/compare_linking.py): 共通項目が 5 個で母集団の異なる 2 つのフォーム（DINA と G-DINA）。相手のフォームの項目を欠測として同時に推定すると、対数尤度・パラメタ数・項目の正答確率・クラスの比率が、R CDM の `gdina(group =)` と GDINA の `GDINA(group =)` に 1e-7 以内で一致する。`fix_common_items()` で共通項目を固定した推定は、CDM の `gdina(delta.fixed =)` と一致する（[`tests/test_linking.py`](../tests/test_linking.py)）"
+
+msgid "`screen_common_items()` has no reference implementation in R. Its statistics follow from the reported estimates and covariances, and it flags the same item as the Wald tests within one fit of both forms. In 200 simulated pairs of samples per condition, with 500 or 2000 persons per form, the DINA and G-DINA models and different populations, the 5% tests reject 4.8 to 5.6% of the items without drift, and the mean difference of their estimates is within the simulation error of 0. A guessing probability that rises from 0.2 to 0.35 is found in 68 to 76% of the samples of 500 persons and in all samples of 2000 ([`benchmarks/simulate_common_item_screening.py`](../benchmarks/simulate_common_item_screening.py))"
+msgstr "`screen_common_items()` には R の参照実装がない。統計量は、表示される推定値と共分散から計算したものと一致し、両フォームを同時に推定したときの Wald 検定と同じ項目をフラグする。条件ごとに 200 組の標本を生成したシミュレーション（1 フォーム 500 人または 2000 人、DINA と G-DINA、異なる母集団）では、ドリフトのない項目を 5% 検定が棄却する割合は 4.8〜5.6% で、推定値の差の平均はシミュレーション誤差の範囲で 0 になる。当て推量の確率が 0.2 から 0.35 に上がった項目は、500 人では標本の 68〜76%、2000 人ではすべての標本で見つかる（[`benchmarks/simulate_common_item_screening.py`](../benchmarks/simulate_common_item_screening.py)）"
 
 msgid "[`benchmarks/compare_mixture.py`](../benchmarks/compare_mixture.py): two-component mixtures against R CDM's `gdina` on the DCM with the component as one more attribute (saturated distribution; a G-DINA item freed across the components requires that attribute too, a freed DINA item has the design `1, Z, eta, eta*Z` through `Mj`, `method = \"ML\"`). Started from flexpydcm's estimates, CDM stays at them: log-likelihood within 1e-11, class and mixing proportions 1e-10, item probabilities 2e-5 (EM stops early along flat directions), same number of parameters. From its default start CDM reaches the same maximum for the DINA mixture and a lower one (by 4.9) for the G-DINA mixture. The all-free G-DINA mixture also reproduces flexpydcm's own fit with the extra attribute ([`tests/test_mixture.py`](../tests/test_mixture.py)). Mixtures with other structural models are checked by the stationarity of their M-step and simulation only"
 msgstr ""
@@ -541,33 +568,46 @@ msgstr ""
 "厳密な対数周辺尤度を ELBO が超えないこと、ELBO が単調に増えること、第 2 時点が未観測で遷移の事前分布を\n"
 "強くすると横断の VB に近づくこと、シミュレーションでパラメタが回復することを確かめている"
 
+msgid "[`tests/test_vb_multigroup.py`](../tests/test_vb_multigroup.py): VB for multiple-group models. No other package fits this model, so it is not compared with R. With every item free across groups the fit equals the separate fits of the groups (bound 1e-7, posterior parameters relative 1e-6, also with missing responses). With shared and free items, one iteration and the bound equal a direct NumPy implementation (relative 1e-9), which gives those of a single population for one group; the converged fit is a fixed point of its update. The bound never decreases and is below the exact log evidence of a tiny problem (all memberships enumerated), and simulated class proportions and item probabilities are recovered"
+msgstr ""
+"[`tests/test_vb_multigroup.py`](../tests/test_vb_multigroup.py): 多母集団モデルの VB。このモデルを推定するパッケージはほかにないので、R と照合していない。\n"
+"全項目を群別にすると、群ごとに別々に推定した結果と一致する（下界 1e-7、事後分布のパラメタは相対 1e-6。欠測ありを含む）。\n"
+"共通の項目と群別の項目があるとき、1 回の反復と下界が NumPy による直接の実装と一致する（相対 1e-9）。この実装は、群が 1 つなら\n"
+"単一母集団の更新と一致する。収束した推定値はその更新の不動点になっている。下界は反復ごとに減らず、小さな問題の厳密な対数周辺尤度\n"
+"（所属をすべて列挙）を下回る。シミュレーションで、クラスの割合と項目の確率が回復する"
+
 msgid "Gibbs sampling"
 msgstr "ギブスサンプリング"
 
-msgid "[`tests/test_experimental_gibbs.py`](../tests/test_experimental_gibbs.py): `fit_gibbs()` for the DINA and DINO models, without a reference implementation of the sampler. In a problem of 6 persons and 3 items (with missing responses, uniform and informative priors, and an attribute hierarchy) the posterior means of the guessing, slip and class probabilities are within 5 Monte Carlo standard errors of the exact ones, computed by enumerating every assignment of the persons to the classes. In simulated data of 3000 persons and 14 items the posterior means are within a quarter of a standard error of the EM estimates, the posterior standard deviations within 12% of the EM standard errors, and the means within 0.003 of those of VB"
+msgid "[`tests/test_experimental_gibbs.py`](../tests/test_experimental_gibbs.py): `fit_gibbs()`, without a reference implementation of the sampler. In a problem of 6 persons and 3 items (missing responses, uniform and informative priors, an attribute hierarchy, a G-DINA item with and without the monotonicity constraint, the LLM, the log-linear CDM with the constraint) the posterior means of the item parameters, for DINA and DINO also of the class proportions, are within 5 Monte Carlo standard errors of the exact ones, computed by enumerating every assignment of the persons to the classes (the integrals over the coefficients on the logit scale are averages over draws from the prior, for which the tolerance is 0.01 wider). In simulated data the posterior means are within 0.25 (DINA and DINO, 3000 persons), 0.35 (unconstrained G-DINA, 5000 persons) and 0.45 (LLM, 2000 persons) of a standard error of the EM estimates, and the posterior standard deviations within 12%, 15% and 20% of the EM standard errors. The means are within 0.003 (DINA and DINO) and a quarter of a standard error (G-DINA) of those of VB. When every item requires one attribute, the monotone G-DINA model has the posterior of the DINA model. The Pólya-Gamma draws have the theoretical mean, variance and Laplace transform"
 msgstr ""
-"[`tests/test_experimental_gibbs.py`](../tests/test_experimental_gibbs.py): DINA・DINO モデルの `fit_gibbs()`。サンプラーの\n"
-"参照実装とは照合していない。6 人・3 項目の問題（欠測あり、一様な事前分布と情報のある事前分布、属性の階層あり）で、\n"
-"当て推量・スリップ・クラスの割合の事後平均が、受検者のクラスへの割り当てをすべて列挙して計算した厳密な値と、モンテカルロ標準誤差の\n"
-"5 倍以内で一致する。3000 人・14 項目のシミュレーションでは、事後平均と EM の推定値の差が標準誤差の 4 分の 1 以内、事後標準偏差と EM の\n"
-"標準誤差の差が 12% 以内、VB の事後平均との差が 0.003 以内"
+"[`tests/test_experimental_gibbs.py`](../tests/test_experimental_gibbs.py): `fit_gibbs()`。サンプラーの参照実装とは照合していない。\n"
+"6 人・3 項目の問題（欠測、一様な事前分布と情報のある事前分布、属性の階層、単調性の制約がある場合とない場合の G-DINA 項目、\n"
+"LLM、制約のある対数線形 CDM）で、項目パラメタの事後平均（DINA・DINO ではクラスの割合の事後平均も）が、受検者のクラスへの割り当てを\n"
+"すべて列挙して計算した厳密な値と、モンテカルロ標準誤差の 5 倍以内で一致する（ロジット尺度の係数の積分は事前分布からの標本による\n"
+"計算で、許容差に 0.01 を加える）。シミュレーションでは、事後平均と EM の推定値の差が標準誤差の 0.25 倍以内（DINA・DINO、3000 人）、\n"
+"0.35 倍以内（制約のない G-DINA、5000 人）、0.45 倍以内（LLM、2000 人）、事後標準偏差と EM の標準誤差の差がそれぞれ 12%・15%・20% 以内。\n"
+"VB の平均との差は DINA・DINO で 0.003 以内、G-DINA で標準誤差の 4 分の 1 以内。すべての項目が 1 属性なら、\n"
+"単調な G-DINA の事後分布は DINA の事後分布と一致する。Pólya-Gamma 分布の標本は平均・分散・ラプラス変換が理論値と一致する"
 
-msgid "[`benchmarks/simulate_gibbs_sbc.py`](../benchmarks/simulate_gibbs_sbc.py): simulation-based calibration (Talts et al., 2018) with parameters drawn from the priors, 100 persons, 6 items and 2 attributes. The ranks of the true values among the draws are uniform for all 16 parameters: in 600 data sets per model, the combined chi-square tests give p = 0.71 and 0.60 (DINA) and 0.78 and 0.48 (DINO), each from 300 data sets"
+msgid "[`benchmarks/simulate_gibbs_sbc.py`](../benchmarks/simulate_gibbs_sbc.py): simulation-based calibration (Talts et al., 2018) with parameters drawn from the priors, 100 persons, 6 items and 2 attributes for DINA and DINO, 3 otherwise. The ranks of the true values among the draws are uniform for all parameters. The combined chi-square tests give p = 0.71 and 0.60 (DINA), 0.78 and 0.48 (DINO) and 0.85 and 0.47 (monotone G-DINA), each from 300 data sets, and 0.89 and 0.38 (monotone log-linear CDM) and 0.51 and 0.31 (LLM with a prior of positive effects), each from 200 data sets"
 msgstr ""
 "[`benchmarks/simulate_gibbs_sbc.py`](../benchmarks/simulate_gibbs_sbc.py): simulation-based calibration（Talts et al., 2018）。\n"
-"パラメタを事前分布から生成する（100 人、6 項目、2 属性）。事後の標本の中での真値の順位は、16 個のパラメタすべてで\n"
-"一様とみなせる。モデルごとに 600 個のデータセットで、カイ二乗検定を統合した p 値は DINA が 0.71 と 0.60、\n"
-"DINO が 0.78 と 0.48（それぞれ 300 個のデータセット）"
+"パラメタを事前分布から生成する（100 人、6 項目、DINA・DINO は 2 属性、ほかは 3 属性）。事後の標本の中での真値の順位は、\n"
+"すべてのパラメタで一様とみなせる。カイ二乗検定を統合した p 値は、DINA が 0.71 と 0.60、DINO が 0.78 と 0.48、\n"
+"単調な G-DINA が 0.85 と 0.47（それぞれ 300 個のデータセット）、単調な対数線形 CDM が 0.89 と 0.38、\n"
+"効果の事前分布が正の LLM が 0.51 と 0.31（それぞれ 200 個のデータセット）"
 
 msgid "[`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat, effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of simulated chains (1e-8)"
 msgstr ""
 "[`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat・有効標本サイズ・\n"
 "モンテカルロ標準誤差を、R の posterior 1.8.1 と 6 組の模擬チェーンで比較（1e-8 で一致）"
 
-msgid "The article of Culpepper (2015) was not available; the full conditionals were checked against the source of its R package dina, whose draws are not compared"
+msgid "The article of Culpepper (2015) was not available; the full conditionals of the DINA model were checked against the source of its R package dina, whose draws are not compared. Those of the G-DINA model and of the items on the logit scale were checked against the accepted manuscripts of Yamaguchi & Templin (2022) and Balamuta & Culpepper (2022)"
 msgstr ""
-"Culpepper (2015) の論文本文は入手できなかった。完全条件付き分布は、同じ著者の R パッケージ dina のソースコードと\n"
-"照合した。dina が出力する標本とは比べていない"
+"Culpepper (2015) の論文本文は入手できなかった。DINA の完全条件付き分布は、同じ著者の R パッケージ dina のソースコードと\n"
+"照合した。dina が出力する標本とは比べていない。G-DINA とロジット尺度の項目の完全条件付き分布は、Yamaguchi & Templin (2022) と\n"
+"Balamuta & Culpepper (2022) の著者最終稿と照合した"
 
 msgid "Model, item and person fit"
 msgstr "モデル・項目・個人の適合度"

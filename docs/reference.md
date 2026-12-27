@@ -426,8 +426,8 @@ Base class of the attribute distributions.
 ### `fit`
 
 ```text
-fit(spec, data, *, group=None, covariates=None, cluster=None, table=None, item_names=None,
-    method=None, se="hessian", progress=False, verbose=False)
+fit(spec, data, *, group=None, covariates=None, cluster=None, weights=None, table=None,
+    item_names=None, method=None, se="hessian", progress=False, verbose=False)
 ```
 
 Estimate a model. Returns a [`FitResult`](#fitresult) for `EM` and a [`VBFitResult`](#vbfitresult) for `VB`, or the [result of another model](#results-of-other-models).
@@ -439,10 +439,11 @@ Estimate a model. Returns a [`FitResult`](#fitresult) for `EM` and a [`VBFitResu
 | `group` | Group of every person (`Model.with_groups`). |
 | `covariates` | DataFrame of numeric covariates, one row per person in the order of `data` (`Model.with_covariates`). |
 | `cluster` | Cluster of every person (`Model.with_clusters`). |
+| `weights` | [Sampling weight](guide.md#sampling-weights) of every person, used as given. `EM` only; use it with `se="sandwich"`. |
 | `table` | Edited [parameter table](#modelparameter_table), which replaces the fixed and equal parameters of `spec`. `EM` only; not with `EM(init=...)`, nor priors both here and in `EM(item_prior=...)`. |
 | `item_names` | Column names when `data` is an array. |
 | `method` | `EM()` (default) or `VB()`. |
-| `se` | Standard errors for `EM`: `"hessian"` (observed information), `"opg"` (outer product of scores), `"sandwich"` or `None`. |
+| `se` | Standard errors for `EM`: `"hessian"` (observed information), `"opg"` (outer product of scores), `"sandwich"` (design-based with `weights`) or `None`. |
 | `progress` | Show a status line on `stderr`. The environment variable `FLEXPYDCM_PROGRESS=0` turns it off. |
 | `verbose` | `1` logs every stage and `2` every iteration, through the `flexpydcm` logger. |
 
@@ -570,7 +571,24 @@ Result of `fit` with `EM`.
 | `converged`, `n_iter` | Whether the EM converged, and the number of iterations. |
 | `starts`, `history` | Log-likelihood of every start; the [`History`](#history) of a tracked fit. |
 | `groups`, `mixture_probs` | Group names; mixing proportions. |
+| `is_weighted` | Whether the model was fitted with sampling weights. |
 | `summary()` | Short text summary. |
+
+#### `FitResult.to_json`
+
+```text
+FitResult.to_json(path=None, *, indent=2)
+```
+
+Save the result as strict, versioned JSON; returns the text and also writes it to `path`. See [saving and loading](guide.md#saving-and-loading).
+
+#### `FitResult.from_json`
+
+```text
+FitResult.from_json(source)
+```
+
+Load a result from a file written by `to_json`, or from the JSON text itself, without fitting again.
 
 #### `FitResult.score`
 
@@ -830,6 +848,7 @@ Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`,
 | Attribute or method | Description |
 |---|---|
 | `elbo` | Evidence lower bound. |
+| `dirichlet` | Parameters of the Dirichlet posterior of the class proportions; one row per group for a multiple-group model. |
 | `parameters` | `item`, `param`, `mean`, `sd` (`group` and `option` for MC-DINA). |
 
 ### `pool_plausible_values`
@@ -864,7 +883,7 @@ Result of `pool_plausible_values`.
 lr_test(restricted, full)
 ```
 
-Likelihood ratio test of two nested models fitted to the same data. Whether they are nested is not checked. Returns `loglik`, `n_params`, `aic`, `bic`, `x2`, `df`, `p`.
+Likelihood ratio test of two nested models fitted to the same data. Whether they are nested is not checked. Not for fits with sampling weights. Returns `loglik`, `n_params`, `aic`, `bic`, `x2`, `df`, `p`.
 
 | Argument | Description |
 |---|---|
@@ -876,7 +895,7 @@ Likelihood ratio test of two nested models fitted to the same data. Whether they
 compare_fits(*results, names=None)
 ```
 
-Compare two or more models fitted to the same data. Returns one row per model: `n_params`, `loglik`, `deviance`, `aic`, `bic`, `caic`, `sabic`, and `x2`, `df`, `p` of the likelihood ratio test against the previous row (NaN unless the model has more parameters than that one). Whether the models are nested is not checked otherwise.
+Compare two or more models fitted to the same data. Returns one row per model: `n_params`, `loglik`, `deviance`, `aic`, `bic`, `caic`, `sabic`, and `x2`, `df`, `p` of the likelihood ratio test against the previous row (NaN unless the model has more parameters than that one, and with sampling weights). Whether the models are nested is not checked otherwise.
 
 | Argument | Description |
 |---|---|
@@ -986,7 +1005,8 @@ Result of `fit_mc_sdt`. Also has `elbo`, `converged` and `n_iter`.
 
 ```text
 dif_screen(spec, data, *, group, items=None, anchors=None, scheme="drop", test="wald",
-    p_adjust="BH", alpha=0.05, max_iter=10, method=None, se="hessian", item_names=None)
+    p_adjust="BH", alpha=0.05, max_iter=10, method=None, se="hessian", weights=None,
+    item_names=None)
 ```
 
 Test the items of a multiple-group model for DIF and purify the anchors. Returns a [`DIFScreenResult`](#difscreenresult).
@@ -1002,6 +1022,7 @@ Test the items of a multiple-group model for DIF and purify the anchors. Returns
 | `alpha` | Level of the flags. |
 | `max_iter` | Largest number of rounds. |
 | `se` | Standard errors of the final fit and of the Wald tests. |
+| `weights` | [Sampling weights](guide.md#sampling-weights) of every fit; use them with `se="sandwich"`. Not with `test="lr"`. |
 
 ### `DIFScreenResult`
 
@@ -1030,6 +1051,52 @@ Sizes of the differences between groups, in score points: focal minus reference 
 | `focal` | Focal group or groups; default: all but the first. |
 | `items` | Items to compare and to sum over; default: all. |
 | `weights` | Group whose class proportions weight the differences: `"focal"` or `"reference"`. |
+
+## Common items
+
+### `fix_common_items`
+
+```text
+fix_common_items(spec, bank, *, items=None)
+```
+
+A `Model` with the common items of `spec` fixed at the values of an item bank, after a check that they have the same item model and parameters. For binary items.
+
+| Argument | Description |
+|---|---|
+| `spec` | Model of the new form. |
+| `bank` | An earlier fit, or its `parameter_table()` (e.g. read from a file). |
+| `items` | Common items, or a mapping from the names in `spec` to those in `bank`; default: the same names. |
+
+### `screen_common_items`
+
+```text
+screen_common_items(source, target, *, items=None, statistic="wald", alpha=0.05,
+    p_adjust="BH", threshold=0.1, source_group=None, target_group=None,
+    data=None, group=None, item_names=None)
+```
+
+Compare the common items of two separate EM fits to different persons (item parameter drift). Returns a [`CommonItemScreeningResult`](#commonitemscreeningresult).
+
+| Argument | Description |
+|---|---|
+| `source`, `target` | Fits of the new form and of the item bank. |
+| `items` | Common items, or a mapping from the names in `source` to those in `target`; default: the same names. |
+| `statistic` | `"wald"` flags items with `adj_p < alpha`, `"rmsd"` those with an RMSD above `threshold`. |
+| `source_group`, `target_group` | Group to compare, for a multiple-group fit. |
+| `data`, `group`, `item_names` | Responses of the source; if given, the source is fitted again, with the same sampling weights, and the unflagged items fixed at the values of the target. |
+
+### `CommonItemScreeningResult`
+
+Result of `screen_common_items`.
+
+| Attribute | Description |
+|---|---|
+| `table` | One row per common item: `item`, `target_item`, `x2`, `df`, `p`, `adj_p`, `rmsd`, `maximum_difference`, `flagged`. |
+| `parameters` | One row per parameter: `item`, `target_item`, `step` (sequential models), `param`, `source`, `target`, `difference`, `se`. |
+| `kept_items`, `flagged_items` | Names in the source. |
+| `fit` | The new fit of the source, or `None` without `data`. |
+| `statistic` | As given. |
 
 ## Q-matrix
 
@@ -1472,7 +1539,7 @@ emits an `ExperimentalWarning`.
 
 ### `fit_gibbs`
 
-Draw from the posterior of a DINA or DINO model by Gibbs sampling (see the
+Draw from the posterior of a DINA, DINO, G-DINA or LLM model by Gibbs sampling (see the
 [guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult).
 
 ```text
@@ -1482,14 +1549,14 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 
 | Argument | Description |
 |---|---|
-| `spec` | `Model` with `DINA` and `DINO` items and the `Saturated` distribution. |
+| `spec` | `Model` with `DINA`, `DINO` and `GDINA` (identity link) items, or with `LLM` and `GDINA` (logit link) items, and the `Saturated` distribution. `GDINA(monotone=True)` constrains the draws to be monotone. |
 | `data` | 0/1 responses. |
 | `key` | JAX random key, for example `jax.random.key(0)`. |
 | `n_chains` | Number of chains, run together from random starts. |
 | `n_warmup` | Sweeps discarded at the start of every chain. |
 | `n_draws` | Draws kept per chain. |
 | `thin` | Sweeps per kept draw. |
-| `priors` | [`GibbsPriors`](#gibbspriors); uniform by default. |
+| `priors` | [`GibbsPriors`](#gibbspriors); by default uniform, and `NormalPrior(0, 2)` on the logit scale. |
 | `item_names` | Column names of an array. |
 | `store_classes` | Keep the draws of the class of every person. |
 | `progress` | Show a status line. |
@@ -1497,14 +1564,18 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 ### `GibbsPriors`
 
 The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to
-`guessing < 1 - slip`) and `class_probs` (`DirichletPrior`).
+`guessing < 1 - slip`), `success` (`BetaPrior` on every success probability of the G-DINA items
+with the identity link), `intercept` and `effects` (`NormalPrior` on the coefficients of the items on
+the logit scale) and `class_probs` (`DirichletPrior`).
 
 ### `GibbsResult`
 
 | Attribute or method | Description |
 |---|---|
 | `summary()` | Mean, sd, 2.5%, 50% and 97.5% quantiles, Monte Carlo error, R-hat and effective sample sizes of every parameter. |
-| `draws` | Draws (chains x draws x ...) of `guessing`, `slip`, `class_probs` and `attribute_probs`. |
+| `draws` | Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA or LLM items, `success_probs`; `item_params`, the coefficients of the items on the logit scale; `class_probs` and `attribute_probs`. |
+| `group_labels` | For `success_probs`, the patterns of the required attributes of every item (`"0"` and `"1"`, the ideal response, for DINA and DINO items). |
+| `param_names` | For `item_params`, the names of the coefficients of every item. |
 | `profiles(method="EAP")` | Mastery probabilities of the persons, or the most probable pattern (`"MAP"`). |
 | `posterior` | Posterior class probabilities, persons x classes. |
 | `loglik` | Marginal log-likelihood of every draw. |
