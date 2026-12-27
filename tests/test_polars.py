@@ -260,3 +260,14 @@ fd.fit(fd.Model.uniform(fd.DINA(), q_matrix=q), np.eye(6), method=fd.EM(max_iter
         env={**os.environ},
         capture_output=True,
     )
+
+
+def test_parameter_table() -> None:
+    """Rows are matched by their columns, so the names in the pandas index are not needed."""
+    spec = fd.Model.uniform(fd.DINA(), q_matrix=Q)
+    table = spec.parameter_table()
+    table.loc["q1.intercept", ["value", "free"]] = [0.25, False]
+    expected = fd.fit(spec, RESPONSES, table=table, method=QUICK, se=None)
+    result = fd.fit(spec, RESPONSES, table=to_polars(table), method=QUICK, se=None)
+    assert ("q1", "intercept", 0.25) in result.spec.fixed
+    assert_frame_equal(result.parameters, expected.parameters)

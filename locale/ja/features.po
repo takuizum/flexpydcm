@@ -37,6 +37,15 @@ msgstr ""
 msgid "Not yet available with VB, with items freed across groups, or for `item_model_tests`, `dif` and `validate_q_matrix`."
 msgstr "VB、群別にした項目、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない。"
 
+msgid "Parameter table"
+msgstr "パラメタ表"
+
+msgid "`Model.parameter_table()` lists the fixed values, equal parameters, item priors and starting values, one row per parameter, to edit with pandas and pass to `fit(..., table=...)`. `FitResult.parameter_table()` has the estimates as values, e.g. to fix the items of an item bank."
+msgstr "`Model.parameter_table()` は、固定した値・等値のパラメタ・項目の事前分布・初期値を 1 パラメタ 1 行で一覧にする。pandas で編集して `fit(..., table=...)` に渡す。`FitResult.parameter_table()` は推定値が入った表で、項目バンクの項目を固定するときなどに使う。"
+
+msgid "The table expresses what `Model.fix`, `Model.equal_across_items`, `EM(item_prior=...)` and `EM(init=...)` do, with the same limits. EM only; not with covariates, multilevel or longitudinal models. The latent distribution takes starting values only."
+msgstr "表で指定できるのは `Model.fix`・`Model.equal_across_items`・`EM(item_prior=...)`・`EM(init=...)` と同じ内容で、制限も同じ。EM のみ。共変量、マルチレベルモデル、縦断モデルではまだ使えない。属性の分布は初期値だけを指定できる。"
+
 msgid "Monotone items"
 msgstr "単調な項目"
 
@@ -248,19 +257,37 @@ msgstr ""
 "縦断モデル（受検者の時点間のクラスの依存は近似に残す）に対応。MC-rDINA モデルでは効用に正規事前分布を置き、stick-breaking と\n"
 "Pólya-Gamma 拡張で推定する"
 
+msgid "Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA` and `DINO` items with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015; Beta and Dirichlet priors, `guessing < 1 - slip`). Posterior means, standard deviations, intervals, R-hat and effective sample sizes, conversion to ArviZ. Not yet for other item models, other attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential, multiple-choice and longitudinal models. Not compared with a reference implementation (see [accuracy and validation](accuracy.md))"
+msgstr ""
+"ギブスサンプリング（experimental）: `flexpydcm.experimental.fit_gibbs()`。飽和分布の `DINA`・`DINO` 項目に使え、\n"
+"属性の階層も指定できる（Culpepper, 2015。ベータ分布とディリクレ分布の事前分布、`guessing < 1 - slip`）。事後平均・標準偏差・区間、\n"
+"R-hat と有効標本サイズを返し、ArviZ の形式に変換できる。ほかの項目モデル、ほかの属性の分布、多母集団、混合モデル、共変量、\n"
+"固定・等値のパラメタ、多値属性、sequential・多肢選択式・縦断モデルにはまだ使えない。参照実装とは照合していない\n"
+"（[精度と検証](accuracy.md)を参照）"
+
 msgid "Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr` (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal, and `FLEXPYDCM_PROGRESS=0` silences it). `fit(..., verbose=1)` logs one record per stage and `verbose=2` one per iteration and per start, through the `flexpydcm` logger. Neither changes the estimates"
 msgstr ""
 "長い推定の監視: `fit(..., progress=True)` は `stderr` に 1 行（反復・対数尤度または ELBO・最大変化量）を上書き表示する\n"
 "（端末以外では要約行のみ。`FLEXPYDCM_PROGRESS=0` で無効化）。`fit(..., verbose=1)` は段階ごとに、`verbose=2` は反復・初期値ごとに\n"
 "`flexpydcm` ロガーへ記録を出す。どちらも推定値は変わらない"
 
+msgid "Bootstrap"
+msgstr "ブートストラップ"
+
+msgid "`FitResult.bootstrap()` with standard errors and percentile intervals (Efron & Tibshirani, 1993) of the item parameters, class proportions and attribute prevalences, by resampling persons (nonparametric) or simulating from the fitted model (parametric). Multiple groups, sequential models, polytomous attributes, the structural models without covariates, monotone, fixed or equal parameters, and the priors and fixed mastery proportion of `EM` are supported. Not for `VB`, covariates, mixtures, MC-DINA, longitudinal or multilevel models, nor when the labels of two attributes are interchangeable (the same items require them). The parameters of a structural model are not in the result, and there are no bootstrap p-values of fit statistics. At the boundary of the parameter space (a proportion of 0, an active order constraint) the intervals are only a rough guide (Andrews, 2000)."
+msgstr ""
+"`FitResult.bootstrap()` による、項目パラメタ・クラスの割合・属性の習得率の標準誤差とパーセンタイル区間（Efron & Tibshirani, 1993）。\n"
+"受検者の再標本化（ノンパラメトリック）か、当てはめたモデルからの生成（パラメトリック）による。多母集団、sequential モデル、\n"
+"多値属性、共変量のない構造モデル、単調性の制約、固定・等値のパラメタ、`EM` の事前分布と習得率の固定に対応する。`VB`、共変量、\n"
+"混合モデル、MC-DINA、縦断モデル、マルチレベルモデルと、2 つの属性のラベルが入れ替え可能な場合（同じ項目がその両方を必要とする）は\n"
+"対象外。構造モデルのパラメタは結果に含まれず、適合度統計量のブートストラップ p 値もない。パラメタ空間の境界（割合が 0、順序制約が\n"
+"効いている）では、区間は大まかな目安にとどまる（Andrews, 2000）。"
+
 msgid "Missing data, scoring and simulation"
 msgstr "欠測・スコアリング・データ生成"
 
-msgid "Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, data generation with `simulate` (also for sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class proportions and the transition matrices)."
-msgstr ""
-"欠測データ（NaN）、AIC / BIC、EAP / MAP / MLE によるスコアリング、`simulate` によるデータ生成（sequential・MC-DINA・\n"
-"縦断モデルを含む。縦断モデルは最初の時点のクラスの割合と遷移行列を指定できる）。"
+msgid "Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, plausible values (`score(method=\"PV\")`, [pooled by Rubin's rules](guide.md#plausible-values); not for multilevel models), data generation with `simulate` (also for sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class proportions and the transition matrices)."
+msgstr "欠測値（NaN）、AIC / BIC、EAP / MAP / MLE の採点、plausible values（`score(method=\"PV\")`、[Rubin の規則で統合](guide.md#plausible-values)。マルチレベルモデルは非対応）、`simulate` によるデータ生成（sequential、MC-DINA、縦断モデルも対応。縦断モデルでは初期のクラス割合と遷移行列を与える）。"
 
 msgid "Figures"
 msgstr "図"
@@ -284,10 +311,11 @@ msgstr ""
 msgid "Model comparison"
 msgstr "モデル比較"
 
-msgid "Wald and likelihood ratio tests of reduced models per item with `item_model_tests()` (de la Torre & Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017), and likelihood ratio tests of nested models with `lr_test()`."
+msgid "Wald and likelihood ratio tests of reduced models per item with `item_model_tests()` (de la Torre & Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017), likelihood ratio tests of nested models with `lr_test()`, and a table of AIC, BIC, CAIC, SABIC and the likelihood ratio tests of adjacent models with `compare_fits()`."
 msgstr ""
 "`item_model_tests()` による項目ごとの縮約モデルの Wald 検定・尤度比検定（de la Torre & Lee, 2013;\n"
-"Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017）、`lr_test()` による入れ子のモデルの尤度比検定。"
+"Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017）、`lr_test()` による入れ子のモデルの尤度比検定、\n"
+"`compare_fits()` による AIC・BIC・CAIC・SABIC と隣り合うモデルの尤度比検定の表。"
 
 msgid "`FitResult.wald()` tests a linear or nonlinear hypothesis about the free parameters (Wald, 1943) with the covariance chosen by `se=`. It returns NaN with a warning when the hypothesis involves an estimate at the boundary, where the test is not valid."
 msgstr "`FitResult.wald()` は、自由パラメタについての線形・非線形の仮説を、`se=` で選んだ共分散で検定する（Wald, 1943）。仮説が境界上の推定値を含むときは検定が正しくないので、警告を出して NaN を返す。"
@@ -298,10 +326,11 @@ msgstr "`FitResult.lagrange()` は、固定した項目パラメタ、項目間�
 msgid "Differential item functioning (DIF)"
 msgstr "特異項目機能（DIF）"
 
-msgid "Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with `FitResult.dif()`. All other items serve as anchors."
-msgstr ""
-"`FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。\n"
-"アンカーは検定しないほかの全項目。"
+msgid "Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with `FitResult.dif()`. All other items serve as anchors, or those given with `anchors=`. `dif_screen()` purifies the anchors: it takes the flagged items out and tests again, by the schemes `\"drop\"` (a single round), `\"drop_sequential\"` and `\"add_sequential\"` of R mirt's `DIF()`."
+msgstr "`FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。アンカーはほかの全項目か、`anchors=` で指定した項目。`dif_screen()` はアンカーを純化する。検出された項目をアンカーから外して検定し直す手順で、方式は R の mirt の `DIF()` にある `\"drop\"`（1 ラウンドのみ）、`\"drop_sequential\"`、`\"add_sequential\"`。"
+
+msgid "`dif_effect_sizes()` gives the signed, unsigned and maximum difference of the expected scores between groups, per item (Meade, 2010) and for the test (DTF; Chalmers, Counsell & Flora, 2016). The indices are defined for item response models; here the sum over the latent classes replaces the average over the trait. They are checked by hand calculation only, not against R."
+msgstr "`dif_effect_sizes()` は、群の間の期待得点の差（符号つき、符号なし、最大）を項目ごと（Meade, 2010）とテスト全体（DTF。Chalmers, Counsell & Flora, 2016）について求める。もとの指標は項目反応モデルのもので、ここでは特性についての平均を潜在クラスについての和に置き換えている。手計算とだけ照合しており、R とは照合していない。"
 
 msgid "Person fit"
 msgstr "個人適合度"

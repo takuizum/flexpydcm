@@ -21,6 +21,16 @@ EM only; the items connected by such constraints are estimated jointly.
 Not yet available with VB, with items freed across groups, or for `item_model_tests`, `dif` and
 `validate_q_matrix`.
 
+### Parameter table
+
+`Model.parameter_table()` lists the fixed values, equal parameters, item priors and starting values,
+one row per parameter, to edit with pandas and pass to `fit(..., table=...)`.
+`FitResult.parameter_table()` has the estimates as values, e.g. to fix the items of an item bank.
+
+The table expresses what `Model.fix`, `Model.equal_across_items`, `EM(item_prior=...)` and
+`EM(init=...)` do, with the same limits. EM only; not with covariates, multilevel or longitudinal
+models. The latent distribution takes starting values only.
+
 ### Monotone items
 
 Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the isotonic
@@ -215,15 +225,35 @@ within the cluster classes is checked against R glca.
   and `DINO`, for the MC-DINA model and for longitudinal models (where the class
   memberships of a person stay dependent across the time points); for the MC-rDINA model
   normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation
+- Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA` and `DINO` items
+  with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015; Beta
+  and Dirichlet priors, `guessing < 1 - slip`). Posterior means, standard deviations, intervals,
+  R-hat and effective sample sizes, conversion to ArviZ. Not yet for other item models, other
+  attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous
+  attributes, or sequential, multiple-choice and longitudinal models. Not compared with a reference
+  implementation (see [accuracy and validation](accuracy.md))
 - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`
   (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal,
   and `FLEXPYDCM_PROGRESS=0` silences it). `fit(..., verbose=1)` logs one record per stage
   and `verbose=2` one per iteration and per start, through the `flexpydcm` logger. Neither
   changes the estimates
 
+### Bootstrap
+
+`FitResult.bootstrap()` with standard errors and percentile intervals (Efron & Tibshirani, 1993) of
+the item parameters, class proportions and attribute prevalences, by resampling persons
+(nonparametric) or simulating from the fitted model (parametric). Multiple groups, sequential
+models, polytomous attributes, the structural models without covariates, monotone, fixed or equal
+parameters, and the priors and fixed mastery proportion of `EM` are supported. Not for
+`VB`, covariates, mixtures, MC-DINA, longitudinal or multilevel models, nor when the labels of two
+attributes are interchangeable (the same items require them). The parameters of a structural model are not in the result, and there are no
+bootstrap p-values of fit statistics. At the boundary of the parameter space (a proportion of 0,
+an active order constraint) the intervals are only a rough guide (Andrews, 2000).
+
 ### Missing data, scoring and simulation
 
-Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, data generation with `simulate` (also for
+Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, plausible values (`score(method="PV")`,
+[pooled by Rubin's rules](guide.md#plausible-values); not for multilevel models), data generation with `simulate` (also for
 sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class
 proportions and the transition matrices).
 
@@ -248,8 +278,9 @@ item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013)
 ### Model comparison
 
 Wald and likelihood ratio tests of reduced models per item with `item_model_tests()` (de la Torre &
-Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017), and likelihood ratio tests of
-nested models with `lr_test()`.
+Lee, 2013; Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017), likelihood ratio tests of
+nested models with `lr_test()`, and a table of AIC, BIC, CAIC, SABIC and the likelihood ratio tests of
+adjacent models with `compare_fits()`.
 
 `FitResult.wald()` tests a linear or nonlinear hypothesis about the free parameters (Wald, 1943) with
 the covariance chosen by `se=`. It returns NaN with a warning when the hypothesis involves an
@@ -264,7 +295,14 @@ available for MC-DINA models, mixture models, covariates and monotone items.
 ### Differential item functioning (DIF)
 
 Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with
-`FitResult.dif()`. All other items serve as anchors.
+`FitResult.dif()`. All other items serve as anchors, or those given with `anchors=`. `dif_screen()`
+purifies the anchors: it takes the flagged items out and tests again, by the schemes `"drop"` (a
+single round), `"drop_sequential"` and `"add_sequential"` of R mirt's `DIF()`.
+
+`dif_effect_sizes()` gives the signed, unsigned and maximum difference of the expected scores
+between groups, per item (Meade, 2010) and for the test (DTF; Chalmers, Counsell & Flora, 2016). The
+indices are defined for item response models; here the sum over the latent classes replaces the
+average over the trait. They are checked by hand calculation only, not against R.
 
 ### Person fit
 
