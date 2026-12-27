@@ -27,7 +27,7 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.optimize import minimize
 
-__all__ = ["AbilityLinkMethod", "AbilityScale", "LinkEstimate", "estimate_link"]
+__all__ = ["AbilityLinkMethod", "AbilityScale", "LinkEstimate", "compose_links", "estimate_link"]
 
 Array = jax.Array
 AbilityLinkMethod = Literal["minimum_distance", "haebara", "stocking_lord"]
@@ -85,6 +85,8 @@ class LinkEstimate:
 
     constants: np.ndarray
     vcov: np.ndarray
+    derivative: np.ndarray
+    """Derivative of the constants by the estimates ``x``."""
     criterion: float
     converged: bool
     difference: np.ndarray
@@ -238,8 +240,41 @@ def estimate_link(
     return LinkEstimate(
         constants=c,
         vcov=D @ V @ D.T,
+        derivative=D,
         criterion=criterion,
         converged=converged,
         difference=np.asarray(_differences(scale, jnp.asarray(c), data[0])),
         difference_vcov=total @ V @ total.T,
     )
+
+
+def compose_links(links: Array, signs: Array) -> Array:
+    r"""Constants from every form of a chain to its last form.
+
+    With :math:`\theta_{i+1} = A_i\theta_i + B_i` the constants to the last form follow backwards,
+
+    .. math::
+
+        A_i^* = A_{i+1}^* A_i, \qquad B_i^* = B_{i+1}^* + A_{i+1}^* B_i,
+
+    from :math:`A^* = 1` and :math:`B^* = 0` of the last form.
+
+    Parameters
+    ----------
+    links : Array, shape (n_links, 2)
+        :math:`(A_i, B_i)`.
+    signs : Array, shape (n_links,)
+        -1 where the ability of form :math:`i + 1` in link :math:`i` is the mirror image of the one
+        that the later links lead to the last form. :math:`B_i` then changes its sign; :math:`A_i`
+        stays positive, for the mirrored ability of form :math:`i`.
+
+    Returns
+    -------
+    Array, shape (n_links, 2)
+    """
+    A, B = jnp.ones(()), jnp.zeros(())
+    composed = []
+    for i in reversed(range(links.shape[0])):
+        A, B = A * links[i, 0], B + A * signs[i] * links[i, 1]
+        composed.append(jnp.stack([A, B]))
+    return jnp.stack(composed[::-1])
