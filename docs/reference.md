@@ -424,8 +424,8 @@ Base class of the attribute distributions.
 ### `fit`
 
 ```text
-fit(spec, data, *, group=None, covariates=None, cluster=None, table=None, item_names=None,
-    method=None, se="hessian", progress=False, verbose=False)
+fit(spec, data, *, group=None, covariates=None, cluster=None, weights=None, table=None,
+    item_names=None, method=None, se="hessian", progress=False, verbose=False)
 ```
 
 Estimate a model. Returns a [`FitResult`](#fitresult) for `EM` and a [`VBFitResult`](#vbfitresult) for `VB`, or the [result of another model](#results-of-other-models).
@@ -437,10 +437,11 @@ Estimate a model. Returns a [`FitResult`](#fitresult) for `EM` and a [`VBFitResu
 | `group` | Group of every person (`Model.with_groups`). |
 | `covariates` | DataFrame of numeric covariates, one row per person in the order of `data` (`Model.with_covariates`). |
 | `cluster` | Cluster of every person (`Model.with_clusters`). |
+| `weights` | [Sampling weight](guide.md#sampling-weights) of every person, used as given. `EM` only; use it with `se="sandwich"`. |
 | `table` | Edited [parameter table](#modelparameter_table), which replaces the fixed and equal parameters of `spec`. `EM` only; not with `EM(init=...)`, nor priors both here and in `EM(item_prior=...)`. |
 | `item_names` | Column names when `data` is an array. |
 | `method` | `EM()` (default) or `VB()`. |
-| `se` | Standard errors for `EM`: `"hessian"` (observed information), `"opg"` (outer product of scores), `"sandwich"` or `None`. |
+| `se` | Standard errors for `EM`: `"hessian"` (observed information), `"opg"` (outer product of scores), `"sandwich"` (design-based with `weights`) or `None`. |
 | `progress` | Show a status line on `stderr`. The environment variable `FLEXPYDCM_PROGRESS=0` turns it off. |
 | `verbose` | `1` logs every stage and `2` every iteration, through the `flexpydcm` logger. |
 
@@ -568,6 +569,7 @@ Result of `fit` with `EM`.
 | `converged`, `n_iter` | Whether the EM converged, and the number of iterations. |
 | `starts`, `history` | Log-likelihood of every start; the [`History`](#history) of a tracked fit. |
 | `groups`, `mixture_probs` | Group names; mixing proportions. |
+| `is_weighted` | Whether the model was fitted with sampling weights. |
 | `summary()` | Short text summary. |
 
 #### `FitResult.score`
@@ -828,7 +830,7 @@ Result of `pool_plausible_values`.
 lr_test(restricted, full)
 ```
 
-Likelihood ratio test of two nested models fitted to the same data. Whether they are nested is not checked. Returns `loglik`, `n_params`, `aic`, `bic`, `x2`, `df`, `p`.
+Likelihood ratio test of two nested models fitted to the same data. Whether they are nested is not checked. Not for fits with sampling weights. Returns `loglik`, `n_params`, `aic`, `bic`, `x2`, `df`, `p`.
 
 | Argument | Description |
 |---|---|
@@ -840,7 +842,7 @@ Likelihood ratio test of two nested models fitted to the same data. Whether they
 compare_fits(*results, names=None)
 ```
 
-Compare two or more models fitted to the same data. Returns one row per model: `n_params`, `loglik`, `deviance`, `aic`, `bic`, `caic`, `sabic`, and `x2`, `df`, `p` of the likelihood ratio test against the previous row (NaN unless the model has more parameters than that one). Whether the models are nested is not checked otherwise.
+Compare two or more models fitted to the same data. Returns one row per model: `n_params`, `loglik`, `deviance`, `aic`, `bic`, `caic`, `sabic`, and `x2`, `df`, `p` of the likelihood ratio test against the previous row (NaN unless the model has more parameters than that one, and with sampling weights). Whether the models are nested is not checked otherwise.
 
 | Argument | Description |
 |---|---|

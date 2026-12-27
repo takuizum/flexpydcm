@@ -213,6 +213,60 @@ msgstr "`FitResult.parameter_table()` は、推定値が入った同じ形の表
 msgid "the other items and the class proportions"
 msgstr "残りの項目とクラスの割合"
 
+msgid "Sampling weights"
+msgstr "標本ウェイト"
+
+msgid "For a sample drawn with unequal probabilities (large-scale assessments, other surveys), pass one weight per person with `weights=`. The estimates then maximise the weighted log-likelihood $\\sum_i w_i \\log L_i$. Use `se=\"sandwich\"`, the design-based standard errors (Binder, 1983):"
+msgstr "等しくない確率で抽出した標本（大規模学力調査などの調査データ）では、`weights=` に 1 人 1 つの重みを渡す。推定値は重み付き対数尤度 $\\sum_i w_i \\log L_i$ を最大にする。標準誤差には、設計に基づく `se=\"sandwich\"`（Binder, 1983）を使う:"
+
+msgid "yours come with the survey"
+msgstr "実際には調査データに付いている重みを使う"
+
+msgid "optional: the weights sum to the number of persons"
+msgstr "任意: 重みの和を人数にそろえる"
+
+msgid "\"persons: ... (sum of weights ...)\""
+msgstr "「persons: ... (sum of weights ...)」と表示される"
+
+msgid "The weights are used as given, not rescaled:"
+msgstr "重みは渡された値のまま使い、正規化しない:"
+
+msgid "`loglik`, `deviance`, `aic` and `bic` are on the scale of the weights, and `bic` uses the logarithm of the sum of the weights in place of $\\log N$. Rescale the weights as above to compare them with an unweighted fit. R CDM always rescales them so."
+msgstr "`loglik`・`deviance`・`aic`・`bic` は重みの尺度での値になる。`bic` は $\\log N$ の代わりに重みの和の対数を使う。重みなしの推定と比べるときは、上のように重みの和をそろえる。R CDM は常にこの正規化をする。"
+
+msgid "The estimates and the sandwich standard errors do not change when all weights are multiplied by the same number. With the priors of `EM(item_prior=..., class_prior=...)` they do, because the pseudo-counts of a prior are not weighted."
+msgstr "すべての重みを同じ数倍しても、推定値とサンドイッチ標準誤差は変わらない。ただし `EM(item_prior=..., class_prior=...)` の事前分布を使うと変わる。事前分布の擬似度数には重みがかからないため。"
+
+msgid "`n_persons` counts the persons with a positive weight. Persons with weight 0 do not enter the estimation, but keep their row in `posterior`."
+msgstr "`n_persons` は重みが正の人数。重みが 0 の人は推定に入らないが、`posterior` の行は残る。"
+
+msgid "Integer weights give the same fit as repeating the rows. Only then are `se=\"hessian\"` (the default) and `se=\"opg\"` valid, so `fit()` warns when `weights` is used with them."
+msgstr "整数の重みは、行をその回数だけ繰り返したデータと同じ推定になる。`se=\"hessian\"`（既定）と `se=\"opg\"` が正しいのはこの場合だけなので、`weights` と一緒に使うと `fit()` が警告する。"
+
+msgid "What you can do with a weighted fit:"
+msgstr "重み付きの結果でできること:"
+
+msgid "Uses the weighted estimates and their covariance"
+msgstr "重み付きの推定値とその共分散を使う"
+
+msgid "Fits again with the same weights"
+msgstr "同じ重みで推定し直す"
+
+msgid "Information criteria only, no tests"
+msgstr "情報量規準だけで、検定はしない"
+
+msgid "`compare_fits()`; the fits must have the same weights"
+msgstr "`compare_fits()`。すべての結果の重みが同じでなければならない"
+
+msgid "`m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `lr_test()`, and `test=\"lr\"` of `item_model_tests()` and `dif()`"
+msgstr "`m2()`・`item_fit()`・`item_pair_fit()`・`classification_accuracy()`・`reliability()`・`validate_q_matrix()`・`lagrange()`・`lr_test()` と、`item_model_tests()`・`dif()` の `test=\"lr\"`"
+
+msgid "The statistics in the last row count every person once, or their reference distribution does not hold for a weighted likelihood. The Wald tests take their covariance from `se=`, so they too need `se=\"sandwich\"`."
+msgstr "最後の行の統計量は、全員を 1 回ずつ数えるか、重み付き尤度では参照分布が成り立たない。Wald 検定の共分散は `se=` で決まるので、Wald 検定にも `se=\"sandwich\"` が必要になる。"
+
+msgid "`weights` needs `EM` and does not support covariates, multilevel or longitudinal models yet. Clusters and strata of the sampling design are not taken into account; persons sampled within schools usually have larger standard errors than those reported here. (`cluster=` is the argument of [multilevel models](#multilevel-models), not of the standard errors.)"
+msgstr "`weights` は `EM` だけで使える。共変量、マルチレベルモデル、縦断モデルにはまだ対応していない。標本設計のクラスターと層は考慮しない。学校の中から人を抽出したデータでは、実際の標準誤差はふつうここで報告する値より大きい（`cluster=` は[マルチレベルモデル](#multilevel-models)の引数で、標準誤差の引数ではない）。"
+
 msgid "Watching a fit"
 msgstr "推定の経過を見る"
 

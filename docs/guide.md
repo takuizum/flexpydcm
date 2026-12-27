@@ -190,6 +190,51 @@ new.loc[common, "free"] = False
 fit(spec, df, table=new).n_params  # the other items and the class proportions
 ```
 
+### Sampling weights
+
+For a sample drawn with unequal probabilities (large-scale assessments, other surveys), pass one weight
+per person with `weights=`. The estimates then maximise the weighted log-likelihood
+$\sum_i w_i \log L_i$. Use `se="sandwich"`, the design-based standard errors (Binder, 1983):
+
+```python
+weights = np.random.default_rng(7).uniform(0.5, 2.0, len(df))  # yours come with the survey
+weights *= len(df) / weights.sum()  # optional: the weights sum to the number of persons
+survey = fit(spec, df, weights=weights, se="sandwich")
+print(survey.summary())  # "persons: ... (sum of weights ...)"
+```
+
+The weights are used as given, not rescaled:
+
+- `loglik`, `deviance`, `aic` and `bic` are on the scale of the weights, and `bic` uses the logarithm of
+  the sum of the weights in place of $\log N$. Rescale the weights as above to compare them with an
+  unweighted fit. R CDM always rescales them so.
+- The estimates and the sandwich standard errors do not change when all weights are multiplied by the
+  same number. With the priors of `EM(item_prior=..., class_prior=...)` they do, because the
+  pseudo-counts of a prior are not weighted.
+- `n_persons` counts the persons with a positive weight. Persons with weight 0 do not enter the
+  estimation, but keep their row in `posterior`.
+
+Integer weights give the same fit as repeating the rows. Only then are `se="hessian"` (the default) and
+`se="opg"` valid, so `fit()` warns when `weights` is used with them.
+
+What you can do with a weighted fit:
+
+| | |
+|---|---|
+| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `parameter_table()` |
+| Fits again with the same weights | `dif()` |
+| Information criteria only, no tests | `compare_fits()`; the fits must have the same weights |
+| `SpecificationError` | `m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `lr_test()`, and `test="lr"` of `item_model_tests()` and `dif()` |
+
+The statistics in the last row count every person once, or their reference distribution does not hold
+for a weighted likelihood. The Wald tests take their covariance from `se=`, so they too need
+`se="sandwich"`.
+
+`weights` needs `EM` and does not support covariates, multilevel or longitudinal models yet. Clusters and
+strata of the sampling design are not taken into account; persons sampled within schools usually have
+larger standard errors than those reported here. (`cluster=` is the argument of
+[multilevel models](#multilevel-models), not of the standard errors.)
+
 ### Watching a fit
 
 `fit(..., progress=True)` shows one status line on `stderr`, and `verbose=1` or `2` logs through the
