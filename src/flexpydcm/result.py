@@ -1472,7 +1472,9 @@ class FitResult(_BaseResult):
         with :math:`df` the number of parameters the release adds (Rao, 1948). In large samples
         and under small violations it agrees with the likelihood ratio and Wald tests of the
         same constraint, which need the released model to be fitted. What is left of the score
-        of the other parameters when EM stops is removed to first order.
+        of the other parameters when EM stops is removed to first order. After a fit with priors
+        (``EM(item_prior=..., class_prior=...)``) the log posterior takes the place of the
+        log-likelihood.
 
         Parameters
         ----------
@@ -1531,8 +1533,10 @@ class FitResult(_BaseResult):
         ------
         SpecificationError
             If the model has no such constraint, a name is not a constrained parameter, or
-            ``data`` are not those of the fit. Not available yet for MC-DINA models, mixture
-            models, covariates and monotone items.
+            ``data`` are not those of the fit. Also for ``"group"`` and ``"item_model"`` with an
+            item that has a prior, which does not determine the prior of the released
+            parameters. Not available yet for MC-DINA models, mixture models, covariates,
+            monotone items and ``EM(fixed_mastery=...)``.
         """
         from flexpydcm.lagrange import lagrange
 
