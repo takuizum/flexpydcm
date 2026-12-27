@@ -34,11 +34,13 @@ import numpy as np
 from jax import Array, lax, random
 from jax.scipy.special import betainc, betaln, logit, logsumexp, ndtr, ndtri
 
+from flexpydcm import _core
 from flexpydcm._polya_gamma import polya_gamma
 
 __all__ = [
     "DINA_ITEMS",
     "GROUP_ITEMS",
+    "INDEPENDENT_ATTRIBUTES",
     "LOGIT_ITEMS",
     "MARKOV_CLASSES",
     "OPTION_ITEMS",
@@ -50,6 +52,7 @@ __all__ = [
     "LatentBlock",
     "LogitPrior",
     "Relabelling",
+    "TransitionPrior",
     "TwoGroupPrior",
     "draw_classes",
     "draw_dirichlet",
@@ -89,8 +92,7 @@ class Data(NamedTuple):
     ``None`` to leave the labels alone.
 
     For a longitudinal model the rows are the persons at every time point, person by person
-    (N T rows), and ``transition_concentration`` (T - 1,) is the symmetric Dirichlet concentration
-    of the rows of every transition matrix.
+    (N T rows), and ``transitions`` holds the restrictions and the prior of the transitions.
     """
 
     correct: Array
@@ -100,7 +102,27 @@ class Data(NamedTuple):
     item_prior: Any
     class_concentration: Array
     relabelling: Relabelling | None = None
-    transition_concentration: Array | None = None
+    transitions: TransitionPrior | None = None
+
+
+class TransitionPrior(NamedTuple):
+    """Restrictions and prior of the transitions of a longitudinal model.
+
+    ``block`` (T - 1,) numbers the distinct transition matrices, B in all: 0, 1, ... or, for
+    homogeneous transitions, 0 for every pair of time points. ``allowed`` (L, L) marks the moves
+    that are not structural zeros, ``can_forget`` (K,) the attributes that can be lost and
+    ``patterns`` (L, K) holds those of the classes. ``concentration`` (B,) is the symmetric
+    Dirichlet concentration of the rows of the matrices (:data:`MARKOV_CLASSES`), and
+    ``attribute_shapes`` (2, 2) holds the Beta parameters of the moves of an attribute, from the
+    row to the column level, for :data:`INDEPENDENT_ATTRIBUTES`.
+    """
+
+    block: Array
+    allowed: Array
+    can_forget: Array
+    patterns: Array
+    concentration: Array
+    attribute_shapes: Array
 
 
 class Relabelling(NamedTuple):
@@ -772,59 +794,131 @@ SATURATED_CLASSES = LatentBlock(
 """Unrestricted class proportions with a Dirichlet prior."""
 
 
-def _transition_concentration(data: Data) -> Array:
-    assert data.transition_concentration is not None
-    return data.transition_concentration
+def _transition_prior(data: Data) -> TransitionPrior:
+    assert data.transitions is not None
+    return data.transitions
 
 
 _draw_dirichlet_rows = jax.vmap(jax.vmap(draw_dirichlet))
 
 
-def _markov_start(key: Array, data: Data) -> dict[str, Array]:
-    """Draw the initial proportions and the transition rows uniformly on the simplex."""
-    initial_key, transition_key = random.split(key)
-    n_pairs, n_classes = _transition_concentration(data).shape[0], data.class_mask.shape[0]
-    ones = jnp.ones((n_pairs, n_classes, n_classes))
+def _draw_rows(key: Array, shapes: Array, mask: Array) -> Array:
+    """Log of independent Dirichlet draws of the rows (last axis) of ``shapes`` (B, R, D)."""
+    return _draw_dirichlet_rows(
+        random.split(key, shapes.shape[:2]), shapes, jnp.broadcast_to(mask, shapes.shape)
+    )
+
+
+def _transition_counts(paths: Array, prior: TransitionPrior) -> Array:
+    r"""Count the moves :math:`n^{(b)}_{cc'}` in every block of time points, (B, L, L)."""
+    n_blocks, n_classes = prior.concentration.shape[0], prior.allowed.shape[0]
+    moves = paths[:, :-1] * n_classes + paths[:, 1:]
+    counts = jax.vmap(lambda move: jnp.bincount(move, length=n_classes**2), in_axes=1)(moves)
+    by_pair = counts.reshape(-1, n_classes, n_classes)
+    return jax.ops.segment_sum(by_pair, prior.block, num_segments=n_blocks)
+
+
+def _draw_transition_matrices(
+    key: Array, counts: Array, prior: TransitionPrior
+) -> dict[str, Array]:
+    r"""Draw the transition matrices row by row from Dirichlet distributions.
+
+    With the prior :math:`\mathrm{Dir}(\epsilon, \dots, \epsilon)` over the allowed destinations
+    :math:`A_c` of a row,
+
+    .. math::
+
+        \tau^{(b)}_{c\cdot} \mid z \sim \mathrm{Dir}\bigl((\epsilon + n^{(b)}_{cc'})_{c' \in A_c}
+        \bigr), \qquad \tau^{(b)}_{cc'} = 0 \text{ for } c' \notin A_c.
+
+    ``counts`` (B, L, L) holds the moves summed over the pairs of time points that share the
+    matrix.
+    """
+    shapes = prior.concentration[:, None, None] + counts
+    return {"log_transition_probs": _draw_rows(key, shapes, prior.allowed)[prior.block]}
+
+
+def _draw_attribute_transitions(
+    key: Array, counts: Array, prior: TransitionPrior
+) -> dict[str, Array]:
+    r"""Draw the learning and forgetting probabilities of attributes that change independently.
+
+    With :math:`\tau^{(b)}_{cc'} = \prod_k P^{(b)}_k(\alpha_{ck} \to \alpha_{c'k})` the likelihood
+    of the paths separates by attribute (as in the M-step of EM,
+    :func:`flexpydcm._core.transition_m_step`), so that with Beta priors
+
+    .. math::
+
+        P^{(b)}_k(0 \to 1) \mid z &\sim \mathrm{Beta}(a_l + n_k(0, 1), b_l + n_k(0, 0)), \\
+        P^{(b)}_k(1 \to 0) \mid z &\sim \mathrm{Beta}(a_f + n_k(1, 0), b_f + n_k(1, 1)), \qquad
+        n_k(a, b) = \sum_{c, c'} n^{(b)}_{cc'} [\alpha_{ck} = a][\alpha_{c'k} = b],
+
+    and :math:`P_k(1 \to 0) = 0` for an attribute that cannot be forgotten.
+    """
+    level = jnp.stack([1 - prior.patterns, prior.patterns], axis=2)  # (L, K, 2)
+    moves = jnp.einsum("bcd,cka,dke->bkae", counts, level, level)
+    n_blocks, n_attributes = moves.shape[:2]
+    shapes = (prior.attribute_shapes + moves).reshape(n_blocks, 2 * n_attributes, 2)
+    possible = jnp.ones((n_attributes, 2, 2), dtype=bool).at[:, 1, 0].set(prior.can_forget)
+    log_p = _draw_rows(key, shapes, possible.reshape(-1, 2)).reshape(moves.shape)
+    log_transition = _core.attribute_transition_log_probs(
+        log_p[:, :, 0, 1], log_p[:, :, 0, 0], log_p[:, :, 1, 0], log_p[:, :, 1, 1], prior.patterns
+    )
     return {
-        "log_initial_probs": draw_dirichlet(initial_key, ones[0, 0], data.class_mask),
-        "log_transition_probs": _draw_dirichlet_rows(
-            random.split(transition_key, ones.shape[:2]), ones, ones > 0
-        ),
+        "log_transition_probs": log_transition[prior.block],
+        "log_learning_probs": log_p[prior.block, :, 0, 1],
+        "log_forgetting_probs": log_p[prior.block, :, 1, 0],
+    }
+
+
+def _markov_start(
+    key: Array, data: Data, *, draw_transitions: Callable[..., dict[str, Array]]
+) -> dict[str, Array]:
+    """Draw the initial proportions and the transition parameters uniformly."""
+    initial_key, transition_key = random.split(key)
+    prior = _transition_prior(data)
+    n_classes = prior.allowed.shape[0]
+    uniform = prior._replace(
+        concentration=jnp.ones_like(prior.concentration),
+        attribute_shapes=jnp.ones_like(prior.attribute_shapes),
+    )
+    no_moves = jnp.zeros((prior.concentration.shape[0], n_classes, n_classes))
+    return {
+        "log_initial_probs": draw_dirichlet(initial_key, jnp.ones(n_classes), data.class_mask),
+        **draw_transitions(transition_key, no_moves, uniform),
     }
 
 
 def _markov_draw(
-    key: Array, params: dict[str, Array], classes: Array, data: Data
+    key: Array,
+    params: dict[str, Array],
+    classes: Array,
+    data: Data,
+    *,
+    draw_transitions: Callable[..., dict[str, Array]],
 ) -> dict[str, Array]:
-    r"""Draw the initial class proportions and the transition matrices.
+    r"""Draw the initial class proportions and, by ``draw_transitions``, the transitions.
 
-    With the priors :math:`\pi \sim \mathrm{Dir}(\delta, \dots, \delta)` and
-    :math:`\tau^{(t)}_{c\cdot} \sim \mathrm{Dir}(\epsilon, \dots, \epsilon)`, independently for
-    every row,
+    With the prior :math:`\pi \sim \mathrm{Dir}(\delta, \dots, \delta)`,
 
     .. math::
 
-        \pi \mid z &\sim \mathrm{Dir}(\delta + n_1, \dots, \delta + n_C), \qquad
-        n_c = \sum_i \mathbf{1}\{z_{i1} = c\}, \\
-        \tau^{(t)}_{c\cdot} \mid z &\sim
-        \mathrm{Dir}(\epsilon + n^{(t)}_{c1}, \dots, \epsilon + n^{(t)}_{cC}), \qquad
-        n^{(t)}_{cc'} = \sum_i \mathbf{1}\{z_{it} = c, z_{i,t+1} = c'\}.
+        \pi \mid z \sim \mathrm{Dir}(\delta + n_1, \dots, \delta + n_C), \qquad
+        n_c = \sum_i \mathbf{1}\{z_{i1} = c\},
+
+    and the transitions depend on the numbers of moves
+    :math:`n^{(t)}_{cc'} = \sum_i \mathbf{1}\{z_{it} = c, z_{i,t+1} = c'\}`, for homogeneous
+    transitions summed over :math:`t`.
     """
     initial_key, transition_key = random.split(key)
-    concentration = _transition_concentration(data)
-    n_pairs, n_classes = concentration.shape[0], data.class_mask.shape[0]
-    paths = classes.reshape(-1, n_pairs + 1)
-    initial = jnp.bincount(paths[:, 0], length=n_classes)
-    pairs = paths[:, :-1] * n_classes + paths[:, 1:]
-    counts = jax.vmap(lambda pair: jnp.bincount(pair, length=n_classes**2), in_axes=1)(pairs)
-    shapes = concentration[:, None, None] + counts.reshape(n_pairs, n_classes, n_classes)
+    prior = _transition_prior(data)
+    paths = classes.reshape(-1, prior.block.shape[0] + 1)
+    initial = jnp.bincount(paths[:, 0], length=data.class_mask.shape[0])
     return {
         "log_initial_probs": draw_dirichlet(
             initial_key, data.class_concentration + initial, data.class_mask
         ),
-        "log_transition_probs": _draw_dirichlet_rows(
-            random.split(transition_key, shapes.shape[:2]), shapes, shapes > 0
-        ),
+        **draw_transitions(transition_key, _transition_counts(paths, prior), prior),
     }
 
 
@@ -843,11 +937,21 @@ def _markov_draw_classes(
 
 
 MARKOV_CLASSES = LatentBlock(
-    start=_markov_start, draw=_markov_draw, draw_classes=_markov_draw_classes
+    start=partial(_markov_start, draw_transitions=_draw_transition_matrices),
+    draw=partial(_markov_draw, draw_transitions=_draw_transition_matrices),
+    draw_classes=_markov_draw_classes,
 )
 """Classes that follow a first-order Markov chain over the time points (longitudinal models), with
-unrestricted transition matrices per pair of time points and Dirichlet priors. The rows of the
-data are the persons at every time point; see :class:`Data`."""
+Dirichlet priors on the rows of the transition matrices. The rows of the data are the persons at
+every time point; see :class:`Data`."""
+
+INDEPENDENT_ATTRIBUTES = LatentBlock(
+    start=partial(_markov_start, draw_transitions=_draw_attribute_transitions),
+    draw=partial(_markov_draw, draw_transitions=_draw_attribute_transitions),
+    draw_classes=_markov_draw_classes,
+)
+"""Like :data:`MARKOV_CLASSES` with attributes that change independently of each other, with Beta
+priors on their learning and forgetting probabilities."""
 
 
 class _State(NamedTuple):

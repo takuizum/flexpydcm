@@ -961,8 +961,8 @@ msgstr "受検者ごとの習得確率。列は (time, attribute)"
 msgid "Dirichlet priors on the transition rows"
 msgstr "遷移行列の各行に Dirichlet 事前分布"
 
-msgid "The item parameters are the same at every time point; `invariant=False` estimates them per time point. The transitions can be restricted (EM only):"
-msgstr "項目パラメタは全時点で共通で、`invariant=False` にすると時点ごとに推定する。遷移には制約を置ける（EM のみ）。"
+msgid "The item parameters are the same at every time point; `invariant=False` estimates them per time point. The transitions can be restricted (EM and Gibbs sampling):"
+msgstr "項目パラメタは全時点で共通で、`invariant=False` にすると時点ごとに推定する。遷移には制約を置ける（EM とギブスサンプリング）。"
 
 msgid "A1 is never lost once mastered"
 msgstr "A1 は一度習得したら失わない"
@@ -1195,10 +1195,10 @@ msgstr ""
 "すべての項目が属性を 1 つだけコードするときは、習得と未習得を入れ替えても必ず同じだけ当てはまる。`relabel=True` は単調性の制約のない\n"
 "`GDINA()` 項目にも使えるが、縦断モデルには使えない。属性は 4 つまで。"
 
-msgid "A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws the whole path of a person at once. Restricted transitions are not supported yet:"
+msgid "A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws the whole path of a person at once:"
 msgstr ""
 "2 値の項目の縦断モデル（[13 節](#13-longitudinal-data)）にも同じように使える。遷移行列の各行にはディリクレ事前分布\n"
-"`GibbsPriors(transitions=...)` を置き、1 回の更新で受検者の経路全体を一度に引く。制約のある遷移にはまだ使えない。"
+"`GibbsPriors(transitions=...)` を置き、1 回の更新で受検者の経路全体を一度に引く。"
 
 msgid "one row per move, e.g. pre->post: 000->100"
 msgstr "遷移ごとに 1 行。例: pre->post: 000->100"
@@ -1206,8 +1206,15 @@ msgstr "遷移ごとに 1 行。例: pre->post: 000->100"
 msgid "chains x draws x time points x attributes"
 msgstr "チェーン × 標本 × 時点 × 属性"
 
-msgid "When few persons are in a class, the data say little about the moves from it, and the posterior of that row stays close to the prior."
-msgstr "あるクラスの受検者が少ないと、そこからの遷移についてデータからわかることは少なく、その行の事後分布は事前分布に近いままになる。"
+msgid "When few persons are in a class, the data say little about the moves from it, and the posterior of that row stays close to the prior. Restricting the transitions helps then. All restrictions of `Model.longitudinal` work, in any combination: with `no_forgetting` the prior of a row covers only the classes that can be reached, and `homogeneous=True` pools the moves of all time points. With `transitions=\"independent\"` the learning and forgetting probabilities of every attribute have the Beta priors `GibbsPriors(learning=..., forgetting=...)`:"
+msgstr ""
+"あるクラスの受検者が少ないと、そこからの遷移についてデータからわかることは少なく、その行の事後分布は事前分布に近いままになる。\n"
+"そのようなときは遷移に制約を置くとよい。`Model.longitudinal` の制約はどの組み合わせでも使える。`no_forgetting` では、各行の事前分布は\n"
+"移ることのできるクラスだけに置く。`homogeneous=True` では、全時点の遷移をまとめて数える。`transitions=\"independent\"` では、属性ごとの\n"
+"習得と忘却の確率にベータ事前分布 `GibbsPriors(learning=..., forgetting=...)` を置く。"
+
+msgid "e.g. pre->post: A1"
+msgstr "例: pre->post: A1"
 
 msgid "Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a chain or between the chains, which can happen without a monotonicity constraint. `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those of data sets drawn from the posterior. Neither supports MC-DINA or longitudinal models yet:"
 msgstr ""
@@ -1235,15 +1242,3 @@ msgstr ""
 "事後予測 p 値は、当てはまりのよいモデルでは 0.5 に近い。`overall` と `max_z` の列では 0 に近い値が、正答率・相関・対数オッズ比では\n"
 "0 か 1 に近い値が、当てはまりの悪さを示す。データを 2 回使うので p 値は保守的で、目立たない値は当てはまりのよさの弱い根拠にしかならない。\n"
 "`label_switching()` は、すべてのチェーンが同じラベルをもつ場合はそのラベルを疑わない。属性を習得すると正答確率が上がっているかも確かめる。"
-
-#~ msgid "`to_json()` saves a fit as plain JSON (never `pickle`), and `from_json()` of the same class (`FitResult` for EM, `VBFitResult` or `UtilityVBFitResult` for variational Bayes) loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again)."
-#~ msgstr "`to_json()` は推定結果をただの JSON（`pickle` は使わない）で保存し、同じクラスの `from_json()`（EM なら `FitResult`、変分ベイズなら `VBFitResult` か `UtilityVBFitResult`）が推定し直さずに読み込む。表は 1 ビットも変わらず、`score()` と診断も同じように使える（データを引数に取るメソッドには同じデータをもう一度渡す）。"
-
-#~ msgid "The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and the longitudinal, multilevel and MC-SDT results cannot be saved yet."
-#~ msgstr "ファイルにはスキーマのバージョンがあり、厳密に読む。未知のフィールドや欠けたフィールド、この flexpydcm が知らないバージョンはエラーになる。当てはめた受検者全員のクラス事後確率（使った場合は標本ウェイトも）が入るので、データと同じように扱うこと。`EM(init=...)` と利用者が定義した項目モデルは保存できない。縦断、マルチレベル、MC-SDT の結果はまだ保存できない。"
-
-#~ msgid "`to_json()` saves an EM fit as plain JSON (never `pickle`), and `FitResult.from_json()` loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again)."
-#~ msgstr "`to_json()` は EM の推定結果をただの JSON（`pickle` は使わない）で保存し、`FitResult.from_json()` は推定し直さずに読み込む。表は 1 ビットも変わらず、`score()` と診断も同じように使える（データを引数に取るメソッドには同じデータをもう一度渡す）。"
-
-#~ msgid "The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and only `FitResult` can be saved yet (not the variational Bayes, longitudinal, multilevel or MC-SDT results)."
-#~ msgstr "ファイルにはスキーマのバージョンがあり、厳密に読む。未知のフィールドや欠けたフィールド、この flexpydcm が知らないバージョンはエラーになる。当てはめた受検者全員のクラス事後確率（使った場合は標本ウェイトも）が入るので、データと同じように扱うこと。`EM(init=...)` と利用者が定義した項目モデルは保存できない。保存できるのは今のところ `FitResult` だけ（変分ベイズ、縦断、マルチレベル、MC-SDT の結果はまだ保存できない）。"

@@ -17,6 +17,9 @@ far below 1 / the number of parameters, and the test pooled over the parameters 
     uv run python benchmarks/simulate_gibbs_sbc.py --model lcdm --n-data-sets 200
     uv run python benchmarks/simulate_gibbs_sbc.py --model llm --n-data-sets 200
     uv run python benchmarks/simulate_gibbs_sbc.py --model longitudinal
+    uv run python benchmarks/simulate_gibbs_sbc.py --model longitudinal --no-forgetting
+    uv run python benchmarks/simulate_gibbs_sbc.py --model longitudinal --homogeneous
+    uv run python benchmarks/simulate_gibbs_sbc.py --model longitudinal --independent
     uv run python benchmarks/simulate_gibbs_sbc.py --model gdina-free --relabel
     uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina --start fit --relabel
     uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina
@@ -24,10 +27,12 @@ far below 1 / the number of parameters, and the test pooled over the parameters 
         --n-persons 5 --thin 40
 
 ``longitudinal`` is the DINA model at three time points, with the initial class proportions and
-every row of the two transition matrices from Dir(1). ``gdina-free`` is the G-DINA model without the
-monotonicity constraint, whose posterior has modes with other labels of the classes, like that of
-the MC-DINA model. About a minute each (G-DINA, lcdm, llm and longitudinal: three to seven; with
-``--relabel`` up to ten).
+every row of the two transition matrices from Dir(1); its transitions can be restricted:
+``--no-forgetting`` of the first attribute, ``--homogeneous`` and ``--independent`` (uniform
+learning and forgetting probabilities), in any combination. ``gdina-free`` is the G-DINA model
+without the monotonicity constraint, whose posterior has modes with other labels of the classes,
+like that of the MC-DINA model. About a minute each (G-DINA, lcdm, llm and longitudinal: three to
+seven; with ``--relabel`` up to ten).
 """
 
 from __future__ import annotations
@@ -55,6 +60,7 @@ from flexpydcm.experimental.gibbs import (  # noqa: E402
     _option_prior,
     _option_probs,
     _relabelling,
+    _transition_prior,
 )
 
 Q_MATRIX = np.array([[1, 0], [0, 1], [1, 0], [0, 1], [1, 1], [1, 1]])
@@ -208,19 +214,37 @@ def sample_mc_dina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.
 def sample_longitudinal(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.ndarray]:
     """The same for the longitudinal DINA model with ``N_TIMES`` time points."""
     n_sets, n_items = args.n_data_sets, len(Q_MATRIX)
-    design = compile_design(Model.uniform(DINA(), q_matrix=Q_MATRIX))
-    n_classes = design.H.shape[1]
+    base = Model.uniform(DINA(), q_matrix=Q_MATRIX)
+    spec = base.longitudinal(
+        times=N_TIMES,
+        no_forgetting=["A1"] if args.no_forgetting else False,
+        transitions="independent" if args.independent else "unrestricted",
+        homogeneous=args.homogeneous,
+    )
+    design = compile_design(base)
+    prior = _transition_prior(spec, design, GibbsPriors())
+    patterns, allowed = np.asarray(prior.patterns), np.asarray(prior.allowed)
+    can_forget, block = np.asarray(prior.can_forget), np.asarray(prior.block)
+    n_blocks, n_classes = len(prior.concentration), design.H.shape[1]
     rng = np.random.default_rng(args.seed)
     success = np.stack([ordered_uniform(rng, n_sets, 2) for _ in range(n_items)], axis=1)
     by_class = np.einsum("jlg,rjg->rjl", design.H[:, :, :2], success)
     initial = rng.dirichlet(np.ones(n_classes), n_sets)
-    transition = rng.dirichlet(np.ones(n_classes), (n_sets, N_TIMES - 1, n_classes))
+    if args.independent:
+        learn = rng.random((n_sets, n_blocks, len(can_forget)))
+        forget = np.where(can_forget, rng.random(learn.shape), 0.0)
+        mastery = np.where(patterns == 1, 1 - forget[:, :, None], learn[:, :, None])
+        mastery = mastery[:, :, :, None]  # P(attribute mastered next), (R, B, L, 1, K)
+        transition = np.where(patterns == 1, mastery, 1 - mastery).prod(axis=-1)
+    else:
+        gamma = np.where(allowed, rng.standard_gamma(1.0, (n_sets, n_blocks, *allowed.shape)), 0.0)
+        transition = gamma / gamma.sum(axis=-1, keepdims=True)
     responses = np.empty((n_sets, N_PERSONS, N_TIMES, n_items))
     for r in range(n_sets):
         z = rng.choice(n_classes, N_PERSONS, p=initial[r])
         for t in range(N_TIMES):
             if t > 0:
-                z = np.array([rng.choice(n_classes, p=transition[r, t - 1, c]) for c in z])
+                z = np.array([rng.choice(n_classes, p=transition[r, block[t - 1], c]) for c in z])
             probs = by_class[r][:, z].T
             responses[r, :, t] = rng.random(probs.shape) < probs
     one = jnp.asarray(1.0)
@@ -235,34 +259,56 @@ def sample_longitudinal(args: argparse.Namespace) -> tuple[list[str], np.ndarray
                 class_mask=jnp.asarray(design.class_mask),
                 item_prior=_gibbs.TwoGroupPrior(one, one, one, one),
                 class_concentration=one,
-                transition_concentration=jnp.ones(N_TIMES - 1),
+                transitions=prior,
             ),
             item_block=_gibbs.DINA_ITEMS,
-            latent_block=_gibbs.MARKOV_CLASSES,
+            latent_block=(
+                _gibbs.INDEPENDENT_ATTRIBUTES if args.independent else _gibbs.MARKOV_CLASSES
+            ),
             n_chains=1,
             n_warmup=args.n_warmup,
             n_draws=N_DRAWS,
             thin=args.thin,
             store_classes=False,
         )
+        latent = {name: jnp.exp(values[0]) for name, values in out.latent.items()}
+        if args.independent:
+            moves = [latent["log_learning_probs"], latent["log_forgetting_probs"][:, :, can_forget]]
+        else:
+            moves = [latent["log_transition_probs"][:, :, allowed]]
         parts = (
-            out.items["guessing"],
-            1 - out.items["slip"],
-            jnp.exp(out.latent["log_initial_probs"]),
-            jnp.exp(out.latent["log_transition_probs"]),
+            out.items["guessing"][0],
+            1 - out.items["slip"][0],
+            latent["log_initial_probs"],
+            *(part[:, :n_blocks].reshape(N_DRAWS, -1) for part in moves),
         )
-        return jnp.concatenate([part[0].reshape(N_DRAWS, -1) for part in parts], axis=1)
+        return jnp.concatenate(parts, axis=1)
 
     keys = jax.random.split(jax.random.key(args.seed), n_sets)
     rows = jnp.asarray(responses.reshape(n_sets, N_PERSONS * N_TIMES, n_items))
     samples = jax.device_get(jax.jit(jax.vmap(sample))(keys, rows))
+    moves = [learn, forget[:, :, can_forget]] if args.independent else [transition[:, :, allowed]]
     truth = np.concatenate(
-        [success[:, :, 0], success[:, :, 1], initial, transition.reshape(n_sets, -1)], axis=1
+        [
+            success[:, :, 0],
+            success[:, :, 1],
+            initial,
+            *(part.reshape(n_sets, -1) for part in moves),
+        ],
+        axis=1,
     )
     names = [
         *(f"item[{j + 1},{g}]" for g in range(2) for j in range(n_items)),
         *(f"initial[{c}]" for c in range(n_classes)),
-        *(f"transition[{t},{c},{d}]" for t, c, d in np.ndindex(N_TIMES - 1, *[n_classes] * 2)),
+    ]
+    if args.independent:
+        names += [f"learn[{t},{k}]" for t, k in np.ndindex(n_blocks, len(can_forget))]
+        names += [f"forget[{t},{k}]" for t in range(n_blocks) for k in np.flatnonzero(can_forget)]
+        return names, truth, samples
+    names += [
+        f"transition[{t},{c},{d}]"
+        for t, c, d in np.ndindex(n_blocks, n_classes, n_classes)
+        if allowed[c, d]
     ]
     return names, truth, samples
 
@@ -281,7 +327,13 @@ def main() -> None:
         "--relabel", action="store_true", help="mcdina, gdina-free: redraw the labels every sweep"
     )
     parser.add_argument("--n-persons", type=int, default=N_PERSONS, help="mcdina only")
+    restrictions = ("no_forgetting", "homogeneous", "independent")
+    for name in restrictions:
+        parser.add_argument(f"--{name.replace('_', '-')}", action="store_true", help="longitudinal")
     args = parser.parse_args()
+    restricted = [name for name in restrictions if getattr(args, name)]
+    if restricted and args.model != "longitudinal":
+        parser.error("restrictions of the transitions need --model longitudinal")
     if args.relabel and args.model not in ("mcdina", "gdina-free"):
         parser.error("--relabel needs --model mcdina or gdina-free")
     begin = time.perf_counter()
@@ -300,7 +352,8 @@ def main() -> None:
         print(f"{name:16s} mean rank {ranks[:, i].mean():5.1f} (49.5)  p {p_values[-1]:.3f}")
     fisher = chi2.sf(-2 * np.log(p_values).sum(), 2 * len(p_values))
     print(
-        f"{args.model}{' relabelled' * args.relabel}, seed {args.seed}: {n_sets} data sets, "
+        f"{' '.join([args.model, *restricted])}{' relabelled' * args.relabel}, "
+        f"seed {args.seed}: {n_sets} data sets, "
         f"smallest p {min(p_values):.3f} of {len(p_values)}, "
         f"Fisher's combined p {fisher:.3f}, uniformity of the p-values (KS) "
         f"{kstest(p_values, 'uniform').pvalue:.3f}; {time.perf_counter() - begin:.0f} s"

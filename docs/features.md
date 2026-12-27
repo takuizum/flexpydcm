@@ -144,7 +144,7 @@ transition matrix per pair of consecutive time points, estimated by EM with the 
 algorithm (with standard errors of the item parameters) or by VB with Dirichlet priors on the
 initial proportions and on every transition row (`VB(transition_prior=...)`; Yamaguchi & Martinez,
 2024; `GDINA`, `DINA` and `DINO` items); item parameters invariant across time or per time point;
-persons may miss time points. The transitions can be restricted (EM only): no forgetting of chosen
+persons may miss time points. The transitions can be restricted (EM and Gibbs sampling): no forgetting of chosen
 attributes (structural zeros), attributes that change independently (a learning and a forgetting
 probability per attribute) and time-homogeneous transitions, in any combination, all with
 closed-form M-steps and standard errors.
@@ -284,10 +284,11 @@ within the cluster classes is checked against R glca.
   proportions correct and the item pairs (not for MC-DINA and longitudinal models); moves between
   the modes that differ in the labels of the classes with `relabel=True` (MC-DINA, and `GDINA` with
   the identity link and without the constraint, at most 4 attributes; not for longitudinal models).
-  Longitudinal models with binary items and unrestricted transitions (forward filtering, backward
-  sampling; Carter & Kohn, 1994). Not yet for other item models, other
+  Longitudinal models with binary items (forward filtering, backward
+  sampling; Carter & Kohn, 1994), with unrestricted transitions or without forgetting, with attributes
+  that change independently, and homogeneous over time. Not yet for other item models, other
   attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous
-  attributes, restricted transitions, or sequential and MC-rDINA models. Not compared with a reference
+  attributes, or sequential and MC-rDINA models. Not compared with a reference
   implementation
   (see [accuracy and validation](accuracy.md))
 - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`
