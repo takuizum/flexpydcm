@@ -1551,6 +1551,78 @@ class FitResult(_BaseResult):
             p_adjust=p_adjust,
         )
 
+    def profile_ci(
+        self,
+        data: Any,
+        *,
+        parameters: Sequence[str] | None = None,
+        level: float = 0.95,
+        group: Any = None,
+        item_names: Sequence[str] | None = None,
+    ) -> pd.DataFrame:
+        r"""Profile-likelihood confidence intervals of item parameters and mastery proportions.
+
+        The interval of a parameter :math:`\psi` holds the values that the likelihood ratio test
+        does not reject,
+
+        .. math::
+
+            \{v : 2\,[\ell(\hat\theta) - \max_{\theta: \psi = v} \ell(\theta)]
+            \le \chi^2_{1,\,\text{level}}\}
+
+        (Venzon & Moolgavkar, 1988). Unlike an interval from the standard error it need not be
+        symmetric, stays in the range of the parameter and exists for an estimate at or near a
+        probability of 0 or 1. Every end point takes several EM fits with the parameter fixed
+        (as with :meth:`Model.fix` and ``EM(fixed_mastery=...)``), started from the estimates.
+
+        For a true value at the boundary, :math:`\chi^2_1` is not the limiting distribution of the
+        likelihood ratio, so the coverage is not exactly ``level`` there.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like
+            The responses the model was fitted to.
+        parameters : sequence of str, optional
+            Item parameters named as in :meth:`free_parameter_names`, and ``"mastery.<attribute>"``
+            for the mastery proportion of an attribute (a single group with binary attributes and
+            the ``Saturated`` distribution). Default: all of these, except the parameters of
+            monotone items, which are not available yet. Nor are the parameters of the latent
+            distribution (``latent.*``).
+        level : float
+            Confidence level.
+        group : array-like, optional
+            Group labels, for a multiple-group model.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+
+        Returns
+        -------
+        DataFrame
+            Columns ``parameter``, ``estimate`` (of a fit with a tighter tolerance), ``lower``,
+            ``upper``, ``lower_at_bound`` and ``upper_at_bound``. An end point is at the bound if
+            the test rejects no value on that side; it is then the end of the range: 0 or 1 for a
+            mastery proportion, and for an item parameter the last value that keeps the success
+            probabilities inside ``probability_bound``.
+
+        Warns
+        -----
+        ConvergenceWarning
+            If an interval is NaN, because a fit did not converge or found a larger likelihood
+            than the estimates.
+
+        Raises
+        ------
+        SpecificationError
+            For an unknown or unavailable parameter, or if ``data`` are not those of the fit. Not
+            available yet for sequential, MC-DINA and mixture models, covariates, and fits with
+            ``EM(item_prior=..., class_prior=..., fixed_mastery=...)``.
+        """
+        from flexpydcm._profile import profile_ci
+
+        return profile_ci(
+            self, data, parameters=parameters, level=level, group=group, item_names=item_names
+        )
+
     def item_model_tests(
         self,
         data: Any | None = None,

@@ -754,6 +754,20 @@ Score (Lagrange multiplier) tests of releasing constraints, without fitting agai
 | `information` | `"opg"`: outer product of the scores; `"hessian"`: observed information, which can inflate the statistic when a constraint is clearly wrong. |
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
 
+#### `FitResult.profile_ci`
+
+```text
+FitResult.profile_ci(data, *, parameters=None, level=0.95, group=None, item_names=None)
+```
+
+Profile-likelihood confidence intervals, by refitting the model with the parameter fixed. Returns `parameter`, `estimate`, `lower`, `upper`, `lower_at_bound` and `upper_at_bound`; an end point is at the bound when no value on that side is rejected. An interval is NaN, with a warning, when a refit does not converge or finds a larger likelihood than the estimates.
+
+| Argument | Description |
+|---|---|
+| `data`, `group` | The responses and groups the model was fitted to. |
+| `parameters` | Names of item parameters as in `free_parameter_names()`, and `"mastery.<attribute>"` for mastery proportions; default: all of them that are available. |
+| `level` | Confidence level. |
+
 #### `FitResult.dif`
 
 ```text

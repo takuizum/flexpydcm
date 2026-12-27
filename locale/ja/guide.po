@@ -396,6 +396,15 @@ msgstr "項目ごとに DINA を G-DINA に替える"
 msgid "released, x2, df, p, adj_p, expected_change"
 msgstr "released, x2, df, p, adj_p, expected_change"
 
+msgid "`profile_ci()` gives confidence intervals from the likelihood ratio. They stay inside the range of the parameter, so use them instead of the standard errors for success probabilities or mastery proportions near 0 or 1:"
+msgstr "`profile_ci()` は尤度比による信頼区間を返す。区間はパラメタの取りうる範囲に収まるので、0 や 1 に近い正答確率や習得率では標準誤差の代わりに使う:"
+
+msgid "estimate, lower, upper, ..."
+msgstr "estimate, lower, upper, ..."
+
+msgid "Every interval refits the model about ten times; without `parameters` it covers all item parameters and mastery proportions."
+msgstr "1 つの区間につきモデルを 10 回ほど推定し直す。`parameters` を省くと、すべての項目パラメタと習得率の区間を求める。"
+
 msgid "8. The distribution of the attributes"
 msgstr "8. 属性の分布"
 
