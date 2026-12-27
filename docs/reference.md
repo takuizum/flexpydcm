@@ -1596,7 +1596,7 @@ Draw from the posterior of a DINA, DINO, G-DINA, LLM or MC-DINA model by Gibbs s
 
 ```text
 fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
-    priors=None, item_names=None, store_classes=False, progress=False)
+    priors=None, item_names=None, store_classes=False, relabel=False, progress=False)
 ```
 
 | Argument | Description |
@@ -1611,6 +1611,7 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 | `priors` | [`GibbsPriors`](#gibbspriors); by default uniform, and `NormalPrior(0, 2)` on the logit scale. |
 | `item_names` | Column names of an array. |
 | `store_classes` | Keep the draws of the class of every person. |
+| `relabel` | Redraw the labels of the classes in every sweep, so that the chains travel between modes with other labels. For MC-DINA models and for `GDINA` items with the identity link and `monotone=False`; at most 4 attributes. |
 | `progress` | Show a status line. |
 
 ### `GibbsPriors`

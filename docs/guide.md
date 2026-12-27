@@ -1104,8 +1104,24 @@ gibbs.draws["option_probs"]  # chains x draws x items x groups x options
 ```
 
 The chains start where every group prefers the options coded to it, but nothing enforces that. When the
-options do not separate the groups, other labels of the classes may fit as well; the chains then
-need not visit them, and `rhat` does not show it.
+options do not separate the groups, other labels of the classes may fit as well. With more than a few
+persons the chains then stay near the labels they start with, and `rhat` need not show it. With
+`relabel=True` every sweep also redraws the labels, so that the chains visit each labelling in proportion
+to its posterior probability:
+
+```python
+relabelled = fit_gibbs(
+    mc_spec, df_mc, key=jax.random.key(0), n_warmup=500, n_draws=500, relabel=True
+)
+relabelled.summary().loc["option_probs"]  # as without relabel=True if the data determine the labels
+```
+
+If the two summaries agree, the data determine the labels. If they do not, the posterior means over all
+labels mix classes with different meanings; the run without `relabel=True` then describes only the
+labels near its start, and the choice of these labels rests on the coding of the options and not on the
+data. When every item codes a single attribute, exchanging mastery and non-mastery always fits equally
+well. `relabel=True` also works for `GDINA()` items without the monotonicity constraint, and needs at most
+4 attributes.
 
 Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a
 chain or between the chains, which can happen without a monotonicity constraint.
