@@ -196,10 +196,11 @@ msgstr ""
 msgid "Multiple groups"
 msgstr "多母集団"
 
-msgid "A latent distribution per group with `Model.with_groups`, and group-specific item parameters with `free_across_groups` (George & Robitzsch, 2014). EM only. Fit, classification accuracy and `item_model_tests` are for a single group only."
+msgid "A latent distribution per group with `Model.with_groups`, and group-specific item parameters with `free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items with the saturated distribution; not compared with a reference implementation, see [accuracy and validation](accuracy.md)). Fit, classification accuracy and `item_model_tests` are for a single group only."
 msgstr ""
-"`Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ\n"
-"（George & Robitzsch, 2014）。EM のみ。適合度・分類精度・`item_model_tests` は単一母集団のみ。"
+"`Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ（George & Robitzsch, 2014）を、\n"
+"EM または `VB`（飽和分布の `GDINA`・`DINA`・`DINO` 項目。参照実装とは照合していない。\n"
+"[精度と検証](accuracy.md)を参照）で推定する。適合度・分類精度・`item_model_tests` は単一母集団のみ。"
 
 msgid "Common items"
 msgstr "共通項目"
@@ -248,6 +249,9 @@ msgstr "SQUAREM による加速（`EM(squarem=True)`; Varadhan & Roland, 2008 �
 msgid "Posterior modes in `EM`: `EM(item_prior=BetaPrior(a, b))` (one prior, or a mapping from items to priors) and `EM(class_prior=DirichletPrior(alpha))` give the posterior mode (MAP) instead of the maximum likelihood, with closed-form M-steps (shapes of at least 1). `loglik` stays the log-likelihood; the standard errors use the Hessian of the log posterior, and SQUAREM and the choice between several starts use the log posterior. Item priors are for G-DINA, DINA and DINO items without fixed or equal parameters, the class prior for the saturated distribution"
 msgstr "`EM` の事後モード: `EM(item_prior=BetaPrior(a, b))`（全項目に 1 つ、または項目名から事前分布への対応）と `EM(class_prior=DirichletPrior(alpha))` で、最尤推定値の代わりに事後モード（MAP）を求める。M ステップは閉形式（形状母数は 1 以上）。`loglik` は対数尤度のままで、標準誤差は対数事後確率の Hessian から求め、SQUAREM と多重初期値の選択も対数事後確率で行う。項目の事前分布は、パラメタの固定・等値のない G-DINA・DINA・DINO の項目、クラスの事前分布は飽和分布で使える"
 
+msgid "Sampling weights: `fit(..., weights=...)` maximises the weighted log-likelihood, with design-based standard errors from `se=\"sandwich\"` (Binder, 1983). `EM` only, for every item model and structural model, multiple groups, mixtures, priors, `fixed_mastery`, SQUAREM and several starts; not yet with covariates, multilevel or longitudinal models, nor clusters and strata of the sampling design. Fit statistics, likelihood ratio tests and the bootstrap are refused for a weighted fit (see the [user guide](guide.md#sampling-weights))"
+msgstr "標本ウェイト: `fit(..., weights=...)` は重み付き対数尤度を最大にし、`se=\"sandwich\"` で設計に基づく標準誤差（Binder, 1983）を返す。`EM` だけで使え、すべての項目モデルと構造モデル、多母集団、混合モデル、事前分布、`fixed_mastery`、SQUAREM、複数の初期値に対応する。共変量、マルチレベルモデル、縦断モデル、標本設計のクラスターと層にはまだ対応していない。重み付きの結果では、適合度の統計量、尤度比検定、ブートストラップはエラーになる（[ユーザーガイド](guide.md#sampling-weights)）"
+
 msgid "Starting values: `EM(init=res)` starts from an earlier fit of the same model"
 msgstr "初期値: `EM(init=res)` は同じモデルの前の推定結果から始める"
 
@@ -257,11 +261,11 @@ msgstr "習得率の固定: `EM(fixed_mastery={\"A1\": 0.4})` は 1 つの属性
 msgid "`item_prior`, `class_prior`, `init` and `fixed_mastery` can be combined with each other and with `squarem=True`; not yet with covariates, multilevel or longitudinal models, and `item_prior` not with the MC-DINA model"
 msgstr "`item_prior`, `class_prior`, `init`, `fixed_mastery` は互いに、また `squarem=True` とも併用できる。共変量、マルチレベルモデル、縦断モデルとはまだ併用できず、`item_prior` は MC-DINA モデルとも併用できない"
 
-msgid "`VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA` and `DINO`, for the MC-DINA model and for longitudinal models (where the class memberships of a person stay dependent across the time points); for the MC-rDINA model normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation"
+msgid "`VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA` and `DINO` (also with multiple groups), for the MC-DINA model and for longitudinal models (where the class memberships of a person stay dependent across the time points); for the MC-rDINA model normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation"
 msgstr ""
-"`VB`: 平均場変分ベイズ（Beta / Dirichlet 共役事前分布）。`GDINA`, `DINA`, `DINO`、MC-DINA モデル、\n"
-"縦断モデル（受検者の時点間のクラスの依存は近似に残す）に対応。MC-rDINA モデルでは効用に正規事前分布を置き、stick-breaking と\n"
-"Pólya-Gamma 拡張で推定する"
+"`VB`: 平均場近似の変分ベイズ（共役な Beta・Dirichlet 事前分布）。`GDINA`・`DINA`・`DINO`（多母集団も可）、MC-DINA モデル、\n"
+"縦断モデル（受検者のクラスは時点間で従属のまま）に対応する。MC-rDINA モデルでは、効用に正規事前分布を置き、\n"
+"stick-breaking と Pólya-Gamma 補助変数を使う"
 
 msgid "Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA`, `DINO` and `GDINA` (identity link) items, which may be mixed, and for `LLM` and `GDINA` (logit link) items, with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015; Yamaguchi & Templin, 2022; Balamuta & Culpepper, 2022, with a known Q-matrix; Beta and Dirichlet priors, on the logit scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`, and the monotonicity constraint of G-DINA items with `monotone=True`, for at most 4 required attributes). Posterior means, standard deviations, intervals, R-hat and effective sample sizes, conversion to ArviZ. Not yet for other item models, other attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential, multiple-choice and longitudinal models. Not compared with a reference implementation (see [accuracy and validation](accuracy.md))"
 msgstr ""
@@ -296,6 +300,12 @@ msgstr "欠測・スコアリング・データ生成"
 
 msgid "Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, plausible values (`score(method=\"PV\")`, [pooled by Rubin's rules](guide.md#plausible-values); not for multilevel models), data generation with `simulate` (also for sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class proportions and the transition matrices)."
 msgstr "欠測値（NaN）、AIC / BIC、EAP / MAP / MLE の採点、plausible values（`score(method=\"PV\")`、[Rubin の規則で統合](guide.md#plausible-values)。マルチレベルモデルは非対応）、`simulate` によるデータ生成（sequential、MC-DINA、縦断モデルも対応。縦断モデルでは初期のクラス割合と遷移行列を与える）。"
+
+msgid "Saving results"
+msgstr "結果の保存"
+
+msgid "`to_json()` and `FitResult.from_json()` save and load an EM fit (`FitResult`: single or multiple groups, mixtures, covariates, sequential and MC-DINA models) as strict, versioned JSON without `pickle`. The other results cannot be saved yet."
+msgstr "`to_json()` と `FitResult.from_json()` で EM の推定結果（`FitResult`: 単一群・多母集団、混合、共変量、sequential、MC-DINA）を、`pickle` を使わない厳密なバージョン付き JSON に保存し、読み込む。ほかの結果はまだ保存できない。"
 
 msgid "Figures"
 msgstr "図"

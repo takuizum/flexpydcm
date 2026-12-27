@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -26,6 +27,7 @@ from flexpydcm._discrimination import (
 )
 from flexpydcm._history import History
 from flexpydcm._itemfit import ItemFitTables, item_fit_tables
+from flexpydcm._json import UnsupportedJSON, dump_fit_result, load_fit_result
 from flexpydcm._mixture import component_sums, pattern_sums
 from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
 from flexpydcm._params import FreeParameterization
@@ -64,6 +66,12 @@ HullIndex = Literal["pvaf", "r2"]
 REDUCED_MODELS: tuple[ItemModel, ...] = (DINA(), DINO(), ACDM(), LLM(), RRUM())
 """Reduced models tested by :meth:`FitResult.item_model_tests` by default."""
 
+LR_NOT_CHI_SQUARE = (
+    "twice the difference of weighted log-likelihoods does not have a chi-square distribution. "
+    "Fit with se='sandwich' and use Wald tests or its standard errors."
+)
+"""Why likelihood ratio tests are not available with sampling weights."""
+
 _class_posterior = jax.jit(_core.class_posterior)
 
 
@@ -79,9 +87,10 @@ class _BaseResult:
     """Latent class proportions, shape (n_classes,), or (n_groups, n_classes) for a
     multiple-group model."""
     posterior: np.ndarray
-    """Posterior class membership of the fitted persons, shape (n_persons, n_classes)."""
+    """Posterior class membership of the fitted persons, shape (n_persons, n_classes); one row
+    per row of the data, also for the persons with sampling weight 0."""
     n_persons: int
-    """Number of persons."""
+    """Number of persons (with sampling weights, those with a positive weight)."""
     n_iter: int
     """Number of iterations."""
     converged: bool
@@ -91,6 +100,27 @@ class _BaseResult:
     ``EM(track=True)`` or ``VB(track=True)``; ``None`` otherwise."""
     _design: Design = field(kw_only=True)
     _expected_logs: tuple[np.ndarray, np.ndarray, np.ndarray] = field(kw_only=True)
+    _weights: np.ndarray | None = field(default=None, kw_only=True)
+    """Sampling weights of ``fit(..., weights=...)``, one per row of the data, or ``None``."""
+
+    @property
+    def is_weighted(self) -> bool:
+        """Whether the model was fitted with sampling weights (``fit(..., weights=...)``)."""
+        return self._weights is not None
+
+    @property
+    def _sample_size(self) -> float:
+        """Number of persons, or the sum of their sampling weights."""
+        return self.n_persons if self._weights is None else float(self._weights.sum())
+
+    def _unweighted(self, feature: str, reason: str = "") -> None:
+        """Raise for a fit with sampling weights, which ``feature`` would ignore."""
+        if self.is_weighted:
+            reason = reason or "the statistic counts every person once."
+            raise SpecificationError(
+                f"{feature} is not available for a model fitted with sampling weights "
+                f"(weights=): {reason}"
+            )
 
     @property
     def groups(self) -> tuple[str, ...]:
@@ -515,6 +545,7 @@ class _BaseResult:
             Tables ``patterns``, ``attributes``, ``classes`` and ``confusion``.
         """
         check_x64()
+        self._unweighted("classification_accuracy()")
         self._single_group("classification_accuracy()")
         self._binary_attributes("classification_accuracy()")
         if method not in ("MAP", "MLE"):
@@ -830,6 +861,7 @@ class _BaseResult:
         classification model examinee estimates. *Journal of Classification*, 30(2), 251-275.
         """
         check_x64()
+        self._unweighted("reliability()")
         self._single_group("reliability()")
         self._binary_attributes("reliability()")
         if method not in get_args(PointMethod):
@@ -860,9 +892,10 @@ class _BaseResult:
             if self.groups
             else []
         )
+        weighted = f" (sum of weights {self._sample_size:.6g})" if self.is_weighted else ""
         return [
             f"{title} ({models})",
-            f"  persons: {self.n_persons}  items: {self.spec.n_items}  "
+            f"  persons: {self.n_persons}{weighted}  items: {self.spec.n_items}  "
             f"attributes: {self.spec.n_attributes}",
             *groups,
             *(
@@ -967,6 +1000,58 @@ class FitResult(_BaseResult):
     _n_fixed_latent: int = field(default=0, kw_only=True)
     """Latent parameters fixed by ``EM(fixed_mastery=...)``, left out of :attr:`n_params`."""
 
+    def to_json(self, path: str | os.PathLike[str] | None = None, *, indent: int | None = 2) -> str:
+        """Save this result as a strict JSON string, optionally writing it to ``path``.
+
+        Plain versioned JSON, never ``pickle``. It holds the specification, the estimates,
+        their covariance matrix, the history and the estimation settings, and the posterior
+        class probabilities of every person (not their responses or labels). ``EM(init=...)``
+        is not stored.
+
+        Parameters
+        ----------
+        path : str or os.PathLike, optional
+            Also write the UTF-8 text to this file.
+        indent : int, optional
+            Indentation of the text; ``None`` writes one line.
+
+        Returns
+        -------
+        str
+            The JSON text.
+
+        Raises
+        ------
+        SpecificationError
+            If the result holds something that cannot be saved, such as a user-defined item
+            model.
+        """
+        return dump_fit_result(self, path, indent=indent)
+
+    @classmethod
+    def from_json(cls, source: str | os.PathLike[str]) -> FitResult:
+        """Load a result saved by :meth:`to_json`, without fitting again.
+
+        The tables are the saved ones, and :meth:`score` and the diagnostics work as on the
+        result that was saved (methods that take the data need the same data again).
+
+        Parameters
+        ----------
+        source : str or os.PathLike
+            A file written by :meth:`to_json`, or the JSON text itself (starting with ``{``).
+
+        Raises
+        ------
+        PrecisionError
+            If ``jax_enable_x64`` is disabled.
+        SpecificationError
+            If the text is not valid JSON of a supported schema version, has an unknown or a
+            missing field, or is inconsistent with its specification.
+        FileNotFoundError
+            If the file does not exist.
+        """
+        return load_fit_result(source)
+
     def _covariate_log_priors(self, covariates: Any, n_persons: int, index: pd.Index | None) -> Any:
         if self._covariates is None:
             return super()._covariate_log_priors(covariates, n_persons, index)
@@ -1025,7 +1110,7 @@ class FitResult(_BaseResult):
     @property
     def bic(self) -> float:
         """Bayesian information criterion."""
-        return float(self.deviance + np.log(self.n_persons) * self.n_params)
+        return float(self.deviance + np.log(self._sample_size) * self.n_params)
 
     def m2(
         self, data: Any, *, item_names: Sequence[str] | None = None, ci: float = 0.90
@@ -1106,6 +1191,7 @@ class FitResult(_BaseResult):
         from flexpydcm import _m2
 
         check_x64()
+        self._unweighted("m2()")
         if self.spec.is_mc:
             raise SpecificationError("m2() is not available for MC-DINA models yet.")
         self._binary_attributes("m2()")
@@ -1212,9 +1298,9 @@ class FitResult(_BaseResult):
         Raises
         ------
         SpecificationError
-            If an argument is invalid, the data do not match the fit, or the model has
-            covariates, mixture components or multiple-choice items, or attributes whose labels
-            are interchangeable (the same items require them).
+            If an argument is invalid, the data do not match the fit, the fit has sampling
+            weights, or the model has covariates, mixture components or multiple-choice items, or
+            attributes whose labels are interchangeable (the same items require them).
 
         Warns
         -----
@@ -1242,6 +1328,7 @@ class FitResult(_BaseResult):
         self, data: Any, item_names: Sequence[str] | None, p_adjust: PAdjust
     ) -> ItemFitTables:
         check_x64()
+        self._unweighted("Item fit")
         self._binary("Item fit")
         self._single_group("Item fit")
         check_p_adjust(p_adjust)
@@ -1540,6 +1627,7 @@ class FitResult(_BaseResult):
         """
         from flexpydcm.lagrange import lagrange
 
+        self._unweighted("lagrange()")
         return lagrange(
             self,
             data,
@@ -1614,11 +1702,13 @@ class FitResult(_BaseResult):
         ------
         SpecificationError
             For an unknown or unavailable parameter, or if ``data`` are not those of the fit. Not
-            available yet for sequential, MC-DINA and mixture models, covariates, and fits with
+            available for fits with sampling weights, nor yet for sequential, MC-DINA and mixture
+            models, covariates, and fits with
             ``EM(item_prior=..., class_prior=..., fixed_mastery=...)``.
         """
         from flexpydcm._profile import profile_ci
 
+        self._unweighted("profile_ci()", LR_NOT_CHI_SQUARE)
         return profile_ci(
             self, data, parameters=parameters, level=level, group=group, item_names=item_names
         )
@@ -1660,7 +1750,8 @@ class FitResult(_BaseResult):
           :math:`df` the difference in the number of item parameters (Sorrel, Abad, Olea, de
           la Torre & Barrada, 2017). The latent distribution, the hierarchy and the
           estimation settings stay those of this fit. In a sequential model only the step
-          is replaced; the other steps of the item stay G-DINA.
+          is replaced; the other steps of the item stay G-DINA. Not available with sampling
+          weights.
 
         Parameters
         ----------
@@ -1744,6 +1835,7 @@ class FitResult(_BaseResult):
         if test == "wald":
             rows = self._wald_rows(selected, models)
         else:
+            self._unweighted("item_model_tests(test='lr')", LR_NOT_CHI_SQUARE)
             if data is None:
                 raise SpecificationError("test='lr' fits the model again and needs data.")
             rows = self._lr_rows(selected, models, data, item_names)
@@ -1864,7 +1956,10 @@ class FitResult(_BaseResult):
           and leaves out the covariances between groups.
         - ``test="lr"``: :math:`X^2 = 2(\ell_j - \ell)` against this fit (with ``anchors``,
           against the fit that shares item :math:`j`), with :math:`df` the number of added
-          parameters (Ma, Terzi & de la Torre, 2021).
+          parameters (Ma, Terzi & de la Torre, 2021). Not available with sampling weights.
+
+        A fit with sampling weights is fitted again with the same weights (and
+        ``se="sandwich"`` if it has none).
 
         An item of a sequential model (:meth:`Model.sequential`; Ma & de la Torre, 2016) is
         freed with all its steps and tested once: :math:`\delta^{(g)}_j` stacks the parameters
@@ -1929,6 +2024,9 @@ class FitResult(_BaseResult):
             selected = select_items(self.spec, items, "be tested")
         if not selected:
             raise SpecificationError("No item shared across groups to test.")
+        if test == "lr":
+            self._unweighted("dif(test='lr')", LR_NOT_CHI_SQUARE)
+        default_se: SEMethod = "sandwich" if self.is_weighted else "opg"
 
         def refit(spec: Model, se: SEMethod | None) -> FitResult:
             return self._refit(
@@ -1936,6 +2034,7 @@ class FitResult(_BaseResult):
                 data,
                 group=group,
                 item_names=item_names,
+                weights=self._weights,
                 method=replace(self._method, track=False, init=None),
                 se=se,
             )
@@ -1944,7 +2043,7 @@ class FitResult(_BaseResult):
             self.spec,
             refit,
             test,
-            (self.se_method or "opg") if test == "wald" else None,
+            (self.se_method or default_se) if test == "wald" else None,
             {(frozenset(), None): self},
         )
         table = pd.DataFrame([tests.run(name, free) for name in selected])
@@ -2053,6 +2152,7 @@ class FitResult(_BaseResult):
         )
 
         check_x64()
+        self._unweighted("validate_q_matrix()")
         self._unconstrained("validate_q_matrix()")
         if self.spec.is_mc:
             raise SpecificationError("validate_q_matrix() is not available for MC-DINA models yet.")
@@ -2144,7 +2244,7 @@ class FitResult(_BaseResult):
 
 
 @dataclass(frozen=True, eq=False, repr=False)
-class VBFitResult(_BaseResult):
+class VBFitResult(UnsupportedJSON, _BaseResult):
     """Result of variational Bayes estimation (:class:`flexpydcm.VB`).
 
     ``item_class_probs`` and ``class_probs`` are posterior means.
@@ -2157,7 +2257,8 @@ class VBFitResult(_BaseResult):
     beta_b: np.ndarray
     """Second shape parameter of the Beta posteriors, shape (n_items, n_groups)."""
     dirichlet: np.ndarray
-    """Parameters of the Dirichlet posterior of the class proportions, shape (n_classes,)."""
+    """Parameters of the Dirichlet posterior of the class proportions, shape (n_classes,), or
+    (n_groups, n_classes) for a multiple-group model."""
 
     def _group_moments(self) -> tuple[np.ndarray, np.ndarray]:
         """Posterior mean and variance of the group success probabilities."""
@@ -2168,7 +2269,8 @@ class VBFitResult(_BaseResult):
     def item_probabilities(self) -> pd.DataFrame:
         """Posterior of the success probability for each reduced pattern of each item.
 
-        Columns ``item``, ``pattern``, ``probability`` (posterior mean) and ``sd``.
+        Columns ``item``, ``pattern``, ``probability`` (posterior mean) and ``sd``; a
+        multiple-group model has a ``group`` column after ``item`` (``None`` for a shared item).
         """
         variance = np.einsum("jg,jlg->jl", self._group_moments()[1], self._design.H)
         return self._per_reduced_pattern(
@@ -2177,18 +2279,21 @@ class VBFitResult(_BaseResult):
 
     @property
     def classes(self) -> pd.DataFrame:
-        """Posterior of the class proportions: ``pattern``, ``proportion`` (mean) and ``sd``."""
-        mean, total = self.class_probs, self.dirichlet.sum()
-        return super().classes.assign(sd=np.sqrt(mean * (1 - mean) / (total + 1)))
+        """Posterior of the class proportions: ``pattern``, ``proportion`` (mean) and ``sd``.
+
+        A multiple-group model has a leading ``group`` column.
+        """
+        mean, total = self.class_probs, self.dirichlet.sum(axis=-1, keepdims=True)
+        return super().classes.assign(sd=np.ravel(np.sqrt(mean * (1 - mean) / (total + 1))))
 
     @property
     def parameters(self) -> pd.DataFrame:
         """Posterior of the item parameters: columns ``item``, ``param``, ``mean`` and ``sd``.
 
-        Exact for the identity link, where the parameters are linear in the success
-        probabilities. For an MC-DINA model (:meth:`Model.mc_dina`): ``item``, ``group`` (the
-        options coded for the group), ``option``, ``mean`` and ``sd`` of the option
-        probabilities, whose posterior is Dirichlet.
+        A multiple-group model has a ``group`` column (``None`` for a shared item). Exact for the
+        identity link, where the parameters are linear in the success probabilities. For an MC-DINA
+        model (:meth:`Model.mc_dina`): ``item``, ``group`` (the options coded for the group),
+        ``option``, ``mean`` and ``sd`` of the option probabilities, whose posterior is Dirichlet.
 
         Raises
         ------
@@ -2234,7 +2339,8 @@ def lr_test(restricted: FitResult, full: FitResult) -> pd.DataFrame:
     with :math:`q` the numbers of free parameters (Wilks, 1938). Whether the models are nested
     is not checked: ``restricted`` must be a special case of ``full``. When the restriction puts
     parameters on the boundary of the parameter space (for example class proportions of zero)
-    the :math:`\chi^2` distribution does not hold.
+    the :math:`\chi^2` distribution does not hold. Nor does it hold for a weighted
+    log-likelihood, so fits with sampling weights are refused.
 
     Parameters
     ----------
@@ -2252,11 +2358,13 @@ def lr_test(restricted: FitResult, full: FitResult) -> pd.DataFrame:
     Raises
     ------
     SpecificationError
-        If the results are not :class:`FitResult`, differ in persons or items, or
-        ``restricted`` does not have fewer parameters than ``full``.
+        If the results are not :class:`FitResult`, have sampling weights, differ in persons or
+        items, or ``restricted`` does not have fewer parameters than ``full``.
     """
     if not isinstance(restricted, FitResult) or not isinstance(full, FitResult):
         raise SpecificationError("lr_test compares two FitResult objects (EM fits).")
+    for result in (restricted, full):
+        result._unweighted("lr_test()", LR_NOT_CHI_SQUARE)
     if restricted.n_persons != full.n_persons:
         raise SpecificationError(
             f"The fits have {restricted.n_persons} and {full.n_persons} persons; "

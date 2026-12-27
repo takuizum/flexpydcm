@@ -171,8 +171,10 @@ standardised, and categorical ones must be coded as numbers.
 ### Multiple groups
 
 A latent distribution per group with `Model.with_groups`, and group-specific item parameters with
-`free_across_groups` (George & Robitzsch, 2014). EM only. Fit, classification accuracy and
-`item_model_tests` are for a single group only.
+`free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items
+with the saturated distribution; not compared with a reference implementation, see
+[accuracy and validation](accuracy.md)). Fit, classification accuracy and `item_model_tests` are for
+a single group only.
 
 ### Common items
 
@@ -223,6 +225,12 @@ within the cluster classes is checked against R glca.
   log-likelihood; the standard errors use the Hessian of the log posterior, and SQUAREM and the
   choice between several starts use the log posterior. Item priors are for G-DINA, DINA and DINO
   items without fixed or equal parameters, the class prior for the saturated distribution
+- Sampling weights: `fit(..., weights=...)` maximises the weighted log-likelihood, with design-based
+  standard errors from `se="sandwich"` (Binder, 1983). `EM` only, for every item model and structural
+  model, multiple groups, mixtures, priors, `fixed_mastery`, SQUAREM and several starts; not yet with
+  covariates, multilevel or longitudinal models, nor clusters and strata of the sampling design. Fit
+  statistics, likelihood ratio tests and the bootstrap are refused for a weighted fit (see the
+  [user guide](guide.md#sampling-weights))
 - Starting values: `EM(init=res)` starts from an earlier fit of the same model
 - Fixed mastery proportion: `EM(fixed_mastery={"A1": 0.4})` fixes the mastery proportion of one
   attribute, so that fits over a grid give its profile likelihood. Single group, saturated
@@ -231,8 +239,8 @@ within the cluster classes is checked against R glca.
   `squarem=True`; not yet with covariates, multilevel or longitudinal models, and `item_prior`
   not with the MC-DINA model
 - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
-  and `DINO`, for the MC-DINA model and for longitudinal models (where the class
-  memberships of a person stay dependent across the time points); for the MC-rDINA model
+  and `DINO` (also with multiple groups), for the MC-DINA model and for longitudinal models (where
+  the class memberships of a person stay dependent across the time points); for the MC-rDINA model
   normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation
 - Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA`, `DINO` and
   `GDINA` (identity link) items, which may be mixed, and for `LLM` and `GDINA` (logit link) items,
@@ -269,6 +277,10 @@ Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, plausible values (`score
 [pooled by Rubin's rules](guide.md#plausible-values); not for multilevel models), data generation with `simulate` (also for
 sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class
 proportions and the transition matrices).
+
+### Saving results
+
+`to_json()` and `FitResult.from_json()` save and load an EM fit (`FitResult`: single or multiple groups, mixtures, covariates, sequential and MC-DINA models) as strict, versioned JSON without `pickle`. The other results cannot be saved yet.
 
 ### Figures
 

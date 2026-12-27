@@ -23,6 +23,7 @@ from flexpydcm import (
     GDINA,
     VB,
     BetaPrior,
+    FitResult,
     HigherOrder,
     Model,
     Saturated,
@@ -185,6 +186,42 @@ def test_bank_from_a_file_and_estimates_at_the_bound():
         table = screen_common_items(source, target).table
     assert np.isnan(table.loc[0, "x2"]) and not table.loc[0, "flagged"]
     assert np.isfinite(table["rmsd"]).all()
+
+
+def test_sampling_weights(drifted):
+    """The weighted estimates and covariances are compared, and the refit keeps the weights."""
+    _, b, target, _ = drifted
+    weights = np.random.default_rng(6).uniform(0.3, 3.0, len(b))
+    source = fit(form("b"), b, weights=weights, se="sandwich")
+    result = screen_common_items(source, target, data=b)
+    assert result.flagged_items == [DRIFT]
+    assert np.allclose(
+        result.parameters.query("item == 'c1'")["source"],
+        source.parameters.query("item == 'c1'")["estimate"],
+    )
+    by_hand = fit(
+        fix_common_items(form("b"), target, items=result.kept_items),
+        b,
+        weights=weights,
+        se="sandwich",
+    )
+    assert result.fit.is_weighted
+    assert result.fit.loglik == pytest.approx(by_hand.loglik, abs=1e-6)
+    assert np.allclose(result.fit.vcov, by_hand.vcov, rtol=1e-3, atol=1e-8)
+    # The scale of the weights does not matter.
+    scaled = fit(form("b"), b, weights=5 * weights, se="sandwich")
+    again = screen_common_items(scaled, target)
+    assert np.allclose(again.table["x2"], result.table["x2"], rtol=1e-2)
+
+
+def test_bank_from_json(drifted):
+    """A bank loaded with ``FitResult.from_json`` gives the same screening."""
+    _, _, target, source = drifted
+    loaded = FitResult.from_json(target.to_json())
+    pd.testing.assert_frame_equal(
+        screen_common_items(source, loaded).table, screen_common_items(source, target).table
+    )
+    assert fix_common_items(form("b"), loaded).fixed == fix_common_items(form("b"), target).fixed
 
 
 def test_other_names_and_groups(drifted):

@@ -123,11 +123,11 @@ def main(n_persons: int = 2000, *, write_reference: bool = False) -> None:
                 r_state.append(
                     np.where(members, np.take_along_axis(per_class, first_class, axis=1), 1.0)
                 )
-            r_state.append(np.loadtxt(tmp / f"{name}_dirichlet.csv", delimiter=",")[order])
+            r_state.append(np.loadtxt(tmp / f"{name}_dirichlet.csv", delimiter=",")[order][None])
             settings = {
                 "prior_a": 1.0,
                 "prior_b": 1.0,
-                "prior_dirichlet": jnp.ones(spec.n_classes),
+                "prior_dirichlet": jnp.ones((1, spec.n_classes)),
                 "tol": 0.0,
             }
             at_r = _core.cavi(problem, *map(jnp.asarray, r_state), max_iter=0, **settings)
@@ -140,7 +140,7 @@ def main(n_persons: int = 2000, *, write_reference: bool = False) -> None:
             saved[name] = {
                 "beta_a": r_state[0].tolist(),
                 "beta_b": r_state[1].tolist(),
-                "dirichlet": r_state[2].tolist(),
+                "dirichlet": r_state[2][0].tolist(),
                 "elbo_reported": float(r_elbo),
             }
             print(

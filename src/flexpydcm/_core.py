@@ -134,6 +134,10 @@ class Problem(NamedTuple):
 
     ``regression`` holds the person covariates of a structural model with covariates; the
     class proportions are then those of every person, shape (N, L).
+
+    ``person_weight`` (N,) holds the sampling weights :math:`w_i` of the persons, ``None`` for an
+    unweighted fit. They multiply the log-likelihood of a person and its expected counts in
+    :func:`em` and :func:`marginal_loglik`; the other kernels do not take them.
     """
 
     X: Array
@@ -158,6 +162,7 @@ class Problem(NamedTuple):
     upper_sets: Array
     relevance: Array
     regression: Regression | None = None
+    person_weight: Array | None = None
 
 
 def log_item_probs(P: Array, problem: Problem) -> tuple[Array, Array]:
@@ -571,6 +576,7 @@ def class_posterior(
     W: Array,
     *,
     complete: bool = False,
+    person_weight: Array | None = None,
 ) -> tuple[Array, Array]:
     r"""Posterior class membership and the summed log normalising constants.
 
@@ -590,6 +596,9 @@ def class_posterior(
 
     instead of two contractions. The result is the same up to the order of summation.
 
+    With ``person_weight`` :math:`w_i` (N,) the log normalising constants are summed as
+    :math:`\sum_i w_i \log L_i`; the posterior of a person does not depend on its weight.
+
     Returns
     -------
     posterior : Array, shape (N, L)
@@ -598,6 +607,8 @@ def class_posterior(
     """
     joint = _joint_log_probs(log_p, log_1mp, log_class_probs, X, W, complete=complete)
     normaliser = logsumexp(joint, axis=1, keepdims=True)
+    if person_weight is not None:
+        return jnp.exp(joint - normaliser), person_weight @ normaliser[:, 0]
     return jnp.exp(joint - normaliser), normaliser.sum()
 
 
@@ -639,7 +650,8 @@ def person_logliks(
         \log L_i = \log \sum_c \pi_c \prod_j P_{jc}^{w_{ij} x_{ij}}
         (1 - P_{jc})^{w_{ij}(1 - x_{ij})}
 
-    Their sum is :func:`marginal_loglik`; their gradients are the per-person scores used by
+    Their sum (weighted by ``problem.person_weight``, if any; the values returned here are not)
+    is :func:`marginal_loglik`; their gradients are the per-person scores used by
     outer-product-of-gradients standard errors and limited-information fit statistics.
     """
     P = item_probabilities(delta, problem.M, problem.link_id, bound)
@@ -715,10 +727,11 @@ def marginal_loglik(
     *,
     complete: bool = False,
 ) -> Array:
-    """Marginal log-likelihood of the item parameters and class proportions.
+    r"""Marginal log-likelihood of the item parameters and class proportions.
 
     ``log_class_probs`` has shape (L,), (n_groups, L) in a multiple-group model, or (N, L) with
-    covariates (``problem.regression``).
+    covariates (``problem.regression``). With ``problem.person_weight`` it is the weighted
+    :math:`\sum_i w_i \log L_i`.
     """
     P = item_probabilities(delta, problem.M, problem.link_id, bound)
     log_p, log_1mp = log_item_probs(P, problem)
@@ -729,6 +742,7 @@ def marginal_loglik(
         problem.X,
         problem.W,
         complete=complete,
+        person_weight=problem.person_weight,
     )[1]
 
 
@@ -1151,9 +1165,16 @@ def em(
     :math:`\sum_{c \in S}\pi_c = p` for the classes :math:`S` marked by ``in_set`` (L,):
     the latent M-step maximises :math:`\sum_c \bar r_c \log\pi_c` under the constraint by
     :func:`fix_mastery`.
+
+    With ``problem.person_weight`` :math:`w_i` (sampling weights) EM maximises the weighted
+    log-likelihood :math:`\sum_i w_i \log L_i`: :math:`r_{ic}` is replaced by
+    :math:`w_i r_{ic}` in the expected counts and :math:`N_g` by
+    :math:`\sum_{i: g(i) = g} w_i`. The priors keep their own scale.
     """
     X, W = problem.X, problem.W
     membership = jax.nn.one_hot(problem.group, latent_params0.shape[0], dtype=X.dtype)
+    if problem.person_weight is not None:
+        membership = membership * problem.person_weight[:, None]
     group_sizes = membership.sum(axis=0)
     log_class_probs0 = group_latent_log_probs(latent_kind, latent_params0, problem)
 
@@ -1168,6 +1189,7 @@ def em(
             X,
             W,
             complete=complete,
+            person_weight=problem.person_weight,
         )
         return P, log_class_probs, posterior, loglik
 
@@ -1180,7 +1202,12 @@ def em(
         return loglik
 
     def m_step(delta: Array, latent_params: Array, posterior: Array) -> tuple[Array, Array]:
-        R, N = expected_counts(posterior, X, W, complete=complete)
+        weighted = (
+            posterior
+            if problem.person_weight is None
+            else posterior * problem.person_weight[:, None]
+        )
+        R, N = expected_counts(weighted, X, W, complete=complete)
         R, N = R * problem.relevance, N * problem.relevance
         delta_new = _m_step_items(
             delta, R, N, problem, bound, n_newton, constrained, monotone, item_pseudo_counts
@@ -1579,10 +1606,15 @@ def _kl_beta(a: Array, b: Array, a0: float | Array, b0: float | Array) -> Array:
 
 
 def _kl_dirichlet(alpha: Array, alpha0: Array, class_mask: Array) -> Array:
-    r""":math:`\mathrm{KL}(\mathrm{Dir}(\alpha)\,\|\,\mathrm{Dir}(\alpha_0))`, permitted classes."""
-    total, total0 = alpha.sum(), alpha0.sum()  # excluded classes hold 0
+    r""":math:`\mathrm{KL}(\mathrm{Dir}(\alpha)\,\|\,\mathrm{Dir}(\alpha_0))`, permitted classes.
+
+    With leading axes (the groups) the divergences are summed.
+    """
+    # Excluded classes hold 0.
+    total, total0 = alpha.sum(axis=-1, keepdims=True), alpha0.sum(axis=-1, keepdims=True)
     terms = gammaln(alpha0) - gammaln(alpha) + (alpha - alpha0) * (digamma(alpha) - digamma(total))
-    return gammaln(total) - gammaln(total0) + jnp.sum(jnp.where(class_mask, terms, 0.0))
+    normalisers = jnp.sum(gammaln(total) - gammaln(total0))
+    return normalisers + jnp.sum(jnp.where(class_mask, terms, 0.0))
 
 
 def expected_logs(
@@ -1592,13 +1624,18 @@ def expected_logs(
 
     Returns :math:`E[\log P_{jc}]`, :math:`E[\log(1 - P_{jc})]` (both of shape (J, L)) and
     :math:`E[\log\pi_c]`, which is ``-inf`` for classes excluded by ``class_mask`` (their
-    Dirichlet parameter is 0).
+    Dirichlet parameter is 0). ``dirichlet`` has shape (L,) or, with one posterior per group,
+    (n_groups, L), and so has the last result.
     """
     total = digamma(beta_a + beta_b)
     return (
         jnp.einsum("jg,jlg->jl", digamma(beta_a) - total, H),
         jnp.einsum("jg,jlg->jl", digamma(beta_b) - total, H),
-        jnp.where(class_mask, digamma(dirichlet) - digamma(dirichlet.sum()), -jnp.inf),
+        jnp.where(
+            class_mask,
+            digamma(dirichlet) - digamma(dirichlet.sum(axis=-1, keepdims=True)),
+            -jnp.inf,
+        ),
     )
 
 
@@ -1637,6 +1674,20 @@ def cavi(
     (static; a module-level function) receives ``(iteration, ELBO, max change)`` of every
     iteration through ``jax.debug.callback``.
 
+    ``dirichlet_init`` and ``prior_dirichlet`` have one row per population (``problem.group``),
+    shape (n_groups, L); a single population has one row. The class proportions
+    :math:`\pi_g \sim \mathrm{Dir}(\alpha_0)` of the populations are independent a priori and in
+    :math:`q`, so
+
+    .. math::
+
+        \alpha_{gc} = \alpha_{0c} + \sum_{i:\,g(i) = g} r_{ic}, \qquad
+        r_{ic} \propto \exp\Bigl\{E[\log \pi_{g(i)c}] + \sum_j E[\log p(x_{ij} \mid c)]\Bigr\},
+
+    and the bound has one Dirichlet divergence per population. The Beta update of a shared item
+    pools the expected counts of all persons; an item freed across groups has one row per group,
+    observed (``problem.W``) by the persons of that group only.
+
     ``prior_a`` and ``prior_b`` are scalars or arrays of shape (J, G). With the rows of a
     multiple-choice item, i.e. the steps :math:`s_{jgh} = P(X_j \ge h \mid X_j \ge h - 1)`
     observed by the persons with :math:`X_j \ge h - 1`, and the priors
@@ -1653,13 +1704,14 @@ def cavi(
     every iteration and the convergence criterion of every iteration, as in :func:`em`.
     """
     X, W, H = problem.X, problem.W, problem.H
+    membership = jax.nn.one_hot(problem.group, dirichlet_init.shape[0], dtype=X.dtype)
 
     def update_classes(beta_a: Array, beta_b: Array, dirichlet: Array) -> tuple[Array, Array]:
         log_p, log_1mp, log_class_probs = expected_logs(
             beta_a, beta_b, dirichlet, H, problem.class_mask
         )
         posterior, log_normaliser = class_posterior(
-            log_p, log_1mp, log_class_probs, X, W, complete=complete
+            log_p, log_1mp, log_class_probs[problem.group], X, W, complete=complete
         )
         elbo = (
             log_normaliser
@@ -1667,6 +1719,9 @@ def cavi(
             - _kl_dirichlet(dirichlet, prior_dirichlet, problem.class_mask)
         )
         return posterior, elbo
+
+    def proportions(dirichlet: Array) -> Array:
+        return dirichlet / dirichlet.sum(axis=1, keepdims=True)
 
     def iterate(state: _CAVIState) -> _CAVIState:
         beta_a, beta_b, dirichlet, n_iter, _, history = state
@@ -1677,10 +1732,10 @@ def cavi(
         N_group = jnp.einsum("jl,jlg->jg", N, H)
         beta_a_new = prior_a + R_group
         beta_b_new = prior_b + N_group - R_group
-        dirichlet_new = prior_dirichlet + posterior.sum(axis=0)
+        dirichlet_new = prior_dirichlet + membership.T @ posterior
         change = jnp.maximum(
             jnp.max(jnp.abs(beta_a_new / (beta_a_new + beta_b_new) - beta_a / (beta_a + beta_b))),
-            jnp.max(jnp.abs(dirichlet_new / dirichlet_new.sum() - dirichlet / dirichlet.sum())),
+            jnp.max(jnp.abs(proportions(dirichlet_new) - proportions(dirichlet))),
         )
         history = _record_change(history, n_iter + 1, change)
         _report(on_iteration, n_iter + 1, elbo, change)

@@ -50,6 +50,12 @@ msgstr "標準誤差（`se=\"opg\"`）"
 msgid "R GDINA"
 msgstr "R の GDINA"
 
+msgid "Sampling weights"
+msgstr "標本ウェイト"
+
+msgid "R CDM (estimates), R survey with numDeriv (design-based standard errors), repeated rows"
+msgstr "R CDM（推定値）、R survey と numDeriv（設計に基づく標準誤差）、行を繰り返したデータ"
+
 msgid "Monotone items"
 msgstr "単調な項目"
 
@@ -100,6 +106,9 @@ msgstr "R の nnet・`glm`・`optim`（構造の部分）、R の poLCA（モデ
 
 msgid "Multiple groups"
 msgstr "多母集団"
+
+msgid "R CDM, GDINA (EM); no reference for VB (separate fits, direct implementation in NumPy)"
+msgstr "R の CDM・GDINA（EM）。VB は参照実装なし（群ごとの推定、NumPy による直接の実装）"
 
 msgid "Forms with common items: estimated together, or with fixed items"
 msgstr "共通項目のある複数フォーム: 同時推定、項目の固定"
@@ -299,6 +308,9 @@ msgid "[`benchmarks/compare_se.py`](../benchmarks/compare_se.py): the covariance
 msgstr ""
 "[`benchmarks/compare_se.py`](../benchmarks/compare_se.py): `se=\"opg\"` の項目パラメタの共分散が R の GDINA `vcov(fit, SE.type = 3)` と\n"
 "一致する（[`tests/test_se.py`](../tests/test_se.py)）。確率の境界に張り付いたパラメタは、GDINA と同じく内点として微分する"
+
+msgid "[`benchmarks/compare_weights.py`](../benchmarks/compare_weights.py): fits with sampling weights (`fit(..., weights=...)`) agree with R CDM `gdina(weights =)` for DINA and G-DINA, one population and two groups: the log-likelihood to 6e-12, the item probabilities to 1e-9 and the class proportions to 2e-8. CDM has no design-based standard errors. For the DINA model the covariance of the item parameters with `se=\"sandwich\"` agrees to a relative 1e-5 with R survey `svytotal()` of the influence values, which come from numerical derivatives (numDeriv) of the likelihood written in R; survey's factor $n / (n - 1)$ is divided out ([`tests/test_weights.py`](../tests/test_weights.py)). The same tests check that integer weights give the estimates, log-likelihood, AIC, BIC and the `\"hessian\"` and `\"opg\"` covariances of data with repeated rows, also with missing responses, additive, monotone, sequential and MC-DINA items, fixed parameters, structural models, freed items, priors, a fixed mastery proportion, SQUAREM and several starts; for a mixture model without the covariance"
+msgstr "[`benchmarks/compare_weights.py`](../benchmarks/compare_weights.py): 標本ウェイト付きの推定（`fit(..., weights=...)`）は、DINA と G-DINA、1 母集団と 2 群のそれぞれで R CDM の `gdina(weights =)` と一致する（対数尤度は 6e-12、項目の正答確率は 1e-9、クラスの割合は 2e-8 まで）。CDM には設計に基づく標準誤差がない。そこで DINA モデルでは、`se=\"sandwich\"` の項目パラメタの共分散を、R survey の `svytotal()` で求めた影響関数の値の合計の共分散と比べ、相対 1e-5 で一致した。影響関数の値は、R で書いた尤度の数値微分（numDeriv）による。survey の係数 $n / (n - 1)$ は割り戻した（[`tests/test_weights.py`](../tests/test_weights.py)）。同じテストで、整数の重みの推定値・対数尤度・AIC・BIC と `\"hessian\"`・`\"opg\"` の共分散が、行を繰り返したデータと一致することも確かめている。欠測、加法型・単調・逐次・MC-DINA の項目、固定パラメタ、構造モデル、群間で解放した項目、事前分布、固定した習得率、SQUAREM、複数の初期値を含む。混合モデルは共分散を除いて確かめた"
 
 msgid "[`benchmarks/compare_monotone.py`](../benchmarks/compare_monotone.py): monotone items against R GDINA `mono.constraint = TRUE` (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free; DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and class probabilities to 3e-7 ([`tests/test_monotone.py`](../tests/test_monotone.py)). With the reversed items GDINA's optimizer leaves masters 5e-7 below non-masters and stops at its iteration limit, 5e-4 above flexpydcm's log-likelihood, which keeps the order exactly. The constrained likelihood can have several local maxima; on noisy data the two programs, starting from different values, can stop at different ones"
 msgstr ""
@@ -555,6 +567,14 @@ msgstr ""
 "NumPy の実装と一致すること（1e-8。3 時点・欠測あり、測定不変性あり / なし）、小さい問題で全経路を列挙した\n"
 "厳密な対数周辺尤度を ELBO が超えないこと、ELBO が単調に増えること、第 2 時点が未観測で遷移の事前分布を\n"
 "強くすると横断の VB に近づくこと、シミュレーションでパラメタが回復することを確かめている"
+
+msgid "[`tests/test_vb_multigroup.py`](../tests/test_vb_multigroup.py): VB for multiple-group models. No other package fits this model, so it is not compared with R. With every item free across groups the fit equals the separate fits of the groups (bound 1e-7, posterior parameters relative 1e-6, also with missing responses). With shared and free items, one iteration and the bound equal a direct NumPy implementation (relative 1e-9), which gives those of a single population for one group; the converged fit is a fixed point of its update. The bound never decreases and is below the exact log evidence of a tiny problem (all memberships enumerated), and simulated class proportions and item probabilities are recovered"
+msgstr ""
+"[`tests/test_vb_multigroup.py`](../tests/test_vb_multigroup.py): 多母集団モデルの VB。このモデルを推定するパッケージはほかにないので、R と照合していない。\n"
+"全項目を群別にすると、群ごとに別々に推定した結果と一致する（下界 1e-7、事後分布のパラメタは相対 1e-6。欠測ありを含む）。\n"
+"共通の項目と群別の項目があるとき、1 回の反復と下界が NumPy による直接の実装と一致する（相対 1e-9）。この実装は、群が 1 つなら\n"
+"単一母集団の更新と一致する。収束した推定値はその更新の不動点になっている。下界は反復ごとに減らず、小さな問題の厳密な対数周辺尤度\n"
+"（所属をすべて列挙）を下回る。シミュレーションで、クラスの割合と項目の確率が回復する"
 
 msgid "Gibbs sampling"
 msgstr "ギブスサンプリング"

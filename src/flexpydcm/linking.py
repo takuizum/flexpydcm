@@ -312,7 +312,8 @@ def screen_common_items(
 
     is the size of the difference in score points, with the expected item scores
     :math:`E_{jc}` (the success probability of a binary item) and the class proportions of the
-    target.
+    target. For fits with sampling weights these are the weighted estimates, and the Wald test
+    needs their design-based covariance (``se="sandwich"``).
 
     Unlike in item response models no scale is transformed, so the statistics of an item do not
     depend on which other items are kept: the flags need one step, without purification.
@@ -343,7 +344,8 @@ def screen_common_items(
         Group whose items and class proportions are used, for a multiple-group fit.
     data : DataFrame or array-like, optional
         The responses of the source. If given, the source model is fitted to them again with the
-        items that are not flagged fixed at the target's values (:func:`fix_common_items`).
+        items that are not flagged fixed at the target's values (:func:`fix_common_items`), with the
+        same sampling weights, so the rows must be in the order of the first fit.
     group : array-like, optional
         Group labels of ``data``, for a multiple-group source.
     item_names : iterable of str, optional
@@ -498,4 +500,12 @@ def _refit(
         priors = dict.fromkeys(spec.item_names, prior) if isinstance(prior, BetaPrior) else prior
         priors = {name: value for name, value in priors.items() if name not in kept}
         method = replace(method, item_prior=priors or None)
-    return fit(spec, data, group=group, item_names=item_names, method=method, se=source.se_method)
+    return fit(
+        spec,
+        data,
+        group=group,
+        weights=source._weights,
+        item_names=item_names,
+        method=method,
+        se=source.se_method,
+    )
