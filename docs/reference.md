@@ -668,6 +668,24 @@ Reliability of every attribute; also a method of `VBFitResult`. Returns `attribu
 |---|---|
 | `method` | How an attribute is classified: `"EAP"` (posterior probability of at least 0.5), or as in the `"MAP"` or `"MLE"` pattern, for which `accuracy` and `consistency` are those of `classification_accuracy()`. |
 
+#### `FitResult.bootstrap`
+
+```text
+FitResult.bootstrap(data, *, n_replicates=200, method="nonparametric", key, group=None,
+    item_names=None, level=0.95, batch_size=None, progress=False, verbose=False)
+```
+
+Bootstrap standard errors and percentile intervals, as a [`BootstrapResult`](#bootstrapresult). Every replicate is estimated from the estimates of the fit, with its settings.
+
+| Argument | Description |
+|---|---|
+| `data`, `group` | The data (and groups) of the fit. |
+| `n_replicates` | Number of replicates; intervals need 1000 or more. |
+| `method` | `"nonparametric"` draws persons with replacement (within groups), `"parametric"` simulates from the fitted model. Both keep the missing responses. |
+| `key` | JAX PRNG key, such as `jax.random.key(0)`; the same key gives the same replicates. |
+| `level` | Level of the intervals. |
+| `batch_size` | Replicates estimated together (default: up to 16); affects speed and memory only. |
+
 #### `FitResult.item_model_tests`
 
 ```text
@@ -859,6 +877,20 @@ Result of `classification_accuracy()`.
 | `attributes` | The same per attribute. |
 | `classes` | Accuracy per latent class. |
 | `confusion` | Probability of every classification (columns) given the true pattern (rows). |
+
+### `BootstrapResult`
+
+Result of `FitResult.bootstrap()`. The tables have the columns `estimate`, `boot_mean`, `boot_se`, `bias`, `lower` and `upper`.
+
+| Attribute or method | Description |
+|---|---|
+| `parameters` | Item parameters, with the standard error `se` of the fit. |
+| `classes`, `attributes` | Class proportions and attribute prevalences. |
+| `replicates` | Estimates of every replicate, one row each (NaN if it was left out). |
+| `n_replicates`, `n_converged`, `converged` | Replicates drawn, the number that converged, and which ones. |
+| `method`, `level` | How the replicates were drawn, and the level of the intervals. |
+| `interval(level=0.95)` | Percentile intervals at another level. |
+| `summary()` | Readable text. |
 
 ### `QMatrixValidation`
 

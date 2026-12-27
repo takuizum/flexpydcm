@@ -497,6 +497,20 @@ the other models, because CDM computes a different quantity in two ways:
 - [`tests/test_reliability.py`](../tests/test_reliability.py) also checks a test of one item calculated by hand, and that
   the measures agree within 0.025 with 40,000 simulated persons who take the test twice
 
+### Bootstrap
+
+- [`benchmarks/compare_bootstrap.py`](../benchmarks/compare_bootstrap.py): standard errors of `bootstrap()` against R GDINA
+  `bootSE()` with 500 replicates each, on 800 simulated persons and 10 items (DINA nonparametric
+  and parametric, G-DINA nonparametric, ACDM parametric). The two draw different replicates, so
+  they agree up to Monte Carlo error (a standard deviation of about 4.5% per ratio): the ratios
+  are 0.89 to 1.10, their means per model 0.99 to 1.01 for the item parameters and 0.96 to 1.03
+  for the class proportions ([`tests/test_bootstrap_gdina.py`](../tests/test_bootstrap_gdina.py))
+- [`tests/test_bootstrap.py`](../tests/test_bootstrap.py): with 5,000 persons and the G-DINA model the standard errors
+  agree with the asymptotic ones (mean ratio within 3%, 800 replicates), and single replicates
+  agree with `fit()` on the same resampled data, also with multiple groups, sequential items,
+  polytomous attributes, the independence model, monotone, fixed and equal parameters, and `EM`
+  with priors or a fixed mastery proportion. `bootSE()` was not compared for those models
+
 ### Plausible values
 
 The frequencies of the drawn patterns converge to posteriors computed separately with NumPy; for

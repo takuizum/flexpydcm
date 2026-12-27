@@ -547,6 +547,27 @@ msgstr "属性ごとの信頼性。`VBFitResult` にもある。列は `attribut
 msgid "How an attribute is classified: `\"EAP\"` (posterior probability of at least 0.5), or as in the `\"MAP\"` or `\"MLE\"` pattern, for which `accuracy` and `consistency` are those of `classification_accuracy()`."
 msgstr "属性の分類のしかた。`\"EAP\"`（事後確率が 0.5 以上なら習得）、または `\"MAP\"`・`\"MLE\"` のパターンによる分類。後の 2 つでは `accuracy` と `consistency` が `classification_accuracy()` の値と同じ。"
 
+msgid "Bootstrap standard errors and percentile intervals, as a [`BootstrapResult`](#bootstrapresult). Every replicate is estimated from the estimates of the fit, with its settings."
+msgstr "ブートストラップによる標準誤差とパーセンタイル区間。[`BootstrapResult`](#bootstrapresult) を返す。各反復は、元の推定値から始めて元と同じ設定で推定する。"
+
+msgid "The data (and groups) of the fit."
+msgstr "推定に使ったデータ（と集団）。"
+
+msgid "Number of replicates; intervals need 1000 or more."
+msgstr "反復の数。区間には 1000 以上が必要。"
+
+msgid "`\"nonparametric\"` draws persons with replacement (within groups), `\"parametric\"` simulates from the fitted model. Both keep the missing responses."
+msgstr "`\"nonparametric\"` は受検者を（集団の中で）復元抽出し、`\"parametric\"` は当てはめたモデルから生成する。どちらも欠測を保つ。"
+
+msgid "JAX PRNG key, such as `jax.random.key(0)`; the same key gives the same replicates."
+msgstr "JAX の乱数キー（`jax.random.key(0)` など）。同じキーなら同じ反復になる。"
+
+msgid "Level of the intervals."
+msgstr "区間の水準。"
+
+msgid "Replicates estimated together (default: up to 16); affects speed and memory only."
+msgstr "まとめて推定する反復の数（既定は最大 16）。速度とメモリにだけ影響する。"
+
 msgid "Test item by item (step by step in a sequential model) whether a reduced model can replace G-DINA. Returns `item`, `model`, `x2`, `df`, `p`, `adj_p`."
 msgstr "G-DINA を縮約モデルに置き換えられるかを、項目ごと（sequential モデルでは段階ごと）に検定する。`item`, `model`, `x2`, `df`, `p`, `adj_p` を返す。"
 
@@ -714,6 +735,30 @@ msgstr "潜在クラスごとの精度。"
 
 msgid "Probability of every classification (columns) given the true pattern (rows)."
 msgstr "真のパターン（行）ごとの、各パターン（列）に分類される確率。"
+
+msgid "Result of `FitResult.bootstrap()`. The tables have the columns `estimate`, `boot_mean`, `boot_se`, `bias`, `lower` and `upper`."
+msgstr "`FitResult.bootstrap()` の結果。表は `estimate`, `boot_mean`, `boot_se`, `bias`, `lower`, `upper` の列をもつ。"
+
+msgid "Item parameters, with the standard error `se` of the fit."
+msgstr "項目パラメタ。元の推定の標準誤差 `se` を含む。"
+
+msgid "Class proportions and attribute prevalences."
+msgstr "クラスの割合と属性の習得率。"
+
+msgid "Estimates of every replicate, one row each (NaN if it was left out)."
+msgstr "各反復の推定値、1 行ずつ（除いた反復は NaN）。"
+
+msgid "Replicates drawn, the number that converged, and which ones."
+msgstr "反復の数、収束した数、どの反復が収束したか。"
+
+msgid "How the replicates were drawn, and the level of the intervals."
+msgstr "反復の作り方と、区間の水準。"
+
+msgid "Percentile intervals at another level."
+msgstr "別の水準のパーセンタイル区間。"
+
+msgid "Readable text."
+msgstr "読みやすいテキスト。"
 
 msgid "Result of `validate_q_matrix()`."
 msgstr "`validate_q_matrix()` の結果。"

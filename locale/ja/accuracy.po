@@ -657,6 +657,22 @@ msgstr "[`benchmarks/compare_reliability.py`](../benchmarks/compare_reliability.
 msgid "[`tests/test_reliability.py`](../tests/test_reliability.py) also checks a test of one item calculated by hand, and that the measures agree within 0.025 with 40,000 simulated persons who take the test twice"
 msgstr "[`tests/test_reliability.py`](../tests/test_reliability.py) では、手計算した 1 項目のテストの値との一致と、テストを 2 回受ける 40,000 人のシミュレーションとの差が 0.025 以内であることも確かめる"
 
+msgid "Bootstrap"
+msgstr "ブートストラップ"
+
+msgid "[`benchmarks/compare_bootstrap.py`](../benchmarks/compare_bootstrap.py): standard errors of `bootstrap()` against R GDINA `bootSE()` with 500 replicates each, on 800 simulated persons and 10 items (DINA nonparametric and parametric, G-DINA nonparametric, ACDM parametric). The two draw different replicates, so they agree up to Monte Carlo error (a standard deviation of about 4.5% per ratio): the ratios are 0.89 to 1.10, their means per model 0.99 to 1.01 for the item parameters and 0.96 to 1.03 for the class proportions ([`tests/test_bootstrap_gdina.py`](../tests/test_bootstrap_gdina.py))"
+msgstr ""
+"[`benchmarks/compare_bootstrap.py`](../benchmarks/compare_bootstrap.py): `bootstrap()` の標準誤差を R GDINA の `bootSE()` と、反復 500 回ずつで比べた。データは\n"
+"模擬の 800 人・10 項目（DINA のノンパラメトリックとパラメトリック、G-DINA のノンパラメトリック、ACDM のパラメトリック）。\n"
+"両者の反復は別々に抽出するので、一致するのはモンテカルロ誤差の範囲まで（比の標準偏差は約 4.5%）。比は 0.89〜1.10、\n"
+"モデルごとの平均は項目パラメタで 0.99〜1.01、クラスの割合で 0.96〜1.03（[`tests/test_bootstrap_gdina.py`](../tests/test_bootstrap_gdina.py)）"
+
+msgid "[`tests/test_bootstrap.py`](../tests/test_bootstrap.py): with 5,000 persons and the G-DINA model the standard errors agree with the asymptotic ones (mean ratio within 3%, 800 replicates), and single replicates agree with `fit()` on the same resampled data, also with multiple groups, sequential items, polytomous attributes, the independence model, monotone, fixed and equal parameters, and `EM` with priors or a fixed mastery proportion. `bootSE()` was not compared for those models"
+msgstr ""
+"[`tests/test_bootstrap.py`](../tests/test_bootstrap.py): 5,000 人の G-DINA モデルで、標準誤差が漸近標準誤差と一致する（比の平均が 3% 以内、\n"
+"反復 800 回）。1 回ごとの反復は、同じ再標本データに対する `fit()` と一致する。多母集団、sequential 項目、多値属性、独立モデル、\n"
+"単調性の制約、固定・等値のパラメタ、`EM` の事前分布と習得率の固定でも確かめた。これらのモデルは `bootSE()` とは比べていない"
+
 msgid "Plausible values"
 msgstr "plausible values"
 
