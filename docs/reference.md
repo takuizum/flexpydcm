@@ -1156,7 +1156,7 @@ Result of `link_abilities`.
 |---|---|
 | `A`, `B` | Standard deviation and mean of the ability in the source population on the scale of the target. `A` is 1 for `HigherOrder(slopes="fixed")`. |
 | `A_se`, `B_se`, `vcov` | Standard errors and covariance matrix of `(A, B)`. |
-| `attributes` | One row per attribute and parameter: `attribute`, `target_attribute`, `param`, `source`, `linked` (on the scale of the target), `target`, `difference`, `se`. |
+| `attributes` | One row per attribute and parameter: `attribute`, `target_attribute`, `param`, `level` (of the intercept, only with polytomous attributes), `source`, `linked` (on the scale of the target), `target`, `difference`, `se`. |
 | `x2`, `df`, `p` | Test that the attributes have the same parameters in both populations (minimum distance only). |
 | `criterion`, `method` | The minimum of the criterion, and the method. |
 

@@ -59,7 +59,8 @@ class AbilityLinkResult:
     """Covariance matrix of ``(A, B)``."""
     attributes: pd.DataFrame
     """One row per attribute and parameter: ``attribute`` (name in the source),
-    ``target_attribute``, ``param`` (``"slope"`` or ``"intercept"``), ``source``, ``linked`` (the
+    ``target_attribute``, ``param`` (``"slope"`` or ``"intercept"``), ``level`` (of the intercept,
+    only with polytomous attributes; missing for a slope), ``source``, ``linked`` (the
     source on the scale of the target), ``target``, ``difference`` (linked minus target) and its
     ``se``."""
     x2: float
@@ -138,6 +139,9 @@ def link_abilities(
 
         a_k^{s} = A\,a_k^{t}, \qquad d_k^{s} = d_k^{t} + B\,a_k^{t}.
 
+    A polytomous attribute has the adjacent-category logits :math:`a_k\theta + d_{km}`, so the
+    second equation holds for the intercept :math:`d_{km}` of every level :math:`m \ge 1`.
+
     - ``"minimum_distance"`` weights the differences of these equations by the inverse of their
       covariance :math:`\Sigma(A, B)`, which contains the errors of both fits:
       :math:`\min_{A, B} r^\top\Sigma^{-1}r`. The minimum tests the invariance of the attributes,
@@ -145,7 +149,10 @@ def link_abilities(
     - ``"haebara"`` (Haebara, 1980) minimises the squared differences of the curves
       :math:`P(\alpha_k = 1 \mid \theta^*)`, summed over the attributes, and ``"stocking_lord"``
       (Stocking & Lord, 1983) the squared difference of their sums, over the distribution of the
-      ability in the target population.
+      ability in the target population. For polytomous attributes they compare the probabilities
+      of all levels and the sums of the expected levels, as Kim and Lee (2006) for polytomous
+      items. The squares of all levels are summed and halved, so that a binary attribute counts as
+      in the criterion for binary attributes.
 
     The standard errors come from the delta method (Ogasawara, 2001).
 
@@ -175,8 +182,9 @@ def link_abilities(
     Raises
     ------
     SpecificationError
-        If a fit has another latent distribution, polytomous attributes, a hierarchy, mixture
-        components or covariates, no usable covariance, or too few common attributes.
+        If a fit has another latent distribution, a hierarchy, mixture components or covariates, no
+        usable covariance, or too few common attributes, or if a common attribute has another number
+        of levels in the other fit.
 
     Notes
     -----
@@ -188,6 +196,9 @@ def link_abilities(
     ----------
     Haebara, T. (1980). Equating logistic ability scales by a weighted least squares method.
     *Japanese Psychological Research*, 22(3), 144-149.
+
+    Kim, S., & Lee, W.-C. (2006). An extension of four IRT linking methods for mixed-format tests.
+    *Journal of Educational Measurement*, 43(1), 53-76.
 
     Ogasawara, H. (2001). Standard errors of item response theory equating/linking by response
     function methods. *Applied Psychological Measurement*, 25(1), 53-67.
@@ -362,8 +373,21 @@ def _link(
     pairs = _common_attributes(attributes, source, target)
     K = len(pairs)
     n_slopes = {"free": K, "equal": 1, "fixed": 0}[kinds[0].removeprefix("higher_order_")]
-    scale = AbilityScale(n_attributes=K, n_slopes=n_slopes)
-    if K + n_slopes < scale.n_constants:
+    steps = [
+        [
+            int(result._design.patterns[:, result.spec.attribute_names.index(name)].max())
+            for name in names
+        ]
+        for result, names in ((source, pairs), (target, pairs.values()))
+    ]
+    differ = [name for name, s, t in zip(pairs, *steps, strict=True) if s != t]
+    if differ:
+        raise SpecificationError(
+            f"source and target have different numbers of levels of {', '.join(differ)}."
+        )
+    scale = AbilityScale(n_steps=tuple(steps[0]), n_slopes=n_slopes)
+    T = scale.n_intercepts
+    if T + n_slopes < scale.n_constants:
         raise SpecificationError("There are too few common attributes to estimate A and B.")
 
     values, rows = zip(
@@ -391,11 +415,11 @@ def _link(
             "FitResult.latent."
         )
     # The model is the same after changing the sign of the ability: make the slopes positive.
-    m = K + n_slopes
+    m = T + n_slopes
     orientation = np.ones(2 * m)
     signs = [1, 1]
     if n_slopes:
-        for side, start in enumerate((K, m + K)):
+        for side, start in enumerate((T, m + T)):
             block = slice(start, start + n_slopes)
             if x[block].sum() < 0:
                 x[block] *= -1
@@ -417,7 +441,7 @@ def _link(
     A, B = (1.0, estimate.constants[0]) if fixed else estimate.constants
     vcov = np.zeros((2, 2))
     vcov[int(fixed) :, int(fixed) :] = estimate.vcov
-    df = K + n_slopes - scale.n_constants
+    df = T + n_slopes - scale.n_constants
     tested = method == "minimum_distance" and df > 0 and estimate.converged
     x2 = estimate.criterion if tested else np.nan
     A_se, B_se = np.sqrt(np.diag(vcov))
@@ -453,7 +477,6 @@ def _check_fit(result: object, role: str) -> None:
         (spec.has_covariates, "models with covariates"),
         (not design.latent_kind.startswith("higher_order"), "distributions but HigherOrder"),
         (bool(spec.prerequisites), "attribute hierarchies"),
-        (design.patterns.max() > 1, "polytomous attributes"),
     ]:
         if unsupported:
             raise SpecificationError(f"link_abilities() is not available for {what} ({role}).")
@@ -493,14 +516,17 @@ def _parameters(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return the intercepts and free slopes of the attributes and their positions in ``vcov``."""
     design = result._design
-    names = list(design.latent_param_names)
-    wanted = [f"intercept[{name}]" for name in attributes]
+    # The intercepts come first, attribute by attribute, then the slopes.
+    steps = design.patterns.max(axis=0).astype(int)
+    start = np.concatenate([[0], np.cumsum(steps)])
+    chosen = [result.spec.attribute_names.index(name) for name in attributes]
+    wanted = [np.arange(start[k], start[k + 1]) for k in chosen]
     if design.latent_kind == "higher_order_free":
-        wanted += [f"slope[{name}]" for name in attributes]
+        wanted.append(start[-1] + np.array(chosen))
     elif design.latent_kind == "higher_order_equal":
-        wanted += ["slope"]
-    index = np.array([names.index(name) for name in wanted])
-    offset = result._parameterization.n_item_params + group * len(names)
+        wanted.append(start[-1:])
+    index = np.concatenate(wanted)
+    offset = result._parameterization.n_item_params + group * len(design.latent_param_names)
     return np.atleast_2d(result._latent_params)[group][index], offset + index
 
 
@@ -511,15 +537,16 @@ def _attribute_table(
     difference: np.ndarray,
     vcov: np.ndarray,
 ) -> pd.DataFrame:
-    K = scale.n_attributes
+    K, T, attribute = scale.n_attributes, scale.n_intercepts, scale.attribute
+    rows = np.concatenate([attribute, np.arange(K)])
     d_source, a_source, d_target, a_target = (np.asarray(part) for part in scale.split(x))  # type: ignore[arg-type]
     target = np.concatenate([d_target, a_target])
     variance = np.diag(vcov)
     table = pd.DataFrame(
         {
-            "attribute": list(pairs) * 2,
-            "target_attribute": list(pairs.values()) * 2,
-            "param": np.repeat(["intercept", "slope"], K),
+            "attribute": np.array(list(pairs), dtype=object)[rows],
+            "target_attribute": np.array(list(pairs.values()), dtype=object)[rows],
+            "param": np.repeat(["intercept", "slope"], [T, K]),
             "source": np.concatenate([d_source, a_source]),
             "linked": target + difference,
             "target": target,
@@ -527,4 +554,7 @@ def _attribute_table(
             "se": np.sqrt(np.where(variance >= 0, variance, np.nan)),
         }
     )
-    return table if scale.n_slopes else table.iloc[:K]
+    if T > K:
+        level = [m for n in scale.n_steps for m in range(1, n + 1)]
+        table.insert(3, "level", pd.Series([*level, *[None] * K], dtype="Int64"))
+    return table if scale.n_slopes else table.iloc[:T]

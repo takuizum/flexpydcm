@@ -275,6 +275,19 @@ the other models, because CDM computes a different quantity in two ways:
   the samples with 3 attributes and 1000 persons, and `A` and `B` in 93 to 96% in the other conditions.
   The 5% test of invariance rejects 2 to 5%. With 3 attributes and 1000 persons a slope can diverge, and
   `method="haebara"` then sometimes gives a useless `A` (above 10); the other two methods do not
+- `link_abilities()` with polytomous attributes, whose adjacent-category logits are those of the generalised
+  partial credit model, agrees with R plink 1.5-1 to the 6 decimals that plink reports
+  ([`benchmarks/compare_polytomous_ability_linking.py`](../benchmarks/compare_polytomous_ability_linking.py)):
+  the constants of `"haebara"` for attributes with 3 and 4 levels, and those of `"stocking_lord"` also with
+  a binary attribute among them (plink weights the curves of binary items differently for Haebara). plink
+  has no standard errors and no minimum distance method; these agree with numerical derivatives and a
+  direct minimisation ([`tests/test_polytomous_ability_linking.py`](../tests/test_polytomous_ability_linking.py)).
+  In 300 simulated samples per condition
+  ([`benchmarks/simulate_polytomous_ability_linking.py`](../benchmarks/simulate_polytomous_ability_linking.py)),
+  with free slopes and minimum distance, the standard deviation of `A` and of `B` is 0.07 with three
+  attributes of 3 levels and 1000 persons per form and 0.04 with 3000; the 95% intervals contain `A` and
+  `B` in 95 to 98% of the samples, also with four attributes of 2 to 4 levels, and the 5% test of invariance
+  rejects 3 to 5%
 - `chain_ability_links()` agrees with R equateIRT 2.5.2 `chainec()` for a chain of three forms with
   `method="haebara"` and `"stocking_lord"`: the constants, their standard errors and their covariance to
   4e-7 ([`benchmarks/compare_ability_linking.py`](../benchmarks/compare_ability_linking.py)). Minimum

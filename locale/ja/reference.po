@@ -1046,8 +1046,8 @@ msgstr "移す側の母集団の能力の標準偏差と平均（相手の尺度
 msgid "Standard errors and covariance matrix of `(A, B)`."
 msgstr "`(A, B)` の標準誤差と共分散行列。"
 
-msgid "One row per attribute and parameter: `attribute`, `target_attribute`, `param`, `source`, `linked` (on the scale of the target), `target`, `difference`, `se`."
-msgstr "属性とパラメタごとに 1 行: `attribute`、`target_attribute`、`param`、`source`、`linked`（`target` の尺度に移した値）、`target`、`difference`、`se`。"
+msgid "One row per attribute and parameter: `attribute`, `target_attribute`, `param`, `level` (of the intercept, only with polytomous attributes), `source`, `linked` (on the scale of the target), `target`, `difference`, `se`."
+msgstr "属性とパラメタごとに 1 行: `attribute`、`target_attribute`、`param`、`level`（切片の水準。多値の属性があるときだけ）、`source`、`linked`（`target` の尺度に移した値）、`target`、`difference`、`se`。"
 
 msgid "Test that the attributes have the same parameters in both populations (minimum distance only)."
 msgstr "属性のパラメタが両方の母集団で同じかどうかの検定（最小距離法だけ）。"
@@ -1621,6 +1621,9 @@ msgstr "観測した適合度の統計量と、事後分布から生成したデ
 
 msgid "Convert to ArviZ (extra `flexpydcm[arviz]`)."
 msgstr "ArviZ の形式に変換する（extra の `flexpydcm[arviz]`）。"
+
+#~ msgid "One row per attribute and parameter: `attribute`, `target_attribute`, `param`, `source`, `linked` (on the scale of the target), `target`, `difference`, `se`."
+#~ msgstr "属性とパラメタごとに 1 行: `attribute`、`target_attribute`、`param`、`source`、`linked`（`target` の尺度に移した値）、`target`、`difference`、`se`。"
 
 #~ msgid "`VBFitResult` and `UtilityVBFitResult` have `to_json` and `from_json` with the same arguments."
 #~ msgstr "`VBFitResult` と `UtilityVBFitResult` にも同じ引数の `to_json` と `from_json` がある。"
