@@ -571,6 +571,15 @@ freedom) and mice `pool.scalar()` (Barnard-Rubin degrees of freedom)
   and Holm-adjusted p-values; the likelihood ratio statistics agree to 1.5e-10 with the
   deviance differences of the steps refitted in GDINA
   ([`tests/test_sequential_item_model_tests.py`](../tests/test_sequential_item_model_tests.py))
+- [`benchmarks/compare_multigroup_item_model_tests.py`](../benchmarks/compare_multigroup_item_model_tests.py): the tests of reduced models in
+  two-group fits against R GDINA. With every item shared, the Wald statistics agree with
+  `modelcomp(method = "Wald", Wald.args = list(SE.type = 3))` to a relative 4e-6 and the likelihood
+  ratio statistics with the deviance differences of the refitted models to 2e-10. `modelcomp()` has
+  no joint test of an item that is free across groups (it tests the virtual item of every group by
+  itself), so for two such items the joint Wald statistic is computed in the R script from GDINA's
+  estimates and covariance; it agrees to a relative 1e-6, and the likelihood ratio statistic with
+  the refit that replaces both virtual items to 2e-10
+  ([`tests/test_multigroup_item_model_tests.py`](../tests/test_multigroup_item_model_tests.py))
 - `FitResult.wald()` is not compared with R directly. Its linear hypotheses reproduce the
   statistics of `item_model_tests()` (which agree with R GDINA, above) and `dif()`, and its
   nonlinear ones a delta method worked out by hand ([`tests/test_wald.py`](../tests/test_wald.py))

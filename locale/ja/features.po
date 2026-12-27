@@ -26,6 +26,9 @@ msgstr ""
 "`GDINA`（リンク関数 identity / logit / log）, `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`, `GDM`,\n"
 "`SPCDM` と `FAM`（リンク関数 identity / logit / log）。"
 
+msgid "Your own item models: a subclass of `ItemModel` with one of the four structures (saturated, conjunctive, disjunctive, additive) and one of the three links. It has no reference in R; tests check that subclasses which repeat the definitions of DINA and G-DINA give the results of the built-in models in estimation, standard errors, scoring, model fit, diagnostics, sampling weights, DIF screening and linking by common items. A fit with them cannot be saved with `to_json()`. New response functions cannot be added."
+msgstr "独自の項目モデル：4 つの構造（saturated、conjunctive、disjunctive、additive）のいずれかと 3 つのリンクのいずれかを持つ `ItemModel` のサブクラスです。R に参照実装はありません。DINA と G-DINA の定義をそのまま繰り返したサブクラスが、推定、標準誤差、採点、モデル適合、診断、標本ウェイト、DIF のスクリーニング、共通項目によるリンキングで組み込みモデルと同じ結果になることをテストで確かめています。これらを使った当てはめは `to_json()` で保存できません。新しい反応関数は追加できません。"
+
 msgid "Fixed and equal parameters"
 msgstr "パラメタの固定と等値"
 
@@ -196,11 +199,8 @@ msgstr ""
 msgid "Multiple groups"
 msgstr "多母集団"
 
-msgid "A latent distribution per group with `Model.with_groups`, and group-specific item parameters with `free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items with the saturated distribution; not compared with a reference implementation, see [accuracy and validation](accuracy.md)). Fit, classification accuracy and `item_model_tests` are for a single group only."
-msgstr ""
-"`Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ（George & Robitzsch, 2014）を、\n"
-"EM または `VB`（飽和分布の `GDINA`・`DINA`・`DINO` 項目。参照実装とは照合していない。\n"
-"[精度と検証](accuracy.md)を参照）で推定する。適合度・分類精度・`item_model_tests` は単一母集団のみ。"
+msgid "A latent distribution per group with `Model.with_groups`, and group-specific item parameters with `free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items with the saturated distribution; not compared with a reference implementation, see [accuracy and validation](accuracy.md)). `item_model_tests()` (EM) tests a shared item with the information of all groups, and a freed item once: the reduced model holds in every group. Fit and classification accuracy are for a single group only."
+msgstr "`Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ（George & Robitzsch, 2014）を、EM または `VB`（飽和分布の `GDINA`・`DINA`・`DINO` 項目。参照実装とは照合していない。[精度と検証](accuracy.md)を参照）で推定する。`item_model_tests()`（EM）は、群間で共通の項目を全群の情報で検定し、群別の項目は「縮約モデルが全群で成り立つ」ことを 1 回で検定する。適合度と分類精度は単一母集団のみ。"
 
 msgid "Common items"
 msgstr "共通項目"
@@ -316,8 +316,8 @@ msgstr "`to_json()` と `FitResult.from_json()` で EM の推定結果（`FitRes
 msgid "Figures"
 msgstr "図"
 
-msgid "`flexpydcm.plotting` (the `plot` extra: matplotlib) draws item probabilities, class proportions and attribute prevalences, person profiles, item pair residuals, DIF by group, the mesa plot of Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the [API reference](reference.md#plotting). Maximum likelihood results have no error bars on the item probabilities, and there are no observed proportions per latent group to overlay."
-msgstr "`flexpydcm.plotting`（`plot` extra: matplotlib）は、項目の正答確率、クラスの割合と属性の習得率、受検者のプロファイル、項目対の残差、群ごとの DIF、Q 行列の検証の mesa plot、遷移行列、反復の履歴、パラメタの楕円を描きます。[API リファレンス](reference.md#plotting)を参照してください。最尤推定の結果では項目の確率に誤差棒はなく、潜在グループごとの観測比率を重ねることもできません。"
+msgid "`flexpydcm.plotting` (the `plot` extra: matplotlib) draws item probabilities, class proportions and attribute prevalences, person profiles, item pair residuals, DIF by group, DIF effect sizes, the mesa plot of Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the [API reference](reference.md#plotting). Maximum likelihood results have no error bars on the item probabilities, and there are no observed proportions per latent group to overlay."
+msgstr "`flexpydcm.plotting`（`plot` extra: matplotlib）は、項目の正答確率、クラスの割合と属性の習得率、受検者のプロファイル、項目対の残差、群ごとの DIF、DIF の効果量、Q 行列の検証の mesa plot、遷移行列、反復の履歴、パラメタの楕円を描きます。[API リファレンス](reference.md#plotting)を参照してください。最尤推定の結果では項目の確率に誤差棒はなく、潜在グループごとの観測比率を重ねることもできません。"
 
 msgid "Fit, tests and classification accuracy"
 msgstr "適合度・検定・分類精度"
