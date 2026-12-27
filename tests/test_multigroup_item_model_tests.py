@@ -20,7 +20,9 @@ from flexpydcm import (
     EM,
     GDINA,
     LLM,
+    FitResult,
     Independent,
+    ItemModel,
     Model,
     Saturated,
     fit,
@@ -140,6 +142,26 @@ def test_integer_weights_are_repeated_rows():
     assert np.array_equal(ours["df"], expected["df"])
     with pytest.raises(SpecificationError, match="sampling weights"):
         weighted.item_model_tests(data, group=labels, test="lr")
+
+
+def test_loaded_result_and_user_defined_model():
+    class MyDINA(ItemModel):
+        structure = "conjunctive"
+        link = "identity"
+
+    spec = Model.uniform(GDINA(), q_matrix=Q)
+    parts, labels = groups_data(spec, 300)
+    data = np.vstack([part.to_numpy() for part in parts])
+    grouped = spec.with_groups(a=Saturated(), b=Saturated()).free_across_groups(items=["item6"])
+    result = fit(grouped, data, group=labels, se="opg")
+    loaded = FitResult.from_json(result.to_json())
+    for test in ("wald", "lr"):
+        expected = result.item_model_tests(data, group=labels, test=test, models=[DINA()])
+        again = loaded.item_model_tests(data, group=labels, test=test, models=[DINA()])
+        pd.testing.assert_frame_equal(again, expected)
+        mine = result.item_model_tests(data, group=labels, test=test, models=[MyDINA()])
+        assert np.allclose(mine["x2"], expected["x2"], rtol=1e-8)
+        assert np.array_equal(mine["df"], expected["df"])
 
 
 def test_three_groups_multiply_the_degrees_of_freedom():
