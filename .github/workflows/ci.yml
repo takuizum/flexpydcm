@@ -130,7 +130,7 @@ jobs:
             --durations-file tests/durations-fast.json \
             --write-durations "durations-fast-${{ matrix.shard }}.json"
       - name: Save JAX compilation cache
-        if: always()  # TEMPORARY (#178): also save from the PR run, to check the cache
+        if: always() && github.event_name != 'pull_request'
         uses: actions/cache/save@v5
         with:
           path: .jax-cache
@@ -201,7 +201,7 @@ jobs:
             --timeout "$TEST_TIMEOUT" --timeout-method thread \
             --write-durations "durations-${{ matrix.shard }}.json"
       - name: Save JAX compilation cache
-        if: always()  # TEMPORARY (#178): also save from the PR run, to check the cache
+        if: always() && github.event_name != 'pull_request'
         uses: actions/cache/save@v5
         with:
           path: .jax-cache
