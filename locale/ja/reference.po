@@ -883,6 +883,9 @@ msgstr "ラウンド数の上限。"
 msgid "Standard errors of the final fit and of the Wald tests."
 msgstr "最終的な推定と Wald 検定の標準誤差。"
 
+msgid "[Sampling weights](guide.md#sampling-weights) of every fit; use them with `se=\"sandwich\"`. Not with `test=\"lr\"`."
+msgstr "すべての推定に使う[標本ウェイト](guide.md#sampling-weights)。`se=\"sandwich\"` と一緒に使う。`test=\"lr\"` では使えない。"
+
 msgid "Result of `dif_screen`."
 msgstr "`dif_screen` の結果。"
 
