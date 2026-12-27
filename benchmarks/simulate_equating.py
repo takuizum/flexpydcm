@@ -2,9 +2,10 @@
 
 Two forms of 15 items without common items are answered by populations with different distributions
 of the attributes, fitted separately and equated. The criterion of a class is the transformation
-that equates the true distributions of the total scores within the class. Reported per class, weighted by
-the true distribution of the new form's scores: the bias and the root mean squared error over the
-replications, of ``method="local"`` and of ``method="equipercentile"`` in the new form's population.
+that equates the true distributions of the total scores within the class. Reported are, per class,
+the bias and the root mean squared error over the replications, weighted by the true distribution of
+the new form's scores, of ``method="local"`` and of ``method="equipercentile"`` in the population of
+the new form.
 
 Run with ``uv run python benchmarks/simulate_equating.py [n_replications]``.
 """
