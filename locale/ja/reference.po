@@ -1325,6 +1325,9 @@ msgstr "項目対の残差 z のヒートマップ"
 msgid "Probabilities per group, or their differences (`kind=\"difference\"`); the item must be free across groups"
 msgstr "群ごとの確率、またはその差（`kind=\"difference\"`）。項目は群間で自由に推定しておく"
 
+msgid "DIF effect sizes per item: signed (bars) and unsigned (diamonds) differences for each focal group; `level=\"test\"` for the test score"
+msgstr "項目ごとの DIF の効果量。焦点群ごとに、符号つきの差（棒）と符号なしの差（ひし形）を描く。`level=\"test\"` はテスト得点の差"
+
 msgid "Mesa plot of the PVAF"
 msgstr "PVAF の mesa plot"
 

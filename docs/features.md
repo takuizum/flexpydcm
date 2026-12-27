@@ -292,8 +292,8 @@ proportions and the transition matrices).
 ### Figures
 
 `flexpydcm.plotting` (the `plot` extra: matplotlib) draws item probabilities, class proportions and
-attribute prevalences, person profiles, item pair residuals, DIF by group, the mesa plot of
-Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the
+attribute prevalences, person profiles, item pair residuals, DIF by group, DIF effect
+sizes, the mesa plot of Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the
 [API reference](reference.md#plotting). Maximum likelihood results have no error bars on the item
 probabilities, and there are no observed proportions per latent group to overlay.
 
