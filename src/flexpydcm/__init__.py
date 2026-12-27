@@ -35,6 +35,7 @@ from flexpydcm.dimensionality import (
     compare_n_attributes,
     parallel_analysis,
 )
+from flexpydcm.equating import score_distribution
 from flexpydcm.fit import fit
 from flexpydcm.items import ACDM, DINA, DINO, FAM, GDINA, GDM, LLM, RRUM, SPCDM, ItemModel
 from flexpydcm.latent import (
@@ -172,6 +173,7 @@ __all__ = [
     "parallel_analysis",
     "pool_plausible_values",
     "refine_q_matrix",
+    "score_distribution",
     "score_responses",
     "screen_common_items",
     "simulate",

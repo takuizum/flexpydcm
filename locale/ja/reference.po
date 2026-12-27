@@ -986,6 +986,24 @@ msgstr "source での名前。"
 msgid "The new fit of the source, or `None` without `data`."
 msgstr "source を推定し直した結果。`data` がなければ `None`。"
 
+msgid "Total scores"
+msgstr "合計得点"
+
+msgid "Distribution of the total score that a fitted model implies (Lord & Wingersky, 1984). Returns `score` and `probability`."
+msgstr "推定したモデルから導かれる合計得点の分布（Lord & Wingersky, 1984）。`score` と `probability` を返す。"
+
+msgid "A `FitResult` or `VBFitResult`."
+msgstr "`FitResult` または `VBFitResult`。"
+
+msgid "Items of the total score; default: all."
+msgstr "合計得点に使う項目。既定は全項目。"
+
+msgid "Group whose class proportions and items are used; required for a multiple-group model."
+msgstr "クラスの比率と項目を使う群。多母集団のモデルでは必須。"
+
+msgid "One distribution per latent class, with a leading `pattern` column."
+msgstr "潜在クラスごとの分布を返す（先頭に `pattern` 列）。"
+
 msgid "Q-matrix"
 msgstr "Q 行列"
 

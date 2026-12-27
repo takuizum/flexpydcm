@@ -365,6 +365,24 @@ msgstr "事後確率が最も高い 0/1 のパターン"
 msgid "0/1 pattern with the highest likelihood"
 msgstr "尤度が最も高い 0/1 のパターン"
 
+msgid "Total scores"
+msgstr "合計得点"
+
+msgid "`score_distribution()` gives the distribution of the total score that the model implies, for example to compare it with the observed scores or to see how well the total score separates the classes:"
+msgstr "`score_distribution()` は、モデルから導かれる合計得点の分布を返す。観測された得点と比べたり、合計得点がクラスをどれだけ分けるかを見たりするのに使う:"
+
+msgid "score, probability"
+msgstr "score, probability"
+
+msgid "of these items only"
+msgstr "この 3 項目だけの得点"
+
+msgid "pattern, score, probability: one per class"
+msgstr "pattern, score, probability。クラスごとに 1 つの分布"
+
+msgid "It is the distribution of complete answers. If persons took only some of the items, name these items. A sequential item scores the steps completed, and a multiple-group model needs `group=`."
+msgstr "これは全項目に答えたときの分布になる。一部の項目しか受けていない受検者については、その項目を指定する。逐次モデルの項目の得点は完了したステップの数で、多母集団のモデルでは `group=` が要る。"
+
 msgid "Bootstrap"
 msgstr "ブートストラップ"
 

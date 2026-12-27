@@ -36,6 +36,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Covariates | R nnet, `glm` and `optim` (structural part); R poLCA (one whole model) |
 | Multiple groups | R CDM, GDINA (EM); no reference for VB (separate fits, direct implementation in NumPy) |
 | Forms with common items: estimated together, or with fixed items | R CDM, GDINA |
+| Distribution of the total score | no reference (enumeration of all response patterns, simulation) |
 | Screening of common items | no reference (one fit of both forms, simulation) |
 | Mixture models | R CDM (saturated distribution) |
 | Multilevel models | R glca (saturated distribution) |
@@ -234,6 +235,10 @@ the other models, because CDM computes a different quantity in two ways:
   the mean difference of their estimates is within the simulation error of 0. A guessing probability
   that rises from 0.2 to 0.35 is found in 68 to 76% of the samples of 500 persons and in all samples
   of 2000 ([`benchmarks/simulate_common_item_screening.py`](../benchmarks/simulate_common_item_screening.py))
+- `score_distribution()` is compared with the sum over all response patterns of 6 items (binary, and
+  sequential with up to 3 steps; one and two groups), to a relative error of 1e-12, and with the
+  frequencies of the total scores of 20,000 simulated persons who were not used in the fit
+  ([`tests/test_score_distribution.py`](../tests/test_score_distribution.py))
 - [`benchmarks/compare_mixture.py`](../benchmarks/compare_mixture.py): two-component mixtures against R CDM's `gdina` on the DCM
   with the component as one more attribute (saturated distribution; a G-DINA item freed across
   the components requires that attribute too, a freed DINA item has the design `1, Z, eta,
