@@ -628,6 +628,12 @@ msgstr "q3, q7 は群ごとに推定"
 msgid "DIF tests: item, converged, x2, df, p, adj_p"
 msgstr "DIF 検定: item, converged, x2, df, p, adj_p"
 
+msgid "reduced models, with the information of all groups"
+msgstr "縮約モデルの検定。全群の情報を使う"
+
+msgid "`item_model_tests()` tests an item that is free across groups once: the reduced model holds in every group. To test a group by itself, fit the model to that group only."
+msgstr "`item_model_tests()` は、群別の項目を「縮約モデルが全群で成り立つ」という仮説で 1 回だけ検定する。1 つの群だけを検定するには、その群だけにモデルを当てはめる。"
+
 msgid "`dif()` tests an item with all other items as anchors. If some of those have DIF too, items without DIF are flagged as well. Name items known to be free of DIF with `anchors=`, or let `dif_screen()` remove the flagged items from the anchors:"
 msgstr "`dif()` はほかの全項目をアンカーにして項目を検定する。その中にも DIF のある項目があると、DIF のない項目まで検出される。DIF がないと分かっている項目を `anchors=` で指定するか、`dif_screen()` で検出された項目をアンカーから外す。"
 

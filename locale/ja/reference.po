@@ -571,8 +571,14 @@ msgstr "まとめて推定する反復の数（既定は最大 16）。速度と
 msgid "Test item by item (step by step in a sequential model) whether a reduced model can replace G-DINA. Returns `item`, `model`, `x2`, `df`, `p`, `adj_p`."
 msgstr "G-DINA を縮約モデルに置き換えられるかを、項目ごと（sequential モデルでは段階ごと）に検定する。`item`, `model`, `x2`, `df`, `p`, `adj_p` を返す。"
 
+msgid "In a multiple-group fit an item is tested once, whether it is shared or free across groups. For an item free across groups the reduced model holds in every group, against G-DINA in every group, with as many times the degrees of freedom as there are groups."
+msgstr "多母集団の当てはめでは、群間で共通の項目も群別の項目も 1 回だけ検定する。群別の項目では、縮約モデルが全群で成り立つことを、全群で G-DINA とするモデルに対して検定し、自由度は群の数の倍になる。"
+
 msgid "Needed for `test=\"lr\"` only."
 msgstr "`test=\"lr\"` のときだけ必要。"
+
+msgid "Group of every person; needed for `test=\"lr\"` of a multiple-group fit only."
+msgstr "各受検者の群。多母集団の当てはめで `test=\"lr\"` を使うときだけ必要。"
 
 msgid "`\"wald\"`, or `\"lr\"`, which refits the model for every test."
 msgstr "`\"wald\"` か、検定ごとに推定し直す `\"lr\"`。"

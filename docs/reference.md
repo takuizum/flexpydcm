@@ -689,15 +689,18 @@ Bootstrap standard errors and percentile intervals, as a [`BootstrapResult`](#bo
 #### `FitResult.item_model_tests`
 
 ```text
-FitResult.item_model_tests(data=None, *, test="wald", items=None,
+FitResult.item_model_tests(data=None, *, group=None, test="wald", items=None,
     models=(DINA(), DINO(), ACDM(), LLM(), RRUM()), p_adjust="holm", item_names=None)
 ```
 
 Test item by item (step by step in a sequential model) whether a reduced model can replace G-DINA. Returns `item`, `model`, `x2`, `df`, `p`, `adj_p`.
 
+In a multiple-group fit an item is tested once, whether it is shared or free across groups. For an item free across groups the reduced model holds in every group, against G-DINA in every group, with as many times the degrees of freedom as there are groups.
+
 | Argument | Description |
 |---|---|
 | `data` | Needed for `test="lr"` only. |
+| `group` | Group of every person; needed for `test="lr"` of a multiple-group fit only. |
 | `test` | `"wald"`, or `"lr"`, which refits the model for every test. |
 | `items`, `models` | Items and reduced models to test. |
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |

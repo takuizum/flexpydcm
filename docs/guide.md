@@ -567,7 +567,11 @@ mg.classes  # group, pattern, proportion
 mg.score(df, group=group)
 fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)  # q3, q7 per group
 mg.dif(df, group=group, items=["q1", "q4"])  # DIF tests: item, converged, x2, df, p, adj_p
+mg.item_model_tests()  # reduced models, with the information of all groups
 ```
+
+`item_model_tests()` tests an item that is free across groups once: the reduced model holds in every
+group. To test a group by itself, fit the model to that group only.
 
 `dif()` tests an item with all other items as anchors. If some of those have DIF too, items without
 DIF are flagged as well. Name items known to be free of DIF with `anchors=`, or let `dif_screen()`
