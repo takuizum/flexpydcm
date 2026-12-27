@@ -10,7 +10,8 @@ meaning in every form. So forms with common items need no transformation of a sc
   fit, and the new items and the distribution of the attributes are estimated.
 
 :func:`screen_common_items` looks for common items whose parameters have changed (item parameter
-drift).
+drift). :func:`propagate_bank_uncertainty` adds the sampling error of the fixed values to the
+standard errors of the new fit.
 """
 
 from __future__ import annotations
@@ -26,13 +27,23 @@ import pandas as pd
 from scipy import stats
 
 from flexpydcm import _core
+from flexpydcm._data import prepare_groups, prepare_responses
 from flexpydcm._hypothesis import items_at_bound
 from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
 from flexpydcm._polars import frame_to_pandas
 from flexpydcm._precision import check_x64
+from flexpydcm._problem import build_problem, is_complete
 from flexpydcm._wald import usable_covariance, wald_statistic
 from flexpydcm.errors import FlexpydcmWarning, SpecificationError
-from flexpydcm.fit import fit
+from flexpydcm.fit import fit, with_covariance
+from flexpydcm.items import ItemModel
+from flexpydcm.lagrange import (
+    _fixed_at_bound,
+    _inverse,
+    _item_pseudo_counts,
+    release_constraints,
+    score_and_information,
+)
 from flexpydcm.latent import Saturated
 from flexpydcm.model import Model
 from flexpydcm.priors import BetaPrior
@@ -40,8 +51,10 @@ from flexpydcm.result import FitResult
 
 __all__ = [
     "CommonItemScreeningResult",
+    "LinkedFitResult",
     "ScreeningStatistic",
     "fix_common_items",
+    "propagate_bank_uncertainty",
     "screen_common_items",
 ]
 
@@ -77,6 +90,31 @@ class CommonItemScreeningResult:
         return (
             f"Common item screening ({self.statistic}): {len(self.table)} items\n"
             f"Flagged: {flagged}\n{self.table.to_string(index=False)}"
+        )
+
+
+@dataclass(frozen=True, eq=False, repr=False)
+class LinkedFitResult:
+    """Result of :func:`propagate_bank_uncertainty`, and the item bank for the next form."""
+
+    fit: FitResult
+    """The fit of the new form with the corrected ``vcov`` and standard errors. The estimates are
+    unchanged. Methods that fit a model again start from the uncorrected covariance."""
+    parameters: pd.DataFrame
+    """One row per free parameter, as :attr:`FitResult.free_parameters`, with ``se_fixed`` (the
+    values of the bank taken as known) and the corrected ``se``."""
+    bank: pd.DataFrame
+    """Item parameters of the new form and of the items that only the bank has: ``item``, ``param``,
+    ``value`` and ``se``. An item of the new form replaces one of the bank with the same name."""
+    bank_vcov: np.ndarray
+    """Joint covariance matrix of the rows of ``bank``."""
+    _models: dict[str, ItemModel]
+
+    def __repr__(self) -> str:
+        """Return the table of the free parameters."""
+        return (
+            f"Linked fit: {self.fit.n_persons} persons, {self.bank['item'].nunique()} items in the "
+            f"bank\n{self.parameters.to_string(index=False)}"
         )
 
 
@@ -196,7 +234,7 @@ def _different_item(item: str) -> SpecificationError:
 
 def fix_common_items(
     spec: Model,
-    bank: FitResult | pd.DataFrame,
+    bank: FitResult | LinkedFitResult | pd.DataFrame,
     *,
     items: Iterable[str] | Mapping[str, str] | None = None,
 ) -> Model:
@@ -208,14 +246,15 @@ def fix_common_items(
     items, after a check that these are the same items.
 
     The values are taken as known: the standard errors of the new fit do not contain the sampling
-    error of the bank. Look for items that have changed with :func:`screen_common_items` first,
-    since a wrong fixed value biases the other estimates.
+    error of the bank, which :func:`propagate_bank_uncertainty` adds. Look for items that have
+    changed with :func:`screen_common_items` first, since a wrong fixed value biases the other
+    estimates.
 
     Parameters
     ----------
     spec : Model
         The model of the new form, for binary items.
-    bank : FitResult or DataFrame
+    bank : FitResult, LinkedFitResult or DataFrame
         An earlier fit, or its (possibly saved) table :meth:`FitResult.parameter_table` with the
         columns ``item``, ``param`` and ``value``. For a table only the names of the parameters
         can be compared, not the item models.
@@ -247,6 +286,8 @@ def fix_common_items(
             )
         table = bank.parameter_table()
         models = dict(bank.spec.items)
+    elif isinstance(bank, LinkedFitResult):
+        table, models = bank.bank, bank._models
     else:
         table, models = frame_to_pandas(bank), {}
         if not isinstance(table, pd.DataFrame):
@@ -509,3 +550,292 @@ def _refit(
         method=method,
         se=source.se_method,
     )
+
+
+def _bank_covariance(
+    bank: FitResult | LinkedFitResult,
+) -> tuple[pd.DataFrame, np.ndarray, dict[str, ItemModel]]:
+    """Item parameters of a bank with one value each, their covariance and the item models."""
+    if isinstance(bank, LinkedFitResult):
+        return bank.bank, bank.bank_vcov, bank._models
+    design = bank._design
+    assert bank.vcov is not None
+    names = [name for name, _ in design.item_rows]
+    rows = [
+        (name, param, bank._delta[j, p], design.entry_column[j, p])
+        for j, name in enumerate(names)
+        if names.count(name) == 1  # neither freed across groups nor with several steps
+        for p, param in enumerate(design.param_names[j])
+    ]
+    table = pd.DataFrame(rows, columns=["item", "param", "value", "column"])
+    column = table.pop("column").to_numpy(dtype=int)
+    free = column >= 0
+    vcov = np.zeros((len(table), len(table)))
+    vcov[np.ix_(free, free)] = bank.vcov[np.ix_(column[free], column[free])]
+    return table, vcov, dict(bank.spec.items)
+
+
+def _check_propagation(result: Any, bank: Any) -> None:
+    """Raise for the fits that :func:`propagate_bank_uncertainty` does not take."""
+    if not isinstance(result, FitResult):
+        raise SpecificationError(
+            "propagate_bank_uncertainty() needs the FitResult of the new form, got "
+            f"{type(result).__name__}."
+        )
+    if not isinstance(bank, FitResult | LinkedFitResult):
+        raise SpecificationError(
+            "bank must be a FitResult or a LinkedFitResult, which have the covariance of the "
+            f"estimates; got {type(bank).__name__}."
+        )
+    fits = [result, bank] if isinstance(bank, FitResult) else [result]
+    for one in fits:
+        if one.vcov is None:
+            raise SpecificationError(
+                "propagate_bank_uncertainty() needs the covariance of the estimates of both fits; "
+                "fit with se='hessian', 'opg' or 'sandwich'."
+            )
+        for unsupported, what in [
+            (one.spec.is_mc, one.spec.polytomous_kind),
+            (bool(one.spec.components), "mixture models"),
+            (one.spec.has_covariates, "models with covariates"),
+            (any(model.monotone for _, model in one.spec.items), "monotone items"),
+        ]:
+            if unsupported:
+                raise SpecificationError(
+                    f"propagate_bank_uncertainty() is not available for {what} yet."
+                )
+
+
+def propagate_bank_uncertainty(
+    result: FitResult,
+    bank: FitResult | LinkedFitResult,
+    data: Any,
+    *,
+    items: Iterable[str] | Mapping[str, str] | None = None,
+    group: Any = None,
+    item_names: Iterable[str] | None = None,
+) -> LinkedFitResult:
+    r"""Add the sampling error of the item bank to the standard errors of a linked form.
+
+    A fit of ``fix_common_items(spec, bank)`` takes the values :math:`\hat\beta` of the common
+    items as known. Its estimates :math:`\hat\psi` (new items and distribution of the attributes)
+    are a function of them, whose derivative follows from the likelihood equations
+    :math:`\nabla_\psi \ell(\psi, \beta) = 0`:
+
+    .. math::
+
+        D = \frac{\partial \hat\psi}{\partial \beta^\top} = -H_{\psi\psi}^{-1} H_{\psi\beta},
+        \qquad
+        \operatorname{Cov}(\hat\psi) = V_\psi + D V_\beta D^\top, \qquad
+        \operatorname{Cov}(\hat\psi, \hat\beta) = D V_\beta,
+
+    with the observed information :math:`H = -\nabla^2 \ell` of the new data, the covariance
+    :math:`V_\psi` of the fit and :math:`V_\beta` of the bank. This is the covariance of a two-step
+    (pseudo) maximum likelihood estimate (Gong & Samaniego, 1981) whose first step uses other
+    persons, as in Murphy and Topel (1985).
+
+    The result is the bank of the next form: it carries the joint covariance of all items, so the
+    errors accumulate over a chain of forms. Pass it, not its ``fit``, as ``bank``.
+
+    Parameters
+    ----------
+    result : FitResult
+        Fit of ``fix_common_items(spec, bank)`` with standard errors.
+    bank : FitResult or LinkedFitResult
+        The bank the values were taken from, with standard errors. Its persons must not be among
+        those of ``result``.
+    data : array-like or DataFrame
+        The responses ``result`` was fitted to.
+    items : iterable of str or mapping of str to str, optional
+        As for :func:`fix_common_items`. Default: the items of ``result`` with fixed parameters and
+        the same name in the bank.
+    group, item_names : optional
+        As for :func:`~flexpydcm.fit`.
+
+    Returns
+    -------
+    LinkedFitResult
+
+    Warns
+    -----
+    FlexpydcmWarning
+        If a common item of the bank has a success probability at the bound of the EM, where its
+        covariance is not valid, or was itself fixed in the bank, which then lacks its error.
+
+    Raises
+    ------
+    SpecificationError
+        If a fit has no covariance, ``data`` are not those of ``result``, a common item is not
+        fixed at the value of the bank, or the model is not supported (MC-DINA, mixtures,
+        covariates, monotone items).
+
+    Notes
+    -----
+    Only sampling error is added. The bias from common items that have changed is not
+    (:func:`screen_common_items`).
+
+    References
+    ----------
+    Gong, G., & Samaniego, F. J. (1981). Pseudo maximum likelihood estimation: Theory and
+    applications. *The Annals of Statistics*, 9(4), 861-869.
+
+    Murphy, K. M., & Topel, R. H. (1985). Estimation and inference in two-step econometric models.
+    *Journal of Business & Economic Statistics*, 3(4), 370-379.
+    """
+    check_x64()
+    _check_propagation(result, bank)
+    assert result.vcov is not None
+    spec = result.spec
+    table, V_bank, models = _bank_covariance(bank)
+    fixed = {(item, param): value for item, param, value in spec.fixed}
+    bank_row = {key: k for k, key in enumerate(zip(table["item"], table["param"], strict=True))}
+    if items is None:
+        in_bank = set(table["item"])
+        items = [name for name in dict.fromkeys(i for i, _ in fixed) if name in in_bank]
+    pairs = _common_items(items, spec.item_names, table["item"])
+    design = result._design
+    params = {name: design.param_names[j] for j, (name, _) in enumerate(design.item_rows)}
+    common: dict[tuple[str, str], int] = {}  # fixed parameter -> row of the bank
+    for item, source in pairs.items():
+        for param in params[item]:
+            row = bank_row.get((source, param))
+            if row is None:
+                raise _different_item(item)
+            value = float(table["value"].iloc[row])
+            if not np.isclose(fixed.get((item, param), np.nan), value, rtol=1e-6, atol=1e-8):
+                raise SpecificationError(
+                    f"Parameter {param!r} of the common item {item!r} is not fixed at the value of "
+                    "the bank; fit fix_common_items(spec, bank) first."
+                )
+            common[item, param] = row
+    used = list(common.values())
+    if not np.isfinite(V_bank[np.ix_(used, used)]).all():
+        raise SpecificationError("The covariance of the common items in the bank is not finite.")
+    _warn_invalid_bank(bank, list(pairs.values()))
+
+    # H of the larger model in which the common items are free, at the estimates.
+    released = release_constraints(
+        result, replace(spec, fixed=tuple(f for f in spec.fixed if f[:2] not in common))
+    )
+    names = None if item_names is None else list(item_names)
+    responses, observed, _ = prepare_responses(spec, data, item_names=names)
+    group_index = prepare_groups(spec, group, responses.shape[0])
+    different = "data (or group) are not those the model was fitted to"
+    if responses.shape[0] != len(result.posterior):
+        raise SpecificationError(f"{different}: the number of persons differs.")
+    problem = build_problem(
+        released.design, responses, observed, group_index, person_weight=result._weights
+    )
+    loglik = float(
+        released.parameterization.log_likelihood(
+            jnp.asarray(released.theta),
+            problem,
+            result._method.probability_bound,
+            complete=is_complete(problem),
+        )
+    )
+    if not np.isclose(loglik, result.loglik, rtol=1e-8, atol=1e-6):
+        raise SpecificationError(
+            f"{different}: the log-likelihood at the estimates is {loglik:.6f}, but the fit has "
+            f"{result.loglik:.6f}."
+        )
+    class_prior = result._method.class_prior
+    _, H = score_and_information(
+        released.parameterization,
+        problem,
+        released.theta,
+        "hessian",
+        item_pseudo_counts=_item_pseudo_counts(result, released, [], None),
+        class_pseudo_count=None if class_prior is None else class_prior.concentration - 1,
+    )
+    free = _fixed_at_bound(result)  # probabilities at the bound do not respond
+    basis = released.basis @ free
+    inverse = _inverse(basis.T @ H @ basis)
+    if inverse is None:
+        raise SpecificationError(
+            "The information matrix of the new form is not positive definite at the estimates: its "
+            "parameters may not be identified, or the EM has not converged."
+        )
+    rows = {name: j for j, (name, _) in enumerate(released.design.item_rows)}
+    positions = [
+        released.design.entry_column[rows[item], params[item].index(param)]
+        for item, param in common
+    ]
+    D = -free @ inverse @ basis.T @ H[:, positions]
+    cross = D @ V_bank[used]  # with every parameter of the bank
+    V = result.vcov + D @ V_bank[np.ix_(used, used)] @ D.T
+    V = 0.5 * (V + V.T)
+    corrected = with_covariance(result, V)
+
+    frame = result.free_parameters.copy()
+    for column, matrix in (("se_fixed", result.vcov), ("se", V)):
+        variance = np.diag(matrix)
+        frame[column] = np.sqrt(np.where(variance > 0, variance, np.nan))
+    new_bank, new_vcov = _next_bank(result, table, V, cross, V_bank, common)
+    return LinkedFitResult(
+        fit=corrected,
+        parameters=frame,
+        bank=new_bank,
+        bank_vcov=new_vcov,
+        _models={**models, **dict(spec.items)},
+    )
+
+
+def _warn_invalid_bank(bank: FitResult | LinkedFitResult, items: list[str]) -> None:
+    if isinstance(bank, LinkedFitResult):
+        return
+    design = bank._design
+    names = np.array([name for name, _ in design.item_rows])
+    at_bound = set(names[items_at_bound(bank)])
+    fixed = {item for item, _, _ in bank.spec.fixed}
+    for invalid, why in [
+        (at_bound, "a success probability at the bound of the EM, so its covariance is not valid"),
+        (
+            fixed,
+            "parameters fixed in the bank, whose sampling error is taken as 0; if they come from "
+            "an earlier bank, pass the LinkedFitResult of propagate_bank_uncertainty() as bank",
+        ),
+    ]:
+        if named := [name for name in items if name in invalid]:
+            warnings.warn(
+                f"The common items {', '.join(named)} have {why}.",
+                FlexpydcmWarning,
+                stacklevel=3,
+            )
+
+
+def _next_bank(
+    result: FitResult,
+    bank: pd.DataFrame,
+    V: np.ndarray,
+    cross: np.ndarray,
+    V_bank: np.ndarray,
+    common: Mapping[tuple[str, str], int],
+) -> tuple[pd.DataFrame, np.ndarray]:
+    r"""Item parameters of the new form and of the rest of the bank, with their covariance.
+
+    Every row is an entry of :math:`(\hat\psi, \hat\beta)` or a constant; with the selection
+    matrix :math:`T` the covariance is :math:`T \Sigma T^\top`.
+    """
+    design = result._design
+    names = [name for name, _ in design.item_rows]
+    n_free = len(V)
+    rows: list[tuple[str, str, float, int]] = []
+    for j, name in enumerate(names):
+        if names.count(name) > 1:
+            continue
+        for p, param in enumerate(design.param_names[j]):
+            source = common.get((name, param))
+            column = int(design.entry_column[j, p]) if source is None else n_free + source
+            rows.append((name, param, float(result._delta[j, p]), column))
+    old = zip(bank["item"], bank["param"], bank["value"], strict=True)
+    rows += [(i, p, float(v), n_free + k) for k, (i, p, v) in enumerate(old) if i not in names]
+    table = pd.DataFrame(rows, columns=["item", "param", "value", "column"])
+    columns = table.pop("column").to_numpy(dtype=int)
+    sigma = np.block([[V, cross], [cross.T, V_bank]])
+    free = columns >= 0
+    vcov = np.zeros((len(table), len(table)))
+    vcov[np.ix_(free, free)] = sigma[np.ix_(columns[free], columns[free])]
+    variance = np.diag(vcov)
+    table["se"] = np.sqrt(np.where(variance > 0, variance, np.nan))
+    return table, vcov
