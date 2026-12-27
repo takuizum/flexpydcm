@@ -1050,6 +1050,33 @@ msgstr ""
 "チェーンは、各グループが自分にコードされた選択肢を選びやすい状態から始まるが、そうなるように強制はしない。選択肢がグループをよく\n"
 "分けないときは、クラスの別のラベルも同じくらい当てはまることがある。チェーンがそれらを訪れるとは限らず、`rhat` にも表れない。"
 
+msgid "Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a chain or between the chains, which can happen without a monotonicity constraint. `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those of data sets drawn from the posterior. Neither supports MC-DINA models yet:"
+msgstr ""
+"結果を確かめるメソッドが 2 つある。`label_switching()` は、チェーンの途中やチェーンの間で意味が入れ替わったクラスを探す。\n"
+"単調性の制約がないと起こりうる。`posterior_predictive_check()` は、`item_fit()` と `item_pair_fit()` の統計量を、\n"
+"事後分布から生成したデータの統計量と比べる。どちらも MC-DINA モデルにはまだ使えない。"
+
+msgid "both False here"
+msgstr "ここではどちらも False"
+
+msgid "per chain: its labels, number of switches, share of switched draws"
+msgstr "チェーンごとのラベル、入れ替えの回数、入れ替わった標本の割合"
+
+msgid "one p-value each for the correlations and the log odds ratios of all pairs"
+msgstr "全項目対の相関と対数オッズ比について、p 値を 1 つずつ"
+
+msgid "proportion correct and the worst pair of every item"
+msgstr "各項目の正答率と、最もずれの大きい項目対"
+
+msgid "correlation and log odds ratio of every pair"
+msgstr "各項目対の相関と対数オッズ比"
+
+msgid "A posterior predictive p-value is near 0.5 under a well fitting model. For `overall` and the `max_z` columns a value near 0 means misfit; for a proportion, a correlation or a log odds ratio, a value near 0 or 1. The data are used twice, so the p-values are conservative: an inconspicuous one is weak evidence of fit. `label_switching()` does not question labels that all chains share, so also check that the success probabilities rise with the attributes."
+msgstr ""
+"事後予測 p 値は、当てはまりのよいモデルでは 0.5 に近い。`overall` と `max_z` の列では 0 に近い値が、正答率・相関・対数オッズ比では\n"
+"0 か 1 に近い値が、当てはまりの悪さを示す。データを 2 回使うので p 値は保守的で、目立たない値は当てはまりのよさの弱い根拠にしかならない。\n"
+"`label_switching()` は、すべてのチェーンが同じラベルをもつ場合はそのラベルを疑わない。属性を習得すると正答確率が上がっているかも確かめる。"
+
 #~ msgid "`dif()`; `dif_screen()` takes `weights=` itself"
 #~ msgstr "`dif()`。`dif_screen()` には `weights=` を直接渡す"
 

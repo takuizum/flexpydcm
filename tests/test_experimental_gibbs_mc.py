@@ -167,6 +167,12 @@ def test_hierarchy_key_and_inference_data():
     assert runs[0].option_codes == ((1, 2, 3), (1, 2, 3), (1, 2))
     assert (runs[0].draws["class_probs"][..., 1] == 0).all()  # 01 is forbidden
     assert runs[0].profiles().shape == (30, 2)
+    for check in (
+        runs[0].label_switching,
+        lambda: runs[0].posterior_predictive_check(data, key=jax.random.key(0)),
+    ):
+        with pytest.raises(SpecificationError, match="do not support MC-DINA models"):
+            check()
     pytest.importorskip("arviz")
     tree = runs[0].to_inference_data()
     assert tree["posterior"]["option_probs"].dims == ("chain", "draw", "item", "group", "option")

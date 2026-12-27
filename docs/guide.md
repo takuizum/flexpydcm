@@ -985,3 +985,29 @@ gibbs.draws["option_probs"]  # chains x draws x items x groups x options
 The chains start where every group prefers the options coded to it, but nothing enforces that. When the
 options do not separate the groups, other labels of the classes may fit as well; the chains then
 need not visit them, and `rhat` does not show it.
+
+Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a
+chain or between the chains, which can happen without a monotonicity constraint.
+`posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those
+of data sets drawn from the posterior. Neither supports MC-DINA models yet:
+
+```python
+dina = Model.uniform(DINA(), q_matrix=q_matrix)
+data = simulate(dina, 1000, seed=1).responses
+gibbs = fit_gibbs(dina, data, key=jax.random.key(0), n_warmup=500, n_draws=500)
+
+switching = gibbs.label_switching()
+switching.within, switching.between  # both False here
+switching.chains  # per chain: its labels, number of switches, share of switched draws
+
+check = gibbs.posterior_predictive_check(data, key=jax.random.key(1), n_replicates=200)
+check.overall  # one p-value each for the correlations and the log odds ratios of all pairs
+check.items  # proportion correct and the worst pair of every item
+check.pairs  # correlation and log odds ratio of every pair
+```
+
+A posterior predictive p-value is near 0.5 under a well fitting model. For `overall` and the `max_z`
+columns a value near 0 means misfit; for a proportion, a correlation or a log odds ratio, a value near
+0 or 1. The data are used twice, so the p-values are conservative: an inconspicuous one is weak
+evidence of fit. `label_switching()` does not question labels that all chains share, so also check that
+the success probabilities rise with the attributes.
