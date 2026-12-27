@@ -225,6 +225,63 @@ msgstr "`FitResult.parameter_table()` は、推定値が入った同じ形の表
 msgid "the other items and the class proportions"
 msgstr "残りの項目とクラスの割合"
 
+msgid "Sampling weights"
+msgstr "標本ウェイト"
+
+msgid "For a sample drawn with unequal probabilities (large-scale assessments, other surveys), pass one weight per person with `weights=`. The estimates then maximise the weighted log-likelihood $\\sum_i w_i \\log L_i$. Use `se=\"sandwich\"`, the design-based standard errors (Binder, 1983):"
+msgstr "等しくない確率で抽出した標本（大規模学力調査などの調査データ）では、`weights=` に 1 人 1 つの重みを渡す。推定値は重み付き対数尤度 $\\sum_i w_i \\log L_i$ を最大にする。標準誤差には、設計に基づく `se=\"sandwich\"`（Binder, 1983）を使う:"
+
+msgid "yours come with the survey"
+msgstr "実際には調査データに付いている重みを使う"
+
+msgid "optional: the weights sum to the number of persons"
+msgstr "任意: 重みの和を人数にそろえる"
+
+msgid "\"persons: ... (sum of weights ...)\""
+msgstr "「persons: ... (sum of weights ...)」と表示される"
+
+msgid "The weights are used as given, not rescaled:"
+msgstr "重みは渡された値のまま使い、正規化しない:"
+
+msgid "`loglik`, `deviance`, `aic` and `bic` are on the scale of the weights, and `bic` uses the logarithm of the sum of the weights in place of $\\log N$. Rescale the weights as above to compare them with an unweighted fit. R CDM always rescales them so."
+msgstr "`loglik`・`deviance`・`aic`・`bic` は重みの尺度での値になる。`bic` は $\\log N$ の代わりに重みの和の対数を使う。重みなしの推定と比べるときは、上のように重みの和をそろえる。R CDM は常にこの正規化をする。"
+
+msgid "The estimates and the sandwich standard errors do not change when all weights are multiplied by the same number. With the priors of `EM(item_prior=..., class_prior=...)` they do, because the pseudo-counts of a prior are not weighted."
+msgstr "すべての重みを同じ数倍しても、推定値とサンドイッチ標準誤差は変わらない。ただし `EM(item_prior=..., class_prior=...)` の事前分布を使うと変わる。事前分布の擬似度数には重みがかからないため。"
+
+msgid "`n_persons` counts the persons with a positive weight. Persons with weight 0 do not enter the estimation, but keep their row in `posterior`."
+msgstr "`n_persons` は重みが正の人数。重みが 0 の人は推定に入らないが、`posterior` の行は残る。"
+
+msgid "Integer weights give the same fit as repeating the rows. Only then are `se=\"hessian\"` (the default) and `se=\"opg\"` valid, so `fit()` warns when `weights` is used with them."
+msgstr "整数の重みは、行をその回数だけ繰り返したデータと同じ推定になる。`se=\"hessian\"`（既定）と `se=\"opg\"` が正しいのはこの場合だけなので、`weights` と一緒に使うと `fit()` が警告する。"
+
+msgid "What you can do with a weighted fit:"
+msgstr "重み付きの結果でできること:"
+
+msgid "Uses the weighted estimates and their covariance"
+msgstr "重み付きの推定値とその共分散を使う"
+
+msgid "Fits again with the same weights"
+msgstr "同じ重みで推定し直す"
+
+msgid "`dif()`; `dif_screen()` takes `weights=` itself"
+msgstr "`dif()`。`dif_screen()` には `weights=` を直接渡す"
+
+msgid "Information criteria only, no tests"
+msgstr "情報量規準だけで、検定はしない"
+
+msgid "`compare_fits()`; the fits must have the same weights"
+msgstr "`compare_fits()`。すべての結果の重みが同じでなければならない"
+
+msgid "`m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `bootstrap()`, `profile_ci()`, `lr_test()`, and `test=\"lr\"` of `item_model_tests()`, `dif()` and `dif_screen()`"
+msgstr "`m2()`・`item_fit()`・`item_pair_fit()`・`classification_accuracy()`・`reliability()`・`validate_q_matrix()`・`lagrange()`・`bootstrap()`・`profile_ci()`・`lr_test()` と、`item_model_tests()`・`dif()`・`dif_screen()` の `test=\"lr\"`"
+
+msgid "The functions in the last row count every person once, or their reference distribution does not hold for a weighted likelihood. The Wald tests take their covariance from `se=`, so they too need `se=\"sandwich\"`."
+msgstr "最後の行の関数は、全員を 1 回ずつ数えるか、重み付き尤度では参照分布が成り立たない。Wald 検定の共分散は `se=` で決まるので、Wald 検定にも `se=\"sandwich\"` が必要になる。"
+
+msgid "`weights` needs `EM` and does not support covariates, multilevel or longitudinal models yet. Clusters and strata of the sampling design are not taken into account; persons sampled within schools usually have larger standard errors than those reported here. (`cluster=` is the argument of [multilevel models](#multilevel-models), not of the standard errors.)"
+msgstr "`weights` は `EM` だけで使える。共変量、マルチレベルモデル、縦断モデルにはまだ対応していない。標本設計のクラスターと層は考慮しない。学校の中から人を抽出したデータでは、実際の標準誤差はふつうここで報告する値より大きい（`cluster=` は[マルチレベルモデル](#multilevel-models)の引数で、標準誤差の引数ではない）。"
+
 msgid "Watching a fit"
 msgstr "推定の経過を見る"
 
@@ -891,11 +948,12 @@ msgstr "`flexpydcm.plotting` は結果の表を matplotlib で描きます。mat
 msgid "18. Gibbs sampling (experimental)"
 msgstr "18. ギブスサンプリング（experimental）"
 
-msgid "`flexpydcm.experimental` holds estimators whose interface may still change; calling one emits an `ExperimentalWarning`. `fit_gibbs()` draws from the posterior of a DINA or DINO model (Culpepper, 2015) with `guessing < 1 - slip`. Unlike variational Bayes it does not approximate the posterior, so its standard deviations are not too small. It needs a random `key`; the same key gives the same draws."
+msgid "`flexpydcm.experimental` holds estimators whose interface may still change; calling one emits an `ExperimentalWarning`. `fit_gibbs()` draws from the posterior of a DINA or DINO model (Culpepper, 2015) with `guessing < 1 - slip`, or of a G-DINA model (see below). Unlike variational Bayes it does not approximate the posterior, so its standard deviations are not too small. It needs a random `key`; the same key gives the same draws."
 msgstr ""
 "`flexpydcm.experimental` には、使い方がまだ変わりうる推定法を置く。呼び出すと `ExperimentalWarning` が出る。\n"
-"`fit_gibbs()` は、`guessing < 1 - slip` の制約のもとで DINA・DINO モデルの事後分布から標本を引く（Culpepper, 2015）。変分ベイズと違って\n"
-"事後分布を近似しないので、標準偏差が小さく出すぎない。乱数の `key` が必要で、同じ `key` なら同じ標本になる。"
+"`fit_gibbs()` は、`guessing < 1 - slip` の制約のもとでの DINA・DINO モデル（Culpepper, 2015）や、G-DINA モデル（後述）の\n"
+"事後分布から標本を引く。変分ベイズと違って事後分布を近似しないので、標準偏差が小さく出すぎない。乱数の `key` が必要で、\n"
+"同じ `key` なら同じ標本になる。"
 
 msgid "mean, sd, 95% interval, R-hat and effective sample sizes per parameter"
 msgstr "パラメタごとの平均、標準偏差、95% 区間、R-hat、有効標本サイズ"
@@ -910,3 +968,29 @@ msgid "Check `rhat` (close to 1; a `ConvergenceWarning` above 1.05) and the effe
 msgstr ""
 "結果を使う前に、`rhat`（1 に近いこと。1.05 を超えると `ConvergenceWarning`）と有効標本サイズを確かめる。\n"
 "`gibbs.to_inference_data()` は標本を ArviZ の形式に変換する。ArviZ は extra の `flexpydcm[arviz]` で入る。"
+
+msgid "A G-DINA item with the identity link has one success probability per pattern of its required attributes, each with the Beta prior `GibbsPriors(success=...)`. With `monotone=True` every draw satisfies the constraint that mastering more attributes never lowers the success probability (Yamaguchi & Templin, 2022). Prefer it to the default `monotone=False`: without the constraint a chain may exchange the meaning of the classes."
+msgstr ""
+"恒等リンクの G-DINA 項目は、必要な属性のパターンごとに 1 つの正答確率をもち、それぞれにベータ分布の事前分布 `GibbsPriors(success=...)` を置く。\n"
+"`monotone=True` にすると、習得した属性が増えても正答確率が下がらないという制約を、すべての標本が満たす（Yamaguchi & Templin, 2022）。\n"
+"既定の `monotone=False` よりこちらを勧める。制約がないと、チェーンの途中でクラスの意味が入れ替わることがある。"
+
+msgid "one row per item and pattern, e.g. q4[10]"
+msgstr "項目とパターンごとに 1 行。例: q4[10]"
+
+msgid "chains x draws x items x patterns, NaN where an item has fewer"
+msgstr "チェーン × 標本 × 項目 × パターン。パターンが少ない項目の余りは NaN"
+
+msgid "Items on the logit scale, `LLM` and `GDINA(link=\"logit\")` (the log-linear CDM), have normal priors on their intercept and effects and are drawn by Pólya-Gamma augmentation (Balamuta & Culpepper, 2022). They cannot be mixed with the item models above. The draws also hold the coefficients. One random number per response makes a sweep slower than for the other models, and the chains need more draws for the same effective sample size."
+msgstr ""
+"ロジット尺度の項目（`LLM` と、対数線形 CDM にあたる `GDINA(link=\"logit\")`）は、切片と効果に正規分布の事前分布を置き、\n"
+"Pólya-Gamma のデータ拡大で標本を引く（Balamuta & Culpepper, 2022）。上の項目モデルとは混ぜられない。標本には係数も入る。\n"
+"反応 1 つごとに乱数を 1 つ引くので、1 回の反復はほかのモデルより遅い。同じ有効標本サイズを得るのに必要な標本も多い。"
+
+msgid "one row per coefficient, e.g. q4[intercept] and q4[A1]"
+msgstr "係数ごとに 1 行。例: q4[intercept] と q4[A1]"
+
+msgid "`LLM` has no monotonicity constraint. If the meaning of a class changes along a chain, `rhat` is large; a prior on the effects with a positive mean, as here, makes that less likely."
+msgstr ""
+"`LLM` には単調性の制約がない。チェーンの途中でクラスの意味が変わると、`rhat` が大きくなる。この例のように効果の事前平均を正にすると、\n"
+"起こりにくくなる。"

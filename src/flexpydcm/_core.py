@@ -17,6 +17,8 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.special import digamma, gammaln, log_ndtr, logsumexp, ndtr
 
+from flexpydcm._polya_gamma import log_cosh_half, polya_gamma_mean
+
 __all__ = [
     "CAVIOutput",
     "EMOutput",
@@ -132,6 +134,10 @@ class Problem(NamedTuple):
 
     ``regression`` holds the person covariates of a structural model with covariates; the
     class proportions are then those of every person, shape (N, L).
+
+    ``person_weight`` (N,) holds the sampling weights :math:`w_i` of the persons, ``None`` for an
+    unweighted fit. They multiply the log-likelihood of a person and its expected counts in
+    :func:`em` and :func:`marginal_loglik`; the other kernels do not take them.
     """
 
     X: Array
@@ -156,6 +162,7 @@ class Problem(NamedTuple):
     upper_sets: Array
     relevance: Array
     regression: Regression | None = None
+    person_weight: Array | None = None
 
 
 def log_item_probs(P: Array, problem: Problem) -> tuple[Array, Array]:
@@ -569,6 +576,7 @@ def class_posterior(
     W: Array,
     *,
     complete: bool = False,
+    person_weight: Array | None = None,
 ) -> tuple[Array, Array]:
     r"""Posterior class membership and the summed log normalising constants.
 
@@ -588,6 +596,9 @@ def class_posterior(
 
     instead of two contractions. The result is the same up to the order of summation.
 
+    With ``person_weight`` :math:`w_i` (N,) the log normalising constants are summed as
+    :math:`\sum_i w_i \log L_i`; the posterior of a person does not depend on its weight.
+
     Returns
     -------
     posterior : Array, shape (N, L)
@@ -596,6 +607,8 @@ def class_posterior(
     """
     joint = _joint_log_probs(log_p, log_1mp, log_class_probs, X, W, complete=complete)
     normaliser = logsumexp(joint, axis=1, keepdims=True)
+    if person_weight is not None:
+        return jnp.exp(joint - normaliser), person_weight @ normaliser[:, 0]
     return jnp.exp(joint - normaliser), normaliser.sum()
 
 
@@ -637,7 +650,8 @@ def person_logliks(
         \log L_i = \log \sum_c \pi_c \prod_j P_{jc}^{w_{ij} x_{ij}}
         (1 - P_{jc})^{w_{ij}(1 - x_{ij})}
 
-    Their sum is :func:`marginal_loglik`; their gradients are the per-person scores used by
+    Their sum (weighted by ``problem.person_weight``, if any; the values returned here are not)
+    is :func:`marginal_loglik`; their gradients are the per-person scores used by
     outer-product-of-gradients standard errors and limited-information fit statistics.
     """
     P = item_probabilities(delta, problem.M, problem.link_id, bound)
@@ -713,10 +727,11 @@ def marginal_loglik(
     *,
     complete: bool = False,
 ) -> Array:
-    """Marginal log-likelihood of the item parameters and class proportions.
+    r"""Marginal log-likelihood of the item parameters and class proportions.
 
     ``log_class_probs`` has shape (L,), (n_groups, L) in a multiple-group model, or (N, L) with
-    covariates (``problem.regression``).
+    covariates (``problem.regression``). With ``problem.person_weight`` it is the weighted
+    :math:`\sum_i w_i \log L_i`.
     """
     P = item_probabilities(delta, problem.M, problem.link_id, bound)
     log_p, log_1mp = log_item_probs(P, problem)
@@ -727,6 +742,7 @@ def marginal_loglik(
         problem.X,
         problem.W,
         complete=complete,
+        person_weight=problem.person_weight,
     )[1]
 
 
@@ -1149,9 +1165,16 @@ def em(
     :math:`\sum_{c \in S}\pi_c = p` for the classes :math:`S` marked by ``in_set`` (L,):
     the latent M-step maximises :math:`\sum_c \bar r_c \log\pi_c` under the constraint by
     :func:`fix_mastery`.
+
+    With ``problem.person_weight`` :math:`w_i` (sampling weights) EM maximises the weighted
+    log-likelihood :math:`\sum_i w_i \log L_i`: :math:`r_{ic}` is replaced by
+    :math:`w_i r_{ic}` in the expected counts and :math:`N_g` by
+    :math:`\sum_{i: g(i) = g} w_i`. The priors keep their own scale.
     """
     X, W = problem.X, problem.W
     membership = jax.nn.one_hot(problem.group, latent_params0.shape[0], dtype=X.dtype)
+    if problem.person_weight is not None:
+        membership = membership * problem.person_weight[:, None]
     group_sizes = membership.sum(axis=0)
     log_class_probs0 = group_latent_log_probs(latent_kind, latent_params0, problem)
 
@@ -1166,6 +1189,7 @@ def em(
             X,
             W,
             complete=complete,
+            person_weight=problem.person_weight,
         )
         return P, log_class_probs, posterior, loglik
 
@@ -1178,7 +1202,12 @@ def em(
         return loglik
 
     def m_step(delta: Array, latent_params: Array, posterior: Array) -> tuple[Array, Array]:
-        R, N = expected_counts(posterior, X, W, complete=complete)
+        weighted = (
+            posterior
+            if problem.person_weight is None
+            else posterior * problem.person_weight[:, None]
+        )
+        R, N = expected_counts(weighted, X, W, complete=complete)
         R, N = R * problem.relevance, N * problem.relevance
         delta_new = _m_step_items(
             delta, R, N, problem, bound, n_newton, constrained, monotone, item_pseudo_counts
@@ -1717,22 +1746,6 @@ class UtilityCAVIOutput(NamedTuple):
 
 _UtilityState = tuple[Array, Array, Array, Array, Array]
 
-PG_SMALL = 1e-6
-r"""Below this :math:`c`, :math:`\tanh(c/2)/(2c)` is replaced by its Taylor series."""
-
-
-def _log_cosh_half(c: Array) -> Array:
-    r""":math:`\log\cosh(c/2)`, stable for large :math:`|c|`."""
-    a = jnp.abs(c) / 2
-    return a + jnp.log1p(jnp.exp(-2 * a)) - jnp.log(2.0)
-
-
-def polya_gamma_mean(c: Array) -> Array:
-    r"""Mean of :math:`\mathrm{PG}(1, c)`: :math:`\tanh(c/2) / (2c)`, and :math:`1/4` at 0."""
-    small = jnp.abs(c) < PG_SMALL
-    safe = jnp.where(small, 1.0, c)
-    return jnp.where(small, 0.25 - c**2 / 48, jnp.tanh(safe / 2) / (2 * safe))
-
 
 def utility_moments(
     mean: Array, cov: Array, branch_design: Array, offsets: Array, row_item: Array
@@ -1776,7 +1789,7 @@ def utility_expected_logs(
     2000). Also returns :math:`E[\log\pi_c]` (``-inf`` for excluded classes).
     """
     mu, c = utility_moments(mean, cov, branch_design, offsets, row_item)
-    common = -jnp.log(2.0) - _log_cosh_half(c)
+    common = -jnp.log(2.0) - log_cosh_half(c)
     return (
         jnp.einsum("jg,jlg->jl", -mu / 2 + common, H),
         jnp.einsum("jg,jlg->jl", mu / 2 + common, H),
@@ -1964,7 +1977,7 @@ def mc_sdt_expected_logs(
     """
     mu, c = mc_sdt_branch_moments(mean, cov, branch_design, offsets)
     return jnp.einsum("ijt,jts->ijs", chosen - reached / 2, mu) - jnp.einsum(
-        "ijt,jts->ijs", reached, jnp.log(2.0) + _log_cosh_half(c)
+        "ijt,jts->ijs", reached, jnp.log(2.0) + log_cosh_half(c)
     )
 
 

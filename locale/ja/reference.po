@@ -328,6 +328,9 @@ msgstr "数値の共変量の DataFrame。受検者ごとに 1 行で `data` と
 msgid "Cluster of every person (`Model.with_clusters`)."
 msgstr "受検者ごとのクラスタ（`Model.with_clusters`）。"
 
+msgid "[Sampling weight](guide.md#sampling-weights) of every person, used as given. `EM` only; use it with `se=\"sandwich\"`."
+msgstr "各人の[標本ウェイト](guide.md#sampling-weights)。渡された値のまま使う。`EM` だけで使え、`se=\"sandwich\"` と一緒に使う。"
+
 msgid "Edited [parameter table](#modelparameter_table), which replaces the fixed and equal parameters of `spec`. `EM` only; not with `EM(init=...)`, nor priors both here and in `EM(item_prior=...)`."
 msgstr "編集した[パラメタ表](#modelparameter_table)。`spec` の固定・等値の指定を置き換える。`EM` のみ。`EM(init=...)` とは併用できず、事前分布を表と `EM(item_prior=...)` の両方で指定することもできない。"
 
@@ -337,8 +340,8 @@ msgstr "`data` が配列のときの列名。"
 msgid "`EM()` (default) or `VB()`."
 msgstr "`EM()`（既定）か `VB()`。"
 
-msgid "Standard errors for `EM`: `\"hessian\"` (observed information), `\"opg\"` (outer product of scores), `\"sandwich\"` or `None`."
-msgstr "`EM` の標準誤差: `\"hessian\"`（観測情報行列）、`\"opg\"`（スコアの外積）、`\"sandwich\"`、`None`。"
+msgid "Standard errors for `EM`: `\"hessian\"` (observed information), `\"opg\"` (outer product of scores), `\"sandwich\"` (design-based with `weights`) or `None`."
+msgstr "`EM` の標準誤差: `\"hessian\"`（観測情報行列）、`\"opg\"`（スコアの外積）、`\"sandwich\"`（`weights` があれば設計に基づく）、`None`。"
 
 msgid "Show a status line on `stderr`. The environment variable `FLEXPYDCM_PROGRESS=0` turns it off."
 msgstr "`stderr` に状態を 1 行で表示する。環境変数 `FLEXPYDCM_PROGRESS=0` で無効になる。"
@@ -486,6 +489,9 @@ msgstr "初期値ごとの対数尤度。記録した推定の [`History`](#hist
 
 msgid "Group names; mixing proportions."
 msgstr "群の名前。混合の割合。"
+
+msgid "Whether the model was fitted with sampling weights."
+msgstr "標本ウェイト付きで推定したかどうか。"
 
 msgid "Short text summary."
 msgstr "短い要約の文字列。"
@@ -718,14 +724,14 @@ msgstr "自由度、分散の相対増加、欠測情報の割合。"
 msgid "One row per quantity with the t test and the interval."
 msgstr "量ごとに 1 行。t 検定と区間。"
 
-msgid "Likelihood ratio test of two nested models fitted to the same data. Whether they are nested is not checked. Returns `loglik`, `n_params`, `aic`, `bic`, `x2`, `df`, `p`."
-msgstr "同じデータに当てはめた入れ子の 2 つのモデルの尤度比検定。入れ子かどうかは調べない。`loglik`, `n_params`, `aic`, `bic`, `x2`, `df`, `p` を返す。"
+msgid "Likelihood ratio test of two nested models fitted to the same data. Whether they are nested is not checked. Not for fits with sampling weights. Returns `loglik`, `n_params`, `aic`, `bic`, `x2`, `df`, `p`."
+msgstr "同じデータに当てはめた入れ子の 2 つのモデルの尤度比検定。入れ子かどうかは調べない。標本ウェイト付きの結果には使えない。`loglik`, `n_params`, `aic`, `bic`, `x2`, `df`, `p` を返す。"
 
 msgid "The `FitResult` with fewer and with more parameters."
 msgstr "パラメタの少ない方と多い方の `FitResult`。"
 
-msgid "Compare two or more models fitted to the same data. Returns one row per model: `n_params`, `loglik`, `deviance`, `aic`, `bic`, `caic`, `sabic`, and `x2`, `df`, `p` of the likelihood ratio test against the previous row (NaN unless the model has more parameters than that one). Whether the models are nested is not checked otherwise."
-msgstr "同じデータに当てはめた 2 つ以上のモデルを比べる。モデルごとに 1 行で、`n_params`, `loglik`, `deviance`, `aic`, `bic`, `caic`, `sabic` と、1 つ前の行に対する尤度比検定の `x2`, `df`, `p`（1 つ前のモデルよりパラメタ数が多くなければ NaN）を返す。入れ子かどうかをそれ以上は確かめない。"
+msgid "Compare two or more models fitted to the same data. Returns one row per model: `n_params`, `loglik`, `deviance`, `aic`, `bic`, `caic`, `sabic`, and `x2`, `df`, `p` of the likelihood ratio test against the previous row (NaN unless the model has more parameters than that one, and with sampling weights). Whether the models are nested is not checked otherwise."
+msgstr "同じデータに当てはめた 2 つ以上のモデルを比べる。モデルごとに 1 行で、`n_params`, `loglik`, `deviance`, `aic`, `bic`, `caic`, `sabic` と、1 つ前の行に対する尤度比検定の `x2`, `df`, `p`（1 つ前のモデルよりパラメタ数が多くない場合と、標本ウェイト付きの場合は NaN）を返す。入れ子かどうかをそれ以上は確かめない。"
 
 msgid "The `FitResult` objects, nested models from the most restricted to the least restricted."
 msgstr "`FitResult`。入れ子のモデルは制約の強い順に渡す。"
@@ -882,6 +888,9 @@ msgstr "ラウンド数の上限。"
 
 msgid "Standard errors of the final fit and of the Wald tests."
 msgstr "最終的な推定と Wald 検定の標準誤差。"
+
+msgid "[Sampling weights](guide.md#sampling-weights) of every fit; use them with `se=\"sandwich\"`. Not with `test=\"lr\"`."
+msgstr "すべての推定に使う[標本ウェイト](guide.md#sampling-weights)。`se=\"sandwich\"` と一緒に使う。`test=\"lr\"` では使えない。"
 
 msgid "Result of `dif_screen`."
 msgstr "`dif_screen` の結果。"
@@ -1309,13 +1318,15 @@ msgstr "Experimental"
 msgid "In `flexpydcm.experimental`. The interface may change without a deprecation period, and every call emits an `ExperimentalWarning`."
 msgstr "`flexpydcm.experimental` にある。使い方は予告なく変わりうる。呼び出すたびに `ExperimentalWarning` が出る。"
 
-msgid "Draw from the posterior of a DINA or DINO model by Gibbs sampling (see the [guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult)."
+msgid "Draw from the posterior of a DINA, DINO, G-DINA or LLM model by Gibbs sampling (see the [guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult)."
 msgstr ""
-"ギブスサンプリングで DINA・DINO モデルの事後分布から標本を引く（[ガイド](guide.md#18-gibbs-sampling-experimental)を参照）。\n"
+"ギブスサンプリングで DINA・DINO・G-DINA・LLM モデルの事後分布から標本を引く（[ガイド](guide.md#18-gibbs-sampling-experimental)を参照）。\n"
 "[`GibbsResult`](#gibbsresult) を返す。"
 
-msgid "`Model` with `DINA` and `DINO` items and the `Saturated` distribution."
-msgstr "`DINA`・`DINO` 項目と `Saturated` 分布の `Model`。"
+msgid "`Model` with `DINA`, `DINO` and `GDINA` (identity link) items, or with `LLM` and `GDINA` (logit link) items, and the `Saturated` distribution. `GDINA(monotone=True)` constrains the draws to be monotone."
+msgstr ""
+"`DINA`・`DINO`・`GDINA`（恒等リンク）項目、または `LLM`・`GDINA`（ロジットリンク）項目と、`Saturated` 分布の `Model`。\n"
+"`GDINA(monotone=True)` は標本を単調に制約する。"
 
 msgid "0/1 responses."
 msgstr "0/1 の反応。"
@@ -1335,8 +1346,8 @@ msgstr "チェーンごとに残す標本の数。"
 msgid "Sweeps per kept draw."
 msgstr "標本 1 つあたりの反復数。"
 
-msgid "[`GibbsPriors`](#gibbspriors); uniform by default."
-msgstr "[`GibbsPriors`](#gibbspriors)。既定は一様分布。"
+msgid "[`GibbsPriors`](#gibbspriors); by default uniform, and `NormalPrior(0, 2)` on the logit scale."
+msgstr "[`GibbsPriors`](#gibbspriors)。既定は一様分布で、ロジット尺度では `NormalPrior(0, 2)`。"
 
 msgid "Column names of an array."
 msgstr "配列を渡すときの列名。"
@@ -1344,16 +1355,25 @@ msgstr "配列を渡すときの列名。"
 msgid "Keep the draws of the class of every person."
 msgstr "各受検者のクラスの標本を残す。"
 
-msgid "The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to `guessing < 1 - slip`) and `class_probs` (`DirichletPrior`)."
+msgid "The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to `guessing < 1 - slip`), `success` (`BetaPrior` on every success probability of the G-DINA items with the identity link), `intercept` and `effects` (`NormalPrior` on the coefficients of the items on the logit scale) and `class_probs` (`DirichletPrior`)."
 msgstr ""
 "`fit_gibbs` の事前分布。`guessing` と `slip`（`BetaPrior`。`guessing < 1 - slip` で切断する前の分布）、\n"
+"`success`（恒等リンクの G-DINA 項目の各正答確率の `BetaPrior`）、`intercept` と `effects`（ロジット尺度の項目の係数の `NormalPrior`）、\n"
 "`class_probs`（`DirichletPrior`）。"
 
 msgid "Mean, sd, 2.5%, 50% and 97.5% quantiles, Monte Carlo error, R-hat and effective sample sizes of every parameter."
 msgstr "各パラメタの平均、標準偏差、2.5%・50%・97.5% 分位点、モンテカルロ誤差、R-hat、有効標本サイズ。"
 
-msgid "Draws (chains x draws x ...) of `guessing`, `slip`, `class_probs` and `attribute_probs`."
-msgstr "`guessing`・`slip`・`class_probs`・`attribute_probs` の標本（チェーン × 標本 × …）。"
+msgid "Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA or LLM items, `success_probs`; `item_params`, the coefficients of the items on the logit scale; `class_probs` and `attribute_probs`."
+msgstr ""
+"`guessing`・`slip`（G-DINA・LLM 項目があるときは代わりに `success_probs`）、`item_params`（ロジット尺度の項目の係数）、\n"
+"`class_probs`、`attribute_probs` の標本（チェーン × 標本 × …）。"
+
+msgid "For `success_probs`, the patterns of the required attributes of every item (`\"0\"` and `\"1\"`, the ideal response, for DINA and DINO items)."
+msgstr "`success_probs` に対応する、各項目の必要な属性のパターン（DINA・DINO 項目では理想反応の `\"0\"` と `\"1\"`）。"
+
+msgid "For `item_params`, the names of the coefficients of every item."
+msgstr "`item_params` に対応する、各項目の係数の名前。"
 
 msgid "Mastery probabilities of the persons, or the most probable pattern (`\"MAP\"`)."
 msgstr "受検者の習得確率、または最も確率の高いパターン（`\"MAP\"`）。"

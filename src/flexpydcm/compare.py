@@ -27,6 +27,11 @@ def _check_same_data(results: Sequence[FitResult], labels: Sequence[str]) -> Non
         )
     if any(result.spec.item_names != results[0].spec.item_names for result in results):
         raise SpecificationError("The fits must have the same items in the same order.")
+    weights = [result._weights for result in results]
+    if any(result.is_weighted for result in results) and not all(
+        w is not None and weights[0] is not None and np.array_equal(w, weights[0]) for w in weights
+    ):
+        raise SpecificationError("The fits must have the same sampling weights (weights=).")
 
 
 def _labels(names: Sequence[str] | None, n_results: int) -> list[str]:
@@ -75,6 +80,11 @@ def compare_fits(*results: FitResult, names: Sequence[str] | None = None) -> pd.
     fit with ``EM(item_prior=...)`` or ``EM(class_prior=...)`` is that of the posterior mode, not
     a maximum; the criteria and tests assume maximum likelihood.
 
+    For fits with sampling weights (``fit(..., weights=...)``, the same in every fit)
+    :math:`\ell` is the weighted log-likelihood and :math:`N` the sum of the weights, so the
+    criteria depend on the scale of the weights. The tests are left out (NaN): the
+    :math:`\chi^2` distribution does not hold for the weighted log-likelihood.
+
     Corresponds to ``anova()`` of R GDINA, which tests every model against the one with the most
     parameters, and ``IRT.compareModels()`` of R CDM, which tests all pairs.
 
@@ -119,8 +129,8 @@ def compare_fits(*results: FitResult, names: Sequence[str] | None = None) -> pd.
     labels = _labels(names, len(results))
     _check_same_data(results, labels)
 
-    log_n = np.log(results[0].n_persons)
-    log_adjusted_n = np.log((results[0].n_persons + 2) / 24)
+    log_n = np.log(results[0]._sample_size)
+    log_adjusted_n = np.log((results[0]._sample_size + 2) / 24)
     table = pd.DataFrame(
         {
             "n_params": [result.n_params for result in results],
@@ -141,8 +151,9 @@ def compare_fits(*results: FitResult, names: Sequence[str] | None = None) -> pd.
         restricted, full = results[current - 1], results[current]
         if full.n_params <= restricted.n_params:
             continue
-        test = lr_test(restricted, full).loc["full", ["x2", "df", "p"]]
-        table.loc[labels[current], ["x2", "df", "p"]] = test.to_numpy(dtype=float)
+        if not full.is_weighted:
+            test = lr_test(restricted, full).loc["full", ["x2", "df", "p"]]
+            table.loc[labels[current], ["x2", "df", "p"]] = test.to_numpy(dtype=float)
         if full.loglik < restricted.loglik - LOGLIK_TOLERANCE:
             decreasing.append(f"{labels[current - 1]} -> {labels[current]}")
     if decreasing:

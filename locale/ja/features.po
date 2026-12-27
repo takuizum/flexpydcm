@@ -49,11 +49,11 @@ msgstr "表で指定できるのは `Model.fix`・`Model.equal_across_items`・`
 msgid "Monotone items"
 msgstr "単調な項目"
 
-msgid "Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the isotonic regression of the success proportions on the order of the attribute patterns, the exact maximum under the order. G-DINA items with at most 4 required attributes. The standard errors ignore the order restrictions (as for unconstrained items). The constrained likelihood can have several local maxima."
+msgid "Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM and Gibbs sampling (see [estimation methods](#estimation-methods)) only: the M-step of EM is the isotonic regression of the success proportions on the order of the attribute patterns, the exact maximum under the order. G-DINA items with at most 4 required attributes. The standard errors ignore the order restrictions (as for unconstrained items). The constrained likelihood can have several local maxima."
 msgstr ""
-"単調な項目（`GDINA`・`DINA`・`DINO` の `monotone=True`）。EM のみ。M ステップは属性パターンの順序のもとでの正答率の\n"
-"単調回帰（isotonic regression）で、順序制約のもとでの厳密な最大化になる。G-DINA は必要な属性が 4 つまでの項目。\n"
-"標準誤差は順序制約を考慮しない（制約のない項目と同じ計算）。制約付きの尤度には複数の極大がありうる。"
+"単調な項目（`GDINA`・`DINA`・`DINO` の `monotone=True`）。EM とギブスサンプリング（[推定法](#estimation-methods)を参照）のみ。\n"
+"EM の M ステップは属性パターンの順序のもとでの正答率の単調回帰（isotonic regression）で、順序制約のもとでの厳密な最大化になる。\n"
+"G-DINA は必要な属性が 4 つまでの項目。標準誤差は順序制約を考慮しない（制約のない項目と同じ計算）。制約付きの尤度には複数の極大がありうる。"
 
 msgid "Polytomous attributes"
 msgstr "多値属性"
@@ -242,6 +242,9 @@ msgstr "SQUAREM による加速（`EM(squarem=True)`; Varadhan & Roland, 2008 �
 msgid "Posterior modes in `EM`: `EM(item_prior=BetaPrior(a, b))` (one prior, or a mapping from items to priors) and `EM(class_prior=DirichletPrior(alpha))` give the posterior mode (MAP) instead of the maximum likelihood, with closed-form M-steps (shapes of at least 1). `loglik` stays the log-likelihood; the standard errors use the Hessian of the log posterior, and SQUAREM and the choice between several starts use the log posterior. Item priors are for G-DINA, DINA and DINO items without fixed or equal parameters, the class prior for the saturated distribution"
 msgstr "`EM` の事後モード: `EM(item_prior=BetaPrior(a, b))`（全項目に 1 つ、または項目名から事前分布への対応）と `EM(class_prior=DirichletPrior(alpha))` で、最尤推定値の代わりに事後モード（MAP）を求める。M ステップは閉形式（形状母数は 1 以上）。`loglik` は対数尤度のままで、標準誤差は対数事後確率の Hessian から求め、SQUAREM と多重初期値の選択も対数事後確率で行う。項目の事前分布は、パラメタの固定・等値のない G-DINA・DINA・DINO の項目、クラスの事前分布は飽和分布で使える"
 
+msgid "Sampling weights: `fit(..., weights=...)` maximises the weighted log-likelihood, with design-based standard errors from `se=\"sandwich\"` (Binder, 1983). `EM` only, for every item model and structural model, multiple groups, mixtures, priors, `fixed_mastery`, SQUAREM and several starts; not yet with covariates, multilevel or longitudinal models, nor clusters and strata of the sampling design. Fit statistics, likelihood ratio tests and the bootstrap are refused for a weighted fit (see the [user guide](guide.md#sampling-weights))"
+msgstr "標本ウェイト: `fit(..., weights=...)` は重み付き対数尤度を最大にし、`se=\"sandwich\"` で設計に基づく標準誤差（Binder, 1983）を返す。`EM` だけで使え、すべての項目モデルと構造モデル、多母集団、混合モデル、事前分布、`fixed_mastery`、SQUAREM、複数の初期値に対応する。共変量、マルチレベルモデル、縦断モデル、標本設計のクラスターと層にはまだ対応していない。重み付きの結果では、適合度の統計量、尤度比検定、ブートストラップはエラーになる（[ユーザーガイド](guide.md#sampling-weights)）"
+
 msgid "Starting values: `EM(init=res)` starts from an earlier fit of the same model"
 msgstr "初期値: `EM(init=res)` は同じモデルの前の推定結果から始める"
 
@@ -257,13 +260,15 @@ msgstr ""
 "縦断モデル（受検者の時点間のクラスの依存は近似に残す）に対応。MC-rDINA モデルでは効用に正規事前分布を置き、stick-breaking と\n"
 "Pólya-Gamma 拡張で推定する"
 
-msgid "Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA` and `DINO` items with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015; Beta and Dirichlet priors, `guessing < 1 - slip`). Posterior means, standard deviations, intervals, R-hat and effective sample sizes, conversion to ArviZ. Not yet for other item models, other attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential, multiple-choice and longitudinal models. Not compared with a reference implementation (see [accuracy and validation](accuracy.md))"
+msgid "Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA`, `DINO` and `GDINA` (identity link) items, which may be mixed, and for `LLM` and `GDINA` (logit link) items, with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015; Yamaguchi & Templin, 2022; Balamuta & Culpepper, 2022, with a known Q-matrix; Beta and Dirichlet priors, on the logit scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`, and the monotonicity constraint of G-DINA items with `monotone=True`, for at most 4 required attributes). Posterior means, standard deviations, intervals, R-hat and effective sample sizes, conversion to ArviZ. Not yet for other item models, other attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential, multiple-choice and longitudinal models. Not compared with a reference implementation (see [accuracy and validation](accuracy.md))"
 msgstr ""
-"ギブスサンプリング（experimental）: `flexpydcm.experimental.fit_gibbs()`。飽和分布の `DINA`・`DINO` 項目に使え、\n"
-"属性の階層も指定できる（Culpepper, 2015。ベータ分布とディリクレ分布の事前分布、`guessing < 1 - slip`）。事後平均・標準偏差・区間、\n"
-"R-hat と有効標本サイズを返し、ArviZ の形式に変換できる。ほかの項目モデル、ほかの属性の分布、多母集団、混合モデル、共変量、\n"
-"固定・等値のパラメタ、多値属性、sequential・多肢選択式・縦断モデルにはまだ使えない。参照実装とは照合していない\n"
-"（[精度と検証](accuracy.md)を参照）"
+"ギブスサンプリング（experimental）: `flexpydcm.experimental.fit_gibbs()`。飽和分布の `DINA`・`DINO`・`GDINA`（恒等リンク）項目（混ぜてよい）と、\n"
+"`LLM`・`GDINA`（ロジットリンク）項目に使える。属性の階層も指定できる（Culpepper, 2015; Yamaguchi & Templin, 2022;\n"
+"Balamuta & Culpepper, 2022。最後のものは Q 行列が既知の場合。ベータ分布とディリクレ分布の事前分布。ロジット尺度では正規分布の\n"
+"事前分布と Pólya-Gamma のデータ拡大。`guessing < 1 - slip` の制約と、`monotone=True` の G-DINA 項目では単調性の制約。\n"
+"後者は必要な属性が 4 つまで）。事後平均・標準偏差・区間、R-hat と有効標本サイズを返し、ArviZ の形式に変換できる。\n"
+"ほかの項目モデル、ほかの属性の分布、多母集団、混合モデル、共変量、固定・等値のパラメタ、多値属性、sequential・多肢選択式・\n"
+"縦断モデルにはまだ使えない。参照実装とは照合していない（[精度と検証](accuracy.md)を参照）"
 
 msgid "Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr` (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal, and `FLEXPYDCM_PROGRESS=0` silences it). `fit(..., verbose=1)` logs one record per stage and `verbose=2` one per iteration and per start, through the `flexpydcm` logger. Neither changes the estimates"
 msgstr ""
