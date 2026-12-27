@@ -1591,6 +1591,10 @@ Base class of the errors.
 
 The model, the data or the settings are inconsistent (also a `ValueError`).
 
+### `UnsupportedResultError`
+
+A method or attribute of [`FitResult`](#fitresult) that the result of another method or model does not have, such as `m2()` on a [`VBFitResult`](#vbfitresult) (also a `SpecificationError` and an `AttributeError`, so `hasattr()` is `False`).
+
 ### `PrecisionError`
 
 `jax_enable_x64` is off (also a `RuntimeError`).

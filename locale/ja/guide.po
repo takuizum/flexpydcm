@@ -1096,6 +1096,9 @@ msgstr "意味"
 msgid "The model, the data and the method do not fit together. Raised before estimation starts"
 msgstr "モデル・データ・推定法が合っていない。推定を始める前に出る"
 
+msgid "This kind of result does not have the method or attribute. The message gives the reason and, where there is one, the alternative"
+msgstr "この種類の結果には、そのメソッドや属性がありません。メッセージに理由と、あれば代わりの手段が出ます"
+
 msgid "`jax_enable_x64` is off"
 msgstr "`jax_enable_x64` が無効"
 
@@ -1104,6 +1107,9 @@ msgstr "`max_iter` に達した。値を増やすか、モデルが識別され�
 
 msgid "Some standard errors cannot be computed, or structural parameters diverge"
 msgstr "標準誤差を計算できないパラメタがあるか、構造モデルのパラメタが発散している"
+
+msgid "`UnsupportedResultError` is raised when a method or attribute of `FitResult` is used on the result of another method or model: `VBFitResult`, `UtilityVBFitResult`, and the longitudinal and multilevel results. For example, `m2()` needs maximum likelihood estimates, so a `VB` fit does not have it. The error is also a `SpecificationError` and an `AttributeError`, so `hasattr(result, \"m2\")` is `False`."
+msgstr "`FitResult` のメソッドや属性を、ほかの推定法やモデルの結果（`VBFitResult`、`UtilityVBFitResult`、縦断モデルとマルチレベルモデルの結果）で使うと、`UnsupportedResultError` になります。たとえば `m2()` には最尤推定値が必要なので、`VB` の結果にはありません。このエラーは `SpecificationError` でも `AttributeError` でもあるので、`hasattr(result, \"m2\")` は `False` を返します。"
 
 msgid "17. Figures"
 msgstr "17. 図"

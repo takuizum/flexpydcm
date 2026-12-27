@@ -39,6 +39,7 @@ from flexpydcm._qmatrix import QMatrixValidation
 from flexpydcm._reliability import attribute_reliability
 from flexpydcm._se import SEMethod
 from flexpydcm._tables import option_posterior_frame, parameter_frame
+from flexpydcm._unsupported import VB_RESULT, ExplainsUnsupported
 from flexpydcm._wald import is_special_case
 from flexpydcm.errors import FlexpydcmWarning, SpecificationError
 from flexpydcm.items import ACDM, DINA, DINO, FAM, GDINA, LLM, RRUM, ItemModel
@@ -2361,11 +2362,13 @@ class FitResult(_BaseResult):
 
 
 @dataclass(frozen=True, eq=False, repr=False)
-class VBFitResult(UnsupportedJSON, _BaseResult):
+class VBFitResult(ExplainsUnsupported, UnsupportedJSON, _BaseResult):
     """Result of variational Bayes estimation (:class:`flexpydcm.VB`).
 
     ``item_class_probs`` and ``class_probs`` are posterior means.
     """
+
+    _unsupported = VB_RESULT
 
     elbo: float
     """Evidence lower bound, a lower bound of the log marginal likelihood."""

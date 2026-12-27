@@ -1027,9 +1027,15 @@ All errors derive from `flexpydcm.errors.FlexpydcmError` and all warnings from
 | Class | Meaning |
 |---|---|
 | `SpecificationError` | The model, the data and the method do not fit together. Raised before estimation starts |
+| `UnsupportedResultError` | This kind of result does not have the method or attribute. The message gives the reason and, where there is one, the alternative |
 | `PrecisionError` | `jax_enable_x64` is off |
 | `ConvergenceWarning` | `max_iter` was reached. Raise it, or check whether the model is identified |
 | `IdentificationWarning` | Some standard errors cannot be computed, or structural parameters diverge |
+
+`UnsupportedResultError` is raised when a method or attribute of `FitResult` is used on the result of
+another method or model: `VBFitResult`, `UtilityVBFitResult`, and the longitudinal and multilevel
+results. For example, `m2()` needs maximum likelihood estimates, so a `VB` fit does not have it. The
+error is also a `SpecificationError` and an `AttributeError`, so `hasattr(result, "m2")` is `False`.
 
 ## 17. Figures
 
