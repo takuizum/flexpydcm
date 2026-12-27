@@ -132,7 +132,8 @@ def link_abilities(
     Notes
     -----
     Only the attributes carry information about the constants, not the items. With three or four
-    attributes the constants are imprecise however many items there are.
+    attributes a few thousand persons are needed: in smaller samples the constants are imprecise, and
+    ``"haebara"`` can fail when a slope diverges.
 
     References
     ----------

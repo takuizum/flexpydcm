@@ -797,8 +797,8 @@ msgstr "a の尺度に移した b の切片と傾き、a との差とその標�
 msgid "If the test rejects, look for the attribute with the largest `difference / se` and link by the others with `attributes=[...]`. When the attributes are hardly related, their slopes are near 0 and there is no scale: the constants are NaN, with a warning. `method=\"haebara\"` and `method=\"stocking_lord\"` compare the curves $P(\\alpha_k = 1 \\mid \\theta)$ instead of the parameters. For a multiple-group fit give the same result twice, with `source_group=` and `target_group=`."
 msgstr "検定が有意なら、`difference / se` の絶対値が最大の属性を調べ、`attributes=[...]` で残りの属性だけを使う。属性どうしの関連がほとんどないと、傾きが 0 に近く尺度が定まらない。このとき A と B は NaN になり、警告が出る。`method=\"haebara\"` と `method=\"stocking_lord\"` は、パラメタではなく曲線 $P(\\alpha_k = 1 \\mid \\theta)$ を比べる。多母集団の推定では、同じ結果を 2 回渡し、`source_group=` と `target_group=` を指定する。"
 
-msgid "The constants depend on the few attributes alone, so they are imprecise however many items there are (see [accuracy and validation](accuracy.md)). The levels of the `GDM` are fixed numbers: it has no scale to link."
-msgstr "A と B は少数の属性だけで決まるので、項目がいくら多くても精度は低い（[精度と検証](accuracy.md)を参照）。`GDM` の属性の水準は固定された数値なので、リンキングする尺度がない。"
+msgid "The constants depend on the few attributes alone, so they are imprecise in small samples: with three or four attributes take a few thousand persons (see [accuracy and validation](accuracy.md)). The levels of the `GDM` are fixed numbers: it has no scale to link."
+msgstr "A と B は少数の属性だけで決まるので、標本が小さいと精度が低い。属性が 3〜4 個なら数千人のデータを使う（[精度と検証](accuracy.md)を参照）。`GDM` の属性の水準は固定された数値なので、リンキングする尺度がない。"
 
 msgid "Equating total scores"
 msgstr "合計得点の等化"
@@ -1245,6 +1245,9 @@ msgstr ""
 "事後予測 p 値は、当てはまりのよいモデルでは 0.5 に近い。`overall` と `max_z` の列では 0 に近い値が、正答率・相関・対数オッズ比では\n"
 "0 か 1 に近い値が、当てはまりの悪さを示す。データを 2 回使うので p 値は保守的で、目立たない値は当てはまりのよさの弱い根拠にしかならない。\n"
 "`label_switching()` は、すべてのチェーンが同じラベルをもつ場合はそのラベルを疑わない。属性を習得すると正答確率が上がっているかも確かめる。"
+
+#~ msgid "The constants depend on the few attributes alone, so they are imprecise however many items there are (see [accuracy and validation](accuracy.md)). The levels of the `GDM` are fixed numbers: it has no scale to link."
+#~ msgstr "A と B は少数の属性だけで決まるので、項目がいくら多くても精度は低い（[精度と検証](accuracy.md)を参照）。`GDM` の属性の水準は固定された数値なので、リンキングする尺度がない。"
 
 #~ msgid "`to_json()` saves a fit as plain JSON (never `pickle`), and `from_json()` of the same class (`FitResult` for EM, `VBFitResult` or `UtilityVBFitResult` for variational Bayes) loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again)."
 #~ msgstr "`to_json()` は推定結果をただの JSON（`pickle` は使わない）で保存し、同じクラスの `from_json()`（EM なら `FitResult`、変分ベイズなら `VBFitResult` か `UtilityVBFitResult`）が推定し直さずに読み込む。表は 1 ビットも変わらず、`score()` と診断も同じように使える（データを引数に取るメソッドには同じデータをもう一度渡す）。"

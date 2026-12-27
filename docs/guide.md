@@ -762,8 +762,8 @@ scale: the constants are NaN, with a warning. `method="haebara"` and `method="st
 the curves $P(\alpha_k = 1 \mid \theta)$ instead of the parameters. For a multiple-group fit give the
 same result twice, with `source_group=` and `target_group=`.
 
-The constants depend on the few attributes alone, so they are imprecise however many items there are
-(see [accuracy and validation](accuracy.md)). The levels of the `GDM` are fixed numbers: it has no scale
+The constants depend on the few attributes alone, so they are imprecise in small samples: with three or
+four attributes take a few thousand persons (see [accuracy and validation](accuracy.md)). The levels of the `GDM` are fixed numbers: it has no scale
 to link.
 
 ### Equating total scores
