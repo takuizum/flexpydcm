@@ -1029,6 +1029,52 @@ Sizes of the differences between groups, in score points: focal minus reference 
 | `items` | Items to compare and to sum over; default: all. |
 | `weights` | Group whose class proportions weight the differences: `"focal"` or `"reference"`. |
 
+## Common items
+
+### `fix_common_items`
+
+```text
+fix_common_items(spec, bank, *, items=None)
+```
+
+A `Model` with the common items of `spec` fixed at the values of an item bank, after a check that they have the same item model and parameters. For binary items.
+
+| Argument | Description |
+|---|---|
+| `spec` | Model of the new form. |
+| `bank` | An earlier fit, or its `parameter_table()` (e.g. read from a file). |
+| `items` | Common items, or a mapping from the names in `spec` to those in `bank`; default: the same names. |
+
+### `screen_common_items`
+
+```text
+screen_common_items(source, target, *, items=None, statistic="wald", alpha=0.05,
+    p_adjust="BH", threshold=0.1, source_group=None, target_group=None,
+    data=None, group=None, item_names=None)
+```
+
+Compare the common items of two separate EM fits to different persons (item parameter drift). Returns a [`CommonItemScreeningResult`](#commonitemscreeningresult).
+
+| Argument | Description |
+|---|---|
+| `source`, `target` | Fits of the new form and of the item bank. |
+| `items` | Common items, or a mapping from the names in `source` to those in `target`; default: the same names. |
+| `statistic` | `"wald"` flags items with `adj_p < alpha`, `"rmsd"` those with an RMSD above `threshold`. |
+| `source_group`, `target_group` | Group to compare, for a multiple-group fit. |
+| `data`, `group`, `item_names` | Responses of the source; if given, the source is fitted again with the unflagged items fixed at the values of the target. |
+
+### `CommonItemScreeningResult`
+
+Result of `screen_common_items`.
+
+| Attribute | Description |
+|---|---|
+| `table` | One row per common item: `item`, `target_item`, `x2`, `df`, `p`, `adj_p`, `rmsd`, `maximum_difference`, `flagged`. |
+| `parameters` | One row per parameter: `item`, `target_item`, `step` (sequential models), `param`, `source`, `target`, `difference`, `se`. |
+| `kept_items`, `flagged_items` | Names in the source. |
+| `fit` | The new fit of the source, or `None` without `data`. |
+| `statistic` | As given. |
+
 ## Q-matrix
 
 ### `check_identifiability`

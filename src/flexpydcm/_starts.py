@@ -35,6 +35,11 @@ class StartingValues:
     latent: np.ndarray
 
 
+ROUNDING_TOLERANCE = 1e-9
+"""Rounding error allowed when a probability is at the bound, e.g. an estimate used as a fixed
+value."""
+
+
 def constrained_start(design: Design, delta0: np.ndarray, bound: float) -> np.ndarray:
     r"""Return starting values that satisfy the fixed and equal constraints.
 
@@ -61,7 +66,8 @@ def constrained_start(design: Design, delta0: np.ndarray, bound: float) -> np.nd
             jnp.einsum("jlp,jp->jl", design.M, delta), jnp.asarray(design.link_id)[:, None]
         )
     )
-    outside = ~((probabilities >= bound) & (probabilities <= 1 - bound)).all(axis=1)
+    low = bound - ROUNDING_TOLERANCE
+    outside = ~((probabilities >= low) & (probabilities <= 1 - low)).all(axis=1)
     if (outside & design.constrained).any():
         names = sorted(
             {design.item_rows[j][0] for j in np.flatnonzero(outside & design.constrained)}

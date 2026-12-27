@@ -553,6 +553,50 @@ dif_effect_sizes(freed)  # signed_, unsigned_ and maximum_difference; also takes
 
 Items shared across groups have differences of 0.
 
+### Forms with common items
+
+With a correct model and the saturated distribution of the attributes, the item parameters of a DCM do
+not depend on the population (de la Torre & Lee, 2010). Forms with common items therefore need no
+transformation of a scale. Either estimate the forms together, with one group per form and missing
+values for the items of the other form:
+
+```python
+import pandas as pd
+
+form_a, form_b = df.iloc[:500, :8], df.iloc[500:, 4:]  # items 5 to 8 are in both forms
+forms = pd.concat([form_a, form_b])  # NaN where a form lacks an item
+form = np.repeat(["a", "b"], [500, 500])
+both = spec.with_groups(a=Saturated(), b=Saturated())
+fit(both, forms, group=form, se=None).classes  # the item parameters are shared
+```
+
+or fix the common items at the values of an earlier fit, the item bank, and estimate the new items and
+the class proportions of the new population:
+
+```python
+from flexpydcm import fix_common_items, screen_common_items
+
+spec_a = Model.uniform(GDINA(), q_matrix=q_matrix.loc[form_a.columns])
+spec_b = Model.uniform(GDINA(), q_matrix=q_matrix.loc[form_b.columns])
+bank = fit(spec_a, form_a)
+fit(fix_common_items(spec_b, bank), form_b)  # bank: also a saved parameter_table()
+```
+
+The standard errors of this fit take the values of the bank as known. Check first whether common items
+have changed since then (item parameter drift):
+
+```python
+alone = fit(spec_b, form_b)  # the new form by itself
+screened = screen_common_items(alone, bank, data=form_b)
+screened.table  # item, x2, df, p, adj_p, rmsd, maximum_difference, flagged
+screened.fit  # form_b with the unflagged common items fixed at the bank's values
+```
+
+The Wald tests flag small changes in large samples; `statistic="rmsd"` flags by the size of the
+difference instead. An item model that does not fit also makes the parameters differ between
+populations. To test the common items within the joint model use `dif_screen(both, forms, group=form,
+items=[...])` with the names of the common items.
+
 ### Mixture models
 
 The groups are not observed. Use several starts, because the likelihood can have several maxima:
