@@ -13,6 +13,13 @@ how to use them, the [API reference](reference.md) lists the arguments, and
 `GDINA` (identity / logit / log link), `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`, `GDM`, `SPCDM` and
 `FAM` (identity / logit / log link).
 
+Your own item models: a subclass of `ItemModel` with one of the four structures (saturated,
+conjunctive, disjunctive, additive) and one of the three links. It has no reference in R; tests
+check that subclasses which repeat the definitions of DINA and G-DINA give the results of the
+built-in models in estimation, standard errors, scoring, model fit, diagnostics, sampling weights,
+DIF screening and linking by common items. A fit with them cannot be saved with `to_json()`. New
+response functions cannot be added.
+
 ### Fixed and equal parameters
 
 Fixed item parameters (`Model.fix`) and parameters equal across items (`Model.equal_across_items`),
@@ -286,8 +293,8 @@ proportions and the transition matrices).
 ### Figures
 
 `flexpydcm.plotting` (the `plot` extra: matplotlib) draws item probabilities, class proportions and
-attribute prevalences, person profiles, item pair residuals, DIF by group, the mesa plot of
-Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the
+attribute prevalences, person profiles, item pair residuals, DIF by group, DIF effect
+sizes, the mesa plot of Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the
 [API reference](reference.md#plotting). Maximum likelihood results have no error bars on the item
 probabilities, and there are no observed proportions per latent group to overlay.
 

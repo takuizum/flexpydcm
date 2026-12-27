@@ -110,6 +110,47 @@ guessing stays below one minus slip):
 fit(Model.uniform(GDINA(monotone=True), q_matrix=q_matrix), df)
 ```
 
+### Your own item models
+
+A subclass of `ItemModel` is an item model. It defines two class variables, which choose the
+effects of the required attributes and the scale on which they add up:
+
+| `structure` | Effects in the model | Built-in models |
+|---|---|---|
+| `"saturated"` | every main effect and interaction | `GDINA` |
+| `"conjunctive"` | having all required attributes | `DINA` |
+| `"disjunctive"` | having at least one required attribute | `DINO` |
+| `"additive"` | main effects only | `ACDM`, `LLM`, `RRUM` |
+
+`link` is `"identity"`, `"logit"` or `"log"`. For example, DINO on the logit scale:
+
+```python
+from typing import ClassVar
+
+from flexpydcm import ItemModel
+
+
+class LogitDINO(ItemModel):
+    structure: ClassVar = "disjunctive"
+    link: ClassVar = "logit"
+
+
+fit(Model.uniform(LogitDINO(), q_matrix=q_matrix), df)
+```
+
+A subclass works like the built-in model with the same `structure` and `link`: estimation,
+standard errors, scoring, model fit and the diagnostics of the result, sampling weights, the
+bootstrap, profile-likelihood intervals, DIF screening and linking by common items, with the limits
+these have for the built-in model. `VB` and `monotone=True` take the saturated, conjunctive and
+disjunctive structures only. Two things take the built-in classes only and refuse a subclass with
+`SpecificationError`: saving with `to_json()`, and the experimental Gibbs sampler.
+
+This is all that a subclass can change. flexpydcm does not read methods or other fields that you
+add, so a new response function or design matrix cannot be written this way. A missing or unknown
+`structure` or `link` raises `SpecificationError`. Leave the class variables `uses_levels` and
+`level_effects` of polytomous attributes `False`: items then use mastery of the required level, as
+the pG-DINA does.
+
 ### Fixed and equal parameters
 
 Parameters have the names of `res.parameters` and values on the scale of the item's link:
@@ -613,7 +654,8 @@ freed = fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)
 dif_effect_sizes(freed)  # signed_, unsigned_ and maximum_difference; also takes `screen`
 ```
 
-Items shared across groups have differences of 0.
+Items shared across groups have differences of 0. `flexpydcm.plotting.plot_dif_effects(freed)` draws
+the signed and unsigned differences of the freed items ([Figures](#17-figures)).
 
 ### Forms with common items
 

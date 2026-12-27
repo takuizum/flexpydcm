@@ -22,7 +22,19 @@ from matplotlib.collections import PathCollection
 from matplotlib.container import BarContainer
 from matplotlib.patches import Ellipse
 
-from flexpydcm import DINA, EM, GDINA, VB, Model, Saturated, fit, plotting, simulate
+from flexpydcm import (
+    DINA,
+    EM,
+    GDINA,
+    VB,
+    Model,
+    Saturated,
+    dif_effect_sizes,
+    dif_screen,
+    fit,
+    plotting,
+    simulate,
+)
 from flexpydcm.errors import FlexpydcmWarning, MissingDependencyError, SpecificationError
 
 REFERENCE = json.loads((Path(__file__).parent / "reference" / "q_validation.json").read_text())
@@ -256,6 +268,70 @@ def test_dif_probabilities_and_differences(multigroup):
         plotting.plot_dif(result, "item1")
     with pytest.raises(SpecificationError, match="reference group"):
         plotting.plot_dif(result, "item3", kind="difference", reference="c")
+
+
+def drawn_effects(ax):
+    """Signed (bars) and unsigned (markers) differences, focal groups x items."""
+    markers = [line.get_ydata() for line in ax.lines if line.get_marker() == "D"]
+    return np.array(bar_heights(ax)), np.array(markers)
+
+
+def effects_of(table, column, level="item"):
+    rows = table[table["level"] == level]
+    return np.array([g[column].to_numpy() for _, g in rows.groupby("group", sort=False)])
+
+
+def test_dif_effects_equal_the_table(data):
+    group = np.repeat(["a", "b", "c"], [200, 150, 150])
+    spec = spec_of().with_groups(a=Saturated(), b=Saturated(), c=Saturated())
+    result = fit(spec.free_across_groups(items=["item3", "item5"]), data, group=group, se=None)
+
+    # Default: the items free across groups, one series per focal group.
+    ax = plotting.plot_dif_effects(result)
+    table = dif_effect_sizes(result, items=["item3", "item5"])
+    signed, unsigned = drawn_effects(ax)
+    assert np.array_equal(signed, effects_of(table, "signed_difference"))
+    assert np.array_equal(unsigned, effects_of(table, "unsigned_difference"))
+    assert tick_texts(ax.xaxis) == ["item3", "item5"]
+    assert legend_texts(ax) == ["b: signed", "c: signed", "b: unsigned", "c: unsigned"]
+    assert "focal - a" in ax.get_ylabel()
+
+    # Options are those of the table.
+    ax = plotting.plot_dif_effects(result, ["item5", "item1"], focal="c", weights="reference")
+    table = dif_effect_sizes(result, items=["item5", "item1"], focal="c", weights="reference")
+    signed, unsigned = drawn_effects(ax)
+    assert np.array_equal(signed, effects_of(table, "signed_difference"))
+    assert np.array_equal(unsigned, effects_of(table, "unsigned_difference"))
+    assert tick_texts(ax.xaxis) == ["item5", "item1"]
+
+    given = plt.figure().add_subplot()
+    ax = plotting.plot_dif_effects(result, level="test", ax=given)
+    assert ax is given
+    signed, unsigned = drawn_effects(ax)
+    table = dif_effect_sizes(result)
+    assert np.array_equal(signed, effects_of(table, "signed_difference", "test"))
+    assert np.array_equal(unsigned, effects_of(table, "unsigned_difference", "test"))
+
+    with pytest.raises(SpecificationError, match="Unknown level"):
+        plotting.plot_dif_effects(result, level="all")
+    with pytest.raises(SpecificationError, match="Unknown items"):
+        plotting.plot_dif_effects(result, ["nope"])
+
+
+def test_dif_effects_of_a_screening_and_of_shared_items(multigroup):
+    _, both, group, _ = multigroup
+    spec = spec_of().with_groups(a=Saturated(), b=Saturated())
+    shared = fit(spec, both, group=group, se=None)
+    with pytest.raises(SpecificationError, match="shared across groups"):
+        plotting.plot_dif_effects(shared)
+    assert not np.any(drawn_effects(plotting.plot_dif_effects(shared, ["item3"])))
+
+    screen = dif_screen(spec, both, group=group, items=["item3"], test="lr", alpha=0.9999)
+    assert screen.flagged_items == ["item3"]
+    ax = plotting.plot_dif_effects(screen)
+    assert tick_texts(ax.xaxis) == ["item3"]
+    expected = dif_effect_sizes(screen, items=["item3"])
+    assert np.array_equal(drawn_effects(ax)[0], effects_of(expected, "signed_difference"))
 
 
 @pytest.fixture(scope="module")
