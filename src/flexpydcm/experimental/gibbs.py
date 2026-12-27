@@ -32,7 +32,7 @@ from flexpydcm.experimental import _arviz, _checks, _gibbs
 from flexpydcm.experimental._warnings import ExperimentalWarning
 from flexpydcm.experimental.diagnostics import ess_bulk, ess_tail, mcse_mean, rhat
 from flexpydcm.items import DINA, DINO, GDINA, LLM
-from flexpydcm.latent import Saturated
+from flexpydcm.latent import HigherOrder, Saturated
 from flexpydcm.method import VB
 from flexpydcm.model import Model
 from flexpydcm.priors import BetaPrior, DirichletPrior, NormalPrior
@@ -64,7 +64,9 @@ class GibbsPriors:
     :math:`\mathrm{Dir}(a, \dots, a)` (Yamaguchi, 2020). Every row of every transition matrix of a
     longitudinal model is :math:`\mathrm{Dir}(\epsilon, \dots, \epsilon)` over the classes that can
     be reached; with ``transitions="independent"`` the learning and forgetting probabilities of
-    every attribute have Beta priors instead.
+    every attribute have Beta priors instead. In a higher-order model the intercepts and slopes of
+    the attributes have independent normal priors, those of the slopes truncated to positive
+    values.
 
     Parameters
     ----------
@@ -94,6 +96,11 @@ class GibbsPriors:
     forgetting : BetaPrior
         Prior of the forgetting probability :math:`P_k(1 \to 0)` of every attribute that can be
         forgotten, for ``transitions="independent"``.
+    attribute_intercepts : NormalPrior
+        Prior of the intercept :math:`d_k` of every attribute in a higher-order model.
+    attribute_slopes : NormalPrior
+        Prior of the slopes :math:`a_k` in a higher-order model, before truncation to
+        :math:`a_k > 0`; with ``slopes="equal"`` of the common slope.
     """
 
     guessing: BetaPrior = field(default_factory=BetaPrior)
@@ -106,13 +113,15 @@ class GibbsPriors:
     transitions: DirichletPrior = field(default_factory=DirichletPrior)
     learning: BetaPrior = field(default_factory=BetaPrior)
     forgetting: BetaPrior = field(default_factory=BetaPrior)
+    attribute_intercepts: NormalPrior = field(default_factory=NormalPrior)
+    attribute_slopes: NormalPrior = field(default_factory=NormalPrior)
 
     def __post_init__(self) -> None:
         """Validate the types of the priors."""
         for name in ("guessing", "slip", "success", "learning", "forgetting"):
             if not isinstance(getattr(self, name), BetaPrior):
                 raise SpecificationError(f"{name} must be a BetaPrior.")
-        for name in ("intercept", "effects"):
+        for name in ("intercept", "effects", "attribute_intercepts", "attribute_slopes"):
             if not isinstance(getattr(self, name), NormalPrior):
                 raise SpecificationError(f"{name} must be a NormalPrior.")
         for name in ("class_probs", "options", "transitions"):
@@ -136,7 +145,9 @@ class GibbsResult:
     ``initial_probs`` (n_classes), the proportions at the first time point, and
     ``transition_probs`` (n_times - 1, n_classes, n_classes), from the row to the column class;
     its ``attribute_probs`` are (n_times, n_attributes). With ``transitions="independent"`` it also
-    has ``learning_probs`` and ``forgetting_probs`` (n_times - 1, n_attributes). Homogeneous
+    has ``learning_probs`` and ``forgetting_probs`` (n_times - 1, n_attributes). A higher-order
+    model also has ``attribute_intercepts`` and, unless they are fixed, ``attribute_slopes``
+    (n_attributes; a common slope is repeated); its ``class_probs`` follow from them. Homogeneous
     transitions are repeated for every pair of time points, and impossible moves have probability
     0. The groups of an item are named by
     ``group_labels``; ``success_probs`` is NaN where an item has fewer groups or only forbidden
@@ -214,12 +225,16 @@ class GibbsResult:
             ],
             "learning_probs": [f"{pair}: {name}" for pair in pairs for name in attributes],
             "forgetting_probs": [f"{pair}: {name}" for pair in pairs for name in attributes],
+            "attribute_intercepts": list(attributes),
+            "attribute_slopes": list(attributes),
             "attribute_probs": [
                 f"{name}_{time}" if times else name
                 for time in times or ("",)
                 for name in attributes
             ],
         }
+        if isinstance(self.spec.latent, HigherOrder) and self.spec.latent.slopes == "equal":
+            labels["attribute_slopes"] = ["*"]
         by_item = {"success_probs": self.group_labels, "item_params": self.param_names}
         entries = []
         for parameter, values in self.draws.items():
@@ -264,6 +279,8 @@ class GibbsResult:
             and time point (e.g. ``A1_pre``), and with ``transitions="independent"``
             ``learning_probs`` and ``forgetting_probs`` (e.g. ``pre->post: A1``); homogeneous
             transitions are listed once (``*: 00->10``), impossible and certain moves not at all.
+            For a higher-order model also ``attribute_intercepts`` and ``attribute_slopes`` per
+            attribute (a common slope once, as ``*``).
             Columns ``mean``, ``sd``, ``q2.5``, ``q50``, ``q97.5`` (the central 95%
             interval and the median), ``mcse_mean``, ``rhat`` (rank-normalized
             split-:math:`\hat R`), ``ess_bulk`` and ``ess_tail`` (Vehtari et al., 2021).
@@ -540,7 +557,14 @@ def _check_supported(spec: Model) -> None:
         (spec.has_covariates, "covariates"),
         (spec.has_polytomous_attributes, "polytomous attributes"),
         (bool(spec.constrained_items), "fixed or equal item parameters"),
-        (type(spec.latent) is not Saturated, f"the latent model {type(spec.latent).__name__}"),
+        (
+            type(spec.latent) not in (Saturated, HigherOrder),
+            f"the latent model {type(spec.latent).__name__}",
+        ),
+        (
+            type(spec.latent) is HigherOrder and bool(spec.hierarchy_steps),
+            "a higher-order model with an attribute hierarchy",
+        ),
     ]
     for is_present, what in unsupported:
         if is_present:
@@ -719,6 +743,8 @@ def _relabelling(spec: Model, design: Design, prior: Any) -> _gibbs.Relabelling:
     """
     if spec.is_longitudinal:
         raise SpecificationError("relabel=True does not support longitudinal models yet.")
+    if type(spec.latent) is not Saturated:
+        raise SpecificationError("relabel=True needs the saturated latent distribution.")
     if not isinstance(prior, _gibbs.GroupPrior) or bool(np.asarray(prior.below).any()):
         raise SpecificationError(
             "relabel=True needs an MC-DINA model, or GDINA items with the identity link and "
@@ -764,6 +790,20 @@ def _transition_prior(spec: Model, design: Design, priors: GibbsPriors) -> _gibb
         patterns=jnp.asarray(structure.patterns, dtype=float),
         concentration=jnp.full(n_blocks, float(priors.transitions.concentration)),
         attribute_shapes=jnp.asarray(shapes, dtype=float),
+    )
+
+
+def _ability_prior(design: Design, priors: GibbsPriors) -> _gibbs.AbilityPrior:
+    """Quadrature and priors of a higher-order model."""
+    intercept, slope = priors.attribute_intercepts, priors.attribute_slopes
+    return _gibbs.AbilityPrior(
+        nodes=jnp.asarray(design.nodes),
+        log_weights=jnp.asarray(design.log_weights),
+        patterns=jnp.asarray(design.patterns, dtype=float),
+        intercept_mean=jnp.asarray(float(intercept.mean)),
+        intercept_precision=jnp.asarray(1 / float(intercept.sd) ** 2),
+        slope_mean=jnp.asarray(float(slope.mean)),
+        slope_precision=jnp.asarray(1 / float(slope.sd) ** 2),
     )
 
 
@@ -856,6 +896,20 @@ def fit_gibbs(
     the transition matrix is the product over the attributes. Step 3 draws the whole path
     of a person at once by forward filtering and backward sampling (Carter & Kohn, 1994).
 
+    In a higher-order model (:class:`~flexpydcm.HigherOrder`; de la Torre & Douglas, 2004) the
+    attributes depend on an ability,
+
+    .. math::
+
+        \operatorname{logit} P(\alpha_{ik} = 1 \mid \theta_i) = a_k\theta_i + d_k, \qquad
+        \theta_i \sim N(0, 1),
+
+    on the quadrature grid that EM uses. The slopes are positive, which fixes the direction of the
+    ability. Step 2 updates the intercepts and slopes by slice sampling (Neal, 2003) given the
+    numbers of persons in the classes, with the abilities integrated out; :math:`\pi` follows from
+    them, and step 3 is unchanged. An attribute hierarchy is not
+    supported with this model.
+
     Missing responses (NaN) are skipped. The item models may be mixed, except items on the logit
     scale with others, and an attribute hierarchy
     (:meth:`Model.with_hierarchy`) restricts the classes; the success probability of a pattern
@@ -867,7 +921,8 @@ def fit_gibbs(
         Model with :class:`~flexpydcm.DINA`, :class:`~flexpydcm.DINO` and
         :class:`~flexpydcm.GDINA` (identity link) items, or with :class:`~flexpydcm.LLM` and
         :class:`~flexpydcm.GDINA` (logit link) items, or an MC-DINA model
-        (:meth:`Model.mc_dina`), and the :class:`~flexpydcm.Saturated` latent distribution.
+        (:meth:`Model.mc_dina`), and the :class:`~flexpydcm.Saturated` latent distribution or
+        :class:`~flexpydcm.HigherOrder`.
         Binary models may be longitudinal, also with restricted transitions.
     data : DataFrame or array-like, shape (n_persons, n_items)
         Responses coded 0/1, or the option codes of an MC-DINA model; NaN is missing.
@@ -937,6 +992,12 @@ def fit_gibbs(
     Culpepper, S. A. (2015). Bayesian estimation of the DINA model with Gibbs sampling. Journal
     of Educational and Behavioral Statistics, 40(5), 454-476. doi:10.3102/1076998615595403
 
+    de la Torre, J., & Douglas, J. A. (2004). Higher-order latent trait models for cognitive
+    diagnosis. Psychometrika, 69(3), 333-353. doi:10.1007/BF02295640
+
+    Neal, R. M. (2003). Slice sampling. Annals of Statistics, 31(3), 705-767.
+    doi:10.1214/aos/1056562461
+
     Yamaguchi, K., & Templin, J. (2022). A Gibbs sampling algorithm with monotonicity constraints
     for diagnostic classification models. Journal of Classification, 39, 24-54.
     doi:10.1007/s00357-021-09392-7
@@ -995,6 +1056,8 @@ def fit_gibbs(
     if spec.is_longitudinal:
         is_independent = spec.transition_kind == "independent"
         latent_block = _gibbs.INDEPENDENT_ATTRIBUTES if is_independent else _gibbs.MARKOV_CLASSES
+    elif isinstance(spec.latent, HigherOrder):
+        latent_block = _gibbs.HIGHER_ORDER_CLASSES[spec.latent.slopes]
     relabelling = _relabelling(spec, design, item_prior) if relabel else None
     settings = {"n_chains": n_chains, "n_warmup": n_warmup, "n_draws": n_draws, "thin": thin}
     with stage("Gibbs sampling", progress=progress):
@@ -1012,6 +1075,11 @@ def fit_gibbs(
                         _transition_prior(spec, design, priors) if spec.is_longitudinal else None
                     ),
                     relabelling=relabelling,
+                    ability=(
+                        _ability_prior(design, priors)
+                        if isinstance(spec.latent, HigherOrder)
+                        else None
+                    ),
                 ),
                 item_block=item_block,
                 latent_block=latent_block,
@@ -1022,8 +1090,11 @@ def fit_gibbs(
     posterior = np.asarray(out.posterior).mean(axis=0)
     classes = None if out.classes is None else np.asarray(out.classes)
     latent_draws = {
-        name.removeprefix("log_"): np.exp(values) for name, values in out.latent.items()
+        name.removeprefix("log_"): np.exp(values) if name.startswith("log_") else np.asarray(values)
+        for name, values in out.latent.items()
     }
+    if isinstance(spec.latent, HigherOrder) and spec.latent.slopes == "fixed":
+        del latent_draws["attribute_slopes"]
     if spec.is_longitudinal:
         posterior = posterior.reshape(n_persons, n_times, -1)
         if classes is not None:

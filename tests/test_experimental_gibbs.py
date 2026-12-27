@@ -29,7 +29,7 @@ from flexpydcm import (
     VB,
     BetaPrior,
     DirichletPrior,
-    HigherOrder,
+    LogLinear,
     Model,
     NormalPrior,
     fit,
@@ -740,7 +740,7 @@ UNSUPPORTED = {
         {"a": LLM(), "b": DINA(), "c": GDINA()}, q_matrix=Q2
     ),
     "ACDM": Model.uniform(ACDM(), q_matrix=Q2),
-    "HigherOrder": Model.uniform(DINA(), q_matrix=Q2).with_latent(HigherOrder(slopes="equal")),
+    "LogLinear": Model.uniform(DINA(), q_matrix=Q2).with_latent(LogLinear()),
     "mixture": Model.uniform(DINA(), q_matrix=Q2).with_mixture(2),
     "fixed": Model.uniform(DINA(), q_matrix=Q2).fix(item="item1", intercept=0.2),
     "polytomous": Model.uniform(

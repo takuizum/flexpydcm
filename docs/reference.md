@@ -1697,7 +1697,7 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 | `priors` | [`GibbsPriors`](#gibbspriors); by default uniform, and `NormalPrior(0, 2)` on the logit scale. |
 | `item_names` | Column names of an array. |
 | `store_classes` | Keep the draws of the class of every person. |
-| `relabel` | Redraw the labels of the classes in every sweep, so that the chains travel between modes with other labels. For MC-DINA models and for `GDINA` items with the identity link and `monotone=False`; at most 4 attributes; not for longitudinal models. |
+| `relabel` | Redraw the labels of the classes in every sweep, so that the chains travel between modes with other labels. For MC-DINA models and for `GDINA` items with the identity link and `monotone=False`; at most 4 attributes; not for longitudinal and higher-order models. |
 | `progress` | Show a status line. |
 
 ### `GibbsPriors`
@@ -1708,15 +1708,17 @@ with the identity link), `intercept` and `effects` (`NormalPrior` on the coeffic
 the logit scale), `options` (`DirichletPrior` on the option probabilities in every group of an
 MC-DINA item), `class_probs` (`DirichletPrior`; of a longitudinal model, at the first time point),
 `transitions` (`DirichletPrior` on every row of the transition matrices of a longitudinal model, over
-the classes that can be reached), and `learning` and `forgetting` (`BetaPrior` on the probabilities
-that an attribute is learned and forgotten, with `transitions="independent"`).
+the classes that can be reached), `learning` and `forgetting` (`BetaPrior` on the probabilities
+that an attribute is learned and forgotten, with `transitions="independent"`), and
+`attribute_intercepts` and `attribute_slopes` (`NormalPrior` on the parameters of a higher-order
+model; the slopes are truncated to positive values).
 
 ### `GibbsResult`
 
 | Attribute or method | Description |
 |---|---|
 | `summary()` | Mean, sd, 2.5%, 50% and 97.5% quantiles, Monte Carlo error, R-hat and effective sample sizes of every parameter. |
-| `draws` | Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA or LLM items, `success_probs`; `item_params`, the coefficients of the items on the logit scale; `option_probs` for an MC-DINA model; `class_probs` and `attribute_probs`. A longitudinal model has `initial_probs` and `transition_probs` (time points - 1 x classes x classes) instead of `class_probs`, and `attribute_probs` per time point; with `transitions="independent"` also `learning_probs` and `forgetting_probs` (time points - 1 x attributes). |
+| `draws` | Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA or LLM items, `success_probs`; `item_params`, the coefficients of the items on the logit scale; `option_probs` for an MC-DINA model; `class_probs` and `attribute_probs`. A longitudinal model has `initial_probs` and `transition_probs` (time points - 1 x classes x classes) instead of `class_probs`, and `attribute_probs` per time point; with `transitions="independent"` also `learning_probs` and `forgetting_probs` (time points - 1 x attributes). A higher-order model also has `attribute_intercepts` and, unless they are fixed, `attribute_slopes`. |
 | `group_labels` | For `success_probs`, the patterns of the required attributes of every item (`"0"` and `"1"`, the ideal response, for DINA and DINO items); for `option_probs`, the options coded for every group. |
 | `option_codes` | For `option_probs`, the response codes of the options of every item. |
 | `param_names` | For `item_params`, the names of the coefficients of every item. |

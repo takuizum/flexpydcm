@@ -292,10 +292,11 @@ within the cluster classes is checked against R glca.
   `GDINA` with the identity link and without the constraint, at most 4 attributes; not for
   longitudinal models). Longitudinal models with binary items (forward filtering, backward sampling;
   Carter & Kohn, 1994), with unrestricted transitions or without forgetting, with attributes that
-  change independently, and homogeneous over time. Not yet for other item models, other attribute
-  distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous attributes, or
-  sequential and MC-rDINA models. Not compared with a reference implementation (see [accuracy and
-  validation](accuracy.md))
+  change independently, and homogeneous over time. The higher-order distribution (`HigherOrder`; de
+  la Torre & Douglas, 2004), with positive slopes drawn by slice sampling (Neal, 2003), without an
+  attribute hierarchy. Not yet for other item models, other attribute distributions, groups,
+  mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential and MC-rDINA
+  models. Not compared with a reference implementation (see [accuracy and validation](accuracy.md))
 - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`
   (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal,
   and `FLEXPYDCM_PROGRESS=0` silences it). `fit(..., verbose=1)` logs one record per stage
