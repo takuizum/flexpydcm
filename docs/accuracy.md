@@ -250,6 +250,20 @@ the other models, because CDM computes a different quantity in two ways:
   the mean difference of their estimates is within the simulation error of 0. A guessing probability
   that rises from 0.2 to 0.35 is found in 68 to 76% of the samples of 500 persons and in all samples
   of 2000 ([`benchmarks/simulate_common_item_screening.py`](../benchmarks/simulate_common_item_screening.py))
+- [`benchmarks/compare_ability_linking.py`](../benchmarks/compare_ability_linking.py): `link_abilities()`
+  with `method="haebara"` and `"stocking_lord"` agrees with R equateIRT 2.5.2 `direc()`, given the
+  intercepts, slopes and covariance matrices of the attributes as those of common items: the constants
+  and their standard errors to 1e-7. The minimum distance method has no reference implementation; it
+  agrees with a direct minimisation over the parameters of the attributes and the constants, and its
+  standard errors with numerical derivatives ([`tests/test_ability_linking.py`](../tests/test_ability_linking.py))
+- Precision of the linked ability by the number of attributes, for a population N(0.5, 0.8²) and four
+  items per attribute ([`benchmarks/simulate_ability_linking.py`](../benchmarks/simulate_ability_linking.py), 300
+  samples per condition). With free slopes and minimum distance the standard deviation of `A` is 0.16,
+  0.11 and 0.06 with 3, 4 and 6 attributes and 1000 persons per form, and 0.07, 0.06 and 0.04 with 3000;
+  that of `B` is 0.11, 0.10 and 0.07, and 0.06, 0.05 and 0.04. The 95% intervals contain `A` in 91% of
+  the samples with 3 attributes and 1000 persons, and `A` and `B` in 93 to 96% in the other conditions.
+  The 5% test of invariance rejects 2 to 5%. With 3 attributes and 1000 persons a slope can diverge, and
+  `method="haebara"` then sometimes gives a useless `A` (above 10); the other two methods do not
 - `score_distribution()` is compared with the sum over all response patterns of 6 items (binary, and
   sequential with up to 3 steps; one and two groups), to a relative error of 1e-12, and with the
   frequencies of the total scores of 20,000 simulated persons who were not used in the fit

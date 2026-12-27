@@ -202,8 +202,13 @@ Forms with common items are estimated together with `Model.with_groups`, or one 
 form, also along a chain of forms (not for monotone items).
 `screen_common_items()` compares the common items of two separate fits (item parameter drift): Wald
 tests, the RMSD of the expected item scores, and a new fit without the flagged items. Not available for
-MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of
-`HigherOrder` and the GDM is not available.
+MC-DINA and mixture models, covariates and polytomous attributes.
+
+`link_abilities()` puts the ability of a `HigherOrder` model on the scale of another fit through the
+intercepts and slopes of the attributes: minimum distance with a test of their invariance, Haebara and
+Stocking-Lord, with standard errors. For binary attributes without a hierarchy or covariates; not for
+`Tetrachoric(structure="one_factor")`. The levels of the `GDM` are fixed numbers, so it has no scale to
+link.
 
 ### Total scores
 
