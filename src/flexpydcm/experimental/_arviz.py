@@ -30,6 +30,8 @@ DIMS: dict[str, tuple[str, ...]] = {
     "class_probs": ("class",),
     "initial_probs": ("class",),
     "transition_probs": ("interval", "class", "to_class"),
+    "learning_probs": ("interval", "attribute"),
+    "forgetting_probs": ("interval", "attribute"),
     "attribute_probs": ("attribute",),
 }
 """Dimensions of every entry of ``GibbsResult.draws`` after (chain, draw); ``attribute_probs`` of a
@@ -86,6 +88,10 @@ def to_inference_data(result: GibbsResult) -> Any:
         "prior_options_concentration": float(priors.options.concentration),
         "prior_class_concentration": float(priors.class_probs.concentration),
         "prior_transitions_concentration": float(priors.transitions.concentration),
+        "prior_learning_a": float(priors.learning.a),
+        "prior_learning_b": float(priors.learning.b),
+        "prior_forgetting_a": float(priors.forgetting.a),
+        "prior_forgetting_b": float(priors.forgetting.b),
     }
 
     def dataset(variables: dict[str, tuple[tuple[str, ...], np.ndarray]]) -> Any:

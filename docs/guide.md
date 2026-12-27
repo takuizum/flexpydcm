@@ -963,7 +963,7 @@ fit(long_spec, df_long, method=VB()).transitions  # Dirichlet priors on the tran
 ```
 
 The item parameters are the same at every time point; `invariant=False` estimates them per time
-point. The transitions can be restricted (EM only):
+point. The transitions can be restricted (EM and Gibbs sampling):
 
 ```python
 dina_spec = Model.uniform(DINA(), q_matrix=q_matrix)
@@ -1232,7 +1232,7 @@ longitudinal models, and needs at most 4 attributes.
 
 A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every
 row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws
-the whole path of a person at once. Restricted transitions are not supported yet:
+the whole path of a person at once:
 
 ```python
 gibbs = fit_gibbs(long_spec, df_long, key=jax.random.key(0), n_warmup=300, n_draws=500)
@@ -1242,7 +1242,16 @@ gibbs.profiles()  # mastery per person; columns (time, attribute)
 ```
 
 When few persons are in a class, the data say little about the moves from it, and the posterior of that
-row stays close to the prior.
+row stays close to the prior. Restricting the transitions helps then. All restrictions of
+`Model.longitudinal` work, in any combination: with `no_forgetting` the prior of a row covers only the
+classes that can be reached, and `homogeneous=True` pools the moves of all time points. With
+`transitions="independent"` the learning and forgetting probabilities of every attribute have the Beta
+priors `GibbsPriors(learning=..., forgetting=...)`:
+
+```python
+gibbs = fit_gibbs(independent, df_long, key=jax.random.key(0), n_warmup=300, n_draws=500)
+gibbs.summary().loc[["learning_probs", "forgetting_probs"]]  # e.g. pre->post: A1
+```
 
 Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a
 chain or between the chains, which can happen without a monotonicity constraint.
