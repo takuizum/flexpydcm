@@ -8,6 +8,7 @@ r"""Bayesian estimation of diagnostic classification models by Gibbs sampling (e
 from __future__ import annotations
 
 import itertools
+import math
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -39,6 +40,9 @@ from flexpydcm.priors import BetaPrior, DirichletPrior, NormalPrior
 __all__ = ["GibbsPriors", "GibbsResult", "ProfileMethod", "fit_gibbs"]
 
 ProfileMethod = Literal["EAP", "MAP"]
+
+MAX_RELABEL_ATTRIBUTES = 4
+"""Largest number of attributes for ``relabel=True`` (384 permutations)."""
 
 RHAT_LIMIT = 1.05
 """Largest R-hat accepted without a :class:`~flexpydcm.errors.ConvergenceWarning`."""
@@ -140,7 +144,7 @@ class GibbsResult:
     priors: GibbsPriors
     """The priors used."""
     settings: dict[str, int]
-    """``n_chains``, ``n_warmup``, ``n_draws`` and ``thin``."""
+    """``n_chains``, ``n_warmup``, ``n_draws``, ``thin`` and ``relabel`` (0 or 1)."""
     classes: np.ndarray | None = None
     """Draws of the persons' class (row of ``patterns``), shape (n_chains, n_draws, n_persons),
     for a longitudinal model (n_chains, n_draws, n_persons, n_times), with
@@ -632,6 +636,46 @@ def _option_probs(design: Design, steps: np.ndarray) -> np.ndarray:
     return probs
 
 
+def _relabelling(spec: Model, design: Design, prior: Any) -> _gibbs.Relabelling:
+    """Permutations of the permitted classes that ``relabel=True`` draws from.
+
+    All of them for up to 4 classes; otherwise those that rename attributes and exchange mastery
+    and non-mastery, and the exchanges of two classes.
+    """
+    if spec.is_longitudinal:
+        raise SpecificationError("relabel=True does not support longitudinal models yet.")
+    if not isinstance(prior, _gibbs.GroupPrior) or bool(np.asarray(prior.below).any()):
+        raise SpecificationError(
+            "relabel=True needs an MC-DINA model, or GDINA items with the identity link and "
+            "monotone=False only: a monotonicity constraint already fixes the labels."
+        )
+    n_attributes = spec.n_attributes
+    if n_attributes > MAX_RELABEL_ATTRIBUTES:
+        raise SpecificationError(
+            f"relabel=True supports at most {MAX_RELABEL_ATTRIBUTES} attributes, got "
+            f"{n_attributes}."
+        )
+    mask = np.asarray(design.class_mask, dtype=bool)
+    permitted, n_classes = np.flatnonzero(mask), len(mask)
+    if len(permitted) <= 4:
+        group = np.tile(np.arange(n_classes), (math.factorial(len(permitted)), 1))
+        group[:, permitted] = list(itertools.permutations(permitted))
+        swaps = np.zeros((0, 2), dtype=int)
+    else:
+        patterns = np.asarray(design.patterns, dtype=int)
+        number = {tuple(pattern): c for c, pattern in enumerate(patterns)}
+        candidates = np.array(
+            [
+                [number[tuple(row)] for row in patterns[:, list(order)] ^ np.array(flips)]
+                for order in itertools.permutations(range(n_attributes))
+                for flips in itertools.product((0, 1), repeat=n_attributes)
+            ]
+        )
+        group = candidates[(mask[candidates] == mask).all(axis=1)]
+        swaps = np.array(list(itertools.combinations(permitted, 2)))
+    return _gibbs.Relabelling(group=jnp.asarray(group), swaps=jnp.asarray(swaps))
+
+
 def _check_count(name: str, value: object, minimum: int) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
         raise SpecificationError(f"{name} must be an integer >= {minimum}, got {value!r}.")
@@ -649,6 +693,7 @@ def fit_gibbs(
     priors: GibbsPriors | None = None,
     item_names: Sequence[str] | None = None,
     store_classes: bool = False,
+    relabel: bool = False,
     progress: bool = False,
 ) -> GibbsResult:
     r"""Draw from the posterior of a DINA, DINO, G-DINA, LLM or MC-DINA model by Gibbs sampling.
@@ -702,8 +747,8 @@ def fit_gibbs(
     Yamaguchi (2020). Step 1 draws them from :math:`\mathrm{Dir}(a + n_{jg0}, \dots,
     a + n_{jg,H_j-1})`, :math:`n_{jgh}` the number of persons in the group who chose option
     :math:`h`. No constraint relates the groups. The chains start where every group prefers its
-    coded options, and need not visit modes of the posterior in which the classes have other
-    labels.
+    coded options, and with many persons they do not visit the modes of the posterior in which the
+    classes have other labels, unless ``relabel=True``.
 
     In a longitudinal model (:meth:`Model.longitudinal`) the classes of a person follow a Markov
     chain with the initial proportions :math:`\pi` and transition matrices :math:`\tau^{(t)}`. Step
@@ -746,6 +791,14 @@ def fit_gibbs(
         Column names when ``data`` is an array.
     store_classes : bool
         Keep every draw of the persons' classes; otherwise only the posterior probabilities.
+    relabel : bool
+        Start every sweep by redrawing the labels of the classes from their posterior given the
+        partition of the persons, so that the chains travel between the modes that differ in the
+        labels. For MC-DINA models, and for :class:`~flexpydcm.GDINA` items with the identity link
+        and ``monotone=False``, with at most 4 attributes; not for longitudinal
+        models. Use it to see whether the data
+        determine the labels: if they do, the results do not change; if not, averages over the
+        draws mix classes with different meanings.
     progress : bool
         Show a status line on ``sys.stderr``.
 
@@ -841,6 +894,7 @@ def fit_gibbs(
     else:
         item_block = _gibbs.GROUP_ITEMS
         item_prior = _group_prior(items_spec, design, priors)
+    relabelling = _relabelling(spec, design, item_prior) if relabel else None
     settings = {"n_chains": n_chains, "n_warmup": n_warmup, "n_draws": n_draws, "thin": thin}
     with stage("Gibbs sampling", progress=progress):
         out = jax.device_get(
@@ -858,6 +912,7 @@ def fit_gibbs(
                         if spec.is_longitudinal
                         else None
                     ),
+                    relabelling=relabelling,
                 ),
                 item_block=item_block,
                 latent_block=(
@@ -911,7 +966,7 @@ def fit_gibbs(
         class_mask=np.asarray(design.class_mask, dtype=bool),
         person_index=index,
         priors=priors,
-        settings=settings,
+        settings={**settings, "relabel": int(relabel)},
         classes=classes,
         group_labels=group_labels,
         param_names=tuple(design.param_names) if "item_params" in item_draws else (),

@@ -49,11 +49,13 @@ __all__ = [
     "ItemBlock",
     "LatentBlock",
     "LogitPrior",
+    "Relabelling",
     "TwoGroupPrior",
     "draw_classes",
     "draw_dirichlet",
     "draw_paths",
     "group_counts",
+    "relabel_classes",
     "run_chains",
     "truncated_beta",
     "truncated_normal",
@@ -83,6 +85,8 @@ class Data(NamedTuple):
     of every item that share a success probability, ``class_mask`` (L,) marks the classes
     permitted by the attribute hierarchy, ``item_prior`` is the prior the item block reads and
     ``class_concentration`` the symmetric Dirichlet concentration of the class proportions.
+    ``relabelling`` holds the permutations of the classes that :func:`relabel_classes` draws from,
+    ``None`` to leave the labels alone.
 
     For a longitudinal model the rows are the persons at every time point, person by person
     (N T rows), and ``transition_concentration`` (T - 1,) is the symmetric Dirichlet concentration
@@ -95,7 +99,20 @@ class Data(NamedTuple):
     class_mask: Array
     item_prior: Any
     class_concentration: Array
+    relabelling: Relabelling | None = None
     transition_concentration: Array | None = None
+
+
+class Relabelling(NamedTuple):
+    r"""Permutations of the classes, all of which map permitted classes to permitted ones.
+
+    ``group`` (S, L) must be closed under composition and inversion; row :math:`\sigma` renames
+    class :math:`c` to :math:`\sigma(c)`. ``swaps`` (T, 2) are pairs of classes to exchange,
+    empty when ``group`` already holds every permutation.
+    """
+
+    group: Array
+    swaps: Array
 
 
 class ItemBlock(NamedTuple):
@@ -112,11 +129,18 @@ class ItemBlock(NamedTuple):
     log_probs : callable
         ``log_probs(params, data)`` returns :math:`\log P_{jc}` and :math:`\log(1-P_{jc})`,
         each (J, L).
+    log_marginal : callable, optional
+        ``log_marginal(correct, incorrect, data)`` takes the numbers of correct and incorrect
+        responses in every class, each (J, L), and returns the log probability of the responses
+        given the class memberships, the item parameters integrated out, up to a constant. With
+        it the labels of the classes can be redrawn; ``draw`` must then not depend on the
+        previous parameters.
     """
 
     start: Callable[[Array, Data], dict[str, Array]]
     draw: Callable[[Array, dict[str, Array], Array, Data], dict[str, Array]]
     log_probs: Callable[[dict[str, Array], Data], tuple[Array, Array]]
+    log_marginal: Callable[[Array, Array, Data], Array] | None = None
 
 
 class LatentBlock(NamedTuple):
@@ -409,11 +433,76 @@ def group_counts(classes: Array, data: Data) -> tuple[Array, Array]:
         R_{jg} = \sum_i w_{ij} x_{ij} \mathbf{1}\{z_i \in g\}, \qquad
         U_{jg} = \sum_i w_{ij} (1-x_{ij}) \mathbf{1}\{z_i \in g\}
     """
-    members = jax.nn.one_hot(classes, data.H.shape[1], dtype=data.correct.dtype)
+    correct, incorrect = _class_counts(classes, data)
     return (
-        jnp.einsum("jl,jlg->jg", data.correct.T @ members, data.H),
-        jnp.einsum("jl,jlg->jg", data.incorrect.T @ members, data.H),
+        jnp.einsum("jl,jlg->jg", correct, data.H),
+        jnp.einsum("jl,jlg->jg", incorrect, data.H),
     )
+
+
+def _class_counts(classes: Array, data: Data) -> tuple[Array, Array]:
+    """Numbers of correct and incorrect responses to every item in every class, each (J, L)."""
+    members = jax.nn.one_hot(classes, data.H.shape[1], dtype=data.correct.dtype)
+    return data.correct.T @ members, data.incorrect.T @ members
+
+
+def relabel_classes(
+    key: Array, classes: Array, data: Data, log_marginal: Callable[[Array, Array, Data], Array]
+) -> Array:
+    r"""Redraw the labels of the classes, the memberships otherwise unchanged.
+
+    Every person of class :math:`c` moves to class :math:`\sigma(c)`. With the item parameters
+    and class proportions integrated out, the memberships have the posterior
+
+    .. math::
+
+        p(z \mid x) \propto p(x \mid z)\, p(z), \qquad
+        p(x \mid z) \propto \prod_{j,g} B(a_{jg} + R_{jg},\, b_{jg} + U_{jg}),
+
+    and :math:`p(z)` does not change with the labels, as the Dirichlet prior is symmetric. So
+
+    1. :math:`\sigma` is drawn from the group :math:`G` of permutations with probability
+       proportional to :math:`p(x \mid \sigma z)`. The memberships :math:`\{\sigma z\}` that can
+       be reached are the same from each of them, so this is a Gibbs step on an orbit of
+       :math:`G` (Liu & Sabatti, 2000, "Generalised Gibbs sampler and multigrid Monte Carlo for
+       Bayesian computation", Biometrika, 87, 353-369);
+    2. every pair in ``swaps``, in random order, is exchanged with probability
+       :math:`\min\{1, p(x \mid \sigma z)/p(x \mid z)\}` (Metropolis).
+
+    Both leave :math:`p(z \mid x)` invariant. The parameters must be drawn next from their full
+    conditionals given the new memberships, which makes the pair a draw that leaves the joint
+    posterior invariant.
+    """
+    assert data.relabelling is not None
+    group, swaps = data.relabelling
+    correct, incorrect = _class_counts(classes, data)
+    n_classes = correct.shape[1]
+
+    def log_prob(permutation: Array) -> Array:
+        inverse = jnp.argsort(permutation)
+        return log_marginal(correct[:, inverse], incorrect[:, inverse], data)
+
+    orbit_key, order_key, accept_key = random.split(key, 3)
+    permutation = group[random.categorical(orbit_key, jax.vmap(log_prob)(group))]
+    if swaps.shape[0]:
+        uniform = random.uniform(accept_key, swaps.shape[:1], dtype=correct.dtype, minval=_TINY)
+
+        def exchange(state: tuple[Array, Array], step: tuple[Array, Array]) -> tuple[Any, None]:
+            (current, log_current), (pair, u) = state, step
+            swap = jnp.arange(n_classes).at[pair].set(pair[::-1])
+            proposed = swap[current]
+            log_proposed = log_prob(proposed)
+            accept = jnp.log(u) < log_proposed - log_current
+            return (
+                jnp.where(accept, proposed, current),
+                jnp.where(accept, log_proposed, log_current),
+            ), None
+
+        order = random.permutation(order_key, swaps)
+        (permutation, _), _ = lax.scan(
+            exchange, (permutation, log_prob(permutation)), (order, uniform)
+        )
+    return permutation[classes]
 
 
 def _dina_start(key: Array, data: Data) -> dict[str, Array]:
@@ -518,9 +607,24 @@ def _group_log_probs(params: dict[str, Array], data: Data) -> tuple[Array, Array
     )
 
 
-GROUP_ITEMS = ItemBlock(start=_group_start, draw=_group_draw, log_probs=_group_log_probs)
+def _group_log_marginal(correct: Array, incorrect: Array, data: Data) -> Array:
+    r""":math:`\sum_{j,g} \log B(a_{jg} + R_{jg}, b_{jg} + U_{jg})`, without monotone items."""
+    prior = data.item_prior
+    return betaln(
+        prior.a + jnp.einsum("jl,jlg->jg", correct, data.H),
+        prior.b + jnp.einsum("jl,jlg->jg", incorrect, data.H),
+    ).sum()
+
+
+GROUP_ITEMS = ItemBlock(
+    start=_group_start,
+    draw=_group_draw,
+    log_probs=_group_log_probs,
+    log_marginal=_group_log_marginal,
+)
 """Items with a free success probability in every group: G-DINA items (a group per reduced
-attribute pattern) and, among them, DINA and DINO items (two groups)."""
+attribute pattern) and, among them, DINA and DINO items (two groups). The labels of the classes
+can only be redrawn when no item is monotone (``GroupPrior.below`` is false everywhere)."""
 
 
 def _option_start(key: Array, data: Data) -> dict[str, Array]:
@@ -783,7 +887,8 @@ def run_chains(
     A sweep draws the item parameters and the structural parameters given the class memberships
     (they are conditionally independent) and then the class memberships. The stored
     log-likelihood and the class probabilities averaged in ``posterior`` therefore belong to the
-    parameters of the same draw.
+    parameters of the same draw. With ``data.relabelling`` a sweep starts with
+    :func:`relabel_classes`.
     """
 
     def update_classes(key: Array, items: dict[str, Array], latent: dict[str, Array]) -> _State:
@@ -793,8 +898,13 @@ def run_chains(
 
     def sweep(state: _State, key: Array) -> _State:
         item_key, latent_key, class_key = random.split(key, 3)
-        items = item_block.draw(item_key, state.items, state.classes, data)
-        latent = latent_block.draw(latent_key, state.latent, state.classes, data)
+        classes = state.classes
+        if data.relabelling is not None:
+            assert item_block.log_marginal is not None
+            relabel_key = random.fold_in(key, 3)
+            classes = relabel_classes(relabel_key, classes, data, item_block.log_marginal)
+        items = item_block.draw(item_key, state.items, classes, data)
+        latent = latent_block.draw(latent_key, state.latent, classes, data)
         return update_classes(class_key, items, latent)
 
     def sweeps(state: _State, key: Array, n: int) -> _State:
