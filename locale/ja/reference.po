@@ -1022,6 +1022,39 @@ msgstr "source での名前。"
 msgid "The new fit of the source, or `None` without `data`."
 msgstr "source を推定し直した結果。`data` がなければ `None`。"
 
+msgid "Put the ability of a higher-order model (`HigherOrder`) on the scale of another fit, `theta* = A theta + B`. The attributes take the place of common items. Returns an [`AbilityLinkResult`](#abilitylinkresult)."
+msgstr "高次モデル（`HigherOrder`）の能力を、別の推定の尺度に移す（`theta* = A theta + B`）。共通項目の役割は属性が果たす。[`AbilityLinkResult`](#abilitylinkresult) を返す。"
+
+msgid "EM fits with standard errors and the same `slopes` of `HigherOrder`, to different persons, or the same multiple-group fit twice."
+msgstr "別々の受検者から推定した、`HigherOrder` の `slopes` が同じ EM の結果（標準誤差つき）。または、同じ多母集団の結果を 2 回渡す。"
+
+msgid "Attributes to link by, or a mapping from the names in `source` to those in `target`; default: the same names."
+msgstr "リンキングに使う属性、または `source` での名前から `target` での名前への対応。既定は同じ名前の属性。"
+
+msgid "`\"minimum_distance\"` (weighted by the covariance of the estimates, with a test of invariance), `\"haebara\"` or `\"stocking_lord\"` (curves of the attributes)."
+msgstr "`\"minimum_distance\"`（推定値の共分散で重みづけ、不変性の検定つき）、`\"haebara\"`、`\"stocking_lord\"`（属性の曲線を比べる）。"
+
+msgid "Group to link, for a multiple-group fit."
+msgstr "リンキングする群（多母集団の推定のとき）。"
+
+msgid "Result of `link_abilities`."
+msgstr "`link_abilities` の結果。"
+
+msgid "Standard deviation and mean of the ability in the source population on the scale of the target. `A` is 1 for `HigherOrder(slopes=\"fixed\")`."
+msgstr "移す側の母集団の能力の標準偏差と平均（相手の尺度）。`HigherOrder(slopes=\"fixed\")` では `A` は 1。"
+
+msgid "Standard errors and covariance matrix of `(A, B)`."
+msgstr "`(A, B)` の標準誤差と共分散行列。"
+
+msgid "One row per attribute and parameter: `attribute`, `target_attribute`, `param`, `source`, `linked` (on the scale of the target), `target`, `difference`, `se`."
+msgstr "属性とパラメタごとに 1 行: `attribute`、`target_attribute`、`param`、`source`、`linked`（`target` の尺度に移した値）、`target`、`difference`、`se`。"
+
+msgid "Test that the attributes have the same parameters in both populations (minimum distance only)."
+msgstr "属性のパラメタが両方の母集団で同じかどうかの検定（最小距離法だけ）。"
+
+msgid "The minimum of the criterion, and the method."
+msgstr "基準の最小値と、使った方法。"
+
 msgid "Total scores"
 msgstr "合計得点"
 

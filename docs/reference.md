@@ -1132,6 +1132,34 @@ Result of `screen_common_items`.
 | `fit` | The new fit of the source, or `None` without `data`. |
 | `statistic` | As given. |
 
+### `link_abilities`
+
+```text
+link_abilities(source, target, *, attributes=None, method="minimum_distance",
+    source_group=None, target_group=None)
+```
+
+Put the ability of a higher-order model (`HigherOrder`) on the scale of another fit, `theta* = A theta + B`. The attributes take the place of common items. Returns an [`AbilityLinkResult`](#abilitylinkresult).
+
+| Argument | Description |
+|---|---|
+| `source`, `target` | EM fits with standard errors and the same `slopes` of `HigherOrder`, to different persons, or the same multiple-group fit twice. |
+| `attributes` | Attributes to link by, or a mapping from the names in `source` to those in `target`; default: the same names. |
+| `method` | `"minimum_distance"` (weighted by the covariance of the estimates, with a test of invariance), `"haebara"` or `"stocking_lord"` (curves of the attributes). |
+| `source_group`, `target_group` | Group to link, for a multiple-group fit. |
+
+### `AbilityLinkResult`
+
+Result of `link_abilities`.
+
+| Attribute | Description |
+|---|---|
+| `A`, `B` | Standard deviation and mean of the ability in the source population on the scale of the target. `A` is 1 for `HigherOrder(slopes="fixed")`. |
+| `A_se`, `B_se`, `vcov` | Standard errors and covariance matrix of `(A, B)`. |
+| `attributes` | One row per attribute and parameter: `attribute`, `target_attribute`, `param`, `source`, `linked` (on the scale of the target), `target`, `difference`, `se`. |
+| `x2`, `df`, `p` | Test that the attributes have the same parameters in both populations (minimum distance only). |
+| `criterion`, `method` | The minimum of the criterion, and the method. |
+
 ## Total scores
 
 ### `score_distribution`
