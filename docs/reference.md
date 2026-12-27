@@ -1096,6 +1096,23 @@ Result of `screen_common_items`.
 | `fit` | The new fit of the source, or `None` without `data`. |
 | `statistic` | As given. |
 
+## Total scores
+
+### `score_distribution`
+
+```text
+score_distribution(result, *, items=None, group=None, by_class=False)
+```
+
+Distribution of the total score that a fitted model implies (Lord & Wingersky, 1984). Returns `score` and `probability`.
+
+| Argument | Description |
+|---|---|
+| `result` | A `FitResult` or `VBFitResult`. |
+| `items` | Items of the total score; default: all. |
+| `group` | Group whose class proportions and items are used; required for a multiple-group model. |
+| `by_class` | One distribution per latent class, with a leading `pattern` column. |
+
 ## Q-matrix
 
 ### `check_identifiability`

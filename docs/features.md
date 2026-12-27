@@ -185,6 +185,12 @@ tests, the RMSD of the expected item scores, and a new fit without the flagged i
 MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of
 `HigherOrder` and the GDM, and observed-score equating, are not available.
 
+### Total scores
+
+`score_distribution()`: the distribution of the total score that a model implies, in the population and
+in every latent class, for all or some of the items. Binary and sequential items, one or several groups,
+EM and VB. Not available for multiple-choice, mixture, multilevel and longitudinal models.
+
 ### Mixture models
 
 Mixture models (`Model.with_mixture`): unobserved components with their own attribute distribution

@@ -234,7 +234,7 @@ What you can do with a weighted fit:
 
 | | |
 |---|---|
-| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()`, `fix_common_items()`, `screen_common_items()` |
+| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()`, `fix_common_items()`, `screen_common_items()`, `score_distribution()` |
 | Fits again with the same weights | `dif()`, `screen_common_items(data=...)`; `dif_screen()` takes `weights=` itself |
 | Information criteria only, no tests | `compare_fits()`; the fits must have the same weights |
 | `SpecificationError` | `m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `bootstrap()`, `profile_ci()`, `lr_test()`, and `test="lr"` of `item_model_tests()`, `dif()` and `dif_screen()` |
@@ -281,6 +281,22 @@ res.score(df)  # "EAP": posterior mastery probability of each attribute
 res.score(df, method="MAP")  # 0/1 pattern with the highest posterior probability
 res.score(df, method="MLE")  # 0/1 pattern with the highest likelihood
 ```
+
+### Total scores
+
+`score_distribution()` gives the distribution of the total score that the model implies, for example to
+compare it with the observed scores or to see how well the total score separates the classes:
+
+```python
+from flexpydcm import score_distribution
+
+score_distribution(res)  # score, probability
+score_distribution(res, items=["q1", "q2", "q3"])  # of these items only
+score_distribution(res, by_class=True)  # pattern, score, probability: one per class
+```
+
+It is the distribution of complete answers. If persons took only some of the items, name these items.
+A sequential item scores the steps completed, and a multiple-group model needs `group=`.
 
 ### Bootstrap
 
