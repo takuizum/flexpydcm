@@ -733,6 +733,39 @@ difference instead. An item model that does not fit also makes the parameters di
 populations. To test the common items within the joint model use `dif_screen(both, forms, group=form,
 items=[...])` with the names of the common items.
 
+### Linking the ability of higher-order models
+
+The item parameters need no transformation, but the ability behind `HigherOrder` does: every fit gives
+its population the mean 0 and the standard deviation 1. `link_abilities()` puts the ability $\theta$ of
+one fit on the scale of another, $\theta^* = A\theta + B$. The attributes take the place of the common
+items, so the forms need no items in common:
+
+```python
+from flexpydcm import link_abilities
+
+# related attributes: simulated class proportions of two populations, 000, 001, ..., 111
+probs_a = [0.27, 0.05, 0.07, 0.04, 0.12, 0.07, 0.12, 0.26]
+probs_b = [0.15, 0.03, 0.06, 0.05, 0.09, 0.08, 0.13, 0.41]
+ho_a = spec_a.with_latent(HigherOrder(slopes="equal"))
+ho_b = spec_b.with_latent(HigherOrder(slopes="equal"))
+ability_a = fit(ho_a, simulate(ho_a, 2000, class_probs=probs_a, seed=1).responses)
+ability_b = fit(ho_b, simulate(ho_b, 2000, class_probs=probs_b, seed=2).responses)
+link = link_abilities(ability_b, ability_a)
+link.B, link.A  # mean and standard deviation of the ability in population b on the scale of a
+link.p  # test that the attributes depend on the ability in the same way in both populations
+link.attributes  # intercepts and slopes of b on the scale of a, their difference and its se
+```
+
+If the test rejects, look for the attribute with the largest `difference / se` and link by the others
+with `attributes=[...]`. When the attributes are hardly related, their slopes are near 0 and there is no
+scale: the constants are NaN, with a warning. `method="haebara"` and `method="stocking_lord"` compare
+the curves $P(\alpha_k = 1 \mid \theta)$ instead of the parameters. For a multiple-group fit give the
+same result twice, with `source_group=` and `target_group=`.
+
+The constants depend on the few attributes alone, so they are imprecise in small samples: with three or
+four attributes take a few thousand persons (see [accuracy and validation](accuracy.md)). The levels of the `GDM` are fixed numbers: it has no scale
+to link.
+
 ### Equating total scores
 
 `equate_observed_scores()` gives the total score on an old form that is equivalent to each score on a
@@ -1163,13 +1196,27 @@ If the two summaries agree, the data determine the labels. If they do not, the p
 labels mix classes with different meanings; the run without `relabel=True` then describes only the
 labels near its start, and the choice of these labels rests on the coding of the options and not on the
 data. When every item codes a single attribute, exchanging mastery and non-mastery always fits equally
-well. `relabel=True` also works for `GDINA()` items without the monotonicity constraint, and needs at most
-4 attributes.
+well. `relabel=True` also works for `GDINA()` items without the monotonicity constraint, but not for
+longitudinal models, and needs at most 4 attributes.
+
+A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every
+row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws
+the whole path of a person at once. Restricted transitions are not supported yet:
+
+```python
+gibbs = fit_gibbs(long_spec, df_long, key=jax.random.key(0), n_warmup=300, n_draws=500)
+gibbs.summary().loc["transition_probs"]  # one row per move, e.g. pre->post: 000->100
+gibbs.draws["attribute_probs"]  # chains x draws x time points x attributes
+gibbs.profiles()  # mastery per person; columns (time, attribute)
+```
+
+When few persons are in a class, the data say little about the moves from it, and the posterior of that
+row stays close to the prior.
 
 Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a
 chain or between the chains, which can happen without a monotonicity constraint.
 `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those
-of data sets drawn from the posterior. Neither supports MC-DINA models yet:
+of data sets drawn from the posterior. Neither supports MC-DINA or longitudinal models yet:
 
 ```python
 dina = Model.uniform(DINA(), q_matrix=q_matrix)

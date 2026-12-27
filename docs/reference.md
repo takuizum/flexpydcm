@@ -1132,6 +1132,34 @@ Result of `screen_common_items`.
 | `fit` | The new fit of the source, or `None` without `data`. |
 | `statistic` | As given. |
 
+### `link_abilities`
+
+```text
+link_abilities(source, target, *, attributes=None, method="minimum_distance",
+    source_group=None, target_group=None)
+```
+
+Put the ability of a higher-order model (`HigherOrder`) on the scale of another fit, `theta* = A theta + B`. The attributes take the place of common items. Returns an [`AbilityLinkResult`](#abilitylinkresult).
+
+| Argument | Description |
+|---|---|
+| `source`, `target` | EM fits with standard errors and the same `slopes` of `HigherOrder`, to different persons, or the same multiple-group fit twice. |
+| `attributes` | Attributes to link by, or a mapping from the names in `source` to those in `target`; default: the same names. |
+| `method` | `"minimum_distance"` (weighted by the covariance of the estimates, with a test of invariance), `"haebara"` or `"stocking_lord"` (curves of the attributes). |
+| `source_group`, `target_group` | Group to link, for a multiple-group fit. |
+
+### `AbilityLinkResult`
+
+Result of `link_abilities`.
+
+| Attribute | Description |
+|---|---|
+| `A`, `B` | Standard deviation and mean of the ability in the source population on the scale of the target. `A` is 1 for `HigherOrder(slopes="fixed")`. |
+| `A_se`, `B_se`, `vcov` | Standard errors and covariance matrix of `(A, B)`. |
+| `attributes` | One row per attribute and parameter: `attribute`, `target_attribute`, `param`, `source`, `linked` (on the scale of the target), `target`, `difference`, `se`. |
+| `x2`, `df`, `p` | Test that the attributes have the same parameters in both populations (minimum distance only). |
+| `criterion`, `method` | The minimum of the criterion, and the method. |
+
 ## Total scores
 
 ### `score_distribution`
@@ -1634,7 +1662,7 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 
 | Argument | Description |
 |---|---|
-| `spec` | `Model` with `DINA`, `DINO` and `GDINA` (identity link) items, or with `LLM` and `GDINA` (logit link) items, or an MC-DINA model (`Model.mc_dina`), and the `Saturated` distribution. `GDINA(monotone=True)` constrains the draws to be monotone. |
+| `spec` | `Model` with `DINA`, `DINO` and `GDINA` (identity link) items, or with `LLM` and `GDINA` (logit link) items, or an MC-DINA model (`Model.mc_dina`), and the `Saturated` distribution. Models with binary items may be longitudinal, with unrestricted transitions. `GDINA(monotone=True)` constrains the draws to be monotone. |
 | `data` | 0/1 responses. |
 | `key` | JAX random key, for example `jax.random.key(0)`. |
 | `n_chains` | Number of chains, run together from random starts. |
@@ -1644,7 +1672,7 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 | `priors` | [`GibbsPriors`](#gibbspriors); by default uniform, and `NormalPrior(0, 2)` on the logit scale. |
 | `item_names` | Column names of an array. |
 | `store_classes` | Keep the draws of the class of every person. |
-| `relabel` | Redraw the labels of the classes in every sweep, so that the chains travel between modes with other labels. For MC-DINA models and for `GDINA` items with the identity link and `monotone=False`; at most 4 attributes. |
+| `relabel` | Redraw the labels of the classes in every sweep, so that the chains travel between modes with other labels. For MC-DINA models and for `GDINA` items with the identity link and `monotone=False`; at most 4 attributes; not for longitudinal models. |
 | `progress` | Show a status line. |
 
 ### `GibbsPriors`
@@ -1653,19 +1681,20 @@ The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the trunca
 `guessing < 1 - slip`), `success` (`BetaPrior` on every success probability of the G-DINA items
 with the identity link), `intercept` and `effects` (`NormalPrior` on the coefficients of the items on
 the logit scale), `options` (`DirichletPrior` on the option probabilities in every group of an
-MC-DINA item) and `class_probs` (`DirichletPrior`).
+MC-DINA item), `class_probs` (`DirichletPrior`; of a longitudinal model, at the first time point) and
+`transitions` (`DirichletPrior` on every row of the transition matrices of a longitudinal model).
 
 ### `GibbsResult`
 
 | Attribute or method | Description |
 |---|---|
 | `summary()` | Mean, sd, 2.5%, 50% and 97.5% quantiles, Monte Carlo error, R-hat and effective sample sizes of every parameter. |
-| `draws` | Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA or LLM items, `success_probs`; `item_params`, the coefficients of the items on the logit scale; `option_probs` for an MC-DINA model; `class_probs` and `attribute_probs`. |
+| `draws` | Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA or LLM items, `success_probs`; `item_params`, the coefficients of the items on the logit scale; `option_probs` for an MC-DINA model; `class_probs` and `attribute_probs`. A longitudinal model has `initial_probs` and `transition_probs` (time points - 1 x classes x classes) instead of `class_probs`, and `attribute_probs` per time point. |
 | `group_labels` | For `success_probs`, the patterns of the required attributes of every item (`"0"` and `"1"`, the ideal response, for DINA and DINO items); for `option_probs`, the options coded for every group. |
 | `option_codes` | For `option_probs`, the response codes of the options of every item. |
 | `param_names` | For `item_params`, the names of the coefficients of every item. |
 | `profiles(method="EAP")` | Mastery probabilities of the persons, or the most probable pattern (`"MAP"`). |
-| `posterior` | Posterior class probabilities, persons x classes. |
+| `posterior` | Posterior class probabilities, persons x classes (longitudinal: persons x time points x classes). |
 | `loglik` | Marginal log-likelihood of every draw. |
 | `classes` | Class of every person in every draw, with `store_classes=True`. |
 | `label_switching()` | Classes that change their meaning along a chain (`within`) or between chains (`between`); `chains` has a row per chain, `permutations` the matching of every draw. |

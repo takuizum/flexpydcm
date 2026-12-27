@@ -8,6 +8,7 @@ both are built from the same ``xarray.Dataset`` per group.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -27,9 +28,12 @@ DIMS: dict[str, tuple[str, ...]] = {
     "success_probs": ("item", "group"),
     "option_probs": ("item", "group", "option"),
     "class_probs": ("class",),
+    "initial_probs": ("class",),
+    "transition_probs": ("interval", "class", "to_class"),
     "attribute_probs": ("attribute",),
 }
-"""Dimensions of every entry of ``GibbsResult.draws`` after (chain, draw)."""
+"""Dimensions of every entry of ``GibbsResult.draws`` after (chain, draw); ``attribute_probs`` of a
+longitudinal model has ``time`` before ``attribute``."""
 
 
 def _import_arviz() -> Any:
@@ -51,11 +55,15 @@ def to_inference_data(result: GibbsResult) -> Any:
 
     from flexpydcm import __version__
 
+    items_spec, times = result.spec.measurement_model(), result.spec.times
     coords: dict[str, Any] = {
         "chain": np.arange(result.n_chains),
         "draw": np.arange(result.n_draws),
-        "item": list(result.spec.response_items),
+        "item": list(items_spec.response_items),
         "class": pattern_labels(result.patterns),
+        "to_class": pattern_labels(result.patterns),
+        "time": list(times),
+        "interval": [f"{before}->{after}" for before, after in pairwise(times)],
         "attribute": list(result.spec.attribute_names),
         "person": np.asarray(result.person_index),
     }
@@ -77,6 +85,7 @@ def to_inference_data(result: GibbsResult) -> Any:
         "prior_effects_sd": float(priors.effects.sd),
         "prior_options_concentration": float(priors.options.concentration),
         "prior_class_concentration": float(priors.class_probs.concentration),
+        "prior_transitions_concentration": float(priors.transitions.concentration),
     }
 
     def dataset(variables: dict[str, tuple[tuple[str, ...], np.ndarray]]) -> Any:
@@ -87,14 +96,19 @@ def to_inference_data(result: GibbsResult) -> Any:
             attrs=dict(attrs),
         )
 
+    dims: tuple[str, ...]
     posterior: dict[str, tuple[tuple[str, ...], np.ndarray]] = {
         name: (("chain", "draw", *DIMS[name]), values) for name, values in result.draws.items()
     }
+    if times:
+        dims = ("chain", "draw", "time", "attribute")
+        posterior["attribute_probs"] = (dims, result.draws["attribute_probs"])
     if result.classes is not None:
-        posterior["classes"] = (("chain", "draw", "person"), result.classes)
+        dims = ("chain", "draw", "person", *(("time",) if times else ()))
+        posterior["classes"] = (dims, result.classes)
     # A multiple-choice item has a row of the Q-matrix, that of its key, per step.
-    first = [result.spec.item_names.index(item) for item in result.spec.response_items]
-    first_rows = result.spec.q_matrix[first]
+    first = [items_spec.item_names.index(item) for item in items_spec.response_items]
+    first_rows = items_spec.q_matrix[first]
     constant: dict[str, tuple[tuple[str, ...], np.ndarray]] = {
         "q_matrix": (("item", "attribute"), first_rows)
     }

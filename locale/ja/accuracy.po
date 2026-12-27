@@ -446,6 +446,12 @@ msgstr "12 項目（うち 6 項目が共通）の 3 つのフォームの連鎖
 msgid "`screen_common_items()` has no reference implementation in R. Its statistics follow from the reported estimates and covariances, and it flags the same item as the Wald tests within one fit of both forms. In 200 simulated pairs of samples per condition, with 500 or 2000 persons per form, the DINA and G-DINA models and different populations, the 5% tests reject 4.8 to 5.6% of the items without drift, and the mean difference of their estimates is within the simulation error of 0. A guessing probability that rises from 0.2 to 0.35 is found in 68 to 76% of the samples of 500 persons and in all samples of 2000 ([`benchmarks/simulate_common_item_screening.py`](../benchmarks/simulate_common_item_screening.py))"
 msgstr "`screen_common_items()` には R の参照実装がない。統計量は、表示される推定値と共分散から計算したものと一致し、両フォームを同時に推定したときの Wald 検定と同じ項目をフラグする。条件ごとに 200 組の標本を生成したシミュレーション（1 フォーム 500 人または 2000 人、DINA と G-DINA、異なる母集団）では、ドリフトのない項目を 5% 検定が棄却する割合は 4.8〜5.6% で、推定値の差の平均はシミュレーション誤差の範囲で 0 になる。当て推量の確率が 0.2 から 0.35 に上がった項目は、500 人では標本の 68〜76%、2000 人ではすべての標本で見つかる（[`benchmarks/simulate_common_item_screening.py`](../benchmarks/simulate_common_item_screening.py)）"
 
+msgid "[`benchmarks/compare_ability_linking.py`](../benchmarks/compare_ability_linking.py): `link_abilities()` with `method=\"haebara\"` and `\"stocking_lord\"` agrees with R equateIRT 2.5.2 `direc()`, given the intercepts, slopes and covariance matrices of the attributes as those of common items: the constants and their standard errors to 1e-7. The minimum distance method has no reference implementation; it agrees with a direct minimisation over the parameters of the attributes and the constants, and its standard errors with numerical derivatives ([`tests/test_ability_linking.py`](../tests/test_ability_linking.py))"
+msgstr "[`benchmarks/compare_ability_linking.py`](../benchmarks/compare_ability_linking.py): `link_abilities()` の `method=\"haebara\"` と `\"stocking_lord\"` は、属性の切片・傾き・共分散行列を共通項目のものとして渡した R equateIRT 2.5.2 の `direc()` と、係数も標準誤差も 1e-7 まで一致する。最小距離法には参照実装がない。属性のパラメタと係数を同時に直接最小化した結果と一致し、標準誤差は数値微分と一致する（[`tests/test_ability_linking.py`](../tests/test_ability_linking.py)）"
+
+msgid "Precision of the linked ability by the number of attributes, for a population N(0.5, 0.8²) and four items per attribute ([`benchmarks/simulate_ability_linking.py`](../benchmarks/simulate_ability_linking.py), 300 samples per condition). With free slopes and minimum distance the standard deviation of `A` is 0.16, 0.11 and 0.06 with 3, 4 and 6 attributes and 1000 persons per form, and 0.07, 0.06 and 0.04 with 3000; that of `B` is 0.11, 0.10 and 0.07, and 0.06, 0.05 and 0.04. The 95% intervals contain `A` in 91% of the samples with 3 attributes and 1000 persons, and `A` and `B` in 93 to 96% in the other conditions. The 5% test of invariance rejects 2 to 5%. With 3 attributes and 1000 persons a slope can diverge, and `method=\"haebara\"` then sometimes gives a useless `A` (above 10); the other two methods do not"
+msgstr "属性の数とリンキングの精度: 母集団 N(0.5, 0.8²)、属性あたり 4 項目、各条件 300 回のシミュレーション（[`benchmarks/simulate_ability_linking.py`](../benchmarks/simulate_ability_linking.py)）。傾きが自由な最小距離法では、`A` の標準偏差は、1 フォーム 1000 人のとき属性 3、4、6 個で 0.16、0.11、0.06、3000 人のとき 0.07、0.06、0.04 だった。`B` では 0.11、0.10、0.07 と 0.06、0.05、0.04 だった。95% 区間が `A` の真値を含む割合は、属性 3 個・1000 人で 91%。ほかの条件では `A` も `B` も 93〜96% だった。5% 水準の不変性の検定が棄却した割合は 2〜5%。属性 3 個・1000 人では傾きが発散することがあり、`method=\"haebara\"` の `A` がまれに使えない値（10 以上）になる。ほかの 2 つの方法では起きなかった"
+
 msgid "`score_distribution()` is compared with the sum over all response patterns of 6 items (binary, and sequential with up to 3 steps; one and two groups), to a relative error of 1e-12, and with the frequencies of the total scores of 20,000 simulated persons who were not used in the fit ([`tests/test_score_distribution.py`](../tests/test_score_distribution.py))"
 msgstr "`score_distribution()` を、6 項目の全反応パターンの和（2 値と、最大 3 ステップの逐次モデル。1 群と 2 群）と比べ、相対誤差 1e-12 で一致する。推定に使っていない 20,000 人のシミュレーションの合計得点の度数とも比べている（[`tests/test_score_distribution.py`](../tests/test_score_distribution.py)）"
 
@@ -701,6 +707,23 @@ msgstr ""
 "[`tests/test_experimental_gibbs_relabel.py`](../tests/test_experimental_gibbs_relabel.py): `relabel=True` でも、小さな MC-DINA と\n"
 "制約のない G-DINA の問題（2・3 属性、属性の階層）の事後平均は厳密値からモンテカルロ標準誤差の 5 倍以内にある。上のモードを質量に比例して\n"
 "訪れる（誤差 0.03）。ラベルがデータから決まる大きな MC-DINA の標本では、推定値は EM の推定値から事後標準偏差の 0.4 倍以内のまま"
+
+msgid "[`tests/test_experimental_gibbs_longitudinal.py`](../tests/test_experimental_gibbs_longitudinal.py): `fit_gibbs()` for longitudinal models. In problems of 2 to 4 persons and 3 items (2 and 4 time points, missed time points, item parameters shared or free over time, DINA and G-DINA, uniform and other Dirichlet priors) the posterior means of all item parameters, initial and transition probabilities are within 5 Monte Carlo standard errors of the exact ones, computed by enumerating every path of every person. The drawn paths have the enumerated joint distribution. In simulated data (DINA, 2000 persons, 3 time points, 5% missing) the guessing and slip means are within 0.35 posterior standard deviations of the EM and VB estimates, the standard deviations of guessing within 15% of the EM standard errors, and the initial and transition probabilities within 0.6 posterior standard deviations and 0.02 of VB with the same priors. The LLM and the monotone G-DINA model agree with EM within 0.5 posterior standard deviations (2 time points)"
+msgstr ""
+"[`tests/test_experimental_gibbs_longitudinal.py`](../tests/test_experimental_gibbs_longitudinal.py): 縦断モデルの\n"
+"`fit_gibbs()`。2〜4 人・3 項目の問題（2・4 時点、受けていない時点あり、項目パラメタは時点間で共通または時点別、DINA と G-DINA、一様と\n"
+"それ以外のディリクレ事前分布）で、すべての項目パラメタ、初期確率、遷移確率の事後平均が、全員のすべての経路を列挙した厳密値から\n"
+"モンテカルロ標準誤差の 5 倍以内にある。引いた経路は、列挙した同時分布に従う。シミュレーションデータ（DINA、2000 人、3 時点、欠測 5%）では、\n"
+"当て推量とスリップの事後平均が EM と VB の推定値から事後標準偏差の 0.35 倍以内、当て推量の標準偏差が EM の標準誤差から 15% 以内、\n"
+"初期確率と遷移確率が同じ事前分布の VB から事後標準偏差の 0.6 倍以内かつ 0.02 以内。LLM と単調な G-DINA は EM から事後標準偏差の\n"
+"0.5 倍以内（2 時点）"
+
+msgid "The longitudinal DINA model in the calibration benchmark (100 persons, 6 items, 2 attributes, 3 time points): the ranks of all item, initial and transition probabilities are uniform with p = 0.62 and 0.83 from 1000 data sets each, and p = 0.23, 0.75 and 0.044 from 300 each (0.10 for the third with 40 instead of 10 sweeps per kept draw and 3000 instead of 300 warm-up sweeps). Two deliberate errors, a backward step without the transition matrix and a prior concentration that is off by 0.5, are rejected (p < 0.001)"
+msgstr ""
+"較正のベンチマークの縦断 DINA モデル（100 人、6 項目、2 属性、3 時点）。すべての項目・初期・遷移確率の順位は一様で、\n"
+"1000 データセットずつの 2 シードで p = 0.62、0.83、300 データセットずつの 3 シードで p = 0.23、0.75、0.044（3 つ目は、残す標本ごとの\n"
+"更新を 10 回から 40 回に、捨てる更新を 300 回から 3000 回に増やすと 0.10）。わざと入れた 2 種類の誤り（遷移行列を使わない後ろ向きの\n"
+"サンプリングと、0.5 ずれた事前分布の集中度）はどちらも棄却される（p < 0.001）"
 
 msgid "[`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat, effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of simulated chains (1e-8)"
 msgstr ""
