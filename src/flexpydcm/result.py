@@ -1649,7 +1649,8 @@ class FitResult(_BaseResult):
         SpecificationError
             For an unknown or unavailable parameter, or if ``data`` are not those of the fit. Not
             available for fits with sampling weights, nor yet for sequential, MC-DINA and mixture
-            models, covariates, and fits with ``EM(item_prior=..., class_prior=..., fixed_mastery=...)``.
+            models, covariates, and fits with
+            ``EM(item_prior=..., class_prior=..., fixed_mastery=...)``.
         """
         from flexpydcm._profile import profile_ci
 
