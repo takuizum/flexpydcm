@@ -131,11 +131,11 @@ jobs:
             --durations-file tests/durations-fast.json \
             --write-durations "durations-fast-${{ matrix.shard }}.json"
       - name: Drop a JAX compilation cache above 500 MB
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         run: |
           if [ -d .jax-cache ] && [ "$(du -sm .jax-cache | cut -f1)" -gt 500 ]; then rm -rf .jax-cache; fi
       - name: Save JAX compilation cache
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         uses: actions/cache/save@v5
         with:
           path: .jax-cache
@@ -206,11 +206,11 @@ jobs:
             --timeout "$TEST_TIMEOUT" --timeout-method thread \
             --write-durations "durations-${{ matrix.shard }}.json"
       - name: Drop a JAX compilation cache above 500 MB
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         run: |
           if [ -d .jax-cache ] && [ "$(du -sm .jax-cache | cut -f1)" -gt 500 ]; then rm -rf .jax-cache; fi
       - name: Save JAX compilation cache
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         uses: actions/cache/save@v5
         with:
           path: .jax-cache
