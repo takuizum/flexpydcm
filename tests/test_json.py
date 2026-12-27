@@ -111,7 +111,7 @@ def round_trip(result: fd.FitResult) -> fd.FitResult:
     text = result.to_json()
     loaded = fd.FitResult.from_json(text)
     assert loaded.to_json() == text
-    for name in _json.STORED:
+    for name in _json.RESULTS["FitResult"].stored:
         if name not in ("spec", "_method"):
             same(getattr(result, name), getattr(loaded, name), name)
     assert loaded.spec.item_names == result.spec.item_names
@@ -307,8 +307,6 @@ def test_user_item_models_cannot_be_saved() -> None:
 @pytest.mark.parametrize(
     "cls",
     [
-        fd.VBFitResult,
-        fd.UtilityVBFitResult,
         LongitudinalFitResult,
         LongitudinalVBFitResult,
         fd.MultilevelFitResult,
@@ -322,9 +320,104 @@ def test_other_results_say_they_are_not_supported(cls: Any) -> None:
         cls.to_json(object.__new__(cls))
 
 
+def vb_variants() -> dict[str, tuple[fd.Model, Any, dict[str, Any]]]:
+    """Models that give a VBFitResult or a UtilityVBFitResult."""
+    mc = pd.DataFrame(RNG.integers(1, 4, size=(150, 2)), columns=["x", "y"])
+    options = pd.DataFrame(
+        [[1, 0], [0, 0], [0, 0], [0, 0], [0, 1], [0, 0]], index=OPTIONS.index, columns=["a", "b"]
+    )
+    groups = BASE.with_groups(x=fd.Saturated(), y=fd.Saturated())
+    return {
+        "gdina": (BASE, DATA, {}),
+        "dina_tracked": (
+            fd.Model.uniform(fd.DINA(), q_matrix=Q),
+            DATA,
+            {"method": fd.VB(max_iter=20, track=True)},
+        ),
+        "hierarchy": (BASE.with_hierarchy([("a", "b")]), DATA, {}),
+        "groups": (groups, DATA, {"group": GROUP}),
+        "groups_free_item": (
+            groups.free_across_groups(items=["q0"]),
+            DATA,
+            {"group": GROUP},
+        ),
+        "mc_dina": (fd.Model.mc_dina(q_matrix=OPTIONS), mc, {}),
+        "mc_rdina": (fd.Model.mc_rdina(q_matrix=options), mc, {}),
+    }
+
+
+@pytest.mark.parametrize("name", list(vb_variants()))
+def test_round_trip_of_variational_bayes(name: str) -> None:
+    spec, data, options = vb_variants()[name]
+    options = {"method": fd.VB(max_iter=20), **options}
+    result: Any = fd.fit(spec, data, **options)
+    cls = type(result)
+    assert cls is (fd.UtilityVBFitResult if name == "mc_rdina" else fd.VBFitResult)
+    text = result.to_json()
+    loaded = cls.from_json(text)
+    assert loaded.to_json() == text
+    for field in _json.RESULTS[cls.__name__].stored:
+        if field != "spec":
+            same(getattr(result, field), getattr(loaded, field), field)
+    scoring = {k: v for k, v in options.items() if k == "group"}
+    same(result.score(data, **scoring), loaded.score(data, **scoring))
+    same(result.item_probabilities, loaded.item_probabilities)
+    same(result.parameters, loaded.parameters)
+    same(result.classes, loaded.classes)
+    assert result.summary() == loaded.summary()
+    if name == "mc_rdina":
+        same(result.category_probs, loaded.category_probs)
+        same(result.monotonicity, loaded.monotonicity)
+
+
+@pytest.mark.slow
+def test_variational_diagnostics_give_the_same_values() -> None:
+    result = fd.fit(BASE, DATA, method=fd.VB())
+    loaded = fd.VBFitResult.from_json(result.to_json())
+    for name in ("score", "person_fit", "reliability"):
+        same(getattr(result, name)(DATA), getattr(loaded, name)(DATA))
+    same(
+        result.classification_accuracy(DATA).attributes,
+        loaded.classification_accuracy(DATA).attributes,
+    )
+    same(result.discrimination(), loaded.discrimination())
+
+
+def test_each_class_reads_its_own_files() -> None:
+    text = fd.fit(BASE, DATA, method=fd.VB(max_iter=2)).to_json()
+    with pytest.raises(SpecificationError, match=r"Not a FitResult.*Use VBFitResult"):
+        fd.FitResult.from_json(text)
+    raw = json.loads(text)
+    raw["result"]["beta_a"]["shape"] = [2, 18]
+    with pytest.raises(SpecificationError, match="beta_a has shape"):
+        fd.VBFitResult.from_json(json.dumps(raw))
+
+
+@pytest.mark.parametrize(
+    "extra",
+    ["hierarchy", "groups", "monotone", "all"],
+)
+def test_round_trip_of_polytomous_attributes(extra: str) -> None:
+    item = fd.GDINA(monotone=extra in ("monotone", "all"))
+    spec = fd.Model.uniform(item, q_matrix=[[1, 0], [0, 1], [2, 1]] * 3, attribute_levels=[3, 2])
+    data = DATA.set_axis(spec.item_names, axis=1)
+    options: dict[str, Any] = {"method": QUICK}
+    if extra in ("hierarchy", "all"):
+        spec = spec.with_hierarchy([(spec.attribute_names[0], spec.attribute_names[1])])
+    if extra in ("groups", "all"):
+        spec = spec.with_groups(x=fd.Saturated(), y=fd.Saturated())
+        options["group"] = GROUP
+    result = fd.fit(spec, data, **options)
+    loaded = round_trip(result)
+    scoring = {k: v for k, v in options.items() if k == "group"}
+    same(result.score(data, **scoring), loaded.score(data, **scoring))
+
+
 def test_the_schema_lists_every_field() -> None:
     """A new field must be listed (and SCHEMA_VERSION increased, see flexpydcm._json)."""
-    assert {f.name for f in fields(fd.FitResult)} == set(_json.STORED + _json.REBUILT)
+    assert {f.name for f in fields(fd.FitResult)} == set(
+        _json.RESULTS["FitResult"].stored + _json.RESULTS["FitResult"].rebuilt
+    )
     for cls, stored in _json.SCHEMA_FIELDS.items():
         not_stored = _json._NOT_STORED.get(cls.__name__, ())
         assert {f.name for f in fields(cls)} == set(stored) | set(not_stored), cls.__name__
@@ -334,5 +427,7 @@ def test_the_schema_lists_every_field() -> None:
         for cls in vars(module).values()
         if isinstance(cls, type) and issubclass(cls, base) and cls is not base
     ]
-    # OptionUtilities is the item model of MC-rDINA, which has no FitResult.
-    assert {c for c in classes if c is not items.OptionUtilities} <= set(_json.SCHEMA_FIELDS)
+    assert set(classes) <= set(_json.SCHEMA_FIELDS)
+    for cls in (fd.VBFitResult, fd.UtilityVBFitResult):
+        schema = _json.RESULTS[cls.__name__]
+        assert {f.name for f in fields(cls)} == set(schema.stored + schema.rebuilt)

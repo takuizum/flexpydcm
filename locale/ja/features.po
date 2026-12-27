@@ -316,8 +316,8 @@ msgstr "欠測値（NaN）、AIC / BIC、EAP / MAP / MLE の採点、plausible v
 msgid "Saving results"
 msgstr "結果の保存"
 
-msgid "`to_json()` and `FitResult.from_json()` save and load an EM fit (`FitResult`: single or multiple groups, mixtures, covariates, sequential and MC-DINA models) as strict, versioned JSON without `pickle`. The other results cannot be saved yet."
-msgstr "`to_json()` と `FitResult.from_json()` で EM の推定結果（`FitResult`: 単一群・多母集団、混合、共変量、sequential、MC-DINA）を、`pickle` を使わない厳密なバージョン付き JSON に保存し、読み込む。ほかの結果はまだ保存できない。"
+msgid "`to_json()` and `from_json()` save and load the results of EM (`FitResult`: single or multiple groups, mixtures, covariates, sequential and MC-DINA models) and of variational Bayes (`VBFitResult`, `UtilityVBFitResult`) as strict, versioned JSON without `pickle`. The longitudinal, multilevel and MC-SDT results cannot be saved yet."
+msgstr "`to_json()` と `from_json()` で、EM の推定結果（`FitResult`: 単一群・多母集団、混合、共変量、sequential、MC-DINA）と変分ベイズの推定結果（`VBFitResult`、`UtilityVBFitResult`）を、`pickle` を使わない厳密なバージョン付き JSON に保存し、読み込む。縦断、マルチレベル、MC-SDT の結果はまだ保存できない。"
 
 msgid "Figures"
 msgstr "図"
@@ -468,3 +468,6 @@ msgstr ""
 "重み付きハミング距離・罰則付きハミング距離）と `GNPC`（Chiu, Sun & Bian, 2018。一部の属性を習得したパターンの\n"
 "理想反応を分類と交互に最小二乗法で推定）、錯乱肢をコード化した多肢選択式項目の `MCNPC`（Wang, Chiu & Köhn,\n"
 "2023）、Q 行列の精緻化 `refine_q_matrix()`（Chiu, 2013）。欠測の反応は距離に入れない。R の NPCDTools と照合済み。"
+
+#~ msgid "`to_json()` and `FitResult.from_json()` save and load an EM fit (`FitResult`: single or multiple groups, mixtures, covariates, sequential and MC-DINA models) as strict, versioned JSON without `pickle`. The other results cannot be saved yet."
+#~ msgstr "`to_json()` と `FitResult.from_json()` で EM の推定結果（`FitResult`: 単一群・多母集団、混合、共変量、sequential、MC-DINA）を、`pickle` を使わない厳密なバージョン付き JSON に保存し、読み込む。ほかの結果はまだ保存できない。"
