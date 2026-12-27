@@ -40,6 +40,7 @@ __all__ = [
     "DINA_ITEMS",
     "GROUP_ITEMS",
     "LOGIT_ITEMS",
+    "OPTION_ITEMS",
     "SATURATED_CLASSES",
     "Data",
     "Draws",
@@ -455,6 +456,31 @@ def _group_log_probs(params: dict[str, Array], data: Data) -> tuple[Array, Array
 GROUP_ITEMS = ItemBlock(start=_group_start, draw=_group_draw, log_probs=_group_log_probs)
 """Items with a free success probability in every group: G-DINA items (a group per reduced
 attribute pattern) and, among them, DINA and DINO items (two groups)."""
+
+
+def _option_start(key: Array, data: Data) -> dict[str, Array]:
+    """Step probabilities around ``share``, dispersed on the logit scale."""
+    center = logit(data.item_prior.share)
+    noise = 0.7 * random.normal(key, center.shape, dtype=center.dtype)
+    return {"success_probs": jax.nn.sigmoid(center + noise)}
+
+
+OPTION_ITEMS = GROUP_ITEMS._replace(start=_option_start)
+r"""Multiple-choice items with free option probabilities in every group (MC-DINA).
+
+The items of the kernel are the steps :math:`s_{jgh} = P(X_j \ge h \mid X_j \ge h-1)` of the options
+:math:`h = 0, \dots, H_j-1`, answered by the persons who reach them. With
+
+.. math::
+
+    p_{jg} \sim \mathrm{Dir}(a_0, \dots, a_{H_j-1}) \iff
+    s_{jgh} \sim \mathrm{Beta}\Bigl(\sum_{k \ge h} a_k,\; a_{h-1}\Bigr) \text{ independently}
+
+(Connor & Mosimann, 1969), drawing every step from
+:math:`\mathrm{Beta}(\sum_{k \ge h}(a_k + n_{jgk}),\; a_{h-1} + n_{jg,h-1})` is drawing
+:math:`p_{jg}` from its full conditional :math:`\mathrm{Dir}(a + n_{jg})`, with
+:math:`n_{jgk}` the number of persons of group :math:`g` who chose option :math:`k`.
+``GroupPrior.share`` holds the centers of the starting values."""
 
 
 def _logit_start(key: Array, data: Data) -> dict[str, Array]:

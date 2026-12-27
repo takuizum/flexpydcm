@@ -928,3 +928,16 @@ gibbs.summary().loc["item_params"]  # one row per coefficient, e.g. q4[intercept
 
 `LLM` has no monotonicity constraint. If the meaning of a class changes along a chain, `rhat` is
 large; a prior on the effects with a positive mean, as here, makes that less likely.
+
+An MC-DINA model ([section 12](#12-multiple-choice-responses)) has option probabilities in every
+group of an item, each with the Dirichlet prior `GibbsPriors(options=...)`:
+
+```python
+gibbs = fit_gibbs(mc_spec, df_mc, key=jax.random.key(0), n_warmup=500, n_draws=500)
+gibbs.summary().loc["option_probs"]  # q4[2]:1 is option 1 in the group coded to option 2
+gibbs.draws["option_probs"]  # chains x draws x items x groups x options
+```
+
+The chains start where every group prefers the options coded to it, but nothing enforces that. When the
+options do not separate the groups, other labels of the classes may fit as well; the chains then
+need not visit them, and `rhat` does not show it.

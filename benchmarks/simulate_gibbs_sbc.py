@@ -16,6 +16,9 @@ far below 1 / the number of parameters, and the test pooled over the parameters 
     uv run python benchmarks/simulate_gibbs_sbc.py --model gdina
     uv run python benchmarks/simulate_gibbs_sbc.py --model lcdm --n-data-sets 200
     uv run python benchmarks/simulate_gibbs_sbc.py --model llm --n-data-sets 200
+    uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina
+    uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina --start fit \
+        --n-persons 5 --thin 40
 
 About a minute each (G-DINA, lcdm and llm: three to seven).
 """
@@ -24,24 +27,39 @@ from __future__ import annotations
 
 import argparse
 import time
+from typing import Any
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+import pandas as pd
 from scipy.special import expit
 from scipy.stats import chi2, chisquare, kstest
 
 jax.config.update("jax_enable_x64", True)
 
 from flexpydcm import DINA, DINO, GDINA, LLM, Model, NormalPrior  # noqa: E402
+from flexpydcm._data import expand_responses  # noqa: E402
 from flexpydcm._design import compile_design  # noqa: E402
 from flexpydcm.experimental import GibbsPriors, _gibbs  # noqa: E402
-from flexpydcm.experimental.gibbs import _group_prior, _logit_prior  # noqa: E402
+from flexpydcm.experimental.gibbs import (  # noqa: E402
+    _group_prior,
+    _logit_prior,
+    _option_prior,
+    _option_probs,
+)
 
 Q_MATRIX = np.array([[1, 0], [0, 1], [1, 0], [0, 1], [1, 1], [1, 1]])
 Q_THREE = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [0, 1, 1], [1, 1, 1]])
 MODELS = {"dina": DINA(), "dino": DINO(), "gdina": GDINA(monotone=True)}
 MODELS |= {"lcdm": GDINA(link="logit", monotone=True), "llm": LLM()}
+OPTION_VECTORS = {  # q-vectors of the options; the last is the key
+    "i1": [[0, 0], [1, 0]],
+    "i2": [[0, 0], [0, 0], [0, 1]],
+    "i3": [[0, 0], [1, 0], [1, 1]],
+    "i4": [[0, 0], [0, 1], [1, 1]],
+    "i5": [[0, 0], [1, 0], [0, 1], [1, 1]],
+}
 PRIORS = {
     "lcdm": GibbsPriors(intercept=NormalPrior(-1, 1), effects=NormalPrior(0.5, 1)),
     "llm": GibbsPriors(intercept=NormalPrior(-1, 1), effects=NormalPrior(2, 0.5)),
@@ -73,15 +91,141 @@ def normal_coefficients(
     return np.concatenate(kept)[:n]
 
 
+def sample_mc_dina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """The same for the MC-DINA model: uniform Dirichlet priors on all option probabilities.
+
+    Under this prior the options coded to a group are not its likely ones, so the posterior has
+    modes with other labels of the classes. With 100 persons a chain does not travel between
+    them, and one that starts where ``fit_gibbs`` starts does not cover the posterior. The ranks are
+    exactly uniform without mixing when the truth has a random position in a chain (Besag &
+    Clifford, 1989). The two halves of the chain start at the truth: the parameters form a
+    reversible chain, as they and the classes are drawn in turn. With 5 persons chains
+    from the usual start mix.
+    """
+    n_sets = args.n_data_sets
+    index = [(item, h) for item, vectors in OPTION_VECTORS.items() for h in range(len(vectors))]
+    q_matrix = pd.DataFrame(
+        [vector for vectors in OPTION_VECTORS.values() for vector in vectors],
+        index=pd.MultiIndex.from_tuples(index),
+        columns=["A1", "A2"],
+    )
+    design = compile_design(Model.mc_dina(q_matrix=q_matrix))
+    prior = _option_prior(design, GibbsPriors())
+    n_classes = design.H.shape[1]
+    first = [int(np.flatnonzero(design.item_source == j)[0]) for j in range(len(OPTION_VECTORS))]
+    rng = np.random.default_rng(args.seed)
+    class_probs = rng.dirichlet(np.ones(n_classes), n_sets)
+    options = np.full((n_sets, len(first), design.H.shape[2], 4), np.nan)
+    correct, incorrect = np.zeros((2, n_sets, args.n_persons, len(design.item_step)))
+    for r in range(n_sets):
+        z = rng.choice(n_classes, args.n_persons, p=class_probs[r])
+        chosen = np.zeros((args.n_persons, len(first)))
+        for j, row in enumerate(first):
+            n_groups, n_options = len(design.option_sets[row]), design.n_options(row)
+            options[r, j, :n_groups, :n_options] = rng.dirichlet(np.ones(n_options), n_groups)
+            probs = options[r, j, design.H[row].argmax(axis=1)[z], :n_options]
+            position = (rng.random((args.n_persons, 1)) > probs.cumsum(axis=1)).sum(axis=1)
+            chosen[:, j] = np.minimum(position, n_options - 1)
+        x, observed = expand_responses(
+            design, chosen, np.ones_like(chosen), np.zeros(args.n_persons, dtype=int)
+        )
+        correct[r], incorrect[r] = observed * x, observed * (1 - x)
+
+    true_steps = np.full((n_sets, *design.H.shape[::2]), 0.5)
+    for row, (j, step) in enumerate(zip(design.item_source, design.item_step, strict=True)):
+        n_groups, n_options = len(design.option_sets[row]), design.n_options(row)
+        tail = options[:, j, :n_groups, :n_options]
+        true_steps[:, row, :n_groups] = tail[..., step:].sum(-1) / tail[..., step - 1 :].sum(-1)
+    at_truth = args.start == "truth"
+
+    def sample(
+        key: jax.Array, x: tuple[jax.Array, jax.Array], steps: jax.Array, classes: jax.Array
+    ) -> tuple[Any, Any]:
+        item_block, latent_block = _gibbs.OPTION_ITEMS, _gibbs.SATURATED_CLASSES
+        if at_truth:
+            item_block = item_block._replace(start=lambda key, data: {"success_probs": steps})
+            latent_block = latent_block._replace(
+                start=lambda key, data: {"log_class_probs": jnp.log(classes)}
+            )
+        out = _gibbs.run_chains(
+            key,
+            _gibbs.Data(
+                correct=x[0],
+                incorrect=x[1],
+                H=jnp.asarray(design.H),
+                class_mask=jnp.asarray(design.class_mask),
+                item_prior=prior,
+                class_concentration=jnp.asarray(1.0),
+            ),
+            item_block=item_block,
+            latent_block=latent_block,
+            n_chains=2 if at_truth else 1,
+            n_warmup=0 if at_truth else args.n_warmup,
+            n_draws=N_DRAWS,
+            thin=args.thin,
+            store_classes=False,
+        )
+        return out.items["success_probs"], jnp.exp(out.latent["log_class_probs"])
+
+    keys = jax.random.split(jax.random.key(args.seed), n_sets)
+    steps, drawn_classes = jax.device_get(
+        jax.jit(jax.vmap(sample))(keys, (correct, incorrect), true_steps, class_probs)
+    )
+    if at_truth:  # the truth at a random position of a chain running in both directions
+        forward = np.arange(N_DRAWS) < rng.integers(N_DRAWS + 1, size=(n_sets, 1))
+        rows = np.arange(n_sets)[:, None]
+        chain = np.where(forward, 0, 1)
+        draw = np.where(forward, np.arange(N_DRAWS), N_DRAWS - 1 - np.arange(N_DRAWS))
+        steps, drawn_classes = steps[rows, chain, draw], drawn_classes[rows, chain, draw]
+    else:
+        steps, drawn_classes = steps[:, 0], drawn_classes[:, 0]
+    exists = np.isfinite(options[0])
+    for j, row in enumerate(first):  # 1 minus the others: it would count twice in the pooled test
+        exists[j, :, design.n_options(row) - 1] = False
+    names = [
+        *(f"option[{j + 1},{g},{h}]" for j, g, h in zip(*np.nonzero(exists), strict=True)),
+        *(f"class_probs[{c}]" for c in range(n_classes)),
+    ]
+    truth = np.concatenate([options[:, exists], class_probs], axis=1)
+    samples = np.concatenate([_option_probs(design, steps)[..., exists], drawn_classes], axis=2)
+    return names, truth, samples
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", choices=tuple(MODELS), default="dina")
+    parser.add_argument("--model", choices=(*MODELS, "mcdina"), default="dina")
     parser.add_argument("--n-data-sets", type=int, default=300)
     parser.add_argument("--n-warmup", type=int, default=300)
     parser.add_argument("--thin", type=int, default=10)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--start", choices=("fit", "truth"), default="truth", help="mcdina: start of the chains"
+    )
+    parser.add_argument("--n-persons", type=int, default=N_PERSONS, help="mcdina only")
     args = parser.parse_args()
     begin = time.perf_counter()
+    n_sets = args.n_data_sets
+    if args.model == "mcdina":
+        names, truth, samples = sample_mc_dina(args)
+    else:
+        names, truth, samples = sample_binary(args)
+    ranks = (samples < truth[:, None, :]).sum(axis=1)  # 0, ..., N_DRAWS
+    p_values = []
+    for i, name in enumerate(names):
+        counts = np.bincount(ranks[:, i] * N_BINS // (N_DRAWS + 1), minlength=N_BINS)
+        p_values.append(chisquare(counts).pvalue)
+        print(f"{name:16s} mean rank {ranks[:, i].mean():5.1f} (49.5)  p {p_values[-1]:.3f}")
+    fisher = chi2.sf(-2 * np.log(p_values).sum(), 2 * len(p_values))
+    print(
+        f"{args.model}, seed {args.seed}: {n_sets} data sets, "
+        f"smallest p {min(p_values):.3f} of {len(p_values)}, "
+        f"Fisher's combined p {fisher:.3f}, uniformity of the p-values (KS) "
+        f"{kstest(p_values, 'uniform').pvalue:.3f}; {time.perf_counter() - begin:.0f} s"
+    )
+
+
+def sample_binary(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """Names, true values (sets, parameters) and draws (sets, draws, parameters)."""
     n_sets = args.n_data_sets
     is_gdina, is_logit = args.model == "gdina", args.model in PRIORS
     spec = Model.uniform(MODELS[args.model], q_matrix=Q_THREE if is_gdina or is_logit else Q_MATRIX)
@@ -153,19 +297,7 @@ def main() -> None:
     ]
     truth = np.concatenate([item_truth[:, exists], class_probs], axis=1)
     samples = np.concatenate(draws, axis=2)
-    ranks = (samples < truth[:, None, :]).sum(axis=1)  # 0, ..., N_DRAWS
-    p_values = []
-    for i, name in enumerate(names):
-        counts = np.bincount(ranks[:, i] * N_BINS // (N_DRAWS + 1), minlength=N_BINS)
-        p_values.append(chisquare(counts).pvalue)
-        print(f"{name:16s} mean rank {ranks[:, i].mean():5.1f} (49.5)  p {p_values[-1]:.3f}")
-    fisher = chi2.sf(-2 * np.log(p_values).sum(), 2 * len(p_values))
-    print(
-        f"{args.model}, seed {args.seed}: {n_sets} data sets, "
-        f"smallest p {min(p_values):.3f} of {len(p_values)}, "
-        f"Fisher's combined p {fisher:.3f}, uniformity of the p-values (KS) "
-        f"{kstest(p_values, 'uniform').pvalue:.3f}; {time.perf_counter() - begin:.0f} s"
-    )
+    return names, truth, samples
 
 
 if __name__ == "__main__":

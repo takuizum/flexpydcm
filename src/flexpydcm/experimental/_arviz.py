@@ -25,6 +25,7 @@ DIMS: dict[str, tuple[str, ...]] = {
     "slip": ("item",),
     "item_params": ("item", "param"),
     "success_probs": ("item", "group"),
+    "option_probs": ("item", "group", "option"),
     "class_probs": ("class",),
     "attribute_probs": ("attribute",),
 }
@@ -53,7 +54,7 @@ def to_inference_data(result: GibbsResult) -> Any:
     coords: dict[str, Any] = {
         "chain": np.arange(result.n_chains),
         "draw": np.arange(result.n_draws),
-        "item": list(result.spec.item_names),
+        "item": list(result.spec.response_items),
         "class": pattern_labels(result.patterns),
         "attribute": list(result.spec.attribute_names),
         "person": np.asarray(result.person_index),
@@ -74,6 +75,7 @@ def to_inference_data(result: GibbsResult) -> Any:
         "prior_intercept_sd": float(priors.intercept.sd),
         "prior_effects_mean": float(priors.effects.mean),
         "prior_effects_sd": float(priors.effects.sd),
+        "prior_options_concentration": float(priors.options.concentration),
         "prior_class_concentration": float(priors.class_probs.concentration),
     }
 
@@ -90,16 +92,21 @@ def to_inference_data(result: GibbsResult) -> Any:
     }
     if result.classes is not None:
         posterior["classes"] = (("chain", "draw", "person"), result.classes)
+    # A multiple-choice item has a row of the Q-matrix, that of its key, per step.
+    first = [result.spec.item_names.index(item) for item in result.spec.response_items]
+    first_rows = result.spec.q_matrix[first]
     constant: dict[str, tuple[tuple[str, ...], np.ndarray]] = {
-        "q_matrix": (("item", "attribute"), result.spec.q_matrix)
+        "q_matrix": (("item", "attribute"), first_rows)
     }
-    for name, dim, rows in (
+    labels: tuple[tuple[str, str, tuple[tuple[Any, ...], ...]], ...] = (
         ("group_labels", "group", result.group_labels),
         ("param_names", "param", result.param_names),
-    ):
+        ("option_codes", "option", result.option_codes),
+    )
+    for name, dim, rows in labels:
         if rows:
             width = max(map(len, rows))
-            padded = [[*row, *[""] * (width - len(row))] for row in rows]
+            padded = [[*map(str, row), *[""] * (width - len(row))] for row in rows]
             constant[name] = (("item", dim), np.array(padded))
     groups = {
         "posterior": dataset(posterior),

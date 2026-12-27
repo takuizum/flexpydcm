@@ -998,5 +998,18 @@ msgstr ""
 "`LLM` には単調性の制約がない。チェーンの途中でクラスの意味が変わると、`rhat` が大きくなる。この例のように効果の事前平均を正にすると、\n"
 "起こりにくくなる。"
 
-#~ msgid "The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and only `FitResult` can be saved yet (not the variational Bayes, longitudinal, multilevel or MC-SDT results)."
-#~ msgstr "ファイルにはスキーマのバージョンがあり、厳密に読む。未知のフィールドや欠けたフィールド、この flexpydcm が知らないバージョンはエラーになる。当てはめた受検者全員のクラス事後確率（使った場合は標本ウェイトも）が入るので、データと同じように扱うこと。`EM(init=...)` と利用者が定義した項目モデルは保存できない。保存できるのは今のところ `FitResult` だけ（変分ベイズ、縦断、マルチレベル、MC-SDT の結果はまだ保存できない）。"
+msgid "An MC-DINA model ([section 12](#12-multiple-choice-responses)) has option probabilities in every group of an item, each with the Dirichlet prior `GibbsPriors(options=...)`:"
+msgstr ""
+"MC-DINA モデル（[12 節](#12-multiple-choice-responses)）は、項目の各グループに選択肢の確率をもつ。それぞれの事前分布は、\n"
+"ディリクレ分布 `GibbsPriors(options=...)`:"
+
+msgid "q4[2]:1 is option 1 in the group coded to option 2"
+msgstr "q4[2]:1 は、選択肢 2 にコードされたグループが選択肢 1 を選ぶ確率"
+
+msgid "chains x draws x items x groups x options"
+msgstr "チェーン × 標本 × 項目 × グループ × 選択肢"
+
+msgid "The chains start where every group prefers the options coded to it, but nothing enforces that. When the options do not separate the groups, other labels of the classes may fit as well; the chains then need not visit them, and `rhat` does not show it."
+msgstr ""
+"チェーンは、各グループが自分にコードされた選択肢を選びやすい状態から始まるが、そうなるように強制はしない。選択肢がグループをよく\n"
+"分けないときは、クラスの別のラベルも同じくらい当てはまることがある。チェーンがそれらを訪れるとは限らず、`rhat` にも表れない。"
