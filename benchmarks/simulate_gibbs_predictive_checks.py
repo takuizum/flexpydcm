@@ -8,12 +8,12 @@ extreme: the overall p-value below 0.05, and for the pairs the share outside (0.
     uv run python benchmarks/simulate_gibbs_predictive_checks.py --longitudinal
 
 With ``--longitudinal`` the persons answer the items at three time points and learn attributes in
-between and never forget them, which the models know (``no_forgetting=True``). In the third condition
-item 1 gets easier at the last time point (success probabilities 0.4 and 0.9), against the invariant
-item parameters of the model. The last two have the right Q-matrix and unrestricted transitions, with
-the Dirichlet concentrations 1 (the default) and 0.1: with 8 classes a uniform prior of every row
-makes the classes less stable over time than they are. About two minutes for 40 data sets,
-longitudinal fifteen.
+between and never forget them, which the models know (``no_forgetting=True``). In the third
+condition item 1 gets easier at the last time point (success probabilities 0.4 and 0.9), against
+the invariant item parameters of the model. The last two have the right Q-matrix and unrestricted
+transitions, with the Dirichlet concentrations 1 (the default) and 0.1: with 8 classes a uniform
+prior of every row makes the classes less stable over time than they are. About two minutes for 40
+data sets, longitudinal fifteen.
 """
 
 from __future__ import annotations
