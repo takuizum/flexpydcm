@@ -40,6 +40,7 @@ __all__ = [
     "DINA_ITEMS",
     "GROUP_ITEMS",
     "LOGIT_ITEMS",
+    "MARKOV_CLASSES",
     "OPTION_ITEMS",
     "SATURATED_CLASSES",
     "Data",
@@ -52,6 +53,7 @@ __all__ = [
     "TwoGroupPrior",
     "draw_classes",
     "draw_dirichlet",
+    "draw_paths",
     "group_counts",
     "relabel_classes",
     "run_chains",
@@ -85,6 +87,10 @@ class Data(NamedTuple):
     ``class_concentration`` the symmetric Dirichlet concentration of the class proportions.
     ``relabelling`` holds the permutations of the classes that :func:`relabel_classes` draws from,
     ``None`` to leave the labels alone.
+
+    For a longitudinal model the rows are the persons at every time point, person by person
+    (N T rows), and ``transition_concentration`` (T - 1,) is the symmetric Dirichlet concentration
+    of the rows of every transition matrix.
     """
 
     correct: Array
@@ -94,6 +100,7 @@ class Data(NamedTuple):
     item_prior: Any
     class_concentration: Array
     relabelling: Relabelling | None = None
+    transition_concentration: Array | None = None
 
 
 class Relabelling(NamedTuple):
@@ -353,11 +360,69 @@ def draw_classes(
     joint = log_class_probs + log_likelihoods
     normaliser = logsumexp(joint, axis=1, keepdims=True)
     posterior = jnp.exp(joint - normaliser)
-    cumulative = jnp.cumsum(posterior, axis=1)
-    uniform = random.uniform(key, (joint.shape[0], 1), dtype=joint.dtype)
+    return _draw_from_rows(key, posterior), posterior, normaliser.sum()
+
+
+def _draw_from_rows(key: Array, probs: Array) -> Array:
+    """Draw a column index from every row of ``probs`` (N, L) by inversion."""
+    cumulative = jnp.cumsum(probs, axis=1)
+    uniform = random.uniform(key, (probs.shape[0], 1), dtype=probs.dtype)
     # "<=" skips classes of probability 0; scaling by the total guards against rounding.
-    classes = (cumulative <= uniform * cumulative[:, -1:]).sum(axis=1)
-    return classes, posterior, normaliser.sum()
+    return (cumulative <= uniform * cumulative[:, -1:]).sum(axis=1)
+
+
+def draw_paths(
+    key: Array, log_initial: Array, log_transition: Array, emission: Array
+) -> tuple[Array, Array, Array]:
+    r"""Draw every person's path of classes from its joint full conditional.
+
+    Forward filtering, backward sampling (Carter & Kohn, 1994, "On Gibbs sampling for state space
+    models", Biometrika, 81, 541-553; Frühwirth-Schnatter, 1994). With the log-likelihood
+    :math:`e_{itc}` of the responses at time :math:`t` in class :math:`c`,
+
+    .. math::
+
+        a_{i1c} = \pi_c e^{e_{i1c}}, \qquad
+        a_{i,t+1,c'} = e^{e_{i,t+1,c'}} \sum_c a_{itc}\tau^{(t)}_{cc'},
+
+    :math:`z_{iT}` is drawn from :math:`\propto a_{iTc}` and then for :math:`t = T-1, \dots, 1`
+
+    .. math::
+
+        P(z_{it} = c \mid z_{i,t+1} = c', \cdot) =
+        \frac{a_{itc}\tau^{(t)}_{cc'}}{\sum_d a_{itd}\tau^{(t)}_{dc'}}.
+
+    The same matrices give the probabilities of the classes at every time point, not given the
+    drawn path: :math:`\gamma_{itc} = \sum_{c'} P(z_{it} = c \mid z_{i,t+1} = c', \cdot)\,
+    \gamma_{i,t+1,c'}`.
+
+    Parameters
+    ----------
+    log_initial : Array, shape (L,)
+    log_transition : Array, shape (T - 1, L, L)
+    emission : Array, shape (N, T, L)
+
+    Returns
+    -------
+    classes : Array of int, shape (N, T)
+    posterior : Array, shape (N, T, L)
+        :math:`\gamma`.
+    loglik : Array, scalar
+        Marginal log-likelihood :math:`\sum_i \log \sum_c a_{iTc}`.
+    """
+    n_persons, n_times, _ = emission.shape
+    keys = random.split(key, n_times)
+    forward = [log_initial + emission[:, 0]]
+    for t in range(1, n_times):
+        reached = logsumexp(forward[-1][:, :, None] + log_transition[t - 1], axis=1)
+        forward.append(reached + emission[:, t])
+    classes, last, loglik = draw_classes(keys[-1], jnp.zeros(()), forward[-1])
+    paths, posterior = [classes], [last]
+    for t in range(n_times - 2, -1, -1):
+        given_next = jax.nn.softmax(forward[t][:, :, None] + log_transition[t], axis=1)
+        paths.insert(0, _draw_from_rows(keys[t], given_next[jnp.arange(n_persons), :, paths[0]]))
+        posterior.insert(0, jnp.einsum("ncd,nd->nc", given_next, posterior[0]))
+    return jnp.stack(paths, axis=1), jnp.stack(posterior, axis=1), loglik
 
 
 def group_counts(classes: Array, data: Data) -> tuple[Array, Array]:
@@ -705,6 +770,84 @@ SATURATED_CLASSES = LatentBlock(
     start=_saturated_start, draw=_saturated_draw, draw_classes=_saturated_draw_classes
 )
 """Unrestricted class proportions with a Dirichlet prior."""
+
+
+def _transition_concentration(data: Data) -> Array:
+    assert data.transition_concentration is not None
+    return data.transition_concentration
+
+
+_draw_dirichlet_rows = jax.vmap(jax.vmap(draw_dirichlet))
+
+
+def _markov_start(key: Array, data: Data) -> dict[str, Array]:
+    """Draw the initial proportions and the transition rows uniformly on the simplex."""
+    initial_key, transition_key = random.split(key)
+    n_pairs, n_classes = _transition_concentration(data).shape[0], data.class_mask.shape[0]
+    ones = jnp.ones((n_pairs, n_classes, n_classes))
+    return {
+        "log_initial_probs": draw_dirichlet(initial_key, ones[0, 0], data.class_mask),
+        "log_transition_probs": _draw_dirichlet_rows(
+            random.split(transition_key, ones.shape[:2]), ones, ones > 0
+        ),
+    }
+
+
+def _markov_draw(
+    key: Array, params: dict[str, Array], classes: Array, data: Data
+) -> dict[str, Array]:
+    r"""Draw the initial class proportions and the transition matrices.
+
+    With the priors :math:`\pi \sim \mathrm{Dir}(\delta, \dots, \delta)` and
+    :math:`\tau^{(t)}_{c\cdot} \sim \mathrm{Dir}(\epsilon, \dots, \epsilon)`, independently for
+    every row,
+
+    .. math::
+
+        \pi \mid z &\sim \mathrm{Dir}(\delta + n_1, \dots, \delta + n_C), \qquad
+        n_c = \sum_i \mathbf{1}\{z_{i1} = c\}, \\
+        \tau^{(t)}_{c\cdot} \mid z &\sim
+        \mathrm{Dir}(\epsilon + n^{(t)}_{c1}, \dots, \epsilon + n^{(t)}_{cC}), \qquad
+        n^{(t)}_{cc'} = \sum_i \mathbf{1}\{z_{it} = c, z_{i,t+1} = c'\}.
+    """
+    initial_key, transition_key = random.split(key)
+    concentration = _transition_concentration(data)
+    n_pairs, n_classes = concentration.shape[0], data.class_mask.shape[0]
+    paths = classes.reshape(-1, n_pairs + 1)
+    initial = jnp.bincount(paths[:, 0], length=n_classes)
+    pairs = paths[:, :-1] * n_classes + paths[:, 1:]
+    counts = jax.vmap(lambda pair: jnp.bincount(pair, length=n_classes**2), in_axes=1)(pairs)
+    shapes = concentration[:, None, None] + counts.reshape(n_pairs, n_classes, n_classes)
+    return {
+        "log_initial_probs": draw_dirichlet(
+            initial_key, data.class_concentration + initial, data.class_mask
+        ),
+        "log_transition_probs": _draw_dirichlet_rows(
+            random.split(transition_key, shapes.shape[:2]), shapes, shapes > 0
+        ),
+    }
+
+
+def _markov_draw_classes(
+    key: Array, params: dict[str, Array], log_likelihoods: Array
+) -> tuple[Array, Array, Array]:
+    log_transition = params["log_transition_probs"]
+    n_pairs, n_classes, _ = log_transition.shape
+    classes, posterior, loglik = draw_paths(
+        key,
+        params["log_initial_probs"],
+        log_transition,
+        log_likelihoods.reshape(-1, n_pairs + 1, n_classes),
+    )
+    return classes.ravel(), posterior.reshape(-1, n_classes), loglik
+
+
+MARKOV_CLASSES = LatentBlock(
+    start=_markov_start, draw=_markov_draw, draw_classes=_markov_draw_classes
+)
+"""Classes that follow a first-order Markov chain over the time points (longitudinal models), with
+unrestricted transition matrices per pair of time points and Dirichlet priors. The rows of the
+data are the persons at every time point; see :class:`Data`."""
 
 
 class _State(NamedTuple):

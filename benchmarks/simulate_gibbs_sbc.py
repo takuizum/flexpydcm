@@ -16,15 +16,18 @@ far below 1 / the number of parameters, and the test pooled over the parameters 
     uv run python benchmarks/simulate_gibbs_sbc.py --model gdina
     uv run python benchmarks/simulate_gibbs_sbc.py --model lcdm --n-data-sets 200
     uv run python benchmarks/simulate_gibbs_sbc.py --model llm --n-data-sets 200
+    uv run python benchmarks/simulate_gibbs_sbc.py --model longitudinal
     uv run python benchmarks/simulate_gibbs_sbc.py --model gdina-free --relabel
     uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina --start fit --relabel
     uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina
     uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina --start fit \
         --n-persons 5 --thin 40
 
-``gdina-free`` is the G-DINA model without the monotonicity constraint, whose posterior has modes
-with other labels of the classes, like that of the MC-DINA model. About a minute each (G-DINA, lcdm
-and llm: three to seven; with ``--relabel`` up to ten).
+``longitudinal`` is the DINA model at three time points, with the initial class proportions and
+every row of the two transition matrices from Dir(1). ``gdina-free`` is the G-DINA model without the
+monotonicity constraint, whose posterior has modes with other labels of the classes, like that of
+the MC-DINA model. About a minute each (G-DINA, lcdm, llm and longitudinal: three to seven; with
+``--relabel`` up to ten).
 """
 
 from __future__ import annotations
@@ -71,6 +74,7 @@ PRIORS = {
     "llm": GibbsPriors(intercept=NormalPrior(-1, 1), effects=NormalPrior(2, 0.5)),
 }
 N_PERSONS, N_DRAWS, N_BINS = 100, 99, 20
+N_TIMES = 3
 
 
 def ordered_uniform(rng: np.random.Generator, n: int, n_groups: int) -> np.ndarray:
@@ -201,9 +205,71 @@ def sample_mc_dina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.
     return names, truth, samples
 
 
+def sample_longitudinal(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """The same for the longitudinal DINA model with ``N_TIMES`` time points."""
+    n_sets, n_items = args.n_data_sets, len(Q_MATRIX)
+    design = compile_design(Model.uniform(DINA(), q_matrix=Q_MATRIX))
+    n_classes = design.H.shape[1]
+    rng = np.random.default_rng(args.seed)
+    success = np.stack([ordered_uniform(rng, n_sets, 2) for _ in range(n_items)], axis=1)
+    by_class = np.einsum("jlg,rjg->rjl", design.H[:, :, :2], success)
+    initial = rng.dirichlet(np.ones(n_classes), n_sets)
+    transition = rng.dirichlet(np.ones(n_classes), (n_sets, N_TIMES - 1, n_classes))
+    responses = np.empty((n_sets, N_PERSONS, N_TIMES, n_items))
+    for r in range(n_sets):
+        z = rng.choice(n_classes, N_PERSONS, p=initial[r])
+        for t in range(N_TIMES):
+            if t > 0:
+                z = np.array([rng.choice(n_classes, p=transition[r, t - 1, c]) for c in z])
+            probs = by_class[r][:, z].T
+            responses[r, :, t] = rng.random(probs.shape) < probs
+    one = jnp.asarray(1.0)
+
+    def sample(key: jax.Array, x: jax.Array) -> jax.Array:
+        out = _gibbs.run_chains(
+            key,
+            _gibbs.Data(
+                correct=x,
+                incorrect=1 - x,
+                H=jnp.asarray(design.H),
+                class_mask=jnp.asarray(design.class_mask),
+                item_prior=_gibbs.TwoGroupPrior(one, one, one, one),
+                class_concentration=one,
+                transition_concentration=jnp.ones(N_TIMES - 1),
+            ),
+            item_block=_gibbs.DINA_ITEMS,
+            latent_block=_gibbs.MARKOV_CLASSES,
+            n_chains=1,
+            n_warmup=args.n_warmup,
+            n_draws=N_DRAWS,
+            thin=args.thin,
+            store_classes=False,
+        )
+        parts = (
+            out.items["guessing"],
+            1 - out.items["slip"],
+            jnp.exp(out.latent["log_initial_probs"]),
+            jnp.exp(out.latent["log_transition_probs"]),
+        )
+        return jnp.concatenate([part[0].reshape(N_DRAWS, -1) for part in parts], axis=1)
+
+    keys = jax.random.split(jax.random.key(args.seed), n_sets)
+    rows = jnp.asarray(responses.reshape(n_sets, N_PERSONS * N_TIMES, n_items))
+    samples = jax.device_get(jax.jit(jax.vmap(sample))(keys, rows))
+    truth = np.concatenate(
+        [success[:, :, 0], success[:, :, 1], initial, transition.reshape(n_sets, -1)], axis=1
+    )
+    names = [
+        *(f"item[{j + 1},{g}]" for g in range(2) for j in range(n_items)),
+        *(f"initial[{c}]" for c in range(n_classes)),
+        *(f"transition[{t},{c},{d}]" for t, c, d in np.ndindex(N_TIMES - 1, *[n_classes] * 2)),
+    ]
+    return names, truth, samples
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", choices=(*MODELS, "mcdina"), default="dina")
+    parser.add_argument("--model", choices=(*MODELS, "mcdina", "longitudinal"), default="dina")
     parser.add_argument("--n-data-sets", type=int, default=300)
     parser.add_argument("--n-warmup", type=int, default=300)
     parser.add_argument("--thin", type=int, default=10)
@@ -222,6 +288,8 @@ def main() -> None:
     n_sets = args.n_data_sets
     if args.model == "mcdina":
         names, truth, samples = sample_mc_dina(args)
+    elif args.model == "longitudinal":
+        names, truth, samples = sample_longitudinal(args)
     else:
         names, truth, samples = sample_binary(args)
     ranks = (samples < truth[:, None, :]).sum(axis=1)  # 0, ..., N_DRAWS

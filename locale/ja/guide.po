@@ -1212,18 +1212,32 @@ msgstr ""
 msgid "as without relabel=True if the data determine the labels"
 msgstr "データからラベルが決まるなら、relabel=True なしと同じ"
 
-msgid "If the two summaries agree, the data determine the labels. If they do not, the posterior means over all labels mix classes with different meanings; the run without `relabel=True` then describes only the labels near its start, and the choice of these labels rests on the coding of the options and not on the data. When every item codes a single attribute, exchanging mastery and non-mastery always fits equally well. `relabel=True` also works for `GDINA()` items without the monotonicity constraint, and needs at most 4 attributes."
+msgid "If the two summaries agree, the data determine the labels. If they do not, the posterior means over all labels mix classes with different meanings; the run without `relabel=True` then describes only the labels near its start, and the choice of these labels rests on the coding of the options and not on the data. When every item codes a single attribute, exchanging mastery and non-mastery always fits equally well. `relabel=True` also works for `GDINA()` items without the monotonicity constraint, but not for longitudinal models, and needs at most 4 attributes."
 msgstr ""
 "2 つの要約が一致すれば、ラベルはデータから決まっている。一致しなければ、すべてのラベルにわたる事後平均は意味の違うクラスを混ぜている。\n"
 "このとき `relabel=True` なしの結果は最初のラベルの近くだけを表し、そのラベルを選ぶ根拠はデータではなく選択肢のコードにある。\n"
 "すべての項目が属性を 1 つだけコードするときは、習得と未習得を入れ替えても必ず同じだけ当てはまる。`relabel=True` は単調性の制約のない\n"
-"`GDINA()` 項目にも使える。属性は 4 つまで。"
+"`GDINA()` 項目にも使えるが、縦断モデルには使えない。属性は 4 つまで。"
 
-msgid "Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a chain or between the chains, which can happen without a monotonicity constraint. `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those of data sets drawn from the posterior. Neither supports MC-DINA models yet:"
+msgid "A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws the whole path of a person at once. Restricted transitions are not supported yet:"
+msgstr ""
+"2 値の項目の縦断モデル（[13 節](#13-longitudinal-data)）にも同じように使える。遷移行列の各行にはディリクレ事前分布\n"
+"`GibbsPriors(transitions=...)` を置き、1 回の更新で受検者の経路全体を一度に引く。制約のある遷移にはまだ使えない。"
+
+msgid "one row per move, e.g. pre->post: 000->100"
+msgstr "遷移ごとに 1 行。例: pre->post: 000->100"
+
+msgid "chains x draws x time points x attributes"
+msgstr "チェーン × 標本 × 時点 × 属性"
+
+msgid "When few persons are in a class, the data say little about the moves from it, and the posterior of that row stays close to the prior."
+msgstr "あるクラスの受検者が少ないと、そこからの遷移についてデータからわかることは少なく、その行の事後分布は事前分布に近いままになる。"
+
+msgid "Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a chain or between the chains, which can happen without a monotonicity constraint. `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those of data sets drawn from the posterior. Neither supports MC-DINA or longitudinal models yet:"
 msgstr ""
 "結果を確かめるメソッドが 2 つある。`label_switching()` は、チェーンの途中やチェーンの間で意味が入れ替わったクラスを探す。\n"
 "単調性の制約がないと起こりうる。`posterior_predictive_check()` は、`item_fit()` と `item_pair_fit()` の統計量を、\n"
-"事後分布から生成したデータの統計量と比べる。どちらも MC-DINA モデルにはまだ使えない。"
+"事後分布から生成したデータの統計量と比べる。どちらも MC-DINA モデルと縦断モデルにはまだ使えない。"
 
 msgid "both False here"
 msgstr "ここではどちらも False"

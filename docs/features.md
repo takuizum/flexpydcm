@@ -286,11 +286,13 @@ within the cluster classes is checked against R glca.
   monotonicity constraint of G-DINA items with `monotone=True`, for at most 4 required
   attributes). Posterior means, standard deviations, intervals, R-hat and effective sample sizes,
   conversion to ArviZ; detection of label switching and posterior predictive checks of the
-  proportions correct and the item pairs (not for MC-DINA); moves between the modes that differ
-  in the labels of the classes with `relabel=True` (MC-DINA, and `GDINA` with the identity link and
-  without the constraint, at most 4 attributes). Not yet for other item models, other
+  proportions correct and the item pairs (not for MC-DINA and longitudinal models); moves between
+  the modes that differ in the labels of the classes with `relabel=True` (MC-DINA, and `GDINA` with
+  the identity link and without the constraint, at most 4 attributes; not for longitudinal models).
+  Longitudinal models with binary items and unrestricted transitions (forward filtering, backward
+  sampling; Carter & Kohn, 1994). Not yet for other item models, other
   attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous
-  attributes, or sequential, MC-rDINA and longitudinal models. Not compared with a reference
+  attributes, restricted transitions, or sequential and MC-rDINA models. Not compared with a reference
   implementation
   (see [accuracy and validation](accuracy.md))
 - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`

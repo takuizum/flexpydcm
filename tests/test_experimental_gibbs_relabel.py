@@ -146,6 +146,12 @@ def test_permutations_form_a_group_and_keep_the_permitted_classes(hierarchy):
     assert mask[swaps].all()
 
 
+def test_longitudinal_models_are_rejected():
+    spec = Model.uniform(GDINA(), q_matrix=np.eye(2, dtype=int)).longitudinal(times=2)
+    with pytest.raises(SpecificationError, match="longitudinal models"):
+        fit_gibbs(spec, np.zeros((4, 4)), key=jax.random.key(0), relabel=True)
+
+
 def test_unsupported_models_are_rejected():
     x = np.zeros((4, 5))
     q_matrix = np.eye(5, dtype=int)
