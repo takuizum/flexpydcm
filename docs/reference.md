@@ -1470,7 +1470,7 @@ emits an `ExperimentalWarning`.
 
 ### `fit_gibbs`
 
-Draw from the posterior of a DINA, DINO or G-DINA model by Gibbs sampling (see the
+Draw from the posterior of a DINA, DINO, G-DINA or LLM model by Gibbs sampling (see the
 [guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult).
 
 ```text
@@ -1480,14 +1480,14 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 
 | Argument | Description |
 |---|---|
-| `spec` | `Model` with `DINA`, `DINO` and `GDINA` (identity link) items and the `Saturated` distribution. `GDINA(monotone=True)` constrains the draws to be monotone. |
+| `spec` | `Model` with `DINA`, `DINO` and `GDINA` (identity link) items, or with `LLM` and `GDINA` (logit link) items, and the `Saturated` distribution. `GDINA(monotone=True)` constrains the draws to be monotone. |
 | `data` | 0/1 responses. |
 | `key` | JAX random key, for example `jax.random.key(0)`. |
 | `n_chains` | Number of chains, run together from random starts. |
 | `n_warmup` | Sweeps discarded at the start of every chain. |
 | `n_draws` | Draws kept per chain. |
 | `thin` | Sweeps per kept draw. |
-| `priors` | [`GibbsPriors`](#gibbspriors); uniform by default. |
+| `priors` | [`GibbsPriors`](#gibbspriors); by default uniform, and `NormalPrior(0, 2)` on the logit scale. |
 | `item_names` | Column names of an array. |
 | `store_classes` | Keep the draws of the class of every person. |
 | `progress` | Show a status line. |
@@ -1495,16 +1495,18 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 ### `GibbsPriors`
 
 The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to
-`guessing < 1 - slip`), `success` (`BetaPrior` on every success probability of the G-DINA items)
-and `class_probs` (`DirichletPrior`).
+`guessing < 1 - slip`), `success` (`BetaPrior` on every success probability of the G-DINA items
+with the identity link), `intercept` and `effects` (`NormalPrior` on the coefficients of the items on
+the logit scale) and `class_probs` (`DirichletPrior`).
 
 ### `GibbsResult`
 
 | Attribute or method | Description |
 |---|---|
 | `summary()` | Mean, sd, 2.5%, 50% and 97.5% quantiles, Monte Carlo error, R-hat and effective sample sizes of every parameter. |
-| `draws` | Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA items, `success_probs`; `class_probs` and `attribute_probs`. |
+| `draws` | Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA or LLM items, `success_probs`; `item_params`, the coefficients of the items on the logit scale; `class_probs` and `attribute_probs`. |
 | `group_labels` | For `success_probs`, the patterns of the required attributes of every item (`"0"` and `"1"`, the ideal response, for DINA and DINO items). |
+| `param_names` | For `item_params`, the names of the coefficients of every item. |
 | `profiles(method="EAP")` | Mastery probabilities of the persons, or the most probable pattern (`"MAP"`). |
 | `posterior` | Posterior class probabilities, persons x classes. |
 | `loglik` | Marginal log-likelihood of every draw. |

@@ -827,7 +827,7 @@ Check `rhat` (close to 1; a `ConvergenceWarning` above 1.05) and the effective s
 using the results. `gibbs.to_inference_data()` converts the draws for ArviZ, which the extra
 `flexpydcm[arviz]` installs.
 
-A G-DINA item has one success probability per pattern of its required attributes, each with the
+A G-DINA item with the identity link has one success probability per pattern of its required attributes, each with the
 Beta prior `GibbsPriors(success=...)`. With `monotone=True` every draw satisfies the constraint
 that mastering more attributes never lowers the success probability (Yamaguchi & Templin, 2022).
 Prefer it to the default `monotone=False`: without the constraint a chain may exchange the meaning
@@ -845,3 +845,28 @@ gibbs = fit_gibbs(
 gibbs.summary().loc["success_probs"]  # one row per item and pattern, e.g. q4[10]
 gibbs.draws["success_probs"]  # chains x draws x items x patterns, NaN where an item has fewer
 ```
+
+Items on the logit scale, `LLM` and `GDINA(link="logit")` (the log-linear CDM), have normal priors on
+their intercept and effects and are drawn by Pólya-Gamma augmentation (Balamuta & Culpepper, 2022).
+They cannot be mixed with the item models above. The draws also hold the coefficients. One random
+number per response makes a sweep slower than for the other models, and the chains need more draws
+for the same effective sample size.
+
+```python
+from flexpydcm import LLM, NormalPrior
+
+llm = Model.uniform(LLM(), q_matrix=q_matrix)
+gibbs = fit_gibbs(
+    llm,
+    simulate(llm, 300, seed=1).responses,
+    key=jax.random.key(0),
+    n_chains=2,
+    n_warmup=200,
+    n_draws=800,
+    priors=GibbsPriors(intercept=NormalPrior(-1, 2), effects=NormalPrior(1, 2)),
+)
+gibbs.summary().loc["item_params"]  # one row per coefficient, e.g. q4[intercept] and q4[A1]
+```
+
+`LLM` has no monotonicity constraint. If the meaning of a class changes along a chain, `rhat` is
+large; a prior on the effects with a positive mean, as here, makes that less likely.
