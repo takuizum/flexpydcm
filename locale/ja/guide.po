@@ -1021,6 +1021,15 @@ msgstr "群・属性・水準・割合"
 msgid "Item fit and the DIF tests are called as for binary attributes:"
 msgstr "項目適合と DIF 検定の呼び方は 2 値属性と同じです。"
 
+msgid "`item_model_tests()` tests whether a simpler model can replace the model of an item. For `SPCDM` items the default candidates are the pG-DINA (`GDINA`: only reaching the required level matters) and the fA-M (`FAM`: no interactions), and other special cases can be named:"
+msgstr "`item_model_tests()` は、項目のモデルをより単純なモデルに置き換えられるかを検定します。`SPCDM` の項目の既定の候補は pG-DINA（`GDINA`。求める水準に達したかだけが効く）と fA-M（`FAM`。交互作用がない）で、ほかの特殊型も指定できます。"
+
+msgid "DINA, DINO, ACDM, LLM and RRUM of the required levels"
+msgstr "求める水準についての DINA・DINO・ACDM・LLM・RRUM"
+
+msgid "GDINA, FAM, FAM(link='logit'), FAM(link='log')"
+msgstr "GDINA, FAM, FAM(link='logit'), FAM(link='log')"
+
 msgid "15. Nonparametric classification"
 msgstr "15. ノンパラメトリックな分類"
 

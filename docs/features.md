@@ -67,9 +67,14 @@ from level 2 of A1, and a name alone means level 1 or higher. Multiple groups (`
 `free_across_groups`) and monotone items work as for binary attributes, and so do item fit
 (`item_fit()`, `item_pair_fit()`) and the DIF tests (`dif()`, `dif_screen()`).
 
+`item_model_tests()` tests reduced models of pG-DINA items (DINA, DINO, ACDM, LLM and RRUM of the
+indicators of the required levels) and of `SPCDM` items (by default the pG-DINA and the fA-M with the
+three links; any other special case such as `GDM` on request), also with multiple groups and
+hierarchies.
+
 Not yet available with VB, other latent distributions, fixed or equal parameters, polytomous or
-longitudinal responses, or with `m2`, `person_fit`, `classification_accuracy`, `item_model_tests`
-and `validate_q_matrix`.
+longitudinal responses, or with `m2`, `person_fit`, `classification_accuracy` and
+`validate_q_matrix`.
 
 ### Polytomous responses
 

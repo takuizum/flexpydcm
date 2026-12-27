@@ -961,6 +961,19 @@ level_res.item_fit(df_levels)
 fit(two_groups, df_levels, group=form).dif(df_levels, group=form, items=["p5"])
 ```
 
+`item_model_tests()` tests whether a simpler model can replace the model of an item. For `SPCDM`
+items the default candidates are the pG-DINA (`GDINA`: only reaching the required level matters)
+and the fA-M (`FAM`: no interactions), and other special cases can be named:
+
+```python
+level_res.item_model_tests()  # DINA, DINO, ACDM, LLM and RRUM of the required levels
+
+sp_spec = Model.uniform(SPCDM(), q_matrix=q_levels, attribute_levels=3)
+sp_res = fit(sp_spec, df_levels, se="opg")
+sp_res.item_model_tests()  # GDINA, FAM, FAM(link='logit'), FAM(link='log')
+sp_res.item_model_tests(items=["p5"], models=[GDINA(), DINA(), GDM()])
+```
+
 ## 15. Nonparametric classification
 
 `classify()` estimates no item parameters and no distribution of the attribute patterns, so it suits

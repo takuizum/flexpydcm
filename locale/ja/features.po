@@ -75,8 +75,11 @@ msgstr ""
 "属性の階層（`with_hierarchy`）は水準の間の関係として書く。`(\"A1>=2\", \"A2\")` は A1 が水準 2 のときだけ A2 が水準 1 以上になることを\n"
 "許す。属性名だけなら水準 1 以上を表す。多母集団（`with_groups`・`free_across_groups`）と単調な項目は 2 値属性と同じように使える。項目適合（`item_fit()`・`item_pair_fit()`）と DIF 検定（`dif()`・`dif_screen()`）も同じ。"
 
-msgid "Not yet available with VB, other latent distributions, fixed or equal parameters, polytomous or longitudinal responses, or with `m2`, `person_fit`, `classification_accuracy`, `item_model_tests` and `validate_q_matrix`."
-msgstr "VB、ほかの属性の分布、固定・等値のパラメタ、多値反応・縦断データ、`m2`・`person_fit`・`classification_accuracy`・`item_model_tests`・`validate_q_matrix` とはまだ併用できない。"
+msgid "`item_model_tests()` tests reduced models of pG-DINA items (DINA, DINO, ACDM, LLM and RRUM of the indicators of the required levels) and of `SPCDM` items (by default the pG-DINA and the fA-M with the three links; any other special case such as `GDM` on request), also with multiple groups and hierarchies."
+msgstr "`item_model_tests()` は、pG-DINA の項目では求める水準に達したかの指示変数についての DINA・DINO・ACDM・LLM・RRUM を、`SPCDM` の項目では既定で pG-DINA と 3 つのリンクの fA-M を検定する（`GDM` などほかの特殊型も指定できる）。多母集団と階層でも使える。"
+
+msgid "Not yet available with VB, other latent distributions, fixed or equal parameters, polytomous or longitudinal responses, or with `m2`, `person_fit`, `classification_accuracy` and `validate_q_matrix`."
+msgstr "VB、ほかの属性の分布、固定・等値のパラメタ、多値反応・縦断データ、`m2`・`person_fit`・`classification_accuracy`・`validate_q_matrix` とはまだ併用できない。"
 
 msgid "Polytomous responses"
 msgstr "多値反応"
