@@ -21,7 +21,7 @@ from typing import Any
 import numpy as np
 
 from flexpydcm.errors import SpecificationError
-from flexpydcm.items import OptionGroups
+from flexpydcm.items import ItemModel, OptionGroups
 from flexpydcm.latent import BayesNet, HigherOrder, Independent, LogLinear, Tetrachoric
 from flexpydcm.model import Model
 
@@ -394,6 +394,138 @@ def level_label(name: str, n_levels: int, levels: tuple[int, ...]) -> str:
     return f"{name}>={levels[0]}"
 
 
+@dataclass(frozen=True)
+class ItemColumns:
+    """Design of one item over the attribute patterns (see :func:`item_columns`)."""
+
+    design: np.ndarray
+    group: np.ndarray
+    reduced: np.ndarray
+    reduced_labels: tuple[str, ...]
+    param_names: tuple[str, ...]
+    structure: str
+    radix: tuple[int, ...]
+    shares: np.ndarray
+
+
+def item_columns(
+    item_model: ItemModel,
+    required_levels: np.ndarray,
+    attribute_names: tuple[str, ...],
+    levels: tuple[int, ...],
+    patterns: np.ndarray,
+) -> ItemColumns:
+    """Return the design matrix of an item model for one row of the Q-matrix.
+
+    Parameters
+    ----------
+    item_model : ItemModel
+    required_levels : ndarray of int, shape (K,)
+        Row of the Q-matrix.
+    attribute_names : tuple of str
+    levels : tuple of int
+        Number of levels of every attribute.
+    patterns : ndarray, shape (L, K)
+        Attribute patterns.
+
+    Returns
+    -------
+    ItemColumns
+        ``design``, shape (L, P), and ``param_names`` of its columns; ``group`` and
+        ``reduced``, the group that shares a success probability and the reduced pattern of
+        every attribute pattern; ``radix``, the numbers of levels that the reduced patterns
+        distinguish; the effective ``structure``; ``shares``, see :attr:`Design.level_shares`.
+    """
+    L = patterns.shape[0]
+    required = np.flatnonzero(required_levels)
+    n_required = len(required)
+    shares = np.zeros((L, len(attribute_names)))
+    capped = (
+        item_model.uses_levels
+        and not item_model.level_effects
+        and getattr(item_model, "required_level", "ignore") == "maximum"
+    )
+    if item_model.uses_levels:
+        alpha = patterns[:, required]
+        radix = [levels[k] for k in required]
+    else:  # mastery of the required level (pG-DINA; Chen & de la Torre, 2013)
+        alpha = (patterns[:, required] >= required_levels[required]).astype(float)
+        radix = [2] * n_required
+    names = [
+        f"{attribute_names[k]}>={int(required_levels[k])}"
+        if levels[k] > 2 and not item_model.uses_levels
+        else f"min({attribute_names[k]},{int(required_levels[k])})"
+        if capped and required_levels[k] < levels[k] - 1
+        else attribute_names[k]
+        for k in required
+    ]
+    place = np.cumprod([1, *radix[:0:-1]])[::-1]
+    reduced_index = (alpha @ place).astype(int) if n_required else np.zeros(L, dtype=int)
+    reduced_labels = tuple(pattern_labels(attribute_patterns(tuple(radix))))
+    if isinstance(item_model, OptionGroups):
+        group = np.asarray(item_model.assignment)[reduced_index]
+        return ItemColumns(
+            design=np.eye(len(item_model.labels))[group],
+            group=group,
+            reduced=reduced_index,
+            reduced_labels=reduced_labels,
+            param_names=item_model.labels,
+            structure="grouped",
+            radix=tuple(radix),
+            shares=shares,
+        )
+    # With a single required binary attribute (or mastery indicator) every structure is
+    # the same two-group model; GDM on a polytomous attribute stays additive (the closed
+    # form of the saturated structure needs one parameter per group).
+    two_groups = n_required == 1 and max(radix) == 2
+    structure = "saturated" if n_required == 0 or two_groups else item_model.structure
+    # GDM-PA: the levels above the required one count as the required one.
+    effective = np.minimum(alpha, required_levels[required]) if capped else alpha
+    design = structure_columns(effective, structure)
+    if item_model.level_effects:  # sp-CDM and fA-M: effects of the levels
+        rule = getattr(item_model, "required_level", "ignore")
+        sets = [level_sets(radix[i], int(required_levels[k]), rule) for i, k in enumerate(required)]
+        design, effects = level_columns(
+            alpha, sets, interactions=item_model.structure == "saturated"
+        )
+        labels = ["intercept"] + [
+            ":".join(
+                level_label(names[i], radix[i], sets[i][s - 1]) for i, s in enumerate(effect) if s
+            )
+            for effect in effects[1:]
+        ]
+        group = reduced_index
+        # Starting values: the mean over the attributes of the lowest level of the set
+        # an attribute is in, relative to the highest level (0 at the baseline).
+        for i, k in enumerate(required):
+            for levels_in_set in sets[i]:
+                inside = np.isin(alpha[:, i], levels_in_set)
+                shares[inside, k] = levels_in_set[0] / (radix[i] - 1)
+    elif structure == "saturated":
+        subsets = _subsets(n_required)
+        labels = ["intercept"] + [":".join(names[i] for i in s) for s in subsets[1:]]
+        group = reduced_index
+    elif structure == "conjunctive":
+        labels = ["intercept", ":".join(names)]
+        group = design[:, 1].astype(int)
+    elif structure == "disjunctive":
+        labels = ["intercept", "|".join(names)]
+        group = design[:, 1].astype(int)
+    else:  # additive
+        labels = ["intercept", *names]
+        group = reduced_index
+    return ItemColumns(
+        design=design,
+        group=group,
+        reduced=reduced_index,
+        reduced_labels=reduced_labels,
+        param_names=tuple(labels),
+        structure=structure,
+        radix=tuple(radix),
+        shares=shares,
+    )
+
+
 def compile_design(spec: Model) -> Design:
     """Build the design arrays of a model specification."""
     free = set(spec.free_items)
@@ -416,99 +548,14 @@ def compile_design(spec: Model) -> Design:
     J = Q.shape[0]
     patterns = attribute_patterns(spec.levels)
     L = patterns.shape[0]
-    columns: list[np.ndarray] = []
-    groups: list[np.ndarray] = []
-    reduced: list[np.ndarray] = []
-    reduced_labels: list[tuple[str, ...]] = []
-    param_names: list[tuple[str, ...]] = []
-    structures: list[str] = []
-    radices: list[tuple[int, ...]] = []
-    level_effects: list[bool] = []
-    shares = np.zeros((J, L, len(spec.attribute_names)))
-    for j, item_model in enumerate(item_models):
-        required = np.flatnonzero(Q[j])
-        n_required = len(required)
-        capped = (
-            item_model.uses_levels
-            and not item_model.level_effects
-            and getattr(item_model, "required_level", "ignore") == "maximum"
-        )
-        if item_model.uses_levels:
-            alpha = patterns[:, required]
-            radix = [spec.levels[k] for k in required]
-        else:  # mastery of the required level (pG-DINA; Chen & de la Torre, 2013)
-            alpha = (patterns[:, required] >= Q[j, required]).astype(float)
-            radix = [2] * n_required
-        names = [
-            f"{spec.attribute_names[k]}>={int(Q[j, k])}"
-            if spec.levels[k] > 2 and not item_model.uses_levels
-            else f"min({spec.attribute_names[k]},{int(Q[j, k])})"
-            if capped and Q[j, k] < spec.levels[k] - 1
-            else spec.attribute_names[k]
-            for k in required
-        ]
-        level_effects.append(item_model.level_effects)
-        radices.append(tuple(radix))
-        place = np.cumprod([1, *radix[:0:-1]])[::-1]
-        reduced_index = (alpha @ place).astype(int) if n_required else np.zeros(L, dtype=int)
-        reduced_labels.append(tuple(pattern_labels(attribute_patterns(tuple(radix)))))
-        if isinstance(item_model, OptionGroups):
-            group = np.asarray(item_model.assignment)[reduced_index]
-            columns.append(np.eye(len(item_model.labels))[group])
-            groups.append(group)
-            reduced.append(reduced_index)
-            param_names.append(item_model.labels)
-            structures.append("grouped")
-            continue
-        # With a single required binary attribute (or mastery indicator) every structure is
-        # the same two-group model; GDM on a polytomous attribute stays additive (the closed
-        # form of the saturated structure needs one parameter per group).
-        two_groups = n_required == 1 and max(radix) == 2
-        structure = "saturated" if n_required == 0 or two_groups else item_model.structure
-        # GDM-PA: the levels above the required one count as the required one.
-        effective = np.minimum(alpha, Q[j, required]) if capped else alpha
-        design = structure_columns(effective, structure)
-        if item_model.level_effects:  # sp-CDM and fA-M: effects of the levels
-            rule = getattr(item_model, "required_level", "ignore")
-            sets = [level_sets(radix[i], int(Q[j, k]), rule) for i, k in enumerate(required)]
-            design, effects = level_columns(
-                alpha, sets, interactions=item_model.structure == "saturated"
-            )
-            labels = ["intercept"] + [
-                ":".join(
-                    level_label(names[i], radix[i], sets[i][s - 1])
-                    for i, s in enumerate(effect)
-                    if s
-                )
-                for effect in effects[1:]
-            ]
-            group = reduced_index
-            # Starting values: the mean over the attributes of the lowest level of the set
-            # an attribute is in, relative to the highest level (0 at the baseline).
-            share = np.zeros((L, len(spec.attribute_names)))
-            for i, k in enumerate(required):
-                for levels_in_set in sets[i]:
-                    inside = np.isin(alpha[:, i], levels_in_set)
-                    share[inside, k] = levels_in_set[0] / (radix[i] - 1)
-            shares[j] = share
-        elif structure == "saturated":
-            subsets = _subsets(n_required)
-            labels = ["intercept"] + [":".join(names[i] for i in s) for s in subsets[1:]]
-            group = reduced_index
-        elif structure == "conjunctive":
-            labels = ["intercept", ":".join(names)]
-            group = design[:, 1].astype(int)
-        elif structure == "disjunctive":
-            labels = ["intercept", "|".join(names)]
-            group = design[:, 1].astype(int)
-        else:  # additive
-            labels = ["intercept", *names]
-            group = reduced_index
-        columns.append(design)
-        groups.append(group)
-        reduced.append(reduced_index)
-        param_names.append(tuple(labels))
-        structures.append(structure)
+    items = [
+        item_columns(item_model, Q[j], spec.attribute_names, spec.levels, patterns)
+        for j, item_model in enumerate(item_models)
+    ]
+    columns = [item.design for item in items]
+    groups = [item.group for item in items]
+    param_names = [item.param_names for item in items]
+    structures = [item.structure for item in items]
 
     latent = _compile_latent(spec, patterns)
     permitted = latent["class_mask"]
@@ -535,7 +582,7 @@ def compile_design(spec: Model) -> Design:
     links = tuple(item_model.link for item_model in item_models)
     constraints = _compile_constraints(spec, rows, tuple(param_names), mask)
     monotone = _compile_monotone(
-        item_models, rows, structures, radices, G, constraints["constrained"]
+        item_models, rows, structures, [item.radix for item in items], G, constraints["constrained"]
     )
     compiled = Design(
         patterns=patterns,
@@ -545,8 +592,8 @@ def compile_design(spec: Model) -> Design:
         H=H,
         closed_form=np.array([structure != "additive" for structure in structures]),
         link_id=np.array([LINK_IDS[link] for link in links]),
-        reduced=np.stack(reduced),
-        reduced_labels=tuple(reduced_labels),
+        reduced=np.stack([item.reduced for item in items]),
+        reduced_labels=tuple(item.reduced_labels for item in items),
         n_required=(Q > 0).sum(axis=1),
         param_names=tuple(param_names),
         links=links,
@@ -563,8 +610,8 @@ def compile_design(spec: Model) -> Design:
         group_names=spec.group_names,
         **constraints,
         **monotone,
-        level_effects=np.array(level_effects, dtype=bool),
-        level_shares=shares,
+        level_effects=np.array([model.level_effects for model in item_models], dtype=bool),
+        level_shares=np.stack([item.shares for item in items]),
     )
     return _expand_mixture(compiled, spec.components) if spec.components else compiled
 

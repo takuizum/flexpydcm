@@ -176,9 +176,9 @@ def dif_screen(
     Raises
     ------
     SpecificationError
-        If the model has no groups, is an MC-DINA model or has polytomous attributes or fixed or
-        equal parameters; if an item is unknown, already free across groups or both tested and
-        an anchor; for ``test="lr"`` with ``weights``; or for an invalid option.
+        If the model has no groups, is an MC-DINA model or has fixed or equal parameters; if an
+        item is unknown, already free across groups or both tested and an anchor; for
+        ``test="lr"`` with ``weights``; or for an invalid option.
 
     Warns
     -----

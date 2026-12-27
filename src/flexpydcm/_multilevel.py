@@ -20,7 +20,7 @@ import pandas as pd
 from flexpydcm import _core, _se
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import Design, compile_design, pattern_labels, starting_delta
-from flexpydcm._json import UnsupportedJSON
+from flexpydcm._json import JSONResult
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem, is_complete
@@ -28,6 +28,7 @@ from flexpydcm._report import run_reported, stage
 from flexpydcm._se import SEMethod
 from flexpydcm._starts import multi_start, random_start
 from flexpydcm._tables import parameter_frame
+from flexpydcm._unsupported import MULTILEVEL, ExplainsUnsupported
 from flexpydcm.errors import SpecificationError
 from flexpydcm.method import EM
 from flexpydcm.model import Model
@@ -322,11 +323,13 @@ def _latent_frame(design: Design, latent_params: np.ndarray, latent_se: np.ndarr
 
 
 @dataclass(frozen=True, eq=False, repr=False)
-class MultilevelFitResult(UnsupportedJSON):
+class MultilevelFitResult(ExplainsUnsupported, JSONResult):
     """Result of fitting a multilevel model by EM.
 
     See :meth:`flexpydcm.Model.with_clusters`.
     """
+
+    _unsupported = MULTILEVEL
 
     spec: Model
     """Model specification that was estimated."""

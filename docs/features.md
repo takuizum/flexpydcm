@@ -64,11 +64,17 @@ per attribute and level) the sp-CDM's likelihood can have several maxima; try se
 with adjacent-category logits for every polytomous attribute; Zhan, Wang & Li, 2020).
 Attribute hierarchies (`with_hierarchy`) relate levels: `("A1>=2", "A2")` permits level 1 of A2 only
 from level 2 of A1, and a name alone means level 1 or higher. Multiple groups (`with_groups`,
-`free_across_groups`) and monotone items work as for binary attributes.
+`free_across_groups`) and monotone items work as for binary attributes, and so do item fit
+(`item_fit()`, `item_pair_fit()`) and the DIF tests (`dif()`, `dif_screen()`).
+
+`item_model_tests()` tests reduced models of pG-DINA items (DINA, DINO, ACDM, LLM and RRUM of the
+indicators of the required levels) and of `SPCDM` items (by default the pG-DINA and the fA-M with the
+three links; any other special case such as `GDM` on request), also with multiple groups and
+hierarchies.
 
 Not yet available with VB, other latent distributions, fixed or equal parameters, polytomous or
-longitudinal responses, or the diagnostics (`item_fit`, `m2`, `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`,
-`validate_q_matrix`).
+longitudinal responses, or with `m2`, `person_fit`, `classification_accuracy` and
+`validate_q_matrix`.
 
 ### Polytomous responses
 
@@ -192,6 +198,8 @@ classification accuracy are for a single group only.
 
 Forms with common items are estimated together with `Model.with_groups`, or one after the other with
 `fix_common_items()`, which fixes the common items at the values of an item bank (binary items).
+`propagate_bank_uncertainty()` adds the sampling error of the bank to the standard errors of the new
+form, also along a chain of forms (not for monotone items).
 `screen_common_items()` compares the common items of two separate fits (item parameter drift): Wald
 tests, the RMSD of the expected item scores, and a new fit without the flagged items. Not available for
 MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of
@@ -309,7 +317,7 @@ proportions and the transition matrices).
 
 ### Saving results
 
-`to_json()` and `FitResult.from_json()` save and load an EM fit (`FitResult`: single or multiple groups, mixtures, covariates, sequential and MC-DINA models) as strict, versioned JSON without `pickle`. The other results cannot be saved yet.
+`to_json()` and `from_json()` save and load the results of every model that `fit` and `fit_mc_sdt` estimate (EM, variational Bayes, longitudinal, multilevel and MC-SDT) as strict, versioned JSON without `pickle`. Labels of clusters or persons that are dates, categories or tuples cannot be saved, nor can the results of the experimental Gibbs sampler or of the nonparametric classifications.
 
 ### Figures
 
