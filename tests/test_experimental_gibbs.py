@@ -657,7 +657,7 @@ def test_stored_classes_thinning_and_inference_data(small):
     spec, data = small
     result = fit_gibbs(spec, data, key=jax.random.key(0), store_classes=True, thin=3, **SHORT)
     assert result.classes.shape == (2, 30, 60)
-    assert result.settings == {**SHORT, "thin": 3}
+    assert result.settings == {**SHORT, "thin": 3, "relabel": 0}
     assert "2 chains x 30 draws" in repr(result)
     pytest.importorskip("arviz")
     data_tree = result.to_inference_data()

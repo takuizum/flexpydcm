@@ -1509,6 +1509,9 @@ msgstr "配列を渡すときの列名。"
 msgid "Keep the draws of the class of every person."
 msgstr "各受検者のクラスの標本を残す。"
 
+msgid "Redraw the labels of the classes in every sweep, so that the chains travel between modes with other labels. For MC-DINA models and for `GDINA` items with the identity link and `monotone=False`; at most 4 attributes."
+msgstr "1 回の更新ごとにクラスのラベルを引き直し、ラベルの違うモードの間をチェーンが移れるようにする。MC-DINA モデルと、恒等リンクで `monotone=False` の `GDINA` 項目に使える。属性は 4 つまで。"
+
 msgid "The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to `guessing < 1 - slip`), `success` (`BetaPrior` on every success probability of the G-DINA items with the identity link), `intercept` and `effects` (`NormalPrior` on the coefficients of the items on the logit scale), `options` (`DirichletPrior` on the option probabilities in every group of an MC-DINA item) and `class_probs` (`DirichletPrior`)."
 msgstr ""
 "`fit_gibbs` の事前分布。`guessing` と `slip`（`BetaPrior`。`guessing < 1 - slip` で切断する前の分布）、\n"

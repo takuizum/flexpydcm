@@ -16,11 +16,15 @@ far below 1 / the number of parameters, and the test pooled over the parameters 
     uv run python benchmarks/simulate_gibbs_sbc.py --model gdina
     uv run python benchmarks/simulate_gibbs_sbc.py --model lcdm --n-data-sets 200
     uv run python benchmarks/simulate_gibbs_sbc.py --model llm --n-data-sets 200
+    uv run python benchmarks/simulate_gibbs_sbc.py --model gdina-free --relabel
+    uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina --start fit --relabel
     uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina
     uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina --start fit \
         --n-persons 5 --thin 40
 
-About a minute each (G-DINA, lcdm and llm: three to seven).
+``gdina-free`` is the G-DINA model without the monotonicity constraint, whose posterior has modes
+with other labels of the classes, like that of the MC-DINA model. About a minute each (G-DINA, lcdm
+and llm: three to seven; with ``--relabel`` up to ten).
 """
 
 from __future__ import annotations
@@ -47,11 +51,13 @@ from flexpydcm.experimental.gibbs import (  # noqa: E402
     _logit_prior,
     _option_prior,
     _option_probs,
+    _relabelling,
 )
 
 Q_MATRIX = np.array([[1, 0], [0, 1], [1, 0], [0, 1], [1, 1], [1, 1]])
 Q_THREE = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [0, 1, 1], [1, 1, 1]])
 MODELS = {"dina": DINA(), "dino": DINO(), "gdina": GDINA(monotone=True)}
+MODELS |= {"gdina-free": GDINA()}
 MODELS |= {"lcdm": GDINA(link="logit", monotone=True), "llm": LLM()}
 OPTION_VECTORS = {  # q-vectors of the options; the last is the key
     "i1": [[0, 0], [1, 0]],
@@ -95,12 +101,12 @@ def sample_mc_dina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.
     """The same for the MC-DINA model: uniform Dirichlet priors on all option probabilities.
 
     Under this prior the options coded to a group are not its likely ones, so the posterior has
-    modes with other labels of the classes. With 100 persons a chain does not travel between
-    them, and one that starts where ``fit_gibbs`` starts does not cover the posterior. The ranks are
-    exactly uniform without mixing when the truth has a random position in a chain (Besag &
-    Clifford, 1989). The two halves of the chain start at the truth: the parameters form a
-    reversible chain, as they and the classes are drawn in turn. With 5 persons chains
-    from the usual start mix.
+    modes with other labels of the classes (see ``enumerate_gibbs_modes.py``). With 100 persons a
+    chain does not travel between them, and one that starts where ``fit_gibbs`` starts
+    (``--start fit``) covers the posterior only with ``--relabel``. The ranks are exactly uniform
+    without mixing when the truth has a random position in a chain (Besag & Clifford, 1989). The
+    two halves of the chain start at the truth: the parameters form a reversible chain, as they
+    and the classes are drawn in turn. With 5 persons chains from the usual start mix.
     """
     n_sets = args.n_data_sets
     index = [(item, h) for item, vectors in OPTION_VECTORS.items() for h in range(len(vectors))]
@@ -111,6 +117,9 @@ def sample_mc_dina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.
     )
     design = compile_design(Model.mc_dina(q_matrix=q_matrix))
     prior = _option_prior(design, GibbsPriors())
+    relabelling = (
+        _relabelling(Model.mc_dina(q_matrix=q_matrix), design, prior) if args.relabel else None
+    )
     n_classes = design.H.shape[1]
     first = [int(np.flatnonzero(design.item_source == j)[0]) for j in range(len(OPTION_VECTORS))]
     rng = np.random.default_rng(args.seed)
@@ -156,6 +165,7 @@ def sample_mc_dina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.
                 class_mask=jnp.asarray(design.class_mask),
                 item_prior=prior,
                 class_concentration=jnp.asarray(1.0),
+                relabelling=relabelling,
             ),
             item_block=item_block,
             latent_block=latent_block,
@@ -201,8 +211,13 @@ def main() -> None:
     parser.add_argument(
         "--start", choices=("fit", "truth"), default="truth", help="mcdina: start of the chains"
     )
+    parser.add_argument(
+        "--relabel", action="store_true", help="mcdina, gdina-free: redraw the labels every sweep"
+    )
     parser.add_argument("--n-persons", type=int, default=N_PERSONS, help="mcdina only")
     args = parser.parse_args()
+    if args.relabel and args.model not in ("mcdina", "gdina-free"):
+        parser.error("--relabel needs --model mcdina or gdina-free")
     begin = time.perf_counter()
     n_sets = args.n_data_sets
     if args.model == "mcdina":
@@ -217,7 +232,7 @@ def main() -> None:
         print(f"{name:16s} mean rank {ranks[:, i].mean():5.1f} (49.5)  p {p_values[-1]:.3f}")
     fisher = chi2.sf(-2 * np.log(p_values).sum(), 2 * len(p_values))
     print(
-        f"{args.model}, seed {args.seed}: {n_sets} data sets, "
+        f"{args.model}{' relabelled' * args.relabel}, seed {args.seed}: {n_sets} data sets, "
         f"smallest p {min(p_values):.3f} of {len(p_values)}, "
         f"Fisher's combined p {fisher:.3f}, uniformity of the p-values (KS) "
         f"{kstest(p_values, 'uniform').pvalue:.3f}; {time.perf_counter() - begin:.0f} s"
@@ -227,7 +242,7 @@ def main() -> None:
 def sample_binary(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.ndarray]:
     """Names, true values (sets, parameters) and draws (sets, draws, parameters)."""
     n_sets = args.n_data_sets
-    is_gdina, is_logit = args.model == "gdina", args.model in PRIORS
+    is_gdina, is_logit = args.model.startswith("gdina"), args.model in PRIORS
     spec = Model.uniform(MODELS[args.model], q_matrix=Q_THREE if is_gdina or is_logit else Q_MATRIX)
     design = compile_design(spec)
     n_items, n_classes, n_groups = design.H.shape
@@ -251,8 +266,13 @@ def sample_binary(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.n
         )
         item_truth = np.zeros((n_sets, n_items, n_groups))
         for j, size in enumerate(exists.sum(axis=1)):
-            item_truth[:, j, :size] = ordered_uniform(rng, n_sets, size)
+            item_truth[:, j, :size] = (
+                rng.random((n_sets, size))
+                if args.model == "gdina-free"
+                else ordered_uniform(rng, n_sets, size)
+            )
         by_class = np.einsum("jlg,rjg->rjl", design.H, item_truth)
+    relabelling = _relabelling(spec, design, item_prior) if args.relabel else None
     class_probs = rng.dirichlet(np.ones(n_classes), n_sets)
     responses = np.empty((n_sets, N_PERSONS, n_items))
     for r in range(n_sets):
@@ -268,6 +288,7 @@ def sample_binary(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.n
             class_mask=jnp.asarray(design.class_mask),
             item_prior=item_prior,
             class_concentration=one,
+            relabelling=relabelling,
         )
         out = _gibbs.run_chains(
             key,

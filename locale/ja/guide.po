@@ -1178,10 +1178,22 @@ msgstr "q4[2]:1 は、選択肢 2 にコードされたグループが選択肢 
 msgid "chains x draws x items x groups x options"
 msgstr "チェーン × 標本 × 項目 × グループ × 選択肢"
 
-msgid "The chains start where every group prefers the options coded to it, but nothing enforces that. When the options do not separate the groups, other labels of the classes may fit as well; the chains then need not visit them, and `rhat` does not show it."
+msgid "The chains start where every group prefers the options coded to it, but nothing enforces that. When the options do not separate the groups, other labels of the classes may fit as well. With more than a few persons the chains then stay near the labels they start with, and `rhat` need not show it. With `relabel=True` every sweep also redraws the labels, so that the chains visit each labelling in proportion to its posterior probability:"
 msgstr ""
 "チェーンは、各グループが自分にコードされた選択肢を選びやすい状態から始まるが、そうなるように強制はしない。選択肢がグループをよく\n"
-"分けないときは、クラスの別のラベルも同じくらい当てはまることがある。チェーンがそれらを訪れるとは限らず、`rhat` にも表れない。"
+"分けないときは、クラスの別のラベルも同じくらい当てはまることがある。受検者が数人より多いと、チェーンは最初のラベルの近くに留まり、\n"
+"`rhat` に表れるとは限らない。`relabel=True` を指定すると、1 回の更新ごとにラベルも引き直すので、チェーンはそれぞれのラベルを事後確率に\n"
+"比例して訪れる。"
+
+msgid "as without relabel=True if the data determine the labels"
+msgstr "データからラベルが決まるなら、relabel=True なしと同じ"
+
+msgid "If the two summaries agree, the data determine the labels. If they do not, the posterior means over all labels mix classes with different meanings; the run without `relabel=True` then describes only the labels near its start, and the choice of these labels rests on the coding of the options and not on the data. When every item codes a single attribute, exchanging mastery and non-mastery always fits equally well. `relabel=True` also works for `GDINA()` items without the monotonicity constraint, and needs at most 4 attributes."
+msgstr ""
+"2 つの要約が一致すれば、ラベルはデータから決まっている。一致しなければ、すべてのラベルにわたる事後平均は意味の違うクラスを混ぜている。\n"
+"このとき `relabel=True` なしの結果は最初のラベルの近くだけを表し、そのラベルを選ぶ根拠はデータではなく選択肢のコードにある。\n"
+"すべての項目が属性を 1 つだけコードするときは、習得と未習得を入れ替えても必ず同じだけ当てはまる。`relabel=True` は単調性の制約のない\n"
+"`GDINA()` 項目にも使える。属性は 4 つまで。"
 
 msgid "Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a chain or between the chains, which can happen without a monotonicity constraint. `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those of data sets drawn from the posterior. Neither supports MC-DINA models yet:"
 msgstr ""
