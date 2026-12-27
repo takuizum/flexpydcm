@@ -1130,11 +1130,27 @@ msgstr ""
 "`LLM` には単調性の制約がない。チェーンの途中でクラスの意味が変わると、`rhat` が大きくなる。この例のように効果の事前平均を正にすると、\n"
 "起こりにくくなる。"
 
-msgid "Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a chain or between the chains, which can happen without a monotonicity constraint. `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those of data sets drawn from the posterior:"
+msgid "An MC-DINA model ([section 12](#12-multiple-choice-responses)) has option probabilities in every group of an item, each with the Dirichlet prior `GibbsPriors(options=...)`:"
+msgstr ""
+"MC-DINA モデル（[12 節](#12-multiple-choice-responses)）は、項目の各グループに選択肢の確率をもつ。それぞれの事前分布は、\n"
+"ディリクレ分布 `GibbsPriors(options=...)`:"
+
+msgid "q4[2]:1 is option 1 in the group coded to option 2"
+msgstr "q4[2]:1 は、選択肢 2 にコードされたグループが選択肢 1 を選ぶ確率"
+
+msgid "chains x draws x items x groups x options"
+msgstr "チェーン × 標本 × 項目 × グループ × 選択肢"
+
+msgid "The chains start where every group prefers the options coded to it, but nothing enforces that. When the options do not separate the groups, other labels of the classes may fit as well; the chains then need not visit them, and `rhat` does not show it."
+msgstr ""
+"チェーンは、各グループが自分にコードされた選択肢を選びやすい状態から始まるが、そうなるように強制はしない。選択肢がグループをよく\n"
+"分けないときは、クラスの別のラベルも同じくらい当てはまることがある。チェーンがそれらを訪れるとは限らず、`rhat` にも表れない。"
+
+msgid "Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a chain or between the chains, which can happen without a monotonicity constraint. `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those of data sets drawn from the posterior. Neither supports MC-DINA models yet:"
 msgstr ""
 "結果を確かめるメソッドが 2 つある。`label_switching()` は、チェーンの途中やチェーンの間で意味が入れ替わったクラスを探す。\n"
 "単調性の制約がないと起こりうる。`posterior_predictive_check()` は、`item_fit()` と `item_pair_fit()` の統計量を、\n"
-"事後分布から生成したデータの統計量と比べる。"
+"事後分布から生成したデータの統計量と比べる。どちらも MC-DINA モデルにはまだ使えない。"
 
 msgid "both False here"
 msgstr "ここではどちらも False"

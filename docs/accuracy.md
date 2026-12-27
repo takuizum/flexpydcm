@@ -482,6 +482,13 @@ the other models, because CDM computes a different quantity in two ways:
   quarter of a standard error (G-DINA) of those of VB. When every item requires one attribute, the
   monotone G-DINA model has the posterior of the DINA model. The Pólya-Gamma draws have the
   theoretical mean, variance and Laplace transform
+- [`tests/test_experimental_gibbs_mc.py`](../tests/test_experimental_gibbs_mc.py): `fit_gibbs()` for
+  the MC-DINA model. In a problem of 6 persons and 3 items the posterior means of the option
+  probabilities and class proportions are within 5 Monte Carlo standard errors of the exact ones, by
+  enumeration. In simulated data (3000 persons, 5% missing) they are within 0.4 posterior standard
+  deviations of the EM estimates and of the posterior means of VB, and the standard deviations within
+  15% of the EM standard errors. Items with two options and one required attribute have the
+  posterior of the G-DINA sampler
 - [`benchmarks/simulate_gibbs_sbc.py`](../benchmarks/simulate_gibbs_sbc.py): simulation-based
   calibration (Talts et al., 2018) with parameters drawn from the priors, 100 persons, 6 items and
   2 attributes for DINA and DINO, 3 otherwise. The ranks of the true values among the draws are
@@ -489,6 +496,12 @@ the other models, because CDM computes a different quantity in two ways:
   0.48 (DINO) and 0.85 and 0.47 (monotone G-DINA), each from 300 data sets, and 0.89 and 0.38
   (monotone log-linear CDM) and 0.51 and 0.31 (LLM with a prior of positive effects), each from
   200 data sets
+- MC-DINA in the same benchmark (5 items of 2 to 4 options, 2 attributes, 300 data sets each). With 5
+  persons and the usual starting values the ranks are uniform (p = 0.92 and 0.95). With 100 persons
+  they are uniform when the chain passes through the true values (Besag & Clifford, 1989; p = 0.37
+  and 0.77), but not from the usual starting values (p < 0.001): in data drawn from uniform priors the
+  options coded to a group are not its likely ones, and the chains do not travel to the modes with
+  other labels of the classes
 - [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
   effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
   simulated chains (1e-8)

@@ -18,9 +18,10 @@ import numpy as np
 import pandas as pd
 import scipy.special
 
-from flexpydcm._data import prepare_responses
-from flexpydcm._design import Design, compile_design, pattern_labels
+from flexpydcm._data import expand_responses, prepare_responses
+from flexpydcm._design import Design, compile_design, option_step_probs, pattern_labels
 from flexpydcm._precision import check_x64
+from flexpydcm._problem import vb_item_priors
 from flexpydcm._progress import check_progress
 from flexpydcm._report import stage
 from flexpydcm.errors import ConvergenceWarning, SpecificationError
@@ -29,6 +30,7 @@ from flexpydcm.experimental._warnings import ExperimentalWarning
 from flexpydcm.experimental.diagnostics import ess_bulk, ess_tail, mcse_mean, rhat
 from flexpydcm.items import DINA, DINO, GDINA, LLM
 from flexpydcm.latent import Saturated
+from flexpydcm.method import VB
 from flexpydcm.model import Model
 from flexpydcm.priors import BetaPrior, DirichletPrior, NormalPrior
 
@@ -51,7 +53,9 @@ class GibbsPriors:
     of every reduced attribute pattern is :math:`\mathrm{Beta}(a, b)`, for ``monotone=True``
     jointly truncated to the monotonicity constraint (Yamaguchi & Templin, 2022). Items on the
     logit scale (LLM, and G-DINA with the logit link) have independent normal priors on the
-    intercept and on the effects, truncated to the constraint for ``monotone=True``.
+    intercept and on the effects, truncated to the constraint for ``monotone=True``. The option
+    probabilities of every group of an MC-DINA item are
+    :math:`\mathrm{Dir}(a, \dots, a)` (Yamaguchi, 2020).
 
     Parameters
     ----------
@@ -70,6 +74,8 @@ class GibbsPriors:
     effects : NormalPrior
         Prior of every main effect and interaction of the items on the logit scale, before
         truncation.
+    options : DirichletPrior
+        Prior of the option probabilities in every group of an MC-DINA item.
     """
 
     guessing: BetaPrior = field(default_factory=BetaPrior)
@@ -78,6 +84,7 @@ class GibbsPriors:
     success: BetaPrior = field(default_factory=BetaPrior)
     intercept: NormalPrior = field(default_factory=NormalPrior)
     effects: NormalPrior = field(default_factory=NormalPrior)
+    options: DirichletPrior = field(default_factory=DirichletPrior)
 
     def __post_init__(self) -> None:
         """Validate the types of the priors."""
@@ -87,8 +94,9 @@ class GibbsPriors:
         for name in ("intercept", "effects"):
             if not isinstance(getattr(self, name), NormalPrior):
                 raise SpecificationError(f"{name} must be a NormalPrior.")
-        if not isinstance(self.class_probs, DirichletPrior):
-            raise SpecificationError("class_probs must be a DirichletPrior.")
+        for name in ("class_probs", "options"):
+            if not isinstance(getattr(self, name), DirichletPrior):
+                raise SpecificationError(f"{name} must be a DirichletPrior.")
 
 
 @dataclass(frozen=True, eq=False)
@@ -101,10 +109,11 @@ class GibbsResult:
     """Kept draws of every parameter, shape (n_chains, n_draws, ...): ``guessing`` and ``slip``
     (n_items) or, for a model with G-DINA items, ``success_probs`` (n_items, n_groups); for items
     on the logit scale also ``item_params`` (n_items, n_params), the intercept and the effects of
-    ``param_names`` (NaN where an item has fewer); ``class_probs`` (n_classes) and
-    ``attribute_probs``, the attribute prevalences (n_attributes). The groups of an item are named
-    by ``group_labels``; ``success_probs`` is NaN where an item has fewer groups or only forbidden
-    classes belong to the group."""
+    ``param_names`` (NaN where an item has fewer); for an MC-DINA model ``option_probs`` (n_items,
+    n_groups, n_options); ``class_probs`` (n_classes) and ``attribute_probs``, the attribute
+    prevalences (n_attributes). The groups of an item are named by ``group_labels``;
+    ``success_probs`` is NaN where an item has fewer groups or only forbidden classes belong to
+    the group."""
     loglik: np.ndarray
     """Marginal log-likelihood (class memberships summed out) at every kept draw, shape
     (n_chains, n_draws)."""
@@ -128,10 +137,13 @@ class GibbsResult:
     group_labels: tuple[tuple[str, ...], ...] = ()
     """For ``success_probs``, the groups of every item: the reduced attribute patterns of a
     G-DINA item (over its required attributes in Q-matrix column order, e.g. ``"10"``), and
-    ``"0"`` and ``"1"``, the ideal response, for a DINA or DINO item."""
+    ``"0"`` and ``"1"``, the ideal response, for a DINA or DINO item. For ``option_probs``, the
+    options coded for the group, e.g. ``"2,3"``."""
     param_names: tuple[tuple[str, ...], ...] = ()
     """For ``item_params``, the names of the coefficients of every item, e.g. ``"intercept"``,
     ``"A1"`` and ``"A1:A2"``."""
+    option_codes: tuple[tuple[int, ...], ...] = ()
+    """For ``option_probs``, the response codes of the options of every item."""
 
     @property
     def n_chains(self) -> int:
@@ -153,6 +165,15 @@ class GibbsResult:
         by_item = {"success_probs": self.group_labels, "item_params": self.param_names}
         entries = []
         for parameter, values in self.draws.items():
+            if parameter == "option_probs":
+                entries += [
+                    (parameter, f"{item}[{group}]:{code}", values[:, :, j, g, h])
+                    for j, item in enumerate(self.spec.response_items)
+                    for g, group in enumerate(self.group_labels[j])
+                    for h, code in enumerate(self.option_codes[j])
+                    if not np.isnan(values[0, 0, j, g, h])
+                ]
+                continue
             if parameter in by_item:
                 entries += [
                     (parameter, f"{item}[{label}]", values[:, :, j, g])
@@ -176,7 +197,8 @@ class GibbsResult:
         DataFrame
             One row per (``parameter``, ``name``): ``guessing`` and ``slip`` per item or
             ``success_probs`` per item and group (e.g. ``item3[10]``) and ``item_params`` per item
-            and coefficient (e.g. ``item3[A1:A2]``),
+            and coefficient (e.g. ``item3[A1:A2]``), or ``option_probs`` per item, group and option
+            (e.g. ``item3[2]:1``, option 1 in the group coded to option 2),
             ``class_probs`` per permitted attribute pattern and ``attribute_probs`` (prevalence)
             per attribute. Columns ``mean``, ``sd``, ``q2.5``, ``q50``, ``q97.5`` (the central
             95% interval and the median), ``mcse_mean``, ``rhat`` (rank-normalized
@@ -227,8 +249,17 @@ class GibbsResult:
             values, index=self.person_index, columns=list(self.spec.attribute_names)
         )
 
+    def _check_binary(self) -> None:
+        """Raise for a multiple-choice model, which has no success probabilities."""
+        if self.spec.is_mc:
+            raise SpecificationError(
+                "label_switching() and posterior_predictive_check() do not support MC-DINA models "
+                "yet."
+            )
+
     def _item_class_probs(self) -> np.ndarray:
         """Success probability of every item in every class at every draw, (M, S, J, C)."""
+        self._check_binary()
         if "success_probs" in self.draws:
             groups = np.nan_to_num(self.draws["success_probs"])
         else:
@@ -254,6 +285,11 @@ class GibbsResult:
         -------
         LabelSwitching
             ``within`` and ``between`` (bool), the table ``chains`` and the ``permutations``.
+
+        Raises
+        ------
+        SpecificationError
+            For an MC-DINA model.
         """
         permitted = np.flatnonzero(self.class_mask)
         labels = pattern_labels(self.patterns[permitted])
@@ -305,7 +341,13 @@ class GibbsResult:
         -------
         PosteriorPredictiveCheck
             The tables ``items`` and ``pairs`` and the ``overall`` p-values.
+
+        Raises
+        ------
+        SpecificationError
+            For an MC-DINA model, or ``data`` other than those of the fit.
         """
+        self._check_binary()
         check_x64()
         _check_count("n_replicates", n_replicates, 1)
         if self.spec.n_items < 2:
@@ -368,8 +410,8 @@ def _check_supported(spec: Model) -> None:
     """Raise unless the sampler covers the items and the latent distribution of ``spec``."""
     unsupported = [
         (spec.is_longitudinal, "longitudinal models"),
-        (spec.is_mc or spec.is_mc_rdina, "multiple-choice models"),
-        (spec.is_sequential, "sequential models"),
+        (spec.is_mc_rdina, "MC-rDINA models"),
+        (spec.is_sequential and not spec.is_mc, "sequential models"),
         (bool(spec.group_names), "multiple-group models"),
         (bool(spec.components), "mixture models"),
         (bool(spec.cluster_classes), "multilevel models"),
@@ -381,6 +423,8 @@ def _check_supported(spec: Model) -> None:
     for is_present, what in unsupported:
         if is_present:
             raise SpecificationError(f"fit_gibbs() does not support {what} yet.")
+    if spec.is_mc:
+        return
     supported = (DINA, DINO, GDINA, LLM)
     others = sorted({type(m).__name__ for _, m in spec.items if type(m) not in supported})
     if others:
@@ -506,6 +550,45 @@ def _logit_prior(design: Design, priors: GibbsPriors) -> _gibbs.LogitPrior:
     )
 
 
+def _option_prior(design: Design, priors: GibbsPriors) -> _gibbs.GroupPrior:
+    """Beta priors of the steps of MC-DINA items and starting values that favour coded options."""
+    prior_a, prior_b = vb_item_priors(design, VB(option_prior=priors.options))
+    share = np.full(prior_a.shape, 0.5)
+    for j, option_sets in enumerate(design.option_sets):
+        share[j, : len(option_sets)] = option_step_probs(
+            option_sets, int(design.item_step[j]), design.n_options(j)
+        )
+    return _gibbs.GroupPrior(
+        a=jnp.asarray(prior_a),
+        b=jnp.asarray(prior_b),
+        below=jnp.zeros((*prior_a.shape, prior_a.shape[1]), dtype=bool),
+        share=jnp.asarray(share),
+    )
+
+
+def _option_probs(design: Design, steps: np.ndarray) -> np.ndarray:
+    r"""Option probabilities :math:`(1 - s_{jg,h+1})\prod_{x \le h} s_{jgx}` from the steps.
+
+    ``steps`` has shape (..., J, G) over the design rows; the result (..., n_items, G, H), NaN for
+    options and groups that an item does not have.
+    """
+    used = _has_groups(design)
+    n_items = int(design.item_source.max()) + 1
+    n_options = max(design.n_options(j) for j in range(len(design.item_step)))
+    probs = np.full((*steps.shape[:-2], n_items, steps.shape[-1], n_options), np.nan)
+    for j in range(n_items):
+        rows = np.flatnonzero(design.item_source == j)
+        rows = rows[np.argsort(design.item_step[rows])]
+        groups = np.flatnonzero(used[rows[0]])
+        step = np.moveaxis(steps[..., rows, :][..., groups], -2, -1)  # (..., group, step)
+        one = np.ones((*step.shape[:-1], 1))
+        reach = np.concatenate([one, np.cumprod(step, axis=-1)], axis=-1)
+        values = reach * np.concatenate([1 - step, one], axis=-1)
+        for g, group in enumerate(groups):
+            probs[..., j, group, : len(rows) + 1] = values[..., g, :]
+    return probs
+
+
 def _check_count(name: str, value: object, minimum: int) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
         raise SpecificationError(f"{name} must be an integer >= {minimum}, got {value!r}.")
@@ -525,7 +608,7 @@ def fit_gibbs(
     store_classes: bool = False,
     progress: bool = False,
 ) -> GibbsResult:
-    r"""Draw from the posterior of a DINA, DINO, G-DINA or LLM model by Gibbs sampling.
+    r"""Draw from the posterior of a DINA, DINO, G-DINA, LLM or MC-DINA model by Gibbs sampling.
 
     For DINA and DINO items (Culpepper, 2015), with the ideal response :math:`\eta_{jc}` of class
     :math:`c` to item :math:`j` (1 when the class has all, for DINO any, of the required
@@ -571,6 +654,14 @@ def fit_gibbs(
     the monotonicity constraint. The LLM has no constraint; if a class changes its meaning along a
     chain, :math:`\hat R` shows it, and a prior on the effects with a positive mean helps.
 
+    A multiple-choice item of :meth:`Model.mc_dina` has option probabilities :math:`p_{jgh}` in
+    every group :math:`g` of the classes, with the prior :math:`\mathrm{Dir}(a, \dots, a)` of
+    Yamaguchi (2020). Step 1 draws them from :math:`\mathrm{Dir}(a + n_{jg0}, \dots,
+    a + n_{jg,H_j-1})`, :math:`n_{jgh}` the number of persons in the group who chose option
+    :math:`h`. No constraint relates the groups. The chains start where every group prefers its
+    coded options, and need not visit modes of the posterior in which the classes have other
+    labels.
+
     Missing responses (NaN) are skipped. The item models may be mixed, except items on the logit
     scale with others, and an attribute hierarchy
     (:meth:`Model.with_hierarchy`) restricts the classes; the success probability of a pattern
@@ -581,10 +672,10 @@ def fit_gibbs(
     spec : Model
         Model with :class:`~flexpydcm.DINA`, :class:`~flexpydcm.DINO` and
         :class:`~flexpydcm.GDINA` (identity link) items, or with :class:`~flexpydcm.LLM` and
-        :class:`~flexpydcm.GDINA` (logit link) items, and the :class:`~flexpydcm.Saturated`
-        latent distribution.
+        :class:`~flexpydcm.GDINA` (logit link) items, or an MC-DINA model
+        (:meth:`Model.mc_dina`), and the :class:`~flexpydcm.Saturated` latent distribution.
     data : DataFrame or array-like, shape (n_persons, n_items)
-        Responses coded 0/1; NaN is missing.
+        Responses coded 0/1, or the option codes of an MC-DINA model; NaN is missing.
     key : jax.Array
         PRNG key, e.g. ``jax.random.key(0)``. The draws are a deterministic function of the
         data, the settings and the key.
@@ -643,6 +734,9 @@ def fit_gibbs(
     Yamaguchi, K., & Templin, J. (2022). A Gibbs sampling algorithm with monotonicity constraints
     for diagnostic classification models. Journal of Classification, 39, 24-54.
     doi:10.1007/s00357-021-09392-7
+
+    Yamaguchi, K. (2020). Variational Bayesian inference for the multiple-choice DINA model.
+    Behaviormetrika, 47(1), 159-187. doi:10.1007/s41237-020-00104-w
     """
     warnings.warn(
         "fit_gibbs is experimental; its API may change without notice.",
@@ -662,6 +756,9 @@ def fit_gibbs(
     _check_supported(spec)
     responses, observed, index = prepare_responses(spec, data, item_names=item_names)
     design = compile_design(spec)
+    if spec.is_mc:
+        one_group = np.zeros(len(responses), dtype=int)
+        responses, observed = expand_responses(design, responses, observed, one_group)
     has_guessing = all(type(model) in (DINA, DINO) for _, model in spec.items)
     item_prior: Any
     if has_guessing:
@@ -672,6 +769,9 @@ def fit_gibbs(
             slip_a=jnp.asarray(float(priors.slip.a)),
             slip_b=jnp.asarray(float(priors.slip.b)),
         )
+    elif spec.is_mc:
+        item_block = _gibbs.OPTION_ITEMS
+        item_prior = _option_prior(design, priors)
     elif all(_is_logit(spec)):
         item_block = _gibbs.LOGIT_ITEMS
         item_prior = _logit_prior(design, priors)
@@ -703,10 +803,20 @@ def fit_gibbs(
         logits = np.einsum("...jp,jgp->...jg", item_draws["item_params"], _group_rows(design))
         item_draws["success_probs"] = scipy.special.expit(logits)
         item_draws["item_params"] = np.where(design.mask, item_draws["item_params"], np.nan)
-    if not has_guessing:
+    if spec.is_mc:
+        item_draws = {"option_probs": _option_probs(design, item_draws["success_probs"])}
+    elif not has_guessing:
         item_draws["success_probs"] = np.where(
             _has_groups(design), item_draws["success_probs"], np.nan
         )
+    group_labels: tuple[tuple[str, ...], ...] = ()
+    if spec.is_mc:
+        group_labels = tuple(
+            tuple(design.param_names[int(np.flatnonzero(design.item_source == j)[0])])
+            for j in range(spec.n_items)
+        )
+    elif not has_guessing:
+        group_labels = _group_labels(spec, design)
     result = GibbsResult(
         spec=spec,
         draws={
@@ -722,8 +832,9 @@ def fit_gibbs(
         priors=priors,
         settings=settings,
         classes=None if out.classes is None else np.asarray(out.classes),
-        group_labels=() if has_guessing else _group_labels(spec, design),
+        group_labels=group_labels,
         param_names=tuple(design.param_names) if "item_params" in item_draws else (),
+        option_codes=tuple(spec.options) if spec.is_mc else (),
     )
     _warn_convergence(result)
     return result
@@ -734,11 +845,12 @@ def _warn_convergence(result: GibbsResult) -> None:
     values = [(rhat(x), parameter, name) for parameter, name, x in result._entries()]
     high = [value for value in values if value[0] > RHAT_LIMIT]
     if high:
+        method = "" if result.spec.is_mc else " and label_switching()"
         largest, parameter, name = max(high)
         warnings.warn(
             f"R-hat exceeds {RHAT_LIMIT} for {len(high)} of {len(values)} parameters (largest "
             f"{largest:.3f}, {parameter} of {name}): the chains have not mixed. Increase n_warmup "
-            "and n_draws, and compare the chains; see GibbsResult.summary() and label_switching().",
+            f"and n_draws, and compare the chains; see GibbsResult.summary(){method}.",
             ConvergenceWarning,
             stacklevel=3,
         )
