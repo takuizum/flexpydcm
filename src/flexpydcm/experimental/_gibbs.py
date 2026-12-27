@@ -16,7 +16,10 @@ hashable static arguments of ``jit``; numbers (priors) travel in :class:`Data`.
 The conditionals follow from conjugacy. They were checked against the C++ source of Culpepper's R
 package ``dina`` (``dina-estimation-routine.cpp``) and the priors restated by Wang, Shi, Zhang &
 Xu (2021, "Sequential Gibbs sampling algorithm for cognitive diagnosis models with many
-attributes", arXiv:2006.13790), not against the text of Culpepper (2015).
+attributes", arXiv:2006.13790), not against the text of Culpepper (2015). Those of the G-DINA
+model are Eqs. 20-21 and Section 3.2 of Yamaguchi & Templin (2022), checked against the paper;
+those of the items on the logit scale are Appendix B of Balamuta & Culpepper (2022), with a fixed
+Q-matrix and without their spike-and-slab prior.
 """
 
 from __future__ import annotations
@@ -27,22 +30,30 @@ from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax import Array, lax, random
-from jax.scipy.special import betainc, betaln, logsumexp, ndtri
+from jax.scipy.special import betainc, betaln, logit, logsumexp, ndtr, ndtri
+
+from flexpydcm._polya_gamma import polya_gamma
 
 __all__ = [
     "DINA_ITEMS",
+    "GROUP_ITEMS",
+    "LOGIT_ITEMS",
     "SATURATED_CLASSES",
     "Data",
     "Draws",
+    "GroupPrior",
     "ItemBlock",
     "LatentBlock",
+    "LogitPrior",
     "TwoGroupPrior",
     "draw_classes",
     "draw_dirichlet",
     "group_counts",
     "run_chains",
     "truncated_beta",
+    "truncated_normal",
 ]
 
 _MAX_INVERSION_STEPS = 100
@@ -53,6 +64,9 @@ _INVERSION_TOL = 1e-10
 
 _MIN_MASS = 1e-290
 """Mass below the truncation point under which the distribution function is not inverted."""
+
+_ORDERED_SWEEPS = 20
+"""Sweeps over the coefficients of the monotone items per draw of the Pólya-Gamma variates."""
 
 _TINY = 1e-300
 _BELOW_ONE = 1.0 - 2.0**-53
@@ -140,33 +154,105 @@ class TwoGroupPrior(NamedTuple):
     slip_b: Array
 
 
-def truncated_beta(key: Array, a: Array, b: Array, upper: Array) -> Array:
-    r"""Draw from :math:`\mathrm{Beta}(a,b)` truncated to :math:`(0,u)`, elementwise.
+class GroupPrior(NamedTuple):
+    r"""Prior of the success probability of every group of every item.
+
+    ``a`` and ``b`` (J, G) are the Beta shapes before truncation. ``below`` (J, G, G) is true at
+    (j, h, g) when the constraint :math:`\theta_{jh} \le \theta_{jg}` holds, for every ordered
+    pair and not only for neighbours, so that a group no class belongs to can be left out.
+    ``share`` (J, G) is the fraction of the required attributes mastered in the group (for
+    starting values).
+    """
+
+    a: Array
+    b: Array
+    below: Array
+    share: Array
+
+
+class LogitPrior(NamedTuple):
+    r"""Design and normal priors of items with a linear predictor on the logit scale.
+
+    ``mean`` and ``precision`` (J, P) are those of the independent normal priors (padded
+    coefficients have a proper prior and a zero column in the design). ``design`` (J, L, P) holds
+    the rows :math:`a_{jc}` of every class. ``monotone`` (J,) marks the monotone items, and
+    ``increases`` (J, C, P) holds, for every ordered pair of groups :math:`h \prec g` of such an
+    item, the difference :math:`a_{jg} - a_{jh}` (rows of zeros pad; C is 0 without monotone
+    items): the constraint is :math:`(a_{jg} - a_{jh})^\top\beta_j \ge 0`. The entries are 0 or 1,
+    so given the other coefficients each pair bounds a coefficient from below,
+
+    .. math::
+
+        \beta_{jp} \ge L_{jp} = \max_{h \prec g,\, a_{jgp} > a_{jhp}}
+        -\sum_{q \ne p} (a_{jgq} - a_{jhq})\,\beta_{jq},
+
+    and the intercept is free. ``rise`` (J, P) are the coefficients of the fraction of the
+    required attributes that a class masters (for starting values).
+    """
+
+    mean: Array
+    precision: Array
+    design: Array
+    monotone: Array
+    increases: Array
+    rise: Array
+
+
+def truncated_normal(key: Array, mean: Array, sd: Array, lower: Array) -> Array:
+    r"""Draw from :math:`\mathrm{N}(\mu,\sigma^2)` truncated to :math:`(l,\infty)`, elementwise.
+
+    Inversion in the upper tail, :math:`x = \mu - \sigma\,\Phi^{-1}(v\,\Phi(-z))` with
+    :math:`z = (l - \mu) / \sigma`, which keeps its relative accuracy for large :math:`z`; where
+    :math:`\Phi(-z)` underflows (a transient state), :math:`z` plus an exponential variate with
+    rate :math:`z`.
+    """
+    uniform_key, tail_key = random.split(key)
+    z = (lower - mean) / sd
+    mass = ndtr(-z)
+    uniform = random.uniform(uniform_key, z.shape, dtype=z.dtype, minval=_TINY)
+    tail = z + random.exponential(tail_key, z.shape, dtype=z.dtype) / jnp.maximum(z, 1.0)
+    standard = jnp.where(mass > _MIN_MASS, -ndtri(uniform * mass), tail)
+    return jnp.maximum(mean + sd * standard, lower)
+
+
+def truncated_beta(
+    key: Array, a: Array, b: Array, upper: Array, lower: Array | float = 0.0
+) -> Array:
+    r"""Draw from :math:`\mathrm{Beta}(a,b)` truncated to :math:`(l,u)`, elementwise.
 
     Inversion of the distribution function :math:`F` (the regularized incomplete beta function),
     as in the sampler of Culpepper (2015):
 
     .. math::
 
-        x = F^{-1}\bigl(v\,F(u)\bigr), \qquad v \sim \mathrm{U}(0,1).
+        x = F^{-1}\bigl(F(l) + v\,(F(u) - F(l))\bigr), \qquad v \sim \mathrm{U}(0,1).
 
-    See :func:`_beta_quantile` for :math:`F^{-1}`. :math:`F(u)` underflows only where the
-    truncation removes all but about :math:`10^{-290}` of the mass (a transient state far from
-    the posterior); there the density near :math:`u` is replaced by the exponential with its
-    log-derivative at :math:`u`.
+    See :func:`_beta_quantile` for :math:`F^{-1}`. An interval above the mean is reflected
+    (:math:`1-x \sim \mathrm{Beta}(b,a)` on :math:`(1-u,1-l)`), so that :math:`F` is always
+    evaluated in the lower tail, where it keeps its relative accuracy. :math:`F(u)` then
+    underflows only where the truncation removes all but about :math:`10^{-290}` of the mass (a
+    transient state far from the posterior); there the density near :math:`u` is replaced by the
+    exponential with its log-derivative at :math:`u`.
     """
-    a, b, upper = jnp.broadcast_arrays(a, b, jnp.minimum(upper, _BELOW_ONE))
+    a, b, upper, lower = jnp.broadcast_arrays(a, b, jnp.minimum(upper, _BELOW_ONE), lower)
+    reflect = lower * (a + b) > a
+    a, b = jnp.where(reflect, b, a), jnp.where(reflect, a, b)
+    low, high = jnp.where(reflect, 1 - upper, lower), jnp.where(reflect, 1 - lower, upper)
     uniform_key, tail_key = random.split(key)
-    mass = betainc(a, b, upper)
-    uniform = random.uniform(uniform_key, upper.shape, dtype=upper.dtype, minval=_TINY)
-    solution, _ = _beta_quantile(uniform * mass, a, b, upper)
-    slope = jnp.maximum((a - 1) / upper - (b - 1) / (1 - upper), 1.0)
-    tail = upper - random.exponential(tail_key, upper.shape, dtype=upper.dtype) / slope
-    return jnp.clip(jnp.where(mass > _MIN_MASS, solution, tail), _TINY, upper)
+    below, mass = betainc(a, b, low), betainc(a, b, high)
+    uniform = random.uniform(uniform_key, high.shape, dtype=high.dtype, minval=_TINY)
+    solution, _ = _beta_quantile(below + uniform * (mass - below), a, b, high, low)
+    slope = jnp.maximum((a - 1) / high - (b - 1) / (1 - high), 1.0)
+    tail_uniform = random.uniform(tail_key, high.shape, dtype=high.dtype)
+    tail = high + jnp.log1p(tail_uniform * jnp.expm1(-slope * (high - low))) / slope
+    x = jnp.clip(jnp.where(mass > _MIN_MASS, solution, tail), low, high)
+    return jnp.clip(jnp.where(reflect, 1 - x, x), jnp.maximum(lower, _TINY), upper)
 
 
-def _beta_quantile(target: Array, a: Array, b: Array, upper: Array) -> tuple[Array, Array]:
-    r"""Solve :math:`F(x) = t` on :math:`(0,u)` for the Beta distribution function; and the steps.
+def _beta_quantile(
+    target: Array, a: Array, b: Array, upper: Array, lower: Array | float = 0.0
+) -> tuple[Array, Array]:
+    r"""Solve :math:`F(x) = t` on :math:`(l,u)` for the Beta distribution function; and the steps.
 
     Newton steps for :math:`\log F` as a function of :math:`\log x`, which is concave and close
     to linear in the lower tail, from the normal approximation, within a bracket that is
@@ -177,6 +263,7 @@ def _beta_quantile(target: Array, a: Array, b: Array, upper: Array) -> tuple[Arr
     log_target = jnp.log(jnp.maximum(target, _TINY))
     log_norm = betaln(a, b)
     mean = a / (a + b)
+    width = upper - lower
     start = mean + jnp.sqrt(mean * (1 - mean) / (a + b + 1)) * ndtri(jnp.maximum(target, _TINY))
 
     def refine(
@@ -199,9 +286,9 @@ def _beta_quantile(target: Array, a: Array, b: Array, upper: Array) -> tuple[Arr
         refine,
         (
             jnp.asarray(0),
-            jnp.zeros_like(upper),
+            jnp.broadcast_to(lower, upper.shape),
             upper,
-            jnp.clip(start, 0.05 * upper, 0.99 * upper),
+            jnp.clip(start, lower + 0.05 * width, lower + 0.99 * width),
             target <= _TINY,
         ),
     )
@@ -311,6 +398,150 @@ def _dina_log_probs(params: dict[str, Array], data: Data) -> tuple[Array, Array]
 
 DINA_ITEMS = ItemBlock(start=_dina_start, draw=_dina_draw, log_probs=_dina_log_probs)
 """DINA and DINO items: two groups per item (ideal response 0 and 1)."""
+
+
+def _group_start(key: Array, data: Data) -> dict[str, Array]:
+    """Success probabilities rising with the number of mastered attributes, from random ends."""
+    share = data.item_prior.share
+    ends = random.uniform(key, (2, share.shape[0], 1), minval=0.001, maxval=0.499)
+    low, high = ends[0], 1 - ends[1]
+    return {"success_probs": low + (high - low) * share}
+
+
+def _group_draw(
+    key: Array, params: dict[str, Array], classes: Array, data: Data
+) -> dict[str, Array]:
+    r"""Draw the success probability :math:`\theta_{jg}` of every group of every item.
+
+    With the prior :math:`\theta_{jg} \sim \mathrm{Beta}(a_{jg}, b_{jg})`, restricted for a
+    monotone item to :math:`\theta_{jh} \le \theta_{jg}` whenever the attributes mastered in
+    :math:`h` are a subset of those mastered in :math:`g` (:math:`h \prec g`; Yamaguchi &
+    Templin, 2022, Eq. 22), the full conditionals are (Eq. 20 and Section 3.2)
+
+    .. math::
+
+        \theta_{jg} \mid \cdot \sim \mathrm{Beta}(a_{jg} + R_{jg},\; b_{jg} + U_{jg})\,
+        \mathbf{1}\Bigl\{\max_{h \prec g} \theta_{jh} \le \theta_{jg}
+        \le \min_{h \succ g} \theta_{jh}\Bigr\},
+
+    with the counts of :func:`group_counts`. As in the paper's Steps 2.2-2.5 the groups are drawn
+    in the order of the number of mastered attributes; groups with the same number do not bound
+    each other and are drawn together.
+    """
+    prior = data.item_prior
+    correct, incorrect = group_counts(classes, data)
+    a, b = prior.a + correct, prior.b + incorrect
+    success = params["success_probs"]
+    n_mastered = np.array([g.bit_count() for g in range(success.shape[1])])
+    n_levels = int(n_mastered.max()) + 1
+    for level, level_key in enumerate(random.split(key, n_levels)):
+        groups = np.flatnonzero(n_mastered == level)
+        lower = jnp.where(prior.below[:, :, groups], success[:, :, None], 0.0).max(axis=1)
+        above = prior.below[:, groups, :]
+        upper = jnp.where(above, success[:, None, :], 1.0).min(axis=2)
+        drawn = truncated_beta(level_key, a[:, groups], b[:, groups], upper, lower)
+        success = success.at[:, groups].set(drawn)
+    return {"success_probs": success}
+
+
+def _group_log_probs(params: dict[str, Array], data: Data) -> tuple[Array, Array]:
+    success = params["success_probs"]
+    return (
+        jnp.einsum("jlg,jg->jl", data.H, jnp.log(success)),
+        jnp.einsum("jlg,jg->jl", data.H, jnp.log1p(-success)),
+    )
+
+
+GROUP_ITEMS = ItemBlock(start=_group_start, draw=_group_draw, log_probs=_group_log_probs)
+"""Items with a free success probability in every group: G-DINA items (a group per reduced
+attribute pattern) and, among them, DINA and DINO items (two groups)."""
+
+
+def _logit_start(key: Array, data: Data) -> dict[str, Array]:
+    """Logits rising with the number of mastered attributes, from random ends."""
+    rise = data.item_prior.rise
+    ends = random.uniform(key, (2, rise.shape[0], 1), minval=0.001, maxval=0.499)
+    low, high = logit(ends[0]), -logit(ends[1])
+    return {"item_params": (low * (jnp.arange(rise.shape[1]) == 0)) + (high - low) * rise}
+
+
+def _logits(item_params: Array, data: Data) -> Array:
+    """Linear predictors of every item in every class, (J, L)."""
+    return jnp.einsum("jlp,jp->jl", data.item_prior.design, item_params)
+
+
+def _logit_draw(
+    key: Array, params: dict[str, Array], classes: Array, data: Data
+) -> dict[str, Array]:
+    r"""Draw the coefficients :math:`\beta_j` of all items by Pólya-Gamma augmentation.
+
+    With :math:`\operatorname{logit} P(x_{ij} = 1 \mid z_i = c) = \psi_{jc} = a_{jc}^\top\beta_j`
+    and :math:`\beta_{jp} \sim \mathrm{N}(\mu_p, \sigma_p^2)`,
+
+    .. math::
+
+        \omega_{ij} \mid \cdot &\sim \mathrm{PG}(1, \psi_{jz_i}), \\
+        \beta_j \mid \omega, \cdot &\sim \mathrm{N}(V_j h_j, V_j), \qquad
+        V_j^{-1} = \sum_i w_{ij}\,\omega_{ij}\,a_{jz_i}a_{jz_i}^\top + \Sigma^{-1}, \quad
+        h_j = \sum_i w_{ij}\,(x_{ij} - \tfrac12)\,a_{jz_i} + \Sigma^{-1}\mu
+
+    (Balamuta & Culpepper, 2022, Appendix B, Eqs. B5-B7, for :math:`\mu = 0`; they draw the sum
+    of the :math:`\omega_{ij}` of a class, :math:`\mathrm{PG}(n_c, \psi_{jc})`, which here is a
+    sum of draws). The :math:`\omega_{ij}` are discarded. For a monotone item the coefficients
+    are drawn one at a time from their normal full conditionals truncated to
+    :math:`\beta_{jp} > L_{jp}` (Eqs. B9-B10); see :class:`LogitPrior` for the bounds. The
+    coefficients are strongly correlated, so ``_ORDERED_SWEEPS`` sweeps over them are made for
+    every draw of the :math:`\omega_{ij}` (the paper makes one); each leaves the conditional
+    distribution invariant.
+    """
+    prior = data.item_prior
+    beta = params["item_params"]
+    pg_key, normal_key, ordered_key = random.split(key, 3)
+    omega = polya_gamma(pg_key, _logits(beta, data).T[classes])
+    members = jax.nn.one_hot(classes, prior.design.shape[1], dtype=omega.dtype)
+    weight = ((data.correct + data.incorrect) * omega).T @ members
+    kappa = 0.5 * (data.correct - data.incorrect).T @ members
+    precision = jnp.einsum("jl,jlp,jlq->jpq", weight, prior.design, prior.design)
+    precision = precision + jax.vmap(jnp.diag)(prior.precision)
+    shift = jnp.einsum("jl,jlp->jp", kappa, prior.design) + prior.precision * prior.mean
+
+    noise = random.normal(normal_key, beta.shape, dtype=beta.dtype)
+
+    def joint_draw(precision: Array, shift: Array, noise: Array) -> Array:
+        factor = jnp.linalg.cholesky(precision)
+        half = jax.scipy.linalg.solve_triangular(factor, shift, lower=True)
+        return jax.scipy.linalg.solve_triangular(factor, half + noise, lower=True, trans="T")
+
+    joint = jax.vmap(joint_draw)(precision, shift, noise)
+    if prior.increases.shape[1] == 0:  # no monotone item
+        return {"item_params": joint}
+
+    n_params = beta.shape[1]
+
+    def draw_one(step: Array, beta: Array) -> Array:
+        p = step % n_params
+        others = beta.at[:, p].set(0.0)
+        variance = 1 / precision[:, p, p]
+        mean = variance * (shift[:, p] - jnp.einsum("jq,jq->j", precision[:, p], others))
+        slack = jnp.einsum("jcq,jq->jc", prior.increases, others)
+        bounds = jnp.where(prior.increases[:, :, p] > 0, -slack, -jnp.inf)
+        new = truncated_normal(
+            random.fold_in(ordered_key, step), mean, jnp.sqrt(variance), bounds.max(axis=1)
+        )
+        return beta.at[:, p].set(new)
+
+    ordered = lax.fori_loop(0, _ORDERED_SWEEPS * n_params, draw_one, beta)
+    return {"item_params": jnp.where(prior.monotone[:, None], ordered, joint)}
+
+
+def _logit_log_probs(params: dict[str, Array], data: Data) -> tuple[Array, Array]:
+    logits = _logits(params["item_params"], data)
+    return jax.nn.log_sigmoid(logits), jax.nn.log_sigmoid(-logits)
+
+
+LOGIT_ITEMS = ItemBlock(start=_logit_start, draw=_logit_draw, log_probs=_logit_log_probs)
+"""Items with a linear predictor on the logit scale: LLM items and G-DINA items with the logit
+link (the log-linear CDM)."""
 
 
 def _saturated_start(key: Array, data: Data) -> dict[str, Array]:

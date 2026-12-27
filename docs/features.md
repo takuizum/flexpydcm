@@ -33,11 +33,11 @@ models. The latent distribution takes starting values only.
 
 ### Monotone items
 
-Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the isotonic
-regression of the success proportions on the order of the attribute patterns, the exact maximum
-under the order. G-DINA items with at most 4 required attributes. The standard errors ignore the
-order restrictions (as for unconstrained items). The constrained likelihood can have several local
-maxima.
+Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM and Gibbs sampling (see
+[estimation methods](#estimation-methods)) only: the M-step of EM is the isotonic regression of the
+success proportions on the order of the attribute patterns, the exact maximum under the order.
+G-DINA items with at most 4 required attributes. The standard errors ignore the order restrictions
+(as for unconstrained items). The constrained likelihood can have several local maxima.
 
 ### Polytomous attributes
 
@@ -234,13 +234,17 @@ within the cluster classes is checked against R glca.
   and `DINO`, for the MC-DINA model and for longitudinal models (where the class
   memberships of a person stay dependent across the time points); for the MC-rDINA model
   normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation
-- Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA` and `DINO` items
-  with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015; Beta
-  and Dirichlet priors, `guessing < 1 - slip`). Posterior means, standard deviations, intervals,
-  R-hat and effective sample sizes, conversion to ArviZ. Not yet for other item models, other
-  attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous
-  attributes, or sequential, multiple-choice and longitudinal models. Not compared with a reference
-  implementation (see [accuracy and validation](accuracy.md))
+- Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA`, `DINO` and
+  `GDINA` (identity link) items, which may be mixed, and for `LLM` and `GDINA` (logit link) items,
+  with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015;
+  Yamaguchi & Templin, 2022; Balamuta & Culpepper, 2022, with a known Q-matrix; Beta and Dirichlet
+  priors, on the logit scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`,
+  and the monotonicity constraint of G-DINA items with `monotone=True`, for at most 4 required
+  attributes). Posterior means, standard deviations, intervals, R-hat and effective sample sizes,
+  conversion to ArviZ. Not yet for other item models, other attribute distributions, groups,
+  mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential,
+  multiple-choice and longitudinal models. Not compared with a reference implementation
+  (see [accuracy and validation](accuracy.md))
 - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`
   (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal,
   and `FLEXPYDCM_PROGRESS=0` silences it). `fit(..., verbose=1)` logs one record per stage

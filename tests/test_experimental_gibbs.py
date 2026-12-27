@@ -1,4 +1,4 @@
-"""Gibbs sampling of the DINA and DINO models (flexpydcm.experimental).
+"""Gibbs sampling of the DINA, DINO, G-DINA and LLM models (flexpydcm.experimental).
 
 No R package with a sampler of this model is installed for reference values, and MCMC output would
 not be one (CONTRIBUTING.md): the draws are checked against the exact posterior of small
@@ -16,8 +16,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from scipy.special import betainc, betaln, gammaln, logsumexp
-from scipy.stats import beta, kstest
+from scipy.special import betainc, betaln, expit, gammaln, logsumexp
+from scipy.stats import beta, kstest, truncnorm
 
 from flexpydcm import (
     ACDM,
@@ -25,14 +25,17 @@ from flexpydcm import (
     DINO,
     EM,
     GDINA,
+    LLM,
     VB,
     BetaPrior,
     DirichletPrior,
     HigherOrder,
     Model,
+    NormalPrior,
     fit,
     simulate,
 )
+from flexpydcm._polya_gamma import polya_gamma, polya_gamma_mean
 from flexpydcm.errors import ConvergenceWarning, PrecisionError, SpecificationError
 from flexpydcm.experimental import (
     ExperimentalWarning,
@@ -155,6 +158,162 @@ def test_draws_match_the_exact_posterior(case):
     )
 
 
+@cache
+def ordered_integrals(counts):
+    r"""Log normaliser and means of theta_00 <= theta_01, theta_10 <= theta_11, uniform prior.
+
+    ``counts`` are (correct, incorrect) for the groups 00, 01, 10, 11. Given the outer two, the
+    inner two are independent between them; the outer integral over 0 < x < y < 1 is a polynomial
+    in (x / y, y), which 40 x 40 Gauss-Legendre nodes integrate exactly.
+    """
+    nodes, weights = np.polynomial.legendre.leggauss(40)
+    nodes, weights = (nodes + 1) / 2, weights / 2
+    y = nodes[:, None]
+    x = y * nodes[None, :]
+    w = weights[:, None] * weights[None, :] * y
+
+    def outer(value, right, wrong):
+        return value**right * (1 - value) ** wrong
+
+    def between(right, wrong):
+        a, b = right + 1, wrong + 1
+        return np.exp(betaln(a, b)) * (betainc(a, b, y) - betainc(a, b, x))
+
+    (r0, w0), (r1, w1), (r2, w2), (r3, w3) = counts
+    base = w * outer(x, r0, w0) * outer(y, r3, w3)
+    total = (base * between(r1, w1) * between(r2, w2)).sum()
+    means = [
+        (base * x * between(r1, w1) * between(r2, w2)).sum(),
+        (base * between(r1 + 1, w1) * between(r2, w2)).sum(),
+        (base * between(r1, w1) * between(r2 + 1, w2)).sum(),
+        (base * y * between(r1, w1) * between(r2, w2)).sum(),
+    ]
+    return np.log(total), np.array(means) / total
+
+
+@cache
+def free_integrals(counts):
+    """The same without the order constraint, and for the single pair of a one-attribute item."""
+    shapes = np.array(counts) + 1
+    return betaln(*shapes.T).sum(), shapes[:, 0] / shapes.sum(axis=1)
+
+
+@pytest.mark.parametrize("monotone", [True, False])
+def test_gdina_draws_match_the_exact_posterior(monotone):
+    """A G-DINA item with two attributes next to DINA items, against enumeration."""
+    items = {"i1": DINA(), "i2": DINA(), "i3": GDINA(monotone=monotone)}
+    spec = Model.from_items(items, q_matrix=SMALL_Q)
+    result = fit_gibbs(spec, SMALL_X, key=jax.random.key(3), n_warmup=500, n_draws=5000)
+    assert result.group_labels == (("0", "1"), ("0", "1"), ("00", "01", "10", "11"))
+    success = result.draws["success_probs"]
+    assert np.isnan(success[:, :, :2, 2:]).all() and np.isfinite(success[:, :, 2]).all()
+    observed = ~np.isnan(SMALL_X)
+    groups = np.array([result.patterns[:, 0], result.patterns[:, 1], [0, 1, 2, 3]]).astype(int)
+    log_weights, means = [], []
+    for assignment in itertools.product(range(4), repeat=len(SMALL_X)):
+        z = np.array(assignment)
+        log_weight = gammaln(1 + np.bincount(z, minlength=4)).sum()
+        mean = []
+        for j in range(3):
+            counts = tuple(
+                (
+                    int((observed[:, j] & (groups[j, z] == g) & (SMALL_X[:, j] == 1)).sum()),
+                    int((observed[:, j] & (groups[j, z] == g) & (SMALL_X[:, j] == 0)).sum()),
+                )
+                for g in range(4 if j == 2 else 2)
+            )
+            if j < 2:
+                (r0, w0), (r1, w1) = counts
+                log_total, g_mean, s_mean = item_integrals((1 + r0, 1 + w0, 1 + w1, 1 + r1))
+                values = np.array([g_mean, 1 - s_mean])
+            else:
+                log_total, values = (ordered_integrals if monotone else free_integrals)(counts)
+            log_weight += log_total
+            mean.append(values)
+        log_weights.append(log_weight)
+        means.append(np.concatenate(mean))
+    weights = np.exp(np.array(log_weights) - logsumexp(log_weights))
+    exact = weights @ np.array(means)
+    drawn = [*success[:, :, 0, :2].T, *success[:, :, 1, :2].T, *success[:, :, 2].T]
+    for draws, expected in zip(drawn, exact, strict=True):
+        error = diagnostics.mcse_mean(draws.T)
+        assert error < 0.006
+        assert abs(draws.mean() - expected) < 5 * error
+    ordered = (success[:, :, 2, 0] <= success[:, :, 2, 1:3].min(axis=2)) & (
+        success[:, :, 2, 3] >= success[:, :, 2, 1:3].max(axis=2)
+    )
+    assert ordered.all() == monotone
+
+
+LOGIT_PRIORS = GibbsPriors(intercept=NormalPrior(-0.5, 1.0), effects=NormalPrior(1.0, 1.0))
+
+
+@pytest.mark.parametrize("item_model", [LLM(), GDINA(link="logit", monotone=True)], ids=str)
+def test_logit_draws_match_the_exact_posterior(item_model):
+    """Items on the logit scale against enumeration of the classes.
+
+    The integrals over the coefficients are averages over 200,000 draws from the prior (truncated
+    by rejection), the same for every assignment, which adds an error of about 0.003.
+    """
+    spec = Model.uniform(item_model, q_matrix=SMALL_Q)
+    result = fit_gibbs(
+        spec, SMALL_X, key=jax.random.key(3), n_warmup=500, n_draws=6000, priors=LOGIT_PRIORS
+    )
+    is_llm = isinstance(item_model, LLM)
+    main = ("intercept", "A1", "A2")
+    assert result.param_names[2] == (main if is_llm else (*main, "A1:A2"))
+    one = np.array([[1, 0], [1, 1]])
+    two = np.array([[1, 0, 0, 0], [1, 0, 1, 0], [1, 1, 0, 0], [1, 1, 1, 1]])
+    designs = [one, one, two[:, :3] if is_llm else two]
+    rng = np.random.default_rng(0)
+    log_p, coefficients = [], []
+    for design in designs:
+        draws = rng.normal(1.0, 1.0, (600_000, design.shape[1]))
+        draws[:, 0] -= 1.5
+        if not is_llm:
+            logits = draws @ design.T
+            pairs = [(0, 1)] if len(design) == 2 else [(0, 1), (0, 2), (1, 3), (2, 3)]
+            draws = draws[np.all([logits[:, a] <= logits[:, b] for a, b in pairs], axis=0)]
+        draws = draws[:200_000]
+        assert len(draws) == 200_000
+        logits = draws @ design.T
+        log_p.append((np.log(expit(logits)), np.log(expit(-logits))))
+        coefficients.append(draws)
+
+    @cache
+    def integrals(j, counts):
+        right, wrong = np.array(counts).T
+        weights = np.exp(log_p[j][0] @ right + log_p[j][1] @ wrong)
+        return np.log(weights.mean()), weights @ coefficients[j] / weights.sum()
+
+    observed = ~np.isnan(SMALL_X)
+    groups = np.array([result.patterns[:, 0], result.patterns[:, 1], [0, 1, 2, 3]]).astype(int)
+    log_weights, means = [], []
+    for assignment in itertools.product(range(4), repeat=len(SMALL_X)):
+        z = np.array(assignment)
+        log_weight = gammaln(1 + np.bincount(z, minlength=4)).sum()
+        mean = []
+        for j, design in enumerate(designs):
+            member = observed[:, j] & (groups[j, z] == np.arange(len(design))[:, None])
+            counts = tuple(
+                (int((m & (SMALL_X[:, j] == 1)).sum()), int((m & (SMALL_X[:, j] == 0)).sum()))
+                for m in member
+            )
+            log_total, values = integrals(j, counts)
+            log_weight += log_total
+            mean.append(values)
+        log_weights.append(log_weight)
+        means.append(np.concatenate(mean))
+    weights = np.exp(np.array(log_weights) - logsumexp(log_weights))
+    exact = weights @ np.array(means)
+    params = result.draws["item_params"]
+    drawn = [params[:, :, j, i] for j in range(3) for i in range(designs[j].shape[1])]
+    for draws, expected in zip(drawn, exact, strict=True):
+        error = diagnostics.mcse_mean(draws)
+        assert error < 0.02
+        assert abs(draws.mean() - expected) < 4.5 * error + 0.01
+
+
 # --- large samples: EM and VB ---------------------------------------------------------------
 
 
@@ -230,6 +389,125 @@ def test_profiles_and_loglik(large):
     assert result.loglik[1, 5] == pytest.approx(expected, abs=1e-6)
 
 
+@pytest.fixture(scope="module")
+def large_gdina():
+    spec = Model.uniform(GDINA(), q_matrix=Q_MATRIX)
+    sim = simulate(spec, 5000, guessing=0.15, slip=0.15, seed=3)
+    settings = {"n_chains": 4, "n_warmup": 200, "n_draws": 700}
+    free = fit_gibbs(spec, sim.responses, key=jax.random.key(0), **settings)
+    ordered = fit_gibbs(
+        Model.uniform(GDINA(monotone=True), q_matrix=Q_MATRIX),
+        sim.responses,
+        key=jax.random.key(0),
+        **settings,
+    )
+    return spec, sim, free, ordered
+
+
+def by_group(fit_table, result):
+    """Values of an EM or VB table in the layout of the summary rows of ``success_probs``."""
+    names = fit_table["item"] + "[" + fit_table["pattern"] + "]"
+    return fit_table.set_index(names).loc[result.summary().loc["success_probs"].index]
+
+
+def test_large_sample_gdina_agrees_with_em_and_vb(large_gdina):
+    """Without the constraint: ML estimates and standard errors, and VB with the same prior."""
+    spec, sim, free, _ = large_gdina
+    rows = free.summary().loc["success_probs"]
+    em = fit(spec, sim.responses, method=EM(tol=1e-8))
+    vb = fit(spec, sim.responses, method=VB(tol=1e-8))
+    # The covariance matrix starts with the item parameters, in item order.
+    design, start, ses = em._design, 0, []
+    for j, labels in enumerate(design.reduced_labels):
+        stop = start + len(labels)
+        contrast = design.M[j][design.reduced_patterns(j)[1]][:, : len(labels)]
+        ses.append(np.sqrt(np.diag(contrast @ em.vcov[start:stop, start:stop] @ contrast.T)))
+        start = stop
+    se = np.concatenate(ses)
+    estimate = by_group(em.item_probabilities, free)["probability"].to_numpy()
+    assert (np.abs(rows["mean"].to_numpy() - estimate) < 0.35 * se).all()
+    np.testing.assert_allclose(rows["sd"], se, rtol=0.15)
+    vb_mean = by_group(vb.item_probabilities, free)["probability"].to_numpy()
+    assert (np.abs(rows["mean"].to_numpy() - vb_mean) < 0.25 * se).all()
+    assert (free.summary()["rhat"] < 1.03).all()
+
+
+def test_large_sample_gdina_monotone(large_gdina):
+    """The constraint holds in every draw and changes little where the order is clear."""
+    _, _, free, ordered = large_gdina
+    for j, labels in enumerate(ordered.group_labels):
+        draws = ordered.draws["success_probs"][:, :, j]
+        for g, h in itertools.permutations(range(len(labels)), 2):
+            if g & ~h == 0:
+                assert (draws[..., g] <= draws[..., h]).all()
+    np.testing.assert_allclose(
+        ordered.draws["class_probs"].mean(axis=(0, 1)),
+        free.draws["class_probs"].mean(axis=(0, 1)),
+        atol=0.004,
+    )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("item_model", [LLM(), GDINA(link="logit", monotone=True)], ids=str)
+def test_large_sample_logit_items_agree_with_em(item_model):
+    """Coefficients against the ML estimates and standard errors, with a wide prior."""
+    q_matrix = Q_MATRIX[Q_MATRIX.sum(axis=1) < 3]
+    spec = Model.uniform(item_model, q_matrix=q_matrix)
+    sim = simulate(spec, 2000, guessing=0.15, slip=0.15, seed=3)
+    wide = NormalPrior(0, 10)
+    result = fit_gibbs(
+        spec,
+        sim.responses,
+        key=jax.random.key(0),
+        n_chains=2,
+        n_warmup=150,
+        n_draws=600,
+        priors=GibbsPriors(intercept=wide, effects=wide),
+    )
+    em = fit(spec, sim.responses, method=EM(tol=1e-8))
+    rows = result.summary().loc["item_params"]
+    estimates = em.parameters
+    assert list(rows.index) == list(estimates["item"] + "[" + estimates["param"] + "]")
+    se = estimates["se"].to_numpy()
+    if isinstance(item_model, LLM):
+        assert (np.abs(rows["mean"].to_numpy() - estimates["estimate"]) < 0.45 * se).all()
+        np.testing.assert_allclose(rows["sd"], se, rtol=0.2)
+    else:  # the constraint is close to active: compare the success probabilities
+        success = by_group(em.item_probabilities, result)["probability"].to_numpy()
+        drawn = result.summary().loc["success_probs"]
+        assert (np.abs(drawn["mean"].to_numpy() - success) < 0.8 * drawn["sd"].to_numpy()).all()
+    np.testing.assert_allclose(
+        result.draws["class_probs"].mean(axis=(0, 1)), em.class_probs, atol=0.006
+    )
+
+
+def test_one_attribute_gdina_items_agree_with_dina():
+    """With one attribute per item the monotone G-DINA model is the DINA model."""
+    q_matrix = np.array([[1, 0], [0, 1]] * 4)
+    dina = Model.uniform(DINA(), q_matrix=q_matrix)
+    data = simulate(dina, 400, guessing=0.2, slip=0.2, seed=2).responses
+    settings = {"n_warmup": 300, "n_draws": 2000}
+    first = fit_gibbs(dina, data, key=jax.random.key(0), **settings)
+    second = fit_gibbs(
+        Model.uniform(GDINA(monotone=True), q_matrix=q_matrix),
+        data,
+        key=jax.random.key(1),
+        **settings,
+    )
+    pairs = [
+        (first.draws["guessing"], second.draws["success_probs"][..., 0]),
+        (1 - first.draws["slip"], second.draws["success_probs"][..., 1]),
+        (first.draws["class_probs"], second.draws["class_probs"]),
+    ]
+    for one, other in pairs:
+        for i in range(one.shape[2]):
+            error = np.hypot(
+                diagnostics.mcse_mean(one[..., i]), diagnostics.mcse_mean(other[..., i])
+            )
+            assert abs(one[..., i].mean() - other[..., i].mean()) < 4.5 * error
+            assert one[..., i].std() == pytest.approx(other[..., i].std(), rel=0.1)
+
+
 # --- the building blocks --------------------------------------------------------------------
 
 truncated_beta = jax.jit(_gibbs.truncated_beta)
@@ -256,6 +534,38 @@ def test_truncated_beta_distribution(a, b, upper):
     assert kstest(x, lambda v: beta.cdf(v, a, b) / mass).pvalue > 1e-3
 
 
+@pytest.mark.parametrize(
+    ("a", "b", "lower", "upper"),
+    [
+        (30.0, 70.0, 0.1, 0.9),
+        (30.0, 70.0, 0.45, 0.5),  # above the mean: drawn by reflection
+        (30.0, 70.0, 0.1, 0.15),  # below the mean
+        (1.0, 1.0, 0.95, 1.0),
+        (400.0, 2.0, 0.9999, 1.0),
+    ],
+)
+def test_beta_truncated_on_both_sides(a, b, lower, upper):
+    x = np.asarray(
+        truncated_beta(
+            jax.random.key(4), jnp.full(4000, a), jnp.full(4000, b), jnp.asarray(upper), lower
+        )
+    )
+    assert (x >= lower).all() and (x <= upper).all() and (x < 1).all()
+    # From the upper tail, where the distribution function of the last case is near 1.
+    start, mass = beta.sf(upper, a, b), beta.sf(lower, a, b) - beta.sf(upper, a, b)
+    assert kstest(x, lambda v: 1 - (beta.sf(v, a, b) - start) / mass).pvalue > 1e-3
+
+
+def test_beta_truncated_far_in_the_upper_tail():
+    """The mass above 0.7 underflows; the draws stay in the interval, near its lower end."""
+    x = np.asarray(
+        truncated_beta(
+            jax.random.key(0), jnp.full(4000, 50.0), jnp.full(4000, 5000.0), jnp.asarray(0.71), 0.7
+        )
+    )
+    assert (x >= 0.7).all() and (x <= 0.71).all() and x.mean() < 0.701
+
+
 def test_truncated_beta_stays_finite_when_the_mass_underflows():
     x = np.asarray(
         truncated_beta(
@@ -263,6 +573,38 @@ def test_truncated_beta_stays_finite_when_the_mass_underflows():
         )
     )
     assert np.isfinite(x).all() and (x > 0).all() and (x <= 0.3).all() and x.mean() > 0.29
+
+
+draw_polya_gamma = jax.jit(polya_gamma)
+
+
+@pytest.mark.parametrize("c", [0.0, 0.3, -1.0, 2.5, 8.0, 40.0])
+def test_polya_gamma_moments(c):
+    r"""Mean and variance, and the Laplace transform cosh(c/2) / cosh(sqrt(c^2/4 + s/2))."""
+    n = 100_000
+    x = np.asarray(draw_polya_gamma(jax.random.key(5), jnp.full(n, c)))
+    assert (x > 0).all()
+    mean = np.tanh(c / 2) / (2 * c) if c else 1 / 4
+    variance = (np.sinh(c) - c) / (4 * c**3 * np.cosh(c / 2) ** 2) if c else 1 / 24
+    assert float(polya_gamma_mean(jnp.asarray(c))) == pytest.approx(mean, rel=1e-12)
+    assert abs(x.mean() - mean) < 4.5 * np.sqrt(variance / n)
+    fourth = ((x - x.mean()) ** 4).mean()
+    assert abs(x.var() - variance) < 4.5 * np.sqrt((fourth - variance**2) / n)
+    for s in (0.5, 4.0, 30.0):
+        transform = np.exp(-s * x)
+        expected = np.cosh(c / 2) / np.cosh(np.sqrt(c**2 / 4 + s / 2))
+        assert abs(transform.mean() - expected) < 4.5 * transform.std() / np.sqrt(n)
+
+
+def test_truncated_normal():
+    draw = jax.jit(_gibbs.truncated_normal)
+    for mean, sd, lower in ((0.5, 2.0, -np.inf), (0.0, 1.0, 0.5), (-3.0, 0.5, 1.0)):
+        x = np.asarray(draw(jax.random.key(0), jnp.full(4000, mean), sd, lower))
+        assert (x >= lower).all()
+        reference = truncnorm((lower - mean) / sd, np.inf, loc=mean, scale=sd)
+        assert kstest(x, reference.cdf).pvalue > 1e-3
+    x = np.asarray(draw(jax.random.key(0), jnp.full(4000, -50.0), 1.0, 0.0))  # mass underflows
+    assert (x >= 0).all() and x.mean() == pytest.approx(1 / 50, rel=0.1)
 
 
 def test_draw_classes_skips_impossible_classes():
@@ -338,6 +680,53 @@ def test_missing_arviz_is_explained(small, monkeypatch):
         result.to_inference_data()
 
 
+@pytest.mark.filterwarnings("ignore::flexpydcm.errors.ConvergenceWarning")
+def test_gdina_with_a_hierarchy_and_inference_data():
+    """The pattern 01 of item 3 is forbidden: NaN in the draws and absent from the summary."""
+    spec = Model.from_items(
+        {"i1": DINA(), "i2": GDINA(), "i3": GDINA(monotone=True)}, q_matrix=SMALL_Q
+    ).with_hierarchy([("A1", "A2")])
+    priors = GibbsPriors(success=BetaPrior(2, 3))
+    result = fit_gibbs(spec, SMALL_X, key=jax.random.key(0), priors=priors, **SHORT)
+    success = result.draws["success_probs"]
+    assert np.isnan(success[:, :, 2, 1]).all()
+    assert (np.diff(success[:, :, 2][:, :, [0, 2, 3]], axis=2) >= 0).all()
+    names = list(result.summary().loc["success_probs"].index)
+    assert names == ["i1[0]", "i1[1]", "i2[0]", "i2[1]", "i3[00]", "i3[10]", "i3[11]"]
+    pytest.importorskip("arviz")
+    data_tree = result.to_inference_data()
+    assert data_tree["posterior"]["success_probs"].dims == ("chain", "draw", "item", "group")
+    labels = data_tree["constant_data"]["group_labels"].values
+    assert labels.tolist() == [["0", "1", "", ""], ["0", "1", "", ""], ["00", "01", "10", "11"]]
+    assert data_tree["posterior"].attrs["prior_success_b"] == 3.0
+
+
+@pytest.mark.filterwarnings("ignore::flexpydcm.errors.ConvergenceWarning")
+def test_logit_items_with_a_hierarchy_and_inference_data():
+    """Coefficients that only forbidden classes use are left out, and the constraint holds."""
+    spec = Model.from_items(
+        {"i1": LLM(), "i2": GDINA(link="logit"), "i3": GDINA(link="logit", monotone=True)},
+        q_matrix=SMALL_Q,
+    ).with_hierarchy([("A1", "A2")])
+    priors = GibbsPriors(effects=NormalPrior(0.5, 1.5))
+    first, again = (
+        fit_gibbs(spec, SMALL_X, key=jax.random.key(0), priors=priors, **SHORT) for _ in range(2)
+    )
+    np.testing.assert_array_equal(first.draws["item_params"], again.draws["item_params"])
+    params, success = first.draws["item_params"], first.draws["success_probs"]
+    assert first.param_names[2] == ("intercept", "A1", "A1:A2")
+    assert np.isnan(params[:, :, 0, 2]).all() and np.isnan(success[:, :, 2, 1]).all()
+    assert (params[:, :, 2, 1:] >= 0).all()
+    np.testing.assert_allclose(success[:, :, 2, 3], expit(params[:, :, 2].sum(axis=2)))
+    names = list(first.summary().loc["item_params"].index)
+    assert names[-3:] == ["i3[intercept]", "i3[A1]", "i3[A1:A2]"]
+    pytest.importorskip("arviz")
+    data_tree = first.to_inference_data()
+    assert data_tree["posterior"]["item_params"].dims == ("chain", "draw", "item", "param")
+    assert data_tree["constant_data"]["param_names"].values[0].tolist() == ["intercept", "A1", ""]
+    assert data_tree["posterior"].attrs["prior_effects_sd"] == 1.5
+
+
 def test_warnings(small):
     spec, data = small
     with pytest.warns(ExperimentalWarning), pytest.warns(ConvergenceWarning, match="R-hat"):
@@ -346,7 +735,10 @@ def test_warnings(small):
 
 Q2 = np.array([[1, 0], [0, 1], [1, 1]])
 UNSUPPORTED = {
-    "GDINA": Model.uniform(GDINA(), q_matrix=Q2),
+    "link='log'": Model.uniform(GDINA(link="log"), q_matrix=Q2),
+    "together with other items": Model.from_items(
+        {"a": LLM(), "b": DINA(), "c": GDINA()}, q_matrix=Q2
+    ),
     "ACDM": Model.uniform(ACDM(), q_matrix=Q2),
     "HigherOrder": Model.uniform(DINA(), q_matrix=Q2).with_latent(HigherOrder(slopes="equal")),
     "mixture": Model.uniform(DINA(), q_matrix=Q2).with_mixture(2),
@@ -373,6 +765,8 @@ def test_invalid_settings_are_rejected(small):
         fit_gibbs(spec, data, key=key, priors=BetaPrior())
     with pytest.raises(SpecificationError, match="slip"):
         GibbsPriors(slip=DirichletPrior())
+    with pytest.raises(SpecificationError, match="effects"):
+        GibbsPriors(effects=BetaPrior())
     with pytest.raises(SpecificationError, match="class_probs"):
         GibbsPriors(class_probs=BetaPrior())
 
