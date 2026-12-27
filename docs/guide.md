@@ -1163,13 +1163,27 @@ If the two summaries agree, the data determine the labels. If they do not, the p
 labels mix classes with different meanings; the run without `relabel=True` then describes only the
 labels near its start, and the choice of these labels rests on the coding of the options and not on the
 data. When every item codes a single attribute, exchanging mastery and non-mastery always fits equally
-well. `relabel=True` also works for `GDINA()` items without the monotonicity constraint, and needs at most
-4 attributes.
+well. `relabel=True` also works for `GDINA()` items without the monotonicity constraint, but not for
+longitudinal models, and needs at most 4 attributes.
+
+A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every
+row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws
+the whole path of a person at once. Restricted transitions are not supported yet:
+
+```python
+gibbs = fit_gibbs(long_spec, df_long, key=jax.random.key(0), n_warmup=300, n_draws=500)
+gibbs.summary().loc["transition_probs"]  # one row per move, e.g. pre->post: 000->100
+gibbs.draws["attribute_probs"]  # chains x draws x time points x attributes
+gibbs.profiles()  # mastery per person; columns (time, attribute)
+```
+
+When few persons are in a class, the data say little about the moves from it, and the posterior of that
+row stays close to the prior.
 
 Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a
 chain or between the chains, which can happen without a monotonicity constraint.
 `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those
-of data sets drawn from the posterior. Neither supports MC-DINA models yet:
+of data sets drawn from the posterior. Neither supports MC-DINA or longitudinal models yet:
 
 ```python
 dina = Model.uniform(DINA(), q_matrix=q_matrix)

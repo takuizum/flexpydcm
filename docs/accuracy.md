@@ -563,6 +563,23 @@ the other models, because CDM computes a different quantity in two ways:
   3 attributes, a hierarchy) within 5 Monte Carlo standard errors of the exact ones, visits the modes
   above in proportion to their mass (0.03), and leaves the estimates of a large MC-DINA sample,
   whose labels the data determine, within 0.4 posterior standard deviations of those of EM
+- [`tests/test_experimental_gibbs_longitudinal.py`](../tests/test_experimental_gibbs_longitudinal.py):
+  `fit_gibbs()` for longitudinal models. In problems of 2 to 4 persons and 3 items (2 and 4 time
+  points, missed time points, item parameters shared or free over time, DINA and G-DINA, uniform and
+  other Dirichlet priors) the posterior means of all item parameters, initial and transition
+  probabilities are within 5 Monte Carlo standard errors of the exact ones, computed by enumerating
+  every path of every person. The drawn paths have the enumerated joint distribution. In simulated
+  data (DINA, 2000 persons, 3 time points, 5% missing) the guessing and slip means are within 0.35
+  posterior standard deviations of the EM and VB estimates, the standard deviations of guessing within
+  15% of the EM standard errors, and the initial and transition probabilities within 0.6 posterior standard
+  deviations and 0.02 of VB with the same priors. The LLM and the monotone G-DINA model agree with EM
+  within 0.5 posterior standard deviations (2 time points)
+- The longitudinal DINA model in the calibration benchmark (100 persons, 6 items, 2 attributes, 3 time
+  points): the ranks of all item, initial and transition probabilities are uniform with p = 0.62 and
+  0.83 from 1000 data sets each, and p = 0.23, 0.75 and 0.044 from 300 each (0.10 for the third with 40
+  instead of 10 sweeps per kept draw and 3000 instead of 300 warm-up sweeps). Two deliberate errors, a
+  backward step without the transition matrix and a prior concentration that is off by 0.5, are
+  rejected (p < 0.001)
 - [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
   effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
   simulated chains (1e-8)
