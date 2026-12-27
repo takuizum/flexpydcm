@@ -6,7 +6,10 @@ ability of the source on the scale of the target when
 
 .. math::
 
-    a_k^{s} = A\,a_k^{t}, \qquad d_k^{s} = d_k^{t} + B\,a_k^{t}.
+    a_k^{s} = A\,a_k^{t}, \qquad d_{km}^{s} = d_{km}^{t} + B\,a_k^{t}.
+
+A binary attribute has one intercept :math:`d_{k1}`, an attribute with :math:`M_k` levels one per
+level :math:`m \ge 1`, the steps of its adjacent-category logits :math:`a_k\theta + d_{km}`.
 
 The constants minimise a criterion :math:`F(A, B; x)` of the estimates :math:`x` of both fits, and
 their covariance follows from the implicit function theorem,
@@ -44,14 +47,29 @@ class AbilityScale:
 
     Attributes
     ----------
-    n_attributes : int
-        The common attributes :math:`K`.
+    n_steps : tuple of int
+        Intercepts of each of the :math:`K` common attributes: its levels above 0 (binary: 1).
     n_slopes : int
         Free slopes per fit: :math:`K`, 1 (equal slopes) or 0 (all slopes are 1).
     """
 
-    n_attributes: int
+    n_steps: tuple[int, ...]
     n_slopes: int
+
+    @property
+    def n_attributes(self) -> int:
+        """The common attributes :math:`K`."""
+        return len(self.n_steps)
+
+    @property
+    def n_intercepts(self) -> int:
+        """Intercepts of all attributes."""
+        return sum(self.n_steps)
+
+    @property
+    def attribute(self) -> np.ndarray:
+        """Attribute of every intercept."""
+        return np.repeat(np.arange(self.n_attributes), self.n_steps)
 
     @property
     def n_constants(self) -> int:
@@ -59,14 +77,14 @@ class AbilityScale:
         return 2 if self.n_slopes else 1
 
     def split(self, x: Array) -> tuple[Array, Array, Array, Array]:
-        """Return intercepts and slopes of the source and of the target, one per attribute."""
-        K, S = self.n_attributes, self.n_slopes
-        source, target = x[: K + S], x[K + S :]
+        """Return the intercepts and one slope per attribute, of the source and of the target."""
+        K, T, S = self.n_attributes, self.n_intercepts, self.n_slopes
+        source, target = x[: T + S], x[T + S :]
 
         def slopes(block: Array) -> Array:
-            return jnp.broadcast_to(block[K:], (K,)) if S else jnp.ones(K)
+            return jnp.broadcast_to(block[T:], (K,)) if S else jnp.ones(K)
 
-        return source[:K], slopes(source), target[:K], slopes(target)
+        return source[:T], slopes(source), target[:T], slopes(target)
 
     def constants(self, c: Array) -> tuple[Array, Array]:
         """Return :math:`(A, B)`."""
@@ -76,7 +94,16 @@ class AbilityScale:
         """Return the intercepts and slopes of the source on the scale of the target."""
         d, a, _, _ = self.split(x)
         A, B = self.constants(c)
-        return d - B * a / A, a / A
+        return d - B * a[self.attribute] / A, a / A
+
+    def level_probs(self, d: Array, a: Array, nodes: Array) -> list[Array]:
+        r"""Return :math:`P(\alpha_k = m \mid \theta)` per attribute, shape (nodes, levels)."""
+        probs, start = [], 0
+        for k, n in enumerate(self.n_steps):
+            total = jnp.concatenate([jnp.zeros(1), jnp.cumsum(d[start : start + n])])
+            probs.append(jax.nn.softmax(nodes[:, None] * a[k] * jnp.arange(n + 1) + total, axis=1))
+            start += n
+        return probs
 
 
 @dataclass(frozen=True, eq=False)
@@ -102,16 +129,16 @@ def distance(scale: AbilityScale, c: Array, x: Array, V: Array) -> Array:
     is :math:`\min_\xi` of the quadratic distance of :math:`(x^s, x^t)` from :math:`(G\xi, \xi)`, so
     the minimum is :math:`\chi^2` distributed under the invariance of the attributes.
     """
-    K, S = scale.n_attributes, scale.n_slopes
+    T, S = scale.n_intercepts, scale.n_slopes
     A, B = scale.constants(c)
-    G = jnp.eye(K + S)
-    shift = jnp.zeros(K + S)
+    G = jnp.eye(T + S)
+    shift = jnp.zeros(T + S)
     if S:
-        G = G.at[jnp.arange(K), K + (jnp.arange(K) if S > 1 else 0)].set(B)
-        G = G.at[jnp.arange(K, K + S), jnp.arange(K, K + S)].set(A)
+        G = G.at[jnp.arange(T), T + (scale.attribute if S > 1 else 0)].set(B)
+        G = G.at[jnp.arange(T, T + S), jnp.arange(T, T + S)].set(A)
     else:
         shift = shift + B
-    contrast = jnp.concatenate([jnp.eye(K + S), -G], axis=1)
+    contrast = jnp.concatenate([jnp.eye(T + S), -G], axis=1)
     r = contrast @ x - shift
     value: Array = r @ jnp.linalg.solve(contrast @ V @ contrast.T, r)
     return value
@@ -120,19 +147,30 @@ def distance(scale: AbilityScale, c: Array, x: Array, V: Array) -> Array:
 def curve_criterion(
     scale: AbilityScale, method: str, c: Array, x: Array, nodes: Array, weights: Array
 ) -> Array:
-    r"""Squared differences of the curves :math:`P(\alpha_k = 1 \mid \theta^*)` on the target scale.
+    r"""Squared differences of the curves :math:`P(\alpha_k = m \mid \theta^*)` on the target scale.
 
     Haebara (1980) sums the squares over the attributes, Stocking and Lord (1983) square the
     difference of the sums; both average over :math:`\theta^* \sim N(0, 1)`, the target population.
+    With more than two levels Haebara's criterion compares the curves of all levels, and that of
+    Stocking and Lord the expected level :math:`\sum_m m P(\alpha_k = m)` (Kim & Lee, 2006). Half
+    the sum over all levels is used, which is the squared difference of :math:`P(\alpha_k = 1)` for
+    a binary attribute.
     """
     d, a = scale.linked(c, x)
     _, _, d_target, a_target = scale.split(x)
-    difference = jax.nn.sigmoid(nodes[:, None] * a + d) - jax.nn.sigmoid(
-        nodes[:, None] * a_target + d_target
-    )
+    differences = [
+        p - q
+        for p, q in zip(
+            scale.level_probs(d, a, nodes),
+            scale.level_probs(d_target, a_target, nodes),
+            strict=True,
+        )
+    ]
     if method == "haebara":
-        return weights @ (difference**2).sum(axis=1)
-    return weights @ difference.sum(axis=1) ** 2
+        squares = [(difference**2).sum(axis=1) / 2 for difference in differences]
+        return weights @ jnp.stack(squares).sum(axis=0)
+    expected = [difference @ jnp.arange(difference.shape[1]) for difference in differences]
+    return weights @ jnp.stack(expected).sum(axis=0) ** 2
 
 
 def _criterion(
@@ -200,7 +238,10 @@ def estimate_link(
         return f, np.array([g[0] * c[0], g[1]]) if scale.n_slopes else g
 
     d, a, d_target, a_target = (np.asarray(part) for part in scale.split(data[0]))
-    start = np.array([a @ a_target, a_target @ (d - d_target)]) / (a_target @ a_target)
+    per_step = a_target[scale.attribute]
+    start = np.array(
+        [a @ a_target / (a_target @ a_target), per_step @ (d - d_target) / (per_step @ per_step)]
+    )
     start = np.array([np.log(max(start[0], 0.05)), start[1]]) if scale.n_slopes else start[1:]
     if scale.n_slopes:
         grid = np.stack(np.meshgrid(GRID_A, GRID_B), axis=-1).reshape(-1, 2)

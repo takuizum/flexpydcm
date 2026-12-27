@@ -759,7 +759,8 @@ link.attributes  # intercepts and slopes of b on the scale of a, their differenc
 If the test rejects, look for the attribute with the largest `difference / se` and link by the others
 with `attributes=[...]`. When the attributes are hardly related, their slopes are near 0 and there is no
 scale: the constants are NaN, with a warning. `method="haebara"` and `method="stocking_lord"` compare
-the curves $P(\alpha_k = 1 \mid \theta)$ instead of the parameters. For a multiple-group fit give the
+the curves $P(\alpha_k = 1 \mid \theta)$ instead of the parameters. Polytomous attributes are linked in the
+same way, with one intercept per level; the attributes must have the same levels in both fits. For a multiple-group fit give the
 same result twice, with `source_group=` and `target_group=`.
 
 The constants depend on the few attributes alone, so they are imprecise in small samples: with three or

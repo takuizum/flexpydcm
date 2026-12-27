@@ -50,6 +50,11 @@ def condition(slopes: str, n_attributes: int, n_persons: int, replications: int 
             continue
         for link in links:
             rows[link.method].append([link.A, link.B, link.A_se, link.B_se, link.p])
+    report(f"{slopes:5} K={n_attributes} N={n_persons}", rows, failed, replications)
+
+
+def report(label: str, rows: dict[str, list[list[float]]], failed: int, replications: int) -> None:
+    """Print the summary of every method; the rows are A, B, their standard errors and p."""
     for method, values in rows.items():
         estimate = np.array(values)
         valid = np.isfinite(estimate[:, 2])
@@ -65,7 +70,7 @@ def condition(slopes: str, n_attributes: int, n_persons: int, replications: int 
         p = x[np.isfinite(x[:, 4]), 4]
         test = f"; test rejects {(p < 0.05).mean():.3f}" if len(p) else ""
         print(
-            f"{slopes:5} K={n_attributes} N={n_persons} {method:16} "
+            f"{label} {method:16} "
             f"(failed {failed + int((~valid).sum())}/{replications}) {'; '.join(parts)}{test}",
             flush=True,
         )
