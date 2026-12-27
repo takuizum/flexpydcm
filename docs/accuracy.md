@@ -581,23 +581,28 @@ the other models, because CDM computes a different quantity in two ways:
   posterior of the G-DINA sampler
 - [`benchmarks/simulate_gibbs_sbc.py`](../benchmarks/simulate_gibbs_sbc.py): simulation-based
   calibration (Talts et al., 2018) with parameters drawn from the priors, 100 persons, 6 items and
-  2 attributes for DINA and DINO, 3 otherwise. The ranks of the true values among the draws are
-  uniform for all parameters. The combined chi-square tests give p = 0.71 and 0.60 (DINA), 0.78 and
-  0.48 (DINO) and 0.85 and 0.47 (monotone G-DINA), each from 300 data sets, and 0.89 and 0.38
-  (monotone log-linear CDM) and 0.51 and 0.31 (LLM with a prior of positive effects), each from
-  200 data sets
+  2 attributes for DINA and DINO, 3 otherwise. The rank of the true value among 99 draws should be
+  uniform. With `p_k` the p-value of a chi-square test of the ranks of parameter `k` (20 bins), the
+  statistic is Fisher's, `T = -2 Σ log p_k`. The parameters are dependent, so `T` does not have the
+  chi-square distribution that Fisher's method assumes. Its null distribution comes from 1000
+  replicates in which a random one of the 100 values of every data set, the truth and its draws,
+  takes the place of the truth: `p = (1 + #{T_b ≥ T}) / 1001`, at least 0.001. In 300 sets of
+  independent draws from an exact posterior this test rejects 1.3%, 5.0% and 10.7% at the levels 1%,
+  5% and 10%, and the chi-square distribution 2.7%, 7.0% and 11.7%
+- Results of this test for two seeds each: p = 0.61 and 0.24 (DINA), 0.38 and 0.91 (DINO) and 0.85 and
+  0.47 (monotone G-DINA) from 300 data sets, and 0.89 and 0.40 (monotone log-linear CDM) and 0.52 and
+  0.31 (LLM with a prior of positive effects) from 200 data sets
 - MC-DINA in the same benchmark (5 items of 2 to 4 options, 2 attributes, 300 data sets each). With 5
-  persons and the usual starting values the ranks are uniform (p = 0.92 and 0.95). With 100 persons
-  they are uniform when the chain passes through the true values (Besag & Clifford, 1989; p = 0.37
-  and 0.77), but not from the usual starting values (p < 0.001 for both seeds), nor with 15 persons for
-  one of three seeds (p = 0.003, 0.68 and 0.53). The cause is the modes with other labels of the
-  classes, between which the chains do not travel: with `relabel=True`, which only adds moves between
-  them, the ranks from the usual starting values are uniform with 100 persons (p = 0.45, 0.51 and
-  0.014 for three seeds; for the third 0.30 with 40 instead of 10 sweeps per kept draw and 3000 instead
-  of 1000 warm-up sweeps; for a fourth seed with 1000 data sets 0.54, and 0.20 with the longer chains)
-  and with 15 (p = 0.33)
+  persons and the usual starting values p = 0.90 and 0.93. With 100 persons p = 0.39 and 0.75 when the
+  chain passes through the true values (Besag & Clifford, 1989), but p = 0.001 for both seeds from the
+  usual starting values, and with 15 persons p = 0.005, 0.66 and 0.52. The cause is the modes with
+  other labels of the classes, between which the chains do not travel. `relabel=True` only adds moves
+  between them; with it the usual starting values give p = 0.44, 0.52 and 0.009 with 100 persons, and
+  0.31 with 15. The third seed is still low; with 40 instead of 10 sweeps per kept draw and 3000 instead
+  of 1000 warm-up sweeps it gives 0.29. A fourth seed with 1000 data sets gives 0.56, and 0.22 with the
+  longer chains
 - The G-DINA model without the monotonicity constraint (6 items, 3 attributes, 100 persons) in the same
-  benchmark: p < 0.001 (one seed) from the usual starting values, p = 0.65 and 0.66 with `relabel=True`
+  benchmark: p = 0.001 (one seed) from the usual starting values, p = 0.63 and 0.63 with `relabel=True`
 - [`benchmarks/enumerate_gibbs_modes.py`](../benchmarks/enumerate_gibbs_modes.py): every mode of an
   MC-DINA posterior by enumeration (30 persons with 3 response patterns, 23 million tables of persons per
   pattern and class). Three modes hold 0.902, 0.050 and 0.048 of the mass; they put the persons of a
@@ -621,12 +626,31 @@ the other models, because CDM computes a different quantity in two ways:
   15% of the EM standard errors, and the initial and transition probabilities within 0.6 posterior standard
   deviations and 0.02 of VB with the same priors. The LLM and the monotone G-DINA model agree with EM
   within 0.5 posterior standard deviations (2 time points)
+- Restricted transitions in the same tests (`no_forgetting` for one attribute, for all with
+  `homogeneous`, `homogeneous`, `transitions="independent"`, and all three): the posterior means are
+  within 5 Monte Carlo standard errors of the exact ones, by enumeration of the paths. In simulated data
+  (DINA, 3000 persons, 3 time points) the item parameters are within 0.5 posterior standard deviations
+  of the EM estimates, with standard deviations within 20% of the EM standard errors, and the initial and
+  transition probabilities within 0.8 posterior standard deviations and 0.03. VB does not support
+  restricted transitions, so there is no comparison with it
 - The longitudinal DINA model in the calibration benchmark (100 persons, 6 items, 2 attributes, 3 time
-  points): the ranks of all item, initial and transition probabilities are uniform with p = 0.62 and
-  0.83 from 1000 data sets each, and p = 0.23, 0.75 and 0.044 from 300 each (0.10 for the third with 40
-  instead of 10 sweeps per kept draw and 3000 instead of 300 warm-up sweeps). Two deliberate errors, a
-  backward step without the transition matrix and a prior concentration that is off by 0.5, are
-  rejected (p < 0.001)
+  points, 1000 data sets each). The truth has a random position in a chain that runs from it in both
+  directions of time, so that the ranks are uniform however slowly the chain mixes. For three seeds each
+  p = 0.93, 0.20 and 0.35 (unrestricted), 0.20, 0.74 and 0.59 (`no_forgetting`), 0.039, 0.73 and 0.38
+  (`homogeneous`), 0.25, 0.55 and 0.074 (`independent`) and 0.56, 0.50 and 0.93 (all three). The 15
+  p-values are themselves compatible with a uniform distribution (p = 0.40). Six deliberate errors all
+  give p = 0.001 with 300 data sets: a backward step without the transition matrix, a prior
+  concentration that is off by 0.5, homogeneous transitions counted from the first two time points only,
+  forbidden moves removed after the draw, attributes exchanged, and a Beta prior that is off by 0.5
+- The same from the usual starting values (`--start fit`). Unrestricted, p = 0.22, 0.76 and 0.036 from
+  300 data sets, and 0.63 and 0.83 from 1000. The third seed is still low; longer chains (40 instead of
+  10 sweeps per kept draw, 3000 instead of 300 warm-up sweeps) give 0.094. Restricted, with 1000 data
+  sets and two seeds, p = 0.16 and 0.055 (`no_forgetting`), 0.091 and 0.25 (`homogeneous`), 0.007 and
+  0.69 (`independent`) and 0.81 and 0.024 (all three). Longer chains give 0.85, 0.94 and 0.32 for the
+  lowest three (0.055, 0.007 and 0.024), and 0.13 to 0.93 for the four restrictions with two new seeds.
+  Slow mixing explains a part of the low values: the kept draws of the shorter chains have a median
+  autocorrelation of 0.34 (`independent`; 0.08 in the longer ones), with which the test rejects about 9%
+  at the level 5%. The rest we take for chance, as the test above does not depend on mixing
 - [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
   effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
   simulated chains (1e-8)

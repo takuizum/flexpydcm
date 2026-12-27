@@ -22,7 +22,7 @@ import scipy.special
 
 from flexpydcm._data import expand_responses, prepare_responses
 from flexpydcm._design import Design, compile_design, option_step_probs, pattern_labels
-from flexpydcm._longitudinal import time_arrays
+from flexpydcm._longitudinal import TransitionStructure, time_arrays
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import vb_item_priors
 from flexpydcm._progress import check_progress
@@ -62,7 +62,9 @@ class GibbsPriors:
     intercept and on the effects, truncated to the constraint for ``monotone=True``. The option
     probabilities of every group of an MC-DINA item are
     :math:`\mathrm{Dir}(a, \dots, a)` (Yamaguchi, 2020). Every row of every transition matrix of a
-    longitudinal model is :math:`\mathrm{Dir}(\epsilon, \dots, \epsilon)`.
+    longitudinal model is :math:`\mathrm{Dir}(\epsilon, \dots, \epsilon)` over the classes that can
+    be reached; with ``transitions="independent"`` the learning and forgetting probabilities of
+    every attribute have Beta priors instead.
 
     Parameters
     ----------
@@ -84,7 +86,14 @@ class GibbsPriors:
     options : DirichletPrior
         Prior of the option probabilities in every group of an MC-DINA item.
     transitions : DirichletPrior
-        Prior of every row of the transition matrices of a longitudinal model.
+        Prior of every row of the transition matrices of a longitudinal model, over the classes
+        that ``no_forgetting`` leaves.
+    learning : BetaPrior
+        Prior of the learning probability :math:`P_k(0 \to 1)` of every attribute, for
+        ``transitions="independent"``.
+    forgetting : BetaPrior
+        Prior of the forgetting probability :math:`P_k(1 \to 0)` of every attribute that can be
+        forgotten, for ``transitions="independent"``.
     """
 
     guessing: BetaPrior = field(default_factory=BetaPrior)
@@ -95,10 +104,12 @@ class GibbsPriors:
     effects: NormalPrior = field(default_factory=NormalPrior)
     options: DirichletPrior = field(default_factory=DirichletPrior)
     transitions: DirichletPrior = field(default_factory=DirichletPrior)
+    learning: BetaPrior = field(default_factory=BetaPrior)
+    forgetting: BetaPrior = field(default_factory=BetaPrior)
 
     def __post_init__(self) -> None:
         """Validate the types of the priors."""
-        for name in ("guessing", "slip", "success"):
+        for name in ("guessing", "slip", "success", "learning", "forgetting"):
             if not isinstance(getattr(self, name), BetaPrior):
                 raise SpecificationError(f"{name} must be a BetaPrior.")
         for name in ("intercept", "effects"):
@@ -124,7 +135,10 @@ class GibbsResult:
     prevalences (n_attributes). A longitudinal model has instead of ``class_probs``
     ``initial_probs`` (n_classes), the proportions at the first time point, and
     ``transition_probs`` (n_times - 1, n_classes, n_classes), from the row to the column class;
-    its ``attribute_probs`` are (n_times, n_attributes). The groups of an item are named by
+    its ``attribute_probs`` are (n_times, n_attributes). With ``transitions="independent"`` it also
+    has ``learning_probs`` and ``forgetting_probs`` (n_times - 1, n_attributes). Homogeneous
+    transitions are repeated for every pair of time points, and impossible moves have probability
+    0. The groups of an item are named by
     ``group_labels``; ``success_probs`` is NaN where an item has fewer groups or only forbidden
     classes belong to the group."""
     loglik: np.ndarray
@@ -174,21 +188,36 @@ class GibbsResult:
         """Return (parameter, name, draws) of every free scalar quantity."""
         item_names = self.spec.measurement_model().item_names
         classes, times = pattern_labels(self.patterns), self.spec.times
+        attributes = self.spec.attribute_names
+        pairs = [f"{before}->{after}" for before, after in itertools.pairwise(times)]
+        free: dict[str, np.ndarray] = {"class_probs": self.class_mask}
+        if times:
+            structure = TransitionStructure.of(
+                self.spec, compile_design(self.spec.measurement_model())
+            )
+            if structure.homogeneous:
+                pairs = ["*"]
+            allowed = structure.allowed
+            is_random = allowed & (allowed.sum(axis=1, keepdims=True) > 1)
+            free["transition_probs"] = np.tile(is_random.ravel(), len(pairs))
+            free["forgetting_probs"] = np.tile(structure.can_forget, len(pairs))
         labels: dict[str, list[str]] = {
             "guessing": list(item_names),
             "slip": list(item_names),
             "class_probs": classes,
             "initial_probs": classes,
             "transition_probs": [
-                f"{before}->{after}: {origin}->{destination}"
-                for before, after in itertools.pairwise(times)
+                f"{pair}: {origin}->{destination}"
+                for pair in pairs
                 for origin in classes
                 for destination in classes
             ],
+            "learning_probs": [f"{pair}: {name}" for pair in pairs for name in attributes],
+            "forgetting_probs": [f"{pair}: {name}" for pair in pairs for name in attributes],
             "attribute_probs": [
                 f"{name}_{time}" if times else name
                 for time in times or ("",)
-                for name in self.spec.attribute_names
+                for name in attributes
             ],
         }
         by_item = {"success_probs": self.group_labels, "item_params": self.param_names}
@@ -215,7 +244,7 @@ class GibbsResult:
             entries += [
                 (parameter, name, flat[:, :, i])
                 for i, name in enumerate(labels[parameter])
-                if parameter != "class_probs" or self.class_mask[i]
+                if parameter not in free or free[parameter][i]
             ]
         return entries
 
@@ -232,10 +261,12 @@ class GibbsResult:
             ``class_probs`` per permitted attribute pattern and ``attribute_probs`` (prevalence)
             per attribute. For a longitudinal model ``initial_probs`` per pattern,
             ``transition_probs`` (e.g. ``pre->post: 00->10``) and ``attribute_probs`` per attribute
-            and time point (e.g. ``A1_pre``). Columns ``mean``, ``sd``, ``q2.5``, ``q50``,
-            ``q97.5`` (the central 95% interval and the median), ``mcse_mean``, ``rhat``
-            (rank-normalized split-:math:`\hat R`), ``ess_bulk`` and ``ess_tail``
-            (Vehtari et al., 2021).
+            and time point (e.g. ``A1_pre``), and with ``transitions="independent"``
+            ``learning_probs`` and ``forgetting_probs`` (e.g. ``pre->post: A1``); homogeneous
+            transitions are listed once (``*: 00->10``), impossible and certain moves not at all.
+            Columns ``mean``, ``sd``, ``q2.5``, ``q50``, ``q97.5`` (the central 95%
+            interval and the median), ``mcse_mean``, ``rhat`` (rank-normalized
+            split-:math:`\hat R`), ``ess_bulk`` and ``ess_tail`` (Vehtari et al., 2021).
         """
         rows = []
         for parameter, name, x in self._entries():
@@ -429,7 +460,8 @@ class GibbsResult:
             ``chain``, ``draw`` and ``item``, ``class`` or ``attribute`` (and ``classes``, dim
             ``person``, when stored); ``success_probs`` has the dims ``item`` and ``group``, and
             ``item_params`` ``item`` and ``param``; for a longitudinal model ``transition_probs``
-            has the dims ``interval``, ``class`` and ``to_class``, and ``attribute_probs`` and
+            has the dims ``interval``, ``class`` and ``to_class``, ``learning_probs`` and
+            ``forgetting_probs`` ``interval`` and ``attribute``, and ``attribute_probs`` and
             ``classes`` also ``time``. The
             proportions of classes that the attribute hierarchy forbids are 0. Group
             ``sample_stats`` holds ``loglik`` and group ``constant_data`` the ``q_matrix`` (and
@@ -453,10 +485,6 @@ class GibbsResult:
 def _check_supported(spec: Model) -> None:
     """Raise unless the sampler covers the items and the latent distribution of ``spec``."""
     unsupported = [
-        (
-            bool(spec.no_forgetting) or spec.transition_kind != "unrestricted" or spec.homogeneous,
-            "restricted transitions",
-        ),
         (spec.is_mc_rdina, "MC-rDINA models"),
         (spec.is_sequential and not spec.is_mc, "sequential models"),
         (bool(spec.group_names), "multiple-group models"),
@@ -676,6 +704,22 @@ def _relabelling(spec: Model, design: Design, prior: Any) -> _gibbs.Relabelling:
     return _gibbs.Relabelling(group=jnp.asarray(group), swaps=jnp.asarray(swaps))
 
 
+def _transition_prior(spec: Model, design: Design, priors: GibbsPriors) -> _gibbs.TransitionPrior:
+    """Restrictions and prior of the transitions of a longitudinal model."""
+    structure = TransitionStructure.of(spec, design)
+    n_pairs, n_blocks = structure.n_pairs, structure.n_blocks
+    learning, forgetting = priors.learning, priors.forgetting
+    shapes = [[learning.b, learning.a], [forgetting.a, forgetting.b]]
+    return _gibbs.TransitionPrior(
+        block=jnp.zeros(n_pairs, dtype=int) if structure.homogeneous else jnp.arange(n_pairs),
+        allowed=jnp.asarray(structure.allowed),
+        can_forget=jnp.asarray(structure.can_forget),
+        patterns=jnp.asarray(structure.patterns, dtype=float),
+        concentration=jnp.full(n_blocks, float(priors.transitions.concentration)),
+        attribute_shapes=jnp.asarray(shapes, dtype=float),
+    )
+
+
 def _check_count(name: str, value: object, minimum: int) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
         raise SpecificationError(f"{name} must be an integer >= {minimum}, got {value!r}.")
@@ -756,8 +800,14 @@ def fit_gibbs(
     the item). Step 2 draws :math:`\pi` from the counts at the first time point, and every row
     :math:`\tau^{(t)}_{c\cdot}` from :math:`\mathrm{Dir}(\epsilon + n^{(t)}_{c1}, \dots,
     \epsilon + n^{(t)}_{cC})`, :math:`n^{(t)}_{cc'}` the number of persons who move from class
-    :math:`c` to :math:`c'`. Step 3 draws the whole path of a person at once by forward filtering
-    and backward sampling (Carter & Kohn, 1994).
+    :math:`c` to :math:`c'`. With ``no_forgetting`` the row covers only the classes that keep these
+    attributes, and with ``homogeneous`` the counts are summed over :math:`t`. With
+    ``transitions="independent"`` step 2 draws instead, for every attribute, the learning
+    probability :math:`P_k(0 \to 1)` from :math:`\mathrm{Beta}(a_l + n_k(0,1), b_l + n_k(0,0))` and
+    the forgetting probability from :math:`\mathrm{Beta}(a_f + n_k(1,0), b_f + n_k(1,1))`,
+    :math:`n_k(a,b)` the number of moves of attribute :math:`k` from level :math:`a` to :math:`b`;
+    the transition matrix is the product over the attributes. Step 3 draws the whole path
+    of a person at once by forward filtering and backward sampling (Carter & Kohn, 1994).
 
     Missing responses (NaN) are skipped. The item models may be mixed, except items on the logit
     scale with others, and an attribute hierarchy
@@ -771,7 +821,7 @@ def fit_gibbs(
         :class:`~flexpydcm.GDINA` (identity link) items, or with :class:`~flexpydcm.LLM` and
         :class:`~flexpydcm.GDINA` (logit link) items, or an MC-DINA model
         (:meth:`Model.mc_dina`), and the :class:`~flexpydcm.Saturated` latent distribution.
-        Binary models may be longitudinal, with unrestricted transitions.
+        Binary models may be longitudinal, also with restricted transitions.
     data : DataFrame or array-like, shape (n_persons, n_items)
         Responses coded 0/1, or the option codes of an MC-DINA model; NaN is missing.
     key : jax.Array
@@ -894,6 +944,10 @@ def fit_gibbs(
     else:
         item_block = _gibbs.GROUP_ITEMS
         item_prior = _group_prior(items_spec, design, priors)
+    latent_block = _gibbs.SATURATED_CLASSES
+    if spec.is_longitudinal:
+        is_independent = spec.transition_kind == "independent"
+        latent_block = _gibbs.INDEPENDENT_ATTRIBUTES if is_independent else _gibbs.MARKOV_CLASSES
     relabelling = _relabelling(spec, design, item_prior) if relabel else None
     settings = {"n_chains": n_chains, "n_warmup": n_warmup, "n_draws": n_draws, "thin": thin}
     with stage("Gibbs sampling", progress=progress):
@@ -907,17 +961,13 @@ def fit_gibbs(
                     class_mask=jnp.asarray(design.class_mask),
                     item_prior=item_prior,
                     class_concentration=jnp.asarray(float(priors.class_probs.concentration)),
-                    transition_concentration=(
-                        jnp.full(n_times - 1, float(priors.transitions.concentration))
-                        if spec.is_longitudinal
-                        else None
+                    transitions=(
+                        _transition_prior(spec, design, priors) if spec.is_longitudinal else None
                     ),
                     relabelling=relabelling,
                 ),
                 item_block=item_block,
-                latent_block=(
-                    _gibbs.MARKOV_CLASSES if spec.is_longitudinal else _gibbs.SATURATED_CLASSES
-                ),
+                latent_block=latent_block,
                 store_classes=bool(store_classes),
                 **settings,
             )

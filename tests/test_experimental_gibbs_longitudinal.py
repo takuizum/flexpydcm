@@ -48,7 +48,55 @@ def item_term(item_model, q, z, right, wrong):
     return betaln(a, b).sum(axis=1), a / (a + b)
 
 
-def exact_posterior(item_model, x, *, invariant, class_prior, transition_prior):
+def transition_terms(z, spec, transition_prior, learning=(1, 1), forgetting=(1, 1)):
+    """Log prior-integrated probability of the moves of every path, and the parameters' means.
+
+    ``z`` (paths, persons, times). The means are flattened over the distinct matrices, the
+    impossible moves left out; learning and forgetting for independent transitions.
+    """
+    forgettable = np.array([name not in spec.no_forgetting for name in spec.attribute_names])
+    before, after = z[:, :, :-1], z[:, :, 1:]
+    pairs = [slice(None)] if spec.homogeneous else [slice(t, t + 1) for t in range(z.shape[2] - 1)]
+    log_weight, means = np.zeros(len(z)), {}
+
+    def add(name, mean):
+        means.setdefault(name, []).append(mean)
+
+    for t in pairs:
+        if spec.transition_kind == "independent":
+            for name, level in (("learning_probs", 0), ("forgetting_probs", 1)):
+                for k in range(2):
+                    is_at = CLASSES[before[:, :, t], k] == level
+                    moves = CLASSES[after[:, :, t], k] != level
+                    n_moved = (is_at & moves).sum(axis=(1, 2))
+                    n_stayed = (is_at & ~moves).sum(axis=(1, 2))
+                    if level == 1 and not forgettable[k]:
+                        log_weight = np.where(n_moved > 0, -np.inf, log_weight)
+                        continue
+                    a, b = learning if level == 0 else forgetting
+                    log_weight = log_weight + betaln(a + n_moved, b + n_stayed) - betaln(a, b)
+                    add(name, (a + n_moved) / (a + b + n_moved + n_stayed))
+            continue
+        for c in range(4):
+            reached = [d for d in range(4) if not ((CLASSES[c] > CLASSES[d]) & ~forgettable).any()]
+            counts = np.stack(
+                [
+                    ((before[:, :, t] == c) & (after[:, :, t] == d)).sum(axis=(1, 2))
+                    for d in range(4)
+                ],
+                axis=1,
+            )
+            lost = np.delete(counts, reached, axis=1).sum(axis=1)
+            shapes = transition_prior + counts[:, reached]
+            total = shapes.sum(axis=1)
+            log_weight = log_weight + gammaln(shapes).sum(axis=1) - gammaln(total)
+            log_weight = np.where(lost > 0, -np.inf, log_weight)
+            for d in range(len(reached)) if len(reached) > 1 else ():
+                add("transition_probs", shapes[:, d] / total)
+    return log_weight, {name: np.stack(values, axis=1) for name, values in means.items()}
+
+
+def exact_posterior(item_model, x, *, spec, class_prior, transition_prior, **attribute_priors):
     """Posterior means over all paths of all persons; ``x`` has shape (N, T, J)."""
     n_persons, n_times, n_items = x.shape
     paths = np.array(list(itertools.product(range(4), repeat=n_persons * n_times)), dtype=np.int8)
@@ -56,16 +104,10 @@ def exact_posterior(item_model, x, *, invariant, class_prior, transition_prior):
     n_initial = (z[:, :, :1] == np.arange(4)).sum(axis=1)
     log_weight = gammaln(class_prior + n_initial).sum(axis=1)
     initial = (class_prior + n_initial) / (4 * class_prior + n_persons)
-    transitions = []
-    for t in range(n_times - 1):
-        move = 4 * z[:, :, t] + z[:, :, t + 1]
-        moves = np.stack([(move == m).sum(axis=1) for m in range(16)], axis=1).reshape(-1, 4, 4)
-        shapes = transition_prior + moves
-        total = shapes.sum(axis=2, keepdims=True)
-        log_weight = log_weight + gammaln(shapes).sum(axis=(1, 2)) - gammaln(total).sum(axis=(1, 2))
-        transitions.append((shapes / total).reshape(len(z), -1))
+    term, transitions = transition_terms(z, spec, transition_prior, **attribute_priors)
+    log_weight = log_weight + term
     items = []
-    for times in [slice(None)] if invariant else [slice(t, t + 1) for t in range(n_times)]:
+    for times in [slice(None)] if spec.invariant else [slice(t, t + 1) for t in range(n_times)]:
         for j in range(n_items):
             scored = x[:, times, j].ravel()
             at = z[:, :, times].reshape(len(z), -1)
@@ -77,7 +119,7 @@ def exact_posterior(item_model, x, *, invariant, class_prior, transition_prior):
     return {
         "items": [weights @ mean for mean in items],
         "initial_probs": weights @ initial,
-        "transition_probs": weights @ np.concatenate(transitions, axis=1),
+        **{name: weights @ mean for name, mean in transitions.items()},
         "posterior": members.reshape(n_persons, n_times, 4),
     }
 
@@ -115,7 +157,7 @@ def test_draws_match_the_exact_posterior(
     exact = exact_posterior(
         item_model,
         x,
-        invariant=invariant,
+        spec=spec,
         class_prior=class_prior,
         transition_prior=transition_prior,
     )
@@ -265,17 +307,158 @@ def test_stored_classes_checks_and_inference_data(large):
     assert posterior["guessing"].sizes["item"] == 24
 
 
-@pytest.mark.parametrize(
-    "restriction",
-    [{"no_forgetting": ["A1"]}, {"transitions": "independent"}, {"homogeneous": True}],
-    ids=lambda restriction: next(iter(restriction)),
-)
-def test_restricted_transitions_are_rejected(restriction):
-    spec = Model.uniform(DINA(), q_matrix=SMALL_Q).longitudinal(times=3, **restriction)
-    with pytest.raises(SpecificationError, match="restricted transitions"):
-        fit_gibbs(spec, np.zeros((4, 9)), key=jax.random.key(0))
+RESTRICTIONS = {
+    "no_forgetting": {"no_forgetting": ["A1"]},
+    "never_forget": {"no_forgetting": True, "homogeneous": True},
+    "homogeneous": {"homogeneous": True},
+    "independent": {"transitions": "independent"},
+    "all": {"transitions": "independent", "homogeneous": True, "no_forgetting": ["A2"]},
+}
+
+
+@pytest.mark.filterwarnings("ignore::flexpydcm.errors.ConvergenceWarning")
+@pytest.mark.parametrize("name", RESTRICTIONS)
+def test_restricted_draws_match_the_exact_posterior(name):
+    x = np.random.default_rng(3).integers(0, 2, (2, 4, 3)).astype(float)
+    x[0, 1] = np.nan
+    x[1, 0, 2] = np.nan
+    spec = Model.uniform(DINA(), q_matrix=SMALL_Q).longitudinal(times=4, **RESTRICTIONS[name])
+    result = fit_gibbs(
+        spec,
+        x.reshape(2, -1),
+        key=jax.random.key(4),
+        n_chains=8,
+        n_warmup=500,
+        n_draws=4000,
+        priors=GibbsPriors(
+            transitions=DirichletPrior(0.7),
+            learning=BetaPrior(2, 1),
+            forgetting=BetaPrior(1, 3),
+        ),
+        store_classes=True,
+    )
+    exact = exact_posterior(
+        DINA(),
+        x,
+        spec=spec,
+        class_prior=1.0,
+        transition_prior=0.7,
+        learning=(2, 1),
+        forgetting=(1, 3),
+    )
+    table = result.summary()
+    exact["guessing"], exact["slip"] = np.array(exact.pop("items")).T
+    np.testing.assert_allclose(result.posterior, exact.pop("posterior"), atol=0.02)
+    assert ("learning_probs" in exact) == (spec.transition_kind == "independent")
+    for parameter, values in exact.items():
+        drawn = table.loc[parameter]
+        assert len(drawn) == len(values), parameter
+        assert (abs(drawn["mean"] - values) < 5 * drawn["mcse_mean"]).all(), parameter
+    lost = np.zeros((4, 4), dtype=bool)
+    for k in range(2):
+        if spec.attribute_names[k] in spec.no_forgetting:
+            lost |= CLASSES[:, None, k] > CLASSES[None, :, k]
+    drawn = result.draws["transition_probs"]
+    assert (drawn[..., lost] == 0).all()
+    assert (drawn[..., ~lost] > 0).all()
+    np.testing.assert_allclose(drawn.sum(axis=-1), 1, rtol=1e-12)
+    z = result.classes
+    assert not lost[z[..., :-1], z[..., 1:]].any()
+    if spec.homogeneous:
+        np.testing.assert_array_equal(drawn[:, :, 0], drawn[:, :, 2])
+
+
+def simulate_restricted(spec, n_persons):
+    """Responses under learning 0.4 and 0.3 and forgetting 0.15 and 0.1 (0 if excluded)."""
+    learn, forget = np.array([0.4, 0.3]), np.array([0.15, 0.1])
+    forget = np.where([name in spec.no_forgetting for name in spec.attribute_names], 0, forget)
+    mastery = np.where(CLASSES == 1, 1 - forget, learn)[:, None]
+    transition = np.where(CLASSES == 1, mastery, 1 - mastery).prod(axis=-1)
+    return simulate(
+        spec,
+        n_persons,
+        guessing=0.2,
+        slip=0.15,
+        class_probs=np.array([0.4, 0.2, 0.2, 0.2]),
+        transition_probs=transition,
+        seed=6,
+    ).responses
+
+
+@pytest.mark.slow
+@pytest.mark.filterwarnings("ignore::flexpydcm.errors.ConvergenceWarning")
+@pytest.mark.filterwarnings("ignore::flexpydcm.errors.IdentificationWarning")
+@pytest.mark.parametrize("name", RESTRICTIONS)
+def test_restricted_large_sample_agrees_with_em(name):
+    spec = Model.uniform(DINA(), q_matrix=Q).longitudinal(times=3, **RESTRICTIONS[name])
+    data = simulate_restricted(spec, 3000)
+    result = fit_gibbs(spec, data, key=jax.random.key(0), n_chains=2, n_warmup=300, n_draws=1500)
+    ml = fit(spec, data, method=EM(tol=1e-8))
+    table = result.summary()
+    H = [ml.item_class_probs[:, 0], 1 - ml.item_class_probs[:, 3]]
+    expected = {"guessing": H[0], "slip": H[1], "initial_probs": ml.initial_probs}
+    for parameter, values in expected.items():
+        drawn = table.loc[parameter]
+        assert (abs(drawn["mean"] - values) < 0.5 * drawn["sd"]).all(), parameter
+    # Every matrix entry by its own draws: the summary lists the free ones only.
+    draws = result.draws["transition_probs"]
+    error, sd = abs(draws.mean(axis=(0, 1)) - ml.transition_probs), draws.std(axis=(0, 1))
+    assert (error <= 0.8 * sd).all()
+    assert error.max() < 0.03
+    if spec.transition_kind == "independent":
+        params = ml.attribute_transition_params
+        for param, parameter in (("learn", "learning_probs"), ("forget", "forgetting_probs")):
+            rows = params[(params["param"] == param) & params["se"].notna()]
+            drawn = table.loc[parameter]
+            assert len(drawn) == len(rows)
+            assert (abs(drawn["mean"] - rows["estimate"].to_numpy()) < 0.5 * drawn["sd"]).all()
+            np.testing.assert_allclose(drawn["sd"], rows["se"], rtol=0.2)
+
+
+@pytest.mark.filterwarnings("ignore::flexpydcm.errors.ConvergenceWarning")
+def test_restrictions_without_effect_give_the_same_draws():
+    """With two time points homogeneous transitions are the unrestricted ones."""
+    base = Model.uniform(DINA(), q_matrix=Q)
+    data = simulate(base.longitudinal(times=2), 50, seed=1).responses
+    settings = {"key": jax.random.key(0), "n_warmup": 10, "n_draws": 20}
+    free = fit_gibbs(base.longitudinal(times=2), data, **settings)
+    same = fit_gibbs(base.longitudinal(times=2, homogeneous=True), data, **settings)
+    for name, values in free.draws.items():
+        np.testing.assert_array_equal(values, same.draws[name])
+
+
+@pytest.mark.filterwarnings("ignore::flexpydcm.errors.ConvergenceWarning")
+def test_names_and_inference_data_of_restricted_transitions():
+    base = Model.uniform(DINA(), q_matrix=Q)
+    data = simulate(base.longitudinal(times=3), 30, seed=1).responses
+    settings = {"key": jax.random.key(0), "n_warmup": 10, "n_draws": 20}
+    same = base.longitudinal(times=3, homogeneous=True, no_forgetting=True)
+    names = fit_gibbs(same, data, **settings).summary().loc["transition_probs"].index
+    assert list(names) == [
+        "*: 00->00",
+        "*: 00->01",
+        "*: 00->10",
+        "*: 00->11",
+        "*: 01->01",
+        "*: 01->11",
+        "*: 10->10",
+        "*: 10->11",
+    ]
+    spec = base.longitudinal(times=3, transitions="independent", no_forgetting=["A1"])
+    result = fit_gibbs(spec, data, **settings)
+    table = result.summary()
+    assert list(table.loc["learning_probs"].index) == [
+        f"{pair}: {name}" for pair in ("t1->t2", "t2->t3") for name in ("A1", "A2")
+    ]
+    assert list(table.loc["forgetting_probs"].index) == ["t1->t2: A2", "t2->t3: A2"]
+    assert (result.draws["forgetting_probs"][..., 0] == 0).all()
+    pytest.importorskip("arviz")
+    posterior = result.to_inference_data()["posterior"]
+    assert posterior["learning_probs"].dims == ("chain", "draw", "interval", "attribute")
 
 
 def test_invalid_prior():
+    with pytest.raises(SpecificationError, match="learning must be a BetaPrior"):
+        GibbsPriors(learning=DirichletPrior())
     with pytest.raises(SpecificationError, match="transitions must be a DirichletPrior"):
         GibbsPriors(transitions=BetaPrior())
