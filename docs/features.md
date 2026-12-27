@@ -271,9 +271,11 @@ within the cluster classes is checked against R glca.
   priors, on the logit scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`,
   and the monotonicity constraint of G-DINA items with `monotone=True`, for at most 4 required
   attributes). Posterior means, standard deviations, intervals, R-hat and effective sample sizes,
-  conversion to ArviZ. Not yet for other item models, other attribute distributions, groups,
-  mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential,
-  multiple-choice and longitudinal models. Not compared with a reference implementation
+  conversion to ArviZ; detection of label switching and posterior predictive checks of the
+  proportions correct and the item pairs. Not yet for other item models, other attribute
+  distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous attributes,
+  or sequential, multiple-choice and longitudinal models. Not compared with a reference
+  implementation
   (see [accuracy and validation](accuracy.md))
 - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`
   (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal,

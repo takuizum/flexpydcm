@@ -8,6 +8,7 @@ explicitly: ``from flexpydcm.experimental import fit_gibbs``.
 from __future__ import annotations
 
 from flexpydcm.experimental import diagnostics
+from flexpydcm.experimental._checks import LabelSwitching, PosteriorPredictiveCheck
 from flexpydcm.experimental._warnings import ExperimentalWarning, MissingDependencyError
 from flexpydcm.experimental.diagnostics import (
     ess_basic,
@@ -24,7 +25,9 @@ __all__ = [
     "ExperimentalWarning",
     "GibbsPriors",
     "GibbsResult",
+    "LabelSwitching",
     "MissingDependencyError",
+    "PosteriorPredictiveCheck",
     "diagnostics",
     "ess_basic",
     "ess_bulk",

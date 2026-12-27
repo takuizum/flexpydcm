@@ -492,6 +492,16 @@ the other models, because CDM computes a different quantity in two ways:
 - [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
   effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
   simulated chains (1e-8)
+- [`tests/test_experimental_gibbs_checks.py`](../tests/test_experimental_gibbs_checks.py):
+  `label_switching()` finds classes that were permuted by hand along a chain and between chains, and
+  nothing in a well separated DINA model. In a data set of 200 persons the chains of the unconstrained
+  G-DINA model reverse attributes and are flagged; with the monotonicity constraint they are not.
+  `posterior_predictive_check()` agrees with an independent simulation in NumPy
+- [`benchmarks/simulate_gibbs_predictive_checks.py`](../benchmarks/simulate_gibbs_predictive_checks.py):
+  posterior predictive checks of 80 simulated data sets (DINA, 500 persons, 14 items). With
+  the right Q-matrix the overall p-value (log odds ratios) is below 0.05 in none, and 1.0% of the
+  pairs lie outside (0.025, 0.975), fewer than the nominal 5% as the data are used twice. With a
+  wrong attribute in one item the overall p-value is below 0.05 in all
 - The article of Culpepper (2015) was not available; the full conditionals of the DINA model
   were checked against the source of its R package dina, whose draws are not compared. Those of the
   G-DINA model and of the items on the logit scale were checked against the accepted manuscripts of
