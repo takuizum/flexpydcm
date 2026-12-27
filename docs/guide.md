@@ -766,6 +766,28 @@ The constants depend on the few attributes alone, so they are imprecise in small
 four attributes take a few thousand persons (see [accuracy and validation](accuracy.md)). The levels of the `GDM` are fixed numbers: it has no scale
 to link.
 
+`chain_ability_links()` follows the links of three or more forms or occasions, given in their order. The
+last one gives the scale:
+
+```python
+from flexpydcm import chain_ability_links
+
+probs_c = [0.08, 0.02, 0.04, 0.04, 0.07, 0.08, 0.13, 0.54]
+ability_c = fit(ho_a, simulate(ho_a, 2000, class_probs=probs_c, seed=3).responses)
+chain = chain_ability_links({"2025": ability_c, "2024": ability_b, "2023": ability_a})
+chain.table  # form, A, A_se, B, B_se: the ability of every population on the scale of 2023
+chain.links[0].p  # test of invariance between 2025 and 2024
+
+growth = chain.table["B"][0] - chain.table["B"][1]  # from 2024 to 2025
+contrast = np.array([0, 1, 0, -1, 0, 0])  # chain.vcov: A and B of 2025, A and B of 2024, ...
+growth_se = np.sqrt(contrast @ chain.vcov @ contrast)
+```
+
+Only neighbouring forms need common attributes, so the forms can measure partly different ones. The
+covariance includes that two neighbouring links use the same estimates of the form between them. The
+errors of the links add up: if the first and the last form have enough attributes in common whose
+parameters have not changed, link them directly.
+
 ### Equating total scores
 
 `equate_observed_scores()` gives the total score on an old form that is equivalent to each score on a
