@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from flexpydcm import _core, _progress, _verbose
+from flexpydcm._polars import frame_to_pandas
 from flexpydcm._precision import check_x64
 from flexpydcm._report import run_reported
 from flexpydcm.errors import ConvergenceWarning, SpecificationError
@@ -283,6 +284,7 @@ def fit_mc_sdt(
     for name in ("intercept_prior", "discrimination_prior"):
         if not isinstance(getattr(method, name), NormalPrior):
             raise SpecificationError(f"method.{name} must be a NormalPrior.")
+    data = frame_to_pandas(data)
     if not isinstance(data, pd.DataFrame):
         raise SpecificationError(f"data must be a DataFrame, got {type(data).__name__}.")
     if len(data) == 0 or data.shape[1] == 0:

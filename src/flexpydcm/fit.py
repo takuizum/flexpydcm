@@ -32,6 +32,7 @@ from flexpydcm._longitudinal import (
 from flexpydcm._mc_rdina import fit_mc_rdina
 from flexpydcm._mixture import order_components
 from flexpydcm._multilevel import fit_multilevel
+from flexpydcm._parameter_table import apply_table
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import (
@@ -43,7 +44,7 @@ from flexpydcm._problem import (
 )
 from flexpydcm._report import run_reported, stage
 from flexpydcm._se import SEMethod
-from flexpydcm._starts import constrained_start, multi_start, random_start
+from flexpydcm._starts import StartingValues, constrained_start, multi_start, random_start
 from flexpydcm._tables import option_parameter_frame, parameter_frame
 from flexpydcm.errors import ConvergenceWarning, IdentificationWarning, SpecificationError
 from flexpydcm.latent import Saturated
@@ -89,6 +90,7 @@ def fit(
     group: Any = ...,
     covariates: Any = ...,
     cluster: Any = ...,
+    table: pd.DataFrame | None = ...,
     item_names: Sequence[str] | None = ...,
     method: EM | None = ...,
     se: SEMethod | None = ...,
@@ -103,6 +105,7 @@ def fit(
     group: Any = ...,
     covariates: Any = ...,
     cluster: Any = ...,
+    table: pd.DataFrame | None = ...,
     item_names: Sequence[str] | None = ...,
     method: VB,
     se: SEMethod | None = ...,
@@ -117,6 +120,7 @@ def fit(
     group: Any = None,
     covariates: Any = None,
     cluster: Any = None,
+    table: pd.DataFrame | None = None,
     item_names: Sequence[str] | None = None,
     method: EM | VB | None = None,
     se: SEMethod | None = "hessian",
@@ -148,6 +152,12 @@ def fit(
     cluster : array-like of shape (n_persons,), optional
         Cluster (school, class) of every person, for a multilevel model
         (:meth:`Model.with_clusters`; required there and not allowed otherwise).
+    table : DataFrame, optional
+        Edited parameter table (:meth:`Model.parameter_table` or
+        :meth:`FitResult.parameter_table`): fixed values, equal parameters, item priors and
+        starting values. It replaces the fixed and equal parameters of ``spec``, and the
+        result's ``spec`` has those of the table. :class:`EM` only, and not together with
+        ``EM(init=...)``; priors go in the table or in ``EM(item_prior=...)``, not in both.
     item_names : sequence of str, optional
         Column names when ``data`` is an array (default: the model's item order).
     method : EM or VB, optional
@@ -209,6 +219,8 @@ def fit(
     method = EM() if method is None else method
     if not isinstance(method, EM | VB):
         raise SpecificationError(f"method must be EM or VB, got {type(method).__name__}.")
+    if table is not None:
+        spec, method = apply_table(spec, table, method)
 
     if isinstance(method, VB) and any(model.monotone for _, model in spec.items):
         raise SpecificationError("VB does not support monotone=True yet; use EM.")
@@ -513,6 +525,11 @@ def _mastery_constraint(
 
 def _initial_values(design: Design, init: Any, bound: float) -> tuple[np.ndarray, np.ndarray]:
     """Return the item and latent parameters of ``EM(init=...)`` for this design."""
+    if isinstance(init, StartingValues):
+        delta, latent = init.delta, init.latent
+        if design.has_constraints:
+            delta = constrained_start(design, delta, bound)
+        return delta, latent
     if not isinstance(init, FitResult):
         raise SpecificationError(
             f"EM(init=...) needs a FitResult of an EM fit, got {type(init).__name__}."

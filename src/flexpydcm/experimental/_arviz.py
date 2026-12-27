@@ -1,0 +1,92 @@
+"""Conversion of a :class:`~flexpydcm.experimental.GibbsResult` to ArviZ.
+
+ArviZ is the optional extra ``flexpydcm[arviz]`` and is imported here only when a conversion is
+asked for. ArviZ 0.x keeps the groups in ``az.InferenceData``, ArviZ 1.x in ``xarray.DataTree``;
+both are built from the same ``xarray.Dataset`` per group.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+
+from flexpydcm._design import pattern_labels
+from flexpydcm.experimental._warnings import MissingDependencyError
+
+if TYPE_CHECKING:
+    from flexpydcm.experimental.gibbs import GibbsResult
+
+__all__ = ["DIMS", "to_inference_data"]
+
+DIMS: dict[str, str] = {
+    "guessing": "item",
+    "slip": "item",
+    "class_probs": "class",
+    "attribute_probs": "attribute",
+}
+"""Dimension of every entry of ``GibbsResult.draws`` after (chain, draw)."""
+
+
+def _import_arviz() -> Any:
+    """Import and return ArviZ, or raise a clear error when it is missing."""
+    try:
+        import arviz
+    except ImportError as error:
+        raise MissingDependencyError(
+            "GibbsResult.to_inference_data() needs ArviZ, which is not installed; install it with "
+            '`uv add "flexpydcm[arviz]"` (or `pip install "flexpydcm[arviz]"`).'
+        ) from error
+    return arviz
+
+
+def to_inference_data(result: GibbsResult) -> Any:
+    """Build the ArviZ groups of ``result`` (see :meth:`GibbsResult.to_inference_data`)."""
+    arviz = _import_arviz()
+    import xarray as xr
+
+    from flexpydcm import __version__
+
+    coords: dict[str, Any] = {
+        "chain": np.arange(result.n_chains),
+        "draw": np.arange(result.n_draws),
+        "item": list(result.spec.item_names),
+        "class": pattern_labels(result.patterns),
+        "attribute": list(result.spec.attribute_names),
+        "person": np.asarray(result.person_index),
+    }
+    priors = result.priors
+    attrs: dict[str, Any] = {
+        "created_at": datetime.now(UTC).isoformat(),
+        "inference_library": "flexpydcm",
+        "inference_library_version": __version__,
+        **result.settings,
+        "prior_guessing_a": float(priors.guessing.a),
+        "prior_guessing_b": float(priors.guessing.b),
+        "prior_slip_a": float(priors.slip.a),
+        "prior_slip_b": float(priors.slip.b),
+        "prior_class_concentration": float(priors.class_probs.concentration),
+    }
+
+    def dataset(variables: dict[str, tuple[tuple[str, ...], np.ndarray]]) -> Any:
+        used = {dim for dims, _ in variables.values() for dim in dims}
+        return xr.Dataset(
+            variables,
+            coords={dim: value for dim, value in coords.items() if dim in used},
+            attrs=dict(attrs),
+        )
+
+    posterior: dict[str, tuple[tuple[str, ...], np.ndarray]] = {
+        name: (("chain", "draw", DIMS[name]), values) for name, values in result.draws.items()
+    }
+    if result.classes is not None:
+        posterior["classes"] = (("chain", "draw", "person"), result.classes)
+    groups = {
+        "posterior": dataset(posterior),
+        "sample_stats": dataset({"loglik": (("chain", "draw"), result.loglik)}),
+        "constant_data": dataset({"q_matrix": (("item", "attribute"), result.spec.q_matrix)}),
+    }
+    if int(str(arviz.__version__).split(".")[0]) >= 1:
+        return xr.DataTree.from_dict(groups)
+    return arviz.InferenceData(**groups)

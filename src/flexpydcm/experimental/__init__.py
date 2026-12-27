@@ -1,0 +1,37 @@
+"""Experimental estimators: Bayesian estimation by Gibbs sampling.
+
+Everything here may change without a deprecation period; calling an estimator emits
+:class:`ExperimentalWarning` (a :class:`~flexpydcm.errors.FlexpydcmWarning`). Import it
+explicitly: ``from flexpydcm.experimental import fit_gibbs``.
+"""
+
+from __future__ import annotations
+
+from flexpydcm.experimental import diagnostics
+from flexpydcm.experimental._warnings import ExperimentalWarning, MissingDependencyError
+from flexpydcm.experimental.diagnostics import (
+    ess_basic,
+    ess_bulk,
+    ess_tail,
+    mcse_mean,
+    mcse_sd,
+    rhat,
+    rhat_basic,
+)
+from flexpydcm.experimental.gibbs import GibbsPriors, GibbsResult, fit_gibbs
+
+__all__ = [
+    "ExperimentalWarning",
+    "GibbsPriors",
+    "GibbsResult",
+    "MissingDependencyError",
+    "diagnostics",
+    "ess_basic",
+    "ess_bulk",
+    "ess_tail",
+    "fit_gibbs",
+    "mcse_mean",
+    "mcse_sd",
+    "rhat",
+    "rhat_basic",
+]
