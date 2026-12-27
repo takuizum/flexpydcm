@@ -1412,6 +1412,9 @@ msgstr "エラーの基底クラス。"
 msgid "The model, the data or the settings are inconsistent (also a `ValueError`)."
 msgstr "モデル・データ・設定が合っていない（`ValueError` でもある）。"
 
+msgid "A method or attribute of [`FitResult`](#fitresult) that the result of another method or model does not have, such as `m2()` on a [`VBFitResult`](#vbfitresult) (also a `SpecificationError` and an `AttributeError`, so `hasattr()` is `False`)."
+msgstr "[`FitResult`](#fitresult) にあり、ほかの推定法やモデルの結果にはないメソッドや属性を使いました。たとえば [`VBFitResult`](#vbfitresult) の `m2()` です（`SpecificationError` でも `AttributeError` でもあるので、`hasattr()` は `False` を返します）。"
+
 msgid "`jax_enable_x64` is off (also a `RuntimeError`)."
 msgstr "`jax_enable_x64` が無効（`RuntimeError` でもある）。"
 

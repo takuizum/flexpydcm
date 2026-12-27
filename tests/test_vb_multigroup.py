@@ -18,7 +18,7 @@ from scipy.special import digamma, gammaln
 import flexpydcm as fd
 from flexpydcm import DINA, DINO, EM, GDINA, VB, BetaPrior, DirichletPrior, Model, Saturated, fit
 from flexpydcm.bootstrap import bootstrap
-from flexpydcm.errors import SpecificationError
+from flexpydcm.errors import SpecificationError, UnsupportedResultError
 
 TIGHT = {"tol": 1e-11, "max_iter": 20_000}
 SKEWED = np.array([0.4, 0.1, 0.1, 0.05, 0.1, 0.05, 0.05, 0.15])
@@ -297,7 +297,7 @@ def test_other_functions_refuse_or_work(fitted):
             call()
     with pytest.raises(SpecificationError, match=r"to_json.* does not support VBFitResult"):
         shared.to_json()
-    # Methods of EM fits only; a VB fit of one population does not have them either.
+    # Methods of EM fits only, as for a VB fit of one population (tests/test_unsupported.py).
     for name in (
         "m2",
         "item_fit",
@@ -308,6 +308,8 @@ def test_other_functions_refuse_or_work(fitted):
         "bootstrap",
         "dif",
     ):
+        with pytest.raises(UnsupportedResultError, match=rf"has no {name}: .*method=EM\(\)"):
+            getattr(shared, name)
         assert not hasattr(shared, name)
 
 

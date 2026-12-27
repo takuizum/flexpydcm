@@ -22,6 +22,7 @@ from flexpydcm._design import Design, compile_design
 from flexpydcm._json import UnsupportedJSON
 from flexpydcm._problem import build_problem
 from flexpydcm._report import run_reported
+from flexpydcm._unsupported import UTILITY_VB, ExplainsUnsupported
 from flexpydcm.errors import SpecificationError
 from flexpydcm.items import OptionUtilities
 from flexpydcm.latent import Saturated
@@ -237,7 +238,7 @@ def fit_mc_rdina(
 
 
 @dataclass(frozen=True, eq=False, repr=False)
-class UtilityVBFitResult(UnsupportedJSON, _BaseResult):
+class UtilityVBFitResult(ExplainsUnsupported, UnsupportedJSON, _BaseResult):
     r"""Result of variational Bayes for the MC-rDINA model (:meth:`Model.mc_rdina`).
 
     The posterior of every item's parameters is normal, that of the class proportions
@@ -247,6 +248,8 @@ class UtilityVBFitResult(UnsupportedJSON, _BaseResult):
     there; scoring (:meth:`score`) uses the variational bounds of the expected log
     probabilities, as the class update of the fit does.
     """
+
+    _unsupported = UTILITY_VB
 
     elbo: float
     """Evidence lower bound, a lower bound of the log marginal likelihood."""
