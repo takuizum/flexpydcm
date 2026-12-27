@@ -215,10 +215,8 @@ msgstr "どの時点の間でも同じ遷移行列にする。"
 msgid "Item models"
 msgstr "項目モデル"
 
-msgid "All item models take `monotone=False`. With `monotone=True` (`GDINA`, `DINA` and `DINO` only) the success probability never decreases when an attribute is added."
-msgstr ""
-"どの項目モデルにも `monotone=False` がある。`monotone=True`（`GDINA`・`DINA`・`DINO` のみ）では、属性が増えても\n"
-"正答確率が下がらない。"
+msgid "All item models take `monotone=False`. With `monotone=True` (`GDINA`, `DINA`, `DINO` and your own models with their structures) the success probability never decreases when an attribute is added."
+msgstr "すべての項目モデルは `monotone=False` を引数に持ちます。`monotone=True`（`GDINA`、`DINA`、`DINO` と、これらと同じ構造を持つ独自のモデルのみ）では、習得した属性が増えても正答確率が下がりません。"
 
 msgid "Saturated G-DINA model with all main effects and interactions (de la Torre, 2011). The links give the same fit and differ only in the scale of the parameters."
 msgstr "主効果と交互作用をすべて含む飽和 G-DINA モデル（de la Torre, 2011）。リンク関数を変えても当てはまりは同じで、パラメタの尺度だけが変わる。"
@@ -256,8 +254,8 @@ msgstr "一般診断モデル（von Davier, 2008）。水準そのものを logi
 msgid "`\"maximum\"` caps the levels at the required one (GDM-PA)."
 msgstr "`\"maximum\"` は求める水準で上限を切る（GDM-PA）。"
 
-msgid "Base class of the item models."
-msgstr "項目モデルの基底クラス。"
+msgid "Base class of the item models. A subclass that defines the class variables `structure` (`\"saturated\"`, `\"conjunctive\"`, `\"disjunctive\"` or `\"additive\"`) and `link` (`\"identity\"`, `\"logit\"` or `\"log\"`) is used like a built-in model; see [Your own item models](guide.md#your-own-item-models)."
+msgstr "項目モデルの基底クラスです。クラス変数 `structure`（`\"saturated\"`、`\"conjunctive\"`、`\"disjunctive\"`、`\"additive\"`）と `link`（`\"identity\"`、`\"logit\"`、`\"log\"`）を定義したサブクラスは、組み込みのモデルと同じように使えます。[独自の項目モデル](guide.md#your-own-item-models)を参照してください。"
 
 msgid "Attribute distributions"
 msgstr "属性の分布"
