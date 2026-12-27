@@ -46,6 +46,7 @@ from flexpydcm.latent import (
     Saturated,
     Tetrachoric,
 )
+from flexpydcm.linking import CommonItemScreeningResult, fix_common_items, screen_common_items
 from flexpydcm.mc_sdt import MCSDTResult, fit_mc_sdt
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
@@ -108,6 +109,7 @@ __all__ = [
     "BetaPrior",
     "BootstrapResult",
     "ClassificationAccuracy",
+    "CommonItemScreeningResult",
     "DIFResult",
     "DIFScreenResult",
     "DirichletPrior",
@@ -162,6 +164,7 @@ __all__ = [
     "estimate_q_matrix",
     "fit",
     "fit_mc_sdt",
+    "fix_common_items",
     "item_analysis",
     "logistic_dif",
     "lr_test",
@@ -170,5 +173,6 @@ __all__ = [
     "pool_plausible_values",
     "refine_q_matrix",
     "score_responses",
+    "screen_common_items",
     "simulate",
 ]

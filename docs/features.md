@@ -176,6 +176,15 @@ with the saturated distribution; not compared with a reference implementation, s
 [accuracy and validation](accuracy.md)). Fit, classification accuracy and `item_model_tests` are for
 a single group only.
 
+### Common items
+
+Forms with common items are estimated together with `Model.with_groups`, or one after the other with
+`fix_common_items()`, which fixes the common items at the values of an item bank (binary items).
+`screen_common_items()` compares the common items of two separate fits (item parameter drift): Wald
+tests, the RMSD of the expected item scores, and a new fit without the flagged items. Not available for
+MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of
+`HigherOrder` and the GDM, and observed-score equating, are not available.
+
 ### Mixture models
 
 Mixture models (`Model.with_mixture`): unobserved components with their own attribute distribution
