@@ -33,11 +33,11 @@ models. The latent distribution takes starting values only.
 
 ### Monotone items
 
-Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM only: the M-step is the isotonic
-regression of the success proportions on the order of the attribute patterns, the exact maximum
-under the order. G-DINA items with at most 4 required attributes. The standard errors ignore the
-order restrictions (as for unconstrained items). The constrained likelihood can have several local
-maxima.
+Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM and Gibbs sampling (see
+[estimation methods](#estimation-methods)) only: the M-step of EM is the isotonic regression of the
+success proportions on the order of the attribute patterns, the exact maximum under the order.
+G-DINA items with at most 4 required attributes. The standard errors ignore the order restrictions
+(as for unconstrained items). The constrained likelihood can have several local maxima.
 
 ### Polytomous attributes
 
@@ -171,8 +171,10 @@ standardised, and categorical ones must be coded as numbers.
 ### Multiple groups
 
 A latent distribution per group with `Model.with_groups`, and group-specific item parameters with
-`free_across_groups` (George & Robitzsch, 2014). EM only. Fit, classification accuracy and
-`item_model_tests` are for a single group only.
+`free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items
+with the saturated distribution; not compared with a reference implementation, see
+[accuracy and validation](accuracy.md)). Fit, classification accuracy and `item_model_tests` are for
+a single group only.
 
 ### Mixture models
 
@@ -214,6 +216,12 @@ within the cluster classes is checked against R glca.
   log-likelihood; the standard errors use the Hessian of the log posterior, and SQUAREM and the
   choice between several starts use the log posterior. Item priors are for G-DINA, DINA and DINO
   items without fixed or equal parameters, the class prior for the saturated distribution
+- Sampling weights: `fit(..., weights=...)` maximises the weighted log-likelihood, with design-based
+  standard errors from `se="sandwich"` (Binder, 1983). `EM` only, for every item model and structural
+  model, multiple groups, mixtures, priors, `fixed_mastery`, SQUAREM and several starts; not yet with
+  covariates, multilevel or longitudinal models, nor clusters and strata of the sampling design. Fit
+  statistics, likelihood ratio tests and the bootstrap are refused for a weighted fit (see the
+  [user guide](guide.md#sampling-weights))
 - Starting values: `EM(init=res)` starts from an earlier fit of the same model
 - Fixed mastery proportion: `EM(fixed_mastery={"A1": 0.4})` fixes the mastery proportion of one
   attribute, so that fits over a grid give its profile likelihood. Single group, saturated
@@ -222,16 +230,20 @@ within the cluster classes is checked against R glca.
   `squarem=True`; not yet with covariates, multilevel or longitudinal models, and `item_prior`
   not with the MC-DINA model
 - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
-  and `DINO`, for the MC-DINA model and for longitudinal models (where the class
-  memberships of a person stay dependent across the time points); for the MC-rDINA model
+  and `DINO` (also with multiple groups), for the MC-DINA model and for longitudinal models (where
+  the class memberships of a person stay dependent across the time points); for the MC-rDINA model
   normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation
-- Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA` and `DINO` items
-  with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015; Beta
-  and Dirichlet priors, `guessing < 1 - slip`). Posterior means, standard deviations, intervals,
-  R-hat and effective sample sizes, conversion to ArviZ. Not yet for other item models, other
-  attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous
-  attributes, or sequential, multiple-choice and longitudinal models. Not compared with a reference
-  implementation (see [accuracy and validation](accuracy.md))
+- Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA`, `DINO` and
+  `GDINA` (identity link) items, which may be mixed, and for `LLM` and `GDINA` (logit link) items,
+  with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015;
+  Yamaguchi & Templin, 2022; Balamuta & Culpepper, 2022, with a known Q-matrix; Beta and Dirichlet
+  priors, on the logit scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`,
+  and the monotonicity constraint of G-DINA items with `monotone=True`, for at most 4 required
+  attributes). Posterior means, standard deviations, intervals, R-hat and effective sample sizes,
+  conversion to ArviZ. Not yet for other item models, other attribute distributions, groups,
+  mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential,
+  multiple-choice and longitudinal models. Not compared with a reference implementation
+  (see [accuracy and validation](accuracy.md))
 - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`
   (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal,
   and `FLEXPYDCM_PROGRESS=0` silences it). `fit(..., verbose=1)` logs one record per stage
@@ -256,6 +268,10 @@ Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, plausible values (`score
 [pooled by Rubin's rules](guide.md#plausible-values); not for multilevel models), data generation with `simulate` (also for
 sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class
 proportions and the transition matrices).
+
+### Saving results
+
+`to_json()` and `FitResult.from_json()` save and load an EM fit (`FitResult`: single or multiple groups, mixtures, covariates, sequential and MC-DINA models) as strict, versioned JSON without `pickle`. The other results cannot be saved yet.
 
 ### Figures
 

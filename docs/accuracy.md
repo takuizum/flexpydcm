@@ -23,6 +23,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 |---|---|
 | G-DINA, DINA, DINO, ACDM, LLM, RRUM | R GDINA, CDM |
 | Standard errors (`se="opg"`) | R GDINA |
+| Sampling weights | R CDM (estimates), R survey with numDeriv (design-based standard errors), repeated rows |
 | Monotone items | R GDINA |
 | Fixed item parameters | R CDM, GDINA |
 | Parameters equal across items | no reference (gradient, a duplicated item) |
@@ -33,7 +34,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Higher-order model of polytomous attributes | R mirt (structural part) |
 | `BayesNet` | likelihood maximised directly in R |
 | Covariates | R nnet, `glm` and `optim` (structural part); R poLCA (one whole model) |
-| Multiple groups | R CDM, GDINA |
+| Multiple groups | R CDM, GDINA (EM); no reference for VB (separate fits, direct implementation in NumPy) |
 | Mixture models | R CDM (saturated distribution) |
 | Multilevel models | R glca (saturated distribution) |
 | MC-DINA | R CDM (EM), R variationalDCM (VB) |
@@ -104,6 +105,17 @@ the other models, because CDM computes a different quantity in two ways:
 - [`benchmarks/compare_se.py`](../benchmarks/compare_se.py): the covariance of the item parameters with `se="opg"` agrees with
   R GDINA `vcov(fit, SE.type = 3)` ([`tests/test_se.py`](../tests/test_se.py)). Parameters on the probability boundary
   are differentiated as interior points, as in GDINA
+- [`benchmarks/compare_weights.py`](../benchmarks/compare_weights.py): fits with sampling weights
+  (`fit(..., weights=...)`) agree with R CDM `gdina(weights =)` for DINA and G-DINA, one population and
+  two groups: the log-likelihood to 6e-12, the item probabilities to 1e-9 and the class proportions to
+  2e-8. CDM has no design-based standard errors. For the DINA model the covariance of the item
+  parameters with `se="sandwich"` agrees to a relative 1e-5 with R survey `svytotal()` of the influence
+  values, which come from numerical derivatives (numDeriv) of the likelihood written in R; survey's
+  factor $n / (n - 1)$ is divided out ([`tests/test_weights.py`](../tests/test_weights.py)). The same
+  tests check that integer weights give the estimates, log-likelihood, AIC, BIC and the `"hessian"` and
+  `"opg"` covariances of data with repeated rows, also with missing responses, additive, monotone,
+  sequential and MC-DINA items, fixed parameters, structural models, freed items, priors, a fixed
+  mastery proportion, SQUAREM and several starts; for a mixture model without the covariance
 - [`benchmarks/compare_monotone.py`](../benchmarks/compare_monotone.py): monotone items against R GDINA `mono.constraint = TRUE`
   (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free;
   DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and
@@ -384,26 +396,45 @@ the other models, because CDM computes a different quantity in two ways:
   VB fit when the second time point is unobserved and the transition prior is made strong,
   and that simulated parameters are recovered
 
+- [`tests/test_vb_multigroup.py`](../tests/test_vb_multigroup.py): VB for multiple-group models. No other package fits this
+  model, so it is not compared with R. With every item free across groups the fit equals the
+  separate fits of the groups (bound 1e-7, posterior parameters relative 1e-6, also with missing
+  responses). With shared and free items, one iteration and the bound equal a direct NumPy
+  implementation (relative 1e-9), which gives those of a single population for one group; the
+  converged fit is a fixed point of its update. The bound never decreases and is below the exact
+  log evidence of a tiny problem (all memberships enumerated), and simulated class proportions and
+  item probabilities are recovered
+
 ### Gibbs sampling
 
-- [`tests/test_experimental_gibbs.py`](../tests/test_experimental_gibbs.py): `fit_gibbs()` for the
-  DINA and DINO models, without a reference implementation of the sampler. In a problem of 6 persons
-  and 3 items (with missing responses, uniform and informative priors, and an attribute hierarchy)
-  the posterior means of the guessing, slip and class probabilities are within 5 Monte Carlo
+- [`tests/test_experimental_gibbs.py`](../tests/test_experimental_gibbs.py): `fit_gibbs()`, without
+  a reference implementation of the sampler. In a problem of 6 persons and 3 items (missing
+  responses, uniform and informative priors, an attribute hierarchy, a G-DINA item with and without
+  the monotonicity constraint, the LLM, the log-linear CDM with the constraint) the posterior means
+  of the item parameters, for DINA and DINO also of the class proportions, are within 5 Monte Carlo
   standard errors of the exact ones, computed by enumerating every assignment of the persons to the
-  classes. In simulated data of 3000 persons and 14 items the posterior means are within a quarter
-  of a standard error of the EM estimates, the posterior standard deviations within 12% of the EM
-  standard errors, and the means within 0.003 of those of VB
+  classes (the integrals over the coefficients on the logit scale are averages over draws from the
+  prior, for which the tolerance is 0.01 wider). In simulated data the posterior means are within
+  0.25 (DINA and DINO, 3000 persons), 0.35 (unconstrained G-DINA, 5000 persons) and 0.45 (LLM, 2000
+  persons) of a standard error of the EM estimates, and the posterior standard deviations within
+  12%, 15% and 20% of the EM standard errors. The means are within 0.003 (DINA and DINO) and a
+  quarter of a standard error (G-DINA) of those of VB. When every item requires one attribute, the
+  monotone G-DINA model has the posterior of the DINA model. The Pólya-Gamma draws have the
+  theoretical mean, variance and Laplace transform
 - [`benchmarks/simulate_gibbs_sbc.py`](../benchmarks/simulate_gibbs_sbc.py): simulation-based
   calibration (Talts et al., 2018) with parameters drawn from the priors, 100 persons, 6 items and
-  2 attributes. The ranks of the true values among the draws are uniform for all 16 parameters: in
-  600 data sets per model, the combined chi-square tests give p = 0.71 and 0.60 (DINA) and 0.78 and
-  0.48 (DINO), each from 300 data sets
+  2 attributes for DINA and DINO, 3 otherwise. The ranks of the true values among the draws are
+  uniform for all parameters. The combined chi-square tests give p = 0.71 and 0.60 (DINA), 0.78 and
+  0.48 (DINO) and 0.85 and 0.47 (monotone G-DINA), each from 300 data sets, and 0.89 and 0.38
+  (monotone log-linear CDM) and 0.51 and 0.31 (LLM with a prior of positive effects), each from
+  200 data sets
 - [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
   effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
   simulated chains (1e-8)
-- The article of Culpepper (2015) was not available; the full conditionals were checked against the
-  source of its R package dina, whose draws are not compared
+- The article of Culpepper (2015) was not available; the full conditionals of the DINA model
+  were checked against the source of its R package dina, whose draws are not compared. Those of the
+  G-DINA model and of the items on the logit scale were checked against the accepted manuscripts of
+  Yamaguchi & Templin (2022) and Balamuta & Culpepper (2022)
 
 ### Model, item and person fit
 
