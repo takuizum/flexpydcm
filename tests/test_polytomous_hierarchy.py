@@ -71,6 +71,7 @@ def test_pgdina_matches_gdina_on_dummy_attributes(name):
     case = REFERENCE["data"][name]
     result = our_fit(case)
     assert result.converged
+    assert result.n_params == REFERENCE["results"][name]["npar"]
     diff = differences(result, case, REFERENCE["results"][name])
     assert abs(diff["loglik"]) < 1e-6
     assert diff["items"] < 1e-6
