@@ -264,6 +264,29 @@ def test_replicates_keep_the_em_options(options):
         assert np.allclose(boot.replicates["attributes"]["B"], 0.4)
 
 
+def test_replicates_keep_the_parameter_table():
+    """Fixed values, equal parameters and priors given by ``fit(..., table=...)``."""
+    spec = Model.uniform(DINA(), q_matrix=Q)
+    data = _with_missing(simulate(spec, 200, seed=2).responses)
+    table = spec.parameter_table()
+    table.loc["q1.intercept", ["value", "free"]] = [0.3, False]
+    table.loc["q7.intercept", "free_id"] = table.loc["q3.intercept", "free_id"]
+    for row in table.index[table["item"] == "q2"]:
+        table.at[row, "prior"] = BetaPrior(10, 10)
+    result = fit(spec, data, table=table, method=TIGHT, se=None)
+    boot = result.bootstrap(data, n_replicates=2, key=KEY)
+    rows = _resampled_rows(jax.random.split(KEY, 2), np.zeros(200, dtype=int))
+    sample = data.iloc[rows[0]]
+    ours = boot.replicates["parameters"].iloc[0]
+    refit = fit(spec, sample, table=table, method=TIGHT, se=None)
+    assert np.allclose(ours, refit.parameters["estimate"], atol=2e-4)
+    assert ours["q1.intercept"] == pytest.approx(0.3)
+    assert ours["q3.intercept"] == pytest.approx(ours["q7.intercept"])
+    table["prior"] = None
+    without = fit(spec, sample, table=table, method=TIGHT, se=None).parameters["estimate"]
+    assert not np.allclose(ours, without, atol=2e-3)
+
+
 def test_every_em_setting_is_handled():
     """bootstrap() calls the EM kernel itself: a new setting of ``EM`` must be passed on there."""
     passed_on = {"tol", "max_iter", "m_step_newton_steps", "probability_bound", "squarem"}
