@@ -572,6 +572,22 @@ Result of `fit` with `EM`.
 | `is_weighted` | Whether the model was fitted with sampling weights. |
 | `summary()` | Short text summary. |
 
+#### `FitResult.to_json`
+
+```text
+FitResult.to_json(path=None, *, indent=2)
+```
+
+Save the result as strict, versioned JSON; returns the text and also writes it to `path`. See [saving and loading](guide.md#saving-and-loading).
+
+#### `FitResult.from_json`
+
+```text
+FitResult.from_json(source)
+```
+
+Load a result from a file written by `to_json`, or from the JSON text itself, without fitting again.
+
 #### `FitResult.score`
 
 ```text

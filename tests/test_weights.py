@@ -346,6 +346,7 @@ AVAILABLE = {
     "parameter_table",
     "prior_class_probs",
     "summary",
+    "to_json",  # keeps the weights
     "wald",
     "item_model_tests",  # test="wald"; test="lr" is refused
     # one row per person, given the weighted estimates
