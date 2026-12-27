@@ -23,6 +23,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 |---|---|
 | G-DINA, DINA, DINO, ACDM, LLM, RRUM | R GDINA, CDM |
 | Standard errors (`se="opg"`) | R GDINA |
+| Sampling weights | R CDM (estimates), R survey with numDeriv (design-based standard errors), repeated rows |
 | Monotone items | R GDINA |
 | Fixed item parameters | R CDM, GDINA |
 | Parameters equal across items | no reference (gradient, a duplicated item) |
@@ -104,6 +105,17 @@ the other models, because CDM computes a different quantity in two ways:
 - [`benchmarks/compare_se.py`](../benchmarks/compare_se.py): the covariance of the item parameters with `se="opg"` agrees with
   R GDINA `vcov(fit, SE.type = 3)` ([`tests/test_se.py`](../tests/test_se.py)). Parameters on the probability boundary
   are differentiated as interior points, as in GDINA
+- [`benchmarks/compare_weights.py`](../benchmarks/compare_weights.py): fits with sampling weights
+  (`fit(..., weights=...)`) agree with R CDM `gdina(weights =)` for DINA and G-DINA, one population and
+  two groups: the log-likelihood to 6e-12, the item probabilities to 1e-9 and the class proportions to
+  2e-8. CDM has no design-based standard errors. For the DINA model the covariance of the item
+  parameters with `se="sandwich"` agrees to a relative 1e-5 with R survey `svytotal()` of the influence
+  values, which come from numerical derivatives (numDeriv) of the likelihood written in R; survey's
+  factor $n / (n - 1)$ is divided out ([`tests/test_weights.py`](../tests/test_weights.py)). The same
+  tests check that integer weights give the estimates, log-likelihood, AIC, BIC and the `"hessian"` and
+  `"opg"` covariances of data with repeated rows, also with missing responses, additive, monotone,
+  sequential and MC-DINA items, fixed parameters, structural models, freed items, priors, a fixed
+  mastery proportion, SQUAREM and several starts; for a mixture model without the covariance
 - [`benchmarks/compare_monotone.py`](../benchmarks/compare_monotone.py): monotone items against R GDINA `mono.constraint = TRUE`
   (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free;
   DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and

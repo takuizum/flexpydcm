@@ -214,6 +214,12 @@ within the cluster classes is checked against R glca.
   log-likelihood; the standard errors use the Hessian of the log posterior, and SQUAREM and the
   choice between several starts use the log posterior. Item priors are for G-DINA, DINA and DINO
   items without fixed or equal parameters, the class prior for the saturated distribution
+- Sampling weights: `fit(..., weights=...)` maximises the weighted log-likelihood, with design-based
+  standard errors from `se="sandwich"` (Binder, 1983). `EM` only, for every item model and structural
+  model, multiple groups, mixtures, priors, `fixed_mastery`, SQUAREM and several starts; not yet with
+  covariates, multilevel or longitudinal models, nor clusters and strata of the sampling design. Fit
+  statistics, likelihood ratio tests and the bootstrap are refused for a weighted fit (see the
+  [user guide](guide.md#sampling-weights))
 - Starting values: `EM(init=res)` starts from an earlier fit of the same model
 - Fixed mastery proportion: `EM(fixed_mastery={"A1": 0.4})` fixes the mastery proportion of one
   attribute, so that fits over a grid give its profile likelihood. Single group, saturated

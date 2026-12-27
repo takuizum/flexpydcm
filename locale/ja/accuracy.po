@@ -50,6 +50,12 @@ msgstr "標準誤差（`se=\"opg\"`）"
 msgid "R GDINA"
 msgstr "R の GDINA"
 
+msgid "Sampling weights"
+msgstr "標本ウェイト"
+
+msgid "R CDM (estimates), R survey with numDeriv (design-based standard errors), repeated rows"
+msgstr "R CDM（推定値）、R survey と numDeriv（設計に基づく標準誤差）、行を繰り返したデータ"
+
 msgid "Monotone items"
 msgstr "単調な項目"
 
@@ -290,6 +296,9 @@ msgid "[`benchmarks/compare_se.py`](../benchmarks/compare_se.py): the covariance
 msgstr ""
 "[`benchmarks/compare_se.py`](../benchmarks/compare_se.py): `se=\"opg\"` の項目パラメタの共分散が R の GDINA `vcov(fit, SE.type = 3)` と\n"
 "一致する（[`tests/test_se.py`](../tests/test_se.py)）。確率の境界に張り付いたパラメタは、GDINA と同じく内点として微分する"
+
+msgid "[`benchmarks/compare_weights.py`](../benchmarks/compare_weights.py): fits with sampling weights (`fit(..., weights=...)`) agree with R CDM `gdina(weights =)` for DINA and G-DINA, one population and two groups: the log-likelihood to 6e-12, the item probabilities to 1e-9 and the class proportions to 2e-8. CDM has no design-based standard errors. For the DINA model the covariance of the item parameters with `se=\"sandwich\"` agrees to a relative 1e-5 with R survey `svytotal()` of the influence values, which come from numerical derivatives (numDeriv) of the likelihood written in R; survey's factor $n / (n - 1)$ is divided out ([`tests/test_weights.py`](../tests/test_weights.py)). The same tests check that integer weights give the estimates, log-likelihood, AIC, BIC and the `\"hessian\"` and `\"opg\"` covariances of data with repeated rows, also with missing responses, additive, monotone, sequential and MC-DINA items, fixed parameters, structural models, freed items, priors, a fixed mastery proportion, SQUAREM and several starts; for a mixture model without the covariance"
+msgstr "[`benchmarks/compare_weights.py`](../benchmarks/compare_weights.py): 標本ウェイト付きの推定（`fit(..., weights=...)`）は、DINA と G-DINA、1 母集団と 2 群のそれぞれで R CDM の `gdina(weights =)` と一致する（対数尤度は 6e-12、項目の正答確率は 1e-9、クラスの割合は 2e-8 まで）。CDM には設計に基づく標準誤差がない。そこで DINA モデルでは、`se=\"sandwich\"` の項目パラメタの共分散を、R survey の `svytotal()` で求めた影響関数の値の合計の共分散と比べ、相対 1e-5 で一致した。影響関数の値は、R で書いた尤度の数値微分（numDeriv）による。survey の係数 $n / (n - 1)$ は割り戻した（[`tests/test_weights.py`](../tests/test_weights.py)）。同じテストで、整数の重みの推定値・対数尤度・AIC・BIC と `\"hessian\"`・`\"opg\"` の共分散が、行を繰り返したデータと一致することも確かめている。欠測、加法型・単調・逐次・MC-DINA の項目、固定パラメタ、構造モデル、群間で解放した項目、事前分布、固定した習得率、SQUAREM、複数の初期値を含む。混合モデルは共分散を除いて確かめた"
 
 msgid "[`benchmarks/compare_monotone.py`](../benchmarks/compare_monotone.py): monotone items against R GDINA `mono.constraint = TRUE` (ECPE with G-DINA; simulated data with G-DINA items of up to 4 attributes, some left free; DINA with two reversed items). The log-likelihood agrees to 5e-11 and 5e-8, and the item and class probabilities to 3e-7 ([`tests/test_monotone.py`](../tests/test_monotone.py)). With the reversed items GDINA's optimizer leaves masters 5e-7 below non-masters and stops at its iteration limit, 5e-4 above flexpydcm's log-likelihood, which keeps the order exactly. The constrained likelihood can have several local maxima; on noisy data the two programs, starting from different values, can stop at different ones"
 msgstr ""

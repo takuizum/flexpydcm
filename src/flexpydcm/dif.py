@@ -30,7 +30,7 @@ from flexpydcm.errors import ConvergenceWarning, FlexpydcmWarning, Specification
 from flexpydcm.fit import fit
 from flexpydcm.method import EM
 from flexpydcm.model import Model
-from flexpydcm.result import FitResult, ItemModelTest
+from flexpydcm.result import LR_NOT_CHI_SQUARE, FitResult, ItemModelTest
 
 __all__ = ["DIFScheme", "DIFScreenResult", "EffectWeights", "dif_effect_sizes", "dif_screen"]
 
@@ -90,6 +90,7 @@ def dif_screen(
     max_iter: int = 10,
     method: EM | None = None,
     se: SEMethod | None = "hessian",
+    weights: Any = None,
     item_names: Sequence[str] | None = None,
 ) -> DIFScreenResult:
     r"""Test the items of a multiple-group model for DIF and purify the anchors.
@@ -161,7 +162,10 @@ def dif_screen(
         different items.
     se : {"hessian", "opg", "sandwich"} or None
         Standard errors of the final fit and of the Wald tests (which take ``"opg"`` for
-        ``None``).
+        ``None``, or ``"sandwich"`` with ``weights``).
+    weights : array-like of shape (n_persons,), optional
+        Sampling weights of every fit, as for :func:`~flexpydcm.fit`. Use ``se="sandwich"``;
+        ``test="lr"`` is not available with them.
     item_names : sequence of str, optional
         Column names when ``data`` is an array.
 
@@ -174,7 +178,7 @@ def dif_screen(
     SpecificationError
         If the model has no groups, is an MC-DINA model or has polytomous attributes or fixed or
         equal parameters; if an item is unknown, already free across groups or both tested and
-        an anchor; or for an invalid option.
+        an anchor; for ``test="lr"`` with ``weights``; or for an invalid option.
 
     Warns
     -----
@@ -213,6 +217,11 @@ def dif_screen(
         )
     if test not in get_args(ItemModelTest):
         raise SpecificationError(f"Unknown test={test!r}; use 'wald' or 'lr'.")
+    if weights is not None and test == "lr":
+        raise SpecificationError(
+            f"dif_screen(test='lr') is not available with sampling weights (weights=): "
+            f"{LR_NOT_CHI_SQUARE}"
+        )
     if not 0.0 < alpha < 1.0:
         raise SpecificationError(f"alpha must be in (0, 1), got {alpha}.")
     if max_iter < 1:
@@ -238,10 +247,17 @@ def dif_screen(
         with warnings.catch_warnings():  # recorded in the column ``converged``
             warnings.simplefilter("ignore", ConvergenceWarning)
             return fit(
-                model, data, group=group, item_names=item_names, method=settings, se=covariance
+                model,
+                data,
+                group=group,
+                weights=weights,
+                item_names=item_names,
+                method=settings,
+                se=covariance,
             )
 
-    tests = DIFTests(spec, refit, test, (se or "opg") if test == "wald" else None)
+    default_se: SEMethod = "opg" if weights is None else "sandwich"
+    tests = DIFTests(spec, refit, test, (se or default_se) if test == "wald" else None)
     flags, history, converged = _rounds(tests, tested, scheme, p_adjust, alpha, max_iter)
     last = history[-1]
     if scheme == "drop":

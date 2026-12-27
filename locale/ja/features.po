@@ -242,6 +242,9 @@ msgstr "SQUAREM による加速（`EM(squarem=True)`; Varadhan & Roland, 2008 �
 msgid "Posterior modes in `EM`: `EM(item_prior=BetaPrior(a, b))` (one prior, or a mapping from items to priors) and `EM(class_prior=DirichletPrior(alpha))` give the posterior mode (MAP) instead of the maximum likelihood, with closed-form M-steps (shapes of at least 1). `loglik` stays the log-likelihood; the standard errors use the Hessian of the log posterior, and SQUAREM and the choice between several starts use the log posterior. Item priors are for G-DINA, DINA and DINO items without fixed or equal parameters, the class prior for the saturated distribution"
 msgstr "`EM` の事後モード: `EM(item_prior=BetaPrior(a, b))`（全項目に 1 つ、または項目名から事前分布への対応）と `EM(class_prior=DirichletPrior(alpha))` で、最尤推定値の代わりに事後モード（MAP）を求める。M ステップは閉形式（形状母数は 1 以上）。`loglik` は対数尤度のままで、標準誤差は対数事後確率の Hessian から求め、SQUAREM と多重初期値の選択も対数事後確率で行う。項目の事前分布は、パラメタの固定・等値のない G-DINA・DINA・DINO の項目、クラスの事前分布は飽和分布で使える"
 
+msgid "Sampling weights: `fit(..., weights=...)` maximises the weighted log-likelihood, with design-based standard errors from `se=\"sandwich\"` (Binder, 1983). `EM` only, for every item model and structural model, multiple groups, mixtures, priors, `fixed_mastery`, SQUAREM and several starts; not yet with covariates, multilevel or longitudinal models, nor clusters and strata of the sampling design. Fit statistics, likelihood ratio tests and the bootstrap are refused for a weighted fit (see the [user guide](guide.md#sampling-weights))"
+msgstr "標本ウェイト: `fit(..., weights=...)` は重み付き対数尤度を最大にし、`se=\"sandwich\"` で設計に基づく標準誤差（Binder, 1983）を返す。`EM` だけで使え、すべての項目モデルと構造モデル、多母集団、混合モデル、事前分布、`fixed_mastery`、SQUAREM、複数の初期値に対応する。共変量、マルチレベルモデル、縦断モデル、標本設計のクラスターと層にはまだ対応していない。重み付きの結果では、適合度の統計量、尤度比検定、ブートストラップはエラーになる（[ユーザーガイド](guide.md#sampling-weights)）"
+
 msgid "Starting values: `EM(init=res)` starts from an earlier fit of the same model"
 msgstr "初期値: `EM(init=res)` は同じモデルの前の推定結果から始める"
 
