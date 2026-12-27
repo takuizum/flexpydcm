@@ -568,6 +568,9 @@ msgstr "group, pattern, proportion"
 msgid "q3, q7 per group"
 msgstr "q3, q7 は群ごとに推定"
 
+msgid "group, pattern, proportion, sd"
+msgstr "group, pattern, proportion, sd"
+
 msgid "DIF tests: item, converged, x2, df, p, adj_p"
 msgstr "DIF 検定: item, converged, x2, df, p, adj_p"
 

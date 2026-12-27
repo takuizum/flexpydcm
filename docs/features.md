@@ -171,8 +171,10 @@ standardised, and categorical ones must be coded as numbers.
 ### Multiple groups
 
 A latent distribution per group with `Model.with_groups`, and group-specific item parameters with
-`free_across_groups` (George & Robitzsch, 2014). EM only. Fit, classification accuracy and
-`item_model_tests` are for a single group only.
+`free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items
+with the saturated distribution; not compared with a reference implementation, see
+[accuracy and validation](accuracy.md)). Fit, classification accuracy and `item_model_tests` are for
+a single group only.
 
 ### Mixture models
 
@@ -222,8 +224,8 @@ within the cluster classes is checked against R glca.
   `squarem=True`; not yet with covariates, multilevel or longitudinal models, and `item_prior`
   not with the MC-DINA model
 - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
-  and `DINO`, for the MC-DINA model and for longitudinal models (where the class
-  memberships of a person stay dependent across the time points); for the MC-rDINA model
+  and `DINO` (also with multiple groups), for the MC-DINA model and for longitudinal models (where
+  the class memberships of a person stay dependent across the time points); for the MC-rDINA model
   normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation
 - Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA` and `DINO` items
   with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015; Beta

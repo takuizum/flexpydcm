@@ -521,6 +521,7 @@ mg = fit(grouped, df, group=group)
 mg.classes  # group, pattern, proportion
 mg.score(df, group=group)
 fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)  # q3, q7 per group
+fit(grouped, df, group=group, method=VB()).classes  # group, pattern, proportion, sd
 mg.dif(df, group=group, items=["q1", "q4"])  # DIF tests: item, converged, x2, df, p, adj_p
 ```
 

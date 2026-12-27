@@ -172,11 +172,11 @@ def vb_history(design: Design, arrays: HistoryArrays) -> History:
     """Tabulate the history of :func:`flexpydcm._core.cavi` (posterior means)."""
     _, _, beta_a, beta_b, dirichlet = arrays
     probs = np.einsum("sjg,jlg->sjl", beta_a / (beta_a + beta_b), design.H)
-    class_probs = dirichlet / dirichlet.sum(axis=1, keepdims=True)
+    class_probs = dirichlet / dirichlet.sum(axis=2, keepdims=True)
     return History(
         trace=_trace(arrays, "elbo"),
         items=_items(design, probs, cross_sectional=True),
-        classes=_classes(design, class_probs[:, None]),
+        classes=_classes(design, class_probs),
     )
 
 
