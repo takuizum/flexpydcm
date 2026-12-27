@@ -842,9 +842,7 @@ def _bayes_net_design(
     """
     names = spec.attribute_names
     parents = latent.parents(names)
-    prerequisites = {
-        (names.index(first), names.index(second)) for first, second in spec.prerequisites
-    }
+    prerequisites = {(first, second) for first, _, second, _ in spec.hierarchy_steps}
     columns, labels = [], []
     for k, pa in enumerate(parents):
         for u in itertools.product((0, 1), repeat=len(pa)):
@@ -864,8 +862,14 @@ def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
     L, K = patterns.shape
     names = spec.attribute_names
     class_mask = np.ones(L, dtype=bool)
-    for prerequisite, attribute in spec.prerequisites:
-        class_mask &= patterns[:, names.index(attribute)] <= patterns[:, names.index(prerequisite)]
+    for first, m, second, n in spec.hierarchy_steps:
+        class_mask &= (patterns[:, second] < n) | (patterns[:, first] >= m)
+    for k, name in enumerate(names):
+        lost = sorted(set(patterns[:, k]) - set(patterns[class_mask, k]))
+        if lost:  # a cycle through two levels of one attribute
+            raise SpecificationError(
+                f"The attribute hierarchy permits no pattern with level {int(lost[0])} of {name!r}."
+            )
 
     latent = spec.latent
     latent_design = np.zeros((L, 0))

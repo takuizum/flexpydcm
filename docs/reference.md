@@ -118,7 +118,8 @@ Set the [distribution of the attributes](#attribute-distributions).
 Model.with_hierarchy(prerequisites)
 ```
 
-Attribute hierarchy: forbid the patterns that master an attribute without its prerequisite.
+Attribute hierarchy: forbid the patterns that master an attribute without its prerequisite. For
+polytomous attributes `"A1>=2"` names a level; a name alone means level 1 or higher.
 
 | Argument | Description |
 |---|---|

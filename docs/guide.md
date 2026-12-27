@@ -774,6 +774,19 @@ gdm_spec = Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_l
 fit(gdm_spec, df_levels, method=EM(n_starts=4, seed=1), se=None).starts
 ```
 
+A hierarchy among polytomous attributes relates levels. `"A1>=2"` names a level, and a name alone
+means level 1 or higher:
+
+```python
+# no level of A2 without level 2 of A1
+advanced_first = level_spec.with_hierarchy([("A1>=2", "A2")])
+hierarchy_levels_df = simulate(advanced_first, 1000, seed=8).responses
+fit(advanced_first, hierarchy_levels_df).classes  # 01, 02, 11 and 12 have proportion 0
+
+# the level of A2 never exceeds the level of A1
+level_spec.with_hierarchy([("A1", "A2"), ("A1>=2", "A2>=2")])
+```
+
 ## 15. Nonparametric classification
 
 `classify()` estimates no item parameters and no distribution of the attribute patterns, so it suits

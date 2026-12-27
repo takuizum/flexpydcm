@@ -53,9 +53,10 @@ P = delta_0 + sum_k delta_k min(q_jk, alpha_k)). On data that identify the class
 per attribute and level) the sp-CDM's likelihood can have several maxima; try several starts
 (`EM(n_starts=...)`). EM with the saturated distribution or the higher-order model (`HigherOrder`,
 with adjacent-category logits for every polytomous attribute; Zhan, Wang & Li, 2020).
+Attribute hierarchies (`with_hierarchy`) relate levels: `("A1>=2", "A2")` permits level 1 of A2 only
+from level 2 of A1, and a name alone means level 1 or higher.
 
-Not yet available with VB, other latent distributions, attribute hierarchies, multiple groups, fixed
-or equal parameters, monotone items, polytomous or longitudinal responses, or the diagnostics
+Not yet available with VB, other latent distributions, multiple groups, fixed or equal parameters, monotone items, polytomous or longitudinal responses, or the diagnostics
 (`item_fit`, `m2`, `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`,
 `validate_q_matrix`).
 

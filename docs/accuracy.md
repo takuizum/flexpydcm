@@ -288,6 +288,20 @@ the other models, because CDM computes a different quantity in two ways:
   with 4 levels, 18 items, 4000 persons) it stays below the max-fA-M with the logit link, the
   log-likelihood recomputed from the reported parameters over all classes agrees to 1e-6,
   and the gradient at the estimate is below 1e-4
+- [`benchmarks/compare_polytomous_hierarchy.py`](../benchmarks/compare_polytomous_hierarchy.py): attribute hierarchies among
+  polytomous attributes. R GDINA has hierarchies of binary attributes only, so the pG-DINA is
+  compared with the same model on the dummy attributes `1{A >= m}`: GDINA `GDINA(att.str = )`
+  with a linear hierarchy among the dummies of an attribute and the prerequisites between
+  attributes. On simulated data (2 attributes with 3 levels, G-DINA and DINA; 3 attributes with
+  3, 2 and 4 levels and 5% missing responses) the log-likelihood agrees to 6e-11, the item
+  probabilities of the permitted patterns to 7e-11 and the class proportions to 4e-11. The
+  sp-CDM, which R does not offer, is checked without a reference implementation: it reaches the
+  maximum of flexpydcm's G-DINA on the dummy attributes to 1e-6 with the same number of
+  parameters. For the pG-DINA, sp-CDM, fA-M and GDM the log-likelihood recomputed from the
+  reported tables by enumerating the permitted classes agrees to 1e-6. With two levels the
+  results are those of the binary hierarchy, and with 20000 persons the item probabilities
+  come back within 0.05 and the class proportions within 0.02
+  ([`tests/test_polytomous_hierarchy.py`](../tests/test_polytomous_hierarchy.py))
 
 ### Multiple-choice models
 
