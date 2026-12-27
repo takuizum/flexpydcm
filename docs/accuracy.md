@@ -499,9 +499,26 @@ the other models, because CDM computes a different quantity in two ways:
 - MC-DINA in the same benchmark (5 items of 2 to 4 options, 2 attributes, 300 data sets each). With 5
   persons and the usual starting values the ranks are uniform (p = 0.92 and 0.95). With 100 persons
   they are uniform when the chain passes through the true values (Besag & Clifford, 1989; p = 0.37
-  and 0.77), but not from the usual starting values (p < 0.001): in data drawn from uniform priors the
-  options coded to a group are not its likely ones, and the chains do not travel to the modes with
-  other labels of the classes
+  and 0.77), but not from the usual starting values (p < 0.001 for both seeds), nor with 15 persons for
+  one of three seeds (p = 0.003, 0.68 and 0.53). The cause is the modes with other labels of the
+  classes, between which the chains do not travel: with `relabel=True`, which only adds moves between
+  them, the ranks from the usual starting values are uniform with 100 persons (p = 0.45, 0.51 and
+  0.014 for three seeds; for the third 0.30 with 40 instead of 10 sweeps per kept draw and 3000 instead
+  of 1000 warm-up sweeps; 0.54 for a fourth seed with 1000 data sets) and with 15 (p = 0.33)
+- The G-DINA model without the monotonicity constraint (6 items, 3 attributes, 100 persons) in the same
+  benchmark: p < 0.001 (one seed) from the usual starting values, p = 0.65 and 0.66 with `relabel=True`
+- [`benchmarks/enumerate_gibbs_modes.py`](../benchmarks/enumerate_gibbs_modes.py): every mode of an
+  MC-DINA posterior by enumeration (30 persons with 3 response patterns, 23 million tables of persons per
+  pattern and class). Three modes hold 0.902, 0.050 and 0.048 of the mass; they put the persons of a
+  pattern in one class and differ only in the labels. Of 200 chains from the usual starting values 72%
+  stay in one mode for 2000 sweeps, and the first mode gets 0.55 of the draws. Some of these chains stay
+  in modes with a mass below 0.0002. With `relabel=True` no chain stays in one mode, and the shares of
+  the draws are 0.902, 0.050 and 0.048
+- [`tests/test_experimental_gibbs_relabel.py`](../tests/test_experimental_gibbs_relabel.py):
+  `relabel=True` keeps the posterior means of small MC-DINA and unconstrained G-DINA problems (2 and
+  3 attributes, a hierarchy) within 5 Monte Carlo standard errors of the exact ones, visits the modes
+  above in proportion to their mass (0.03), and leaves the estimates of a large MC-DINA sample,
+  whose labels the data determine, within 0.4 posterior standard deviations of those of EM
 - [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
   effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
   simulated chains (1e-8)
