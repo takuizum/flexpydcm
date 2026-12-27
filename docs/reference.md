@@ -1724,6 +1724,6 @@ that an attribute is learned and forgotten, with `transitions="independent"`).
 | `posterior` | Posterior class probabilities, persons x classes (longitudinal: persons x time points x classes). |
 | `loglik` | Marginal log-likelihood of every draw. |
 | `classes` | Class of every person in every draw, with `store_classes=True`. |
-| `label_switching()` | Classes that change their meaning along a chain (`within`) or between chains (`between`); `chains` has a row per chain, `permutations` the matching of every draw. |
-| `posterior_predictive_check(data, *, key, n_replicates=500, item_names=None)` | Observed fit statistics against data sets drawn from the posterior: the tables `items` and `pairs`, and the `overall` p-values. |
+| `label_switching()` | Classes that change their meaning along a chain (`within`) or between chains (`between`); `chains` has a row per chain (longitudinal with `invariant=False`: per chain and time point), `permutations` the matching of every draw. Not for MC-DINA models. |
+| `posterior_predictive_check(data, *, key, n_replicates=500, item_names=None)` | Observed fit statistics against data sets drawn from the posterior: the tables `items` and `pairs`, and the `overall` p-values. For a longitudinal model the items are the data columns of all time points. Not for MC-DINA models. |
 | `to_inference_data()` | Convert to ArviZ (extra `flexpydcm[arviz]`). |

@@ -1256,7 +1256,7 @@ gibbs.summary().loc[["learning_probs", "forgetting_probs"]]  # e.g. pre->post: A
 Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a
 chain or between the chains, which can happen without a monotonicity constraint.
 `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those
-of data sets drawn from the posterior. Neither supports MC-DINA or longitudinal models yet:
+of data sets drawn from the posterior. Neither supports MC-DINA models yet:
 
 ```python
 dina = Model.uniform(DINA(), q_matrix=q_matrix)
@@ -1278,3 +1278,13 @@ columns a value near 0 means misfit; for a proportion, a correlation or a log od
 0 or 1. The data are used twice, so the p-values are conservative: an inconspicuous one is weak
 evidence of fit. `label_switching()` does not question labels that all chains share, so also check that
 the success probabilities rise with the attributes.
+
+For a longitudinal model `label_switching()` matches the labels of all time points together. With
+`invariant=False` the classes of every time point can exchange their roles separately, so `chains` has a
+row per chain and time point. `posterior_predictive_check()` takes the items of all time points and all
+their pairs. With invariant item parameters a proportion correct with a value near 0 or 1 points to an
+item whose difficulty changes over time. When the pairs of items at different time points are more
+associated than predicted (values near 0), the classes are more stable than in the model. The prior can
+be the reason: with many classes and few persons per class the default uniform prior of the transitions
+expects moves from every class to every other. A smaller concentration,
+`GibbsPriors(transitions=DirichletPrior(0.1))`, or restricted transitions help.

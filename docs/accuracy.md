@@ -671,12 +671,24 @@ the other models, because CDM computes a different quantity in two ways:
   `label_switching()` finds classes that were permuted by hand along a chain and between chains, and
   nothing in a well separated DINA model. In a data set of 200 persons the chains of the unconstrained
   G-DINA model reverse attributes and are flagged; with the monotonicity constraint they are not.
-  `posterior_predictive_check()` agrees with an independent simulation in NumPy
+  `posterior_predictive_check()` agrees with an independent simulation in NumPy. For longitudinal models
+  the expected proportions and associations across time points equal the enumeration over all paths
+  (1e-12), and the p-values and predicted log odds ratios agree with an independent simulation of the
+  paths. Labels exchanged by hand at all time points, or at a single one without invariant item
+  parameters, are found
 - [`benchmarks/simulate_gibbs_predictive_checks.py`](../benchmarks/simulate_gibbs_predictive_checks.py):
   posterior predictive checks of 80 simulated data sets (DINA, 500 persons, 14 items). With
   the right Q-matrix the overall p-value (log odds ratios) is below 0.05 in none, and 1.0% of the
   pairs lie outside (0.025, 0.975), fewer than the nominal 5% as the data are used twice. With a
   wrong attribute in one item the overall p-value is below 0.05 in all
+- The same with three time points (`--longitudinal`; 80 data sets, 8 classes, attributes that are never
+  forgotten, `no_forgetting=True`). With the right Q-matrix the overall p-value is below 0.05 in none,
+  and 2.7% of the pairs lie outside (0.025, 0.975); with a wrong attribute it is below 0.05 in all. When
+  an item gets easier at the last time point, the p-value of its proportion correct there is below 0.025
+  in 94% (in none without the change), but the overall p-value is below 0.05 in only one. With
+  unrestricted transitions and their default prior, Dir(1), the overall p-value is below 0.05 in 59%
+  although the Q-matrix is right: the prior makes the classes less stable over time than they are. With
+  Dir(0.1) it is in none
 - The article of Culpepper (2015) was not available; the full conditionals of the DINA model
   were checked against the source of its R package dina, whose draws are not compared. Those of the
   G-DINA model and of the items on the logit scale were checked against the accepted manuscripts of

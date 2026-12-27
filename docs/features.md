@@ -278,25 +278,24 @@ within the cluster classes is checked against R glca.
   and `DINO` (also with multiple groups), for the MC-DINA model and for longitudinal models (where
   the class memberships of a person stay dependent across the time points); for the MC-rDINA model
   normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation
-- Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA`, `DINO` and
-  `GDINA` (identity link) items, which may be mixed, and for `LLM` and `GDINA` (logit link) items,
-  and for the MC-DINA model, with the saturated distribution, optionally with an attribute
-  hierarchy (Culpepper, 2015; Yamaguchi & Templin, 2022; Balamuta & Culpepper, 2022, with a known
-  Q-matrix; Yamaguchi, 2020, for the model and priors of MC-DINA; Beta and Dirichlet priors, on
-  the logit scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`, and the
-  monotonicity constraint of G-DINA items with `monotone=True`, for at most 4 required
-  attributes). Posterior means, standard deviations, intervals, R-hat and effective sample sizes,
-  conversion to ArviZ; detection of label switching and posterior predictive checks of the
-  proportions correct and the item pairs (not for MC-DINA and longitudinal models); moves between
-  the modes that differ in the labels of the classes with `relabel=True` (MC-DINA, and `GDINA` with
-  the identity link and without the constraint, at most 4 attributes; not for longitudinal models).
-  Longitudinal models with binary items (forward filtering, backward
-  sampling; Carter & Kohn, 1994), with unrestricted transitions or without forgetting, with attributes
-  that change independently, and homogeneous over time. Not yet for other item models, other
-  attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous
-  attributes, or sequential and MC-rDINA models. Not compared with a reference
-  implementation
-  (see [accuracy and validation](accuracy.md))
+- Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA`, `DINO` and `GDINA`
+  (identity link) items, which may be mixed, and for `LLM` and `GDINA` (logit link) items, and for
+  the MC-DINA model, with the saturated distribution, optionally with an attribute hierarchy
+  (Culpepper, 2015; Yamaguchi & Templin, 2022; Balamuta & Culpepper, 2022, with a known Q-matrix;
+  Yamaguchi, 2020, for the model and priors of MC-DINA; Beta and Dirichlet priors, on the logit
+  scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`, and the monotonicity
+  constraint of G-DINA items with `monotone=True`, for at most 4 required attributes). Posterior
+  means, standard deviations, intervals, R-hat and effective sample sizes, conversion to ArviZ;
+  detection of label switching and posterior predictive checks of the proportions correct and the
+  item pairs, for longitudinal models also across time points (neither works for MC-DINA models);
+  moves between the modes that differ in the labels of the classes with `relabel=True` (MC-DINA, and
+  `GDINA` with the identity link and without the constraint, at most 4 attributes; not for
+  longitudinal models). Longitudinal models with binary items (forward filtering, backward sampling;
+  Carter & Kohn, 1994), with unrestricted transitions or without forgetting, with attributes that
+  change independently, and homogeneous over time. Not yet for other item models, other attribute
+  distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous attributes, or
+  sequential and MC-rDINA models. Not compared with a reference implementation (see [accuracy and
+  validation](accuracy.md))
 - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`
   (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal,
   and `FLEXPYDCM_PROGRESS=0` silences it). `fit(..., verbose=1)` logs one record per stage

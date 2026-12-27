@@ -15,7 +15,7 @@ import pandas as pd
 from jax import Array, random
 from scipy.optimize import linear_sum_assignment
 
-from flexpydcm._itemfit import item_fit_tables
+from flexpydcm._itemfit import margin_fit_tables
 
 __all__ = ["LabelSwitching", "PosteriorPredictiveCheck", "find_label_switching", "predictive_check"]
 
@@ -33,14 +33,16 @@ class LabelSwitching:
     """Label switching along and between the chains (``GibbsResult.label_switching``)."""
 
     chains: pd.DataFrame
-    """One row per chain: ``chain``; ``labels``, how the most frequent labels of the chain differ
-    from those most frequent over all chains, e.g. ``"00>10, 10>00"`` (the class the chain calls 00
-    is called 10 elsewhere; empty when they agree); ``n_switches``, the changes of labels between
-    successive draws; and ``share_switched``, the share of the draws with other labels than the most
-    frequent ones of the chain."""
+    """One row per chain (and time point, for a longitudinal model without invariant item
+    parameters): ``chain`` (and ``time``); ``labels``, how the most frequent labels of the chain
+    differ from those most frequent over all chains, e.g. ``"00>10, 10>00"`` (the class the chain
+    calls 00 is called 10 elsewhere; empty when they agree); ``n_switches``, the changes of labels
+    between successive draws; and ``share_switched``, the share of the draws with other labels than
+    the most frequent ones of the chain."""
     permutations: np.ndarray
     """For every draw and class, the class that it corresponds to under the most frequent labels
-    (row of ``GibbsResult.patterns``), shape (n_chains, n_draws, n_classes)."""
+    (row of ``GibbsResult.patterns``), shape (n_chains, n_draws, n_classes); (n_chains, n_draws,
+    n_times, n_classes) for a longitudinal model without invariant item parameters."""
 
     @property
     def within(self) -> bool:
@@ -105,6 +107,8 @@ def find_label_switching(
     ----------
     success : ndarray, shape (n_chains, n_draws, n_items, n_classes)
     class_probs : ndarray, shape (n_chains, n_draws, n_classes)
+        The proportions :math:`\pi`; summed over the time points when the classes of all of them
+        have the same success probabilities, as every person then counts once per time point.
     n_persons : int
     labels : list of str
         Names of the classes.
@@ -173,13 +177,79 @@ def _most_frequent(permutations: np.ndarray) -> np.ndarray:
     return most
 
 
+def time_marginals(initial: np.ndarray, transitions: np.ndarray) -> np.ndarray:
+    r"""Class proportions at every time point, :math:`\pi_{t+1} = \pi_t A_t`.
+
+    ``initial`` (..., C) and ``transitions`` (..., T - 1, C, C) give (..., T, C).
+    """
+    marginals = [initial]
+    for t in range(transitions.shape[-3]):
+        marginals.append(np.einsum("...c,...cd->...d", marginals[-1], transitions[..., t, :, :]))
+    return np.stack(marginals, axis=-2)
+
+
+def path_margins(
+    success: np.ndarray, initial: np.ndarray, transitions: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    r"""Model-implied margins of the responses at all time points.
+
+    With :math:`P_t` the success probabilities at time :math:`t` (items by classes),
+    :math:`\pi_t` the class proportions and :math:`A_t` the transition matrices, for
+    :math:`t \le u`
+
+    .. math::
+
+        P(X_{tj} = 1) = [P_t \pi_t]_j, \qquad
+        P(X_{tj} = 1, X_{uk} = 1) = \bigl[P_t\, \mathrm{diag}(\pi_t)\, A_t \cdots A_{u-1}
+        P_u^\top\bigr]_{jk}.
+
+    Parameters
+    ----------
+    success : ndarray, shape (T J, C)
+        The items of the first time point, then those of the second, and so on.
+    initial : ndarray, shape (C,)
+    transitions : ndarray, shape (T - 1, C, C)
+        No matrices (T = 1) for a cross-sectional model.
+
+    Returns
+    -------
+    first : ndarray, shape (T J,)
+    second : ndarray, shape (T J, T J)
+        Its diagonal is ``first``.
+    """
+    marginals = time_marginals(initial, transitions)
+    by_time = success.reshape(len(marginals), -1, success.shape[1])
+    n_items = by_time.shape[1]
+    first = np.einsum("tjc,tc->tj", by_time, marginals).ravel()
+    second = np.empty((len(first), len(first)))
+    for t, marginal in enumerate(marginals):
+        rows = slice(t * n_items, (t + 1) * n_items)
+        joint = by_time[t] * marginal  # P(X_tj = 1, z_u = c), at first for u = t
+        for u in range(t, len(marginals)):
+            columns = slice(u * n_items, (u + 1) * n_items)
+            if u > t:
+                joint = joint @ transitions[u - 1]
+            second[rows, columns] = joint @ by_time[u].T
+            second[columns, rows] = second[rows, columns].T
+    np.fill_diagonal(second, first)
+    return first, second
+
+
 @partial(jax.jit, static_argnames="n_persons")
-def _replicate(key: Array, success: Array, class_probs: Array, n_persons: int) -> Array:
+def _replicate(
+    key: Array, success: Array, class_probs: Array, transitions: Array, n_persons: int
+) -> Array:
     """Responses of new persons from the model, shape (n_persons, n_items)."""
     class_key, response_key = random.split(key)
-    classes = random.categorical(class_key, jnp.log(class_probs), shape=(n_persons,))
-    uniform = random.uniform(response_key, (n_persons, success.shape[0]), dtype=success.dtype)
-    return (uniform < success[:, classes].T).astype(success.dtype)
+    n_times = transitions.shape[0] + 1
+    classes = [random.categorical(class_key, jnp.log(class_probs), shape=(n_persons,))]
+    for t in range(n_times - 1):
+        moves = jnp.log(transitions[t])[classes[-1]]
+        classes.append(random.categorical(random.fold_in(class_key, t), moves, axis=1))
+    by_time = success.reshape(n_times, -1, success.shape[1])
+    probs = jnp.concatenate([by_time[t][:, classes[t]].T for t in range(n_times)], axis=1)
+    uniform = random.uniform(response_key, probs.shape, dtype=success.dtype)
+    return (uniform < probs).astype(success.dtype)
 
 
 def predictive_check(
@@ -189,12 +259,16 @@ def predictive_check(
     responses: np.ndarray,
     observed: np.ndarray,
     item_names: tuple[str, ...],
+    transitions: np.ndarray | None = None,
 ) -> PosteriorPredictiveCheck:
     r"""Compare the statistics of :func:`~flexpydcm._itemfit.item_fit_tables` with replicates.
 
     For every draw :math:`\theta^{(r)}` of the parameters (``success`` (R, J, C) and
     ``class_probs`` (R, C)) one data set :math:`x^{(r)}` is drawn from the model: a new class for
-    every person from :math:`\pi^{(r)}`, then the responses, missing where the data are. The
+    every person from :math:`\pi^{(r)}` (for a longitudinal model a path, with ``transitions``
+    (R, T - 1, C, C), ``class_probs`` at the first time point and the items of all time points in
+    ``success``), then the responses, missing where the data are. The expected statistics follow
+    from :func:`path_margins`. The
     p-value of a statistic :math:`T` that may depend on the parameters is
 
     .. math::
@@ -210,14 +284,23 @@ def predictive_check(
     cell of the table of a pair) is left out.
     """
     n_persons = responses.shape[0]
+    if transitions is None:
+        transitions = np.empty((len(success), 0, success.shape[2], success.shape[2]))
     replicated: list[dict[str, np.ndarray]] = []
     realized: list[dict[str, np.ndarray]] = []
     for r, r_key in enumerate(random.split(key, len(success))):
         x = np.asarray(
-            _replicate(r_key, jnp.asarray(success[r]), jnp.asarray(class_probs[r]), n_persons)
+            _replicate(
+                r_key,
+                jnp.asarray(success[r]),
+                jnp.asarray(class_probs[r]),
+                jnp.asarray(transitions[r]),
+                n_persons,
+            )
         )
+        margins = path_margins(success[r], class_probs[r], transitions[r])
         for data, kept in ((x, replicated), (responses, realized)):
-            tables = item_fit_tables(success[r], class_probs[r], data, observed, p_adjust="none")
+            tables = margin_fit_tables(*margins, data, observed, p_adjust="none")
             kept.append(_statistics(tables.items, tables.pairs))
             first, second = tables.first_item, tables.second_item
 

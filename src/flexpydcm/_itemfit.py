@@ -18,7 +18,7 @@ from scipy import stats
 from flexpydcm import _core
 from flexpydcm._padjust import PAdjust, adjust_p
 
-__all__ = ["ItemFitTables", "item_fit_tables"]
+__all__ = ["ItemFitTables", "item_fit_tables", "margin_fit_tables"]
 
 
 @dataclass(frozen=True)
@@ -68,12 +68,26 @@ def item_fit_tables(
     :math:`|z|` over its pairs, its p-value and that p-value adjusted over the item's
     :math:`J - 1` pairs. Pair-level adjusted p-values are adjusted over all pairs.
     """
-    n_items = item_class_probs.shape[0]
-    first_item, second_item = (a.astype(int) for a in np.triu_indices(n_items, k=1))
-    first, second = (
-        np.asarray(a)
-        for a in _core.model_margins(jnp.asarray(item_class_probs), jnp.asarray(class_probs))
+    first, second = _core.model_margins(jnp.asarray(item_class_probs), jnp.asarray(class_probs))
+    return margin_fit_tables(
+        np.asarray(first), np.asarray(second), responses, observed, p_adjust=p_adjust
     )
+
+
+def margin_fit_tables(
+    first: np.ndarray,
+    second: np.ndarray,
+    responses: np.ndarray,
+    observed: np.ndarray,
+    *,
+    p_adjust: PAdjust,
+) -> ItemFitTables:
+    r"""Compute the statistics of :func:`item_fit_tables` from the model-implied margins.
+
+    ``first`` (J,) holds :math:`\hat p_j` and ``second`` (J, J) :math:`\hat p_{jk}`.
+    """
+    n_items = len(first)
+    first_item, second_item = (a.astype(int) for a in np.triu_indices(n_items, k=1))
     expected_p = first
     expected_joint = second[first_item, second_item]
     p_first, p_second = expected_p[first_item], expected_p[second_item]
