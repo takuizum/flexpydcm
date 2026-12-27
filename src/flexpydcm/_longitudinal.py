@@ -35,6 +35,7 @@ from flexpydcm._report import run_reported, stage
 from flexpydcm._se import SEMethod
 from flexpydcm._starts import multi_start, random_start
 from flexpydcm._tables import parameter_frame
+from flexpydcm._unsupported import LONGITUDINAL_EM, LONGITUDINAL_VB, ExplainsUnsupported
 from flexpydcm.errors import SpecificationError
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
@@ -731,11 +732,13 @@ class _LongitudinalTables:
 
 
 @dataclass(frozen=True, eq=False, repr=False)
-class LongitudinalFitResult(JSONResult, _LongitudinalTables):
+class LongitudinalFitResult(ExplainsUnsupported, JSONResult, _LongitudinalTables):
     """Result of fitting a longitudinal (hidden Markov) model by EM.
 
     See :meth:`flexpydcm.Model.longitudinal`.
     """
+
+    _unsupported = LONGITUDINAL_EM
 
     spec: Model
     """Model specification that was estimated."""
@@ -897,12 +900,14 @@ def fit_longitudinal_vb(
 
 
 @dataclass(frozen=True, eq=False, repr=False)
-class LongitudinalVBFitResult(JSONResult, _LongitudinalTables):
+class LongitudinalVBFitResult(ExplainsUnsupported, JSONResult, _LongitudinalTables):
     """Result of fitting a longitudinal (hidden Markov) model by variational Bayes.
 
     See :meth:`flexpydcm.Model.longitudinal` and :class:`flexpydcm.VB`. ``item_class_probs``,
     ``initial_probs`` and ``transition_probs`` are posterior means.
     """
+
+    _unsupported = LONGITUDINAL_VB
 
     spec: Model
     """Model specification that was estimated."""

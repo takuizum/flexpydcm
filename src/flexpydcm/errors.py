@@ -14,6 +14,7 @@ __all__ = [
     "MissingDependencyError",
     "PrecisionError",
     "SpecificationError",
+    "UnsupportedResultError",
 ]
 
 
@@ -26,6 +27,16 @@ class SpecificationError(FlexpydcmError, ValueError):
 
     Examples: a Q-matrix row without any attribute, or a response column that is not an item of
     the model. Raised before estimation starts.
+    """
+
+
+class UnsupportedResultError(SpecificationError, AttributeError):
+    """The requested method or attribute does not exist for this kind of result.
+
+    Raised when a method or attribute of :class:`~flexpydcm.FitResult` is accessed on the result
+    of another method or model, such as ``m2`` on a :class:`~flexpydcm.VBFitResult`. The message
+    says why and, where possible, what to use instead. Also an ``AttributeError``, so that
+    ``hasattr()`` returns ``False``.
     """
 
 
