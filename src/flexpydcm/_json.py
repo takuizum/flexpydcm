@@ -90,6 +90,7 @@ STORED = (
     "_latent_params",
     "_method",
     "_n_fixed_latent",
+    "_weights",
 )
 """Fields of :class:`~flexpydcm.FitResult` written to the file."""
 REBUILT = ("_design", "_parameterization", "_covariates", "_refit")
@@ -380,10 +381,20 @@ def _build(raw: dict[str, Any]) -> FitResult:
     if not isinstance(spec, Model) or not isinstance(settings, method.EM):
         raise SpecificationError("Invalid FitResult JSON: the specification or the method.")
     design = compile_design(spec)
+    weights, n_rows = values["_weights"], values["n_persons"]
+    if weights is not None:  # posterior has a row per person of the data, also with weight 0
+        if not (
+            isinstance(weights, np.ndarray)
+            and weights.dtype == np.float64
+            and weights.ndim == 1
+            and np.count_nonzero(weights > 0) == n_rows
+        ):
+            raise SpecificationError("Invalid FitResult JSON: the sampling weights.")
+        n_rows = len(weights)
     rows, classes = len(design.item_rows), len(design.class_mask)
     shapes = {
         "item_class_probs": (rows, classes),
-        "posterior": (values["n_persons"], classes),
+        "posterior": (n_rows, classes),
         "_delta": design.H.shape[:1] + design.M.shape[2:],
     }
     for name, shape in shapes.items():

@@ -185,6 +185,47 @@ def test_init_is_not_stored() -> None:
     assert loaded._method.init is None and second._method.init is first
 
 
+@pytest.mark.parametrize("zeros", [False, True], ids=["positive", "with_zeros"])
+def test_sampling_weights(zeros: bool) -> None:
+    weights = np.random.default_rng(3).uniform(0.3, 3.0, len(DATA))
+    if zeros:  # these rows are not estimated from, but keep their posterior
+        weights[::7] = 0.0
+    groups = BASE.with_groups(x=fd.Saturated(), y=fd.Saturated())
+    result = fd.fit(groups, DATA, group=GROUP, weights=weights, method=QUICK, se="sandwich")
+    loaded = round_trip(result)
+    assert loaded.is_weighted and len(loaded.posterior) == len(DATA)
+    assert (result.n_persons, result.bic) == (loaded.n_persons, loaded.bic)
+    assert result.summary() == loaded.summary()
+    same(result.score(DATA, group=GROUP), loaded.score(DATA, group=GROUP))
+    same(result.dif(DATA, group=GROUP), loaded.dif(DATA, group=GROUP))  # refits with the weights
+    with pytest.raises(SpecificationError, match="sampling weights"):
+        loaded.m2(DATA)
+
+
+def test_bad_weights_are_rejected() -> None:
+    weights = np.full(len(DATA), 2.0)
+    result = fd.fit(BASE, DATA, weights=weights, method=fd.EM(max_iter=2), se=None)
+    raw = json.loads(result.to_json())
+    raw["result"]["_weights"]["data"][0] = 0.0
+    with pytest.raises(SpecificationError, match="sampling weights"):
+        fd.FitResult.from_json(json.dumps(raw))
+
+
+def test_table_constraints_and_fixed_mastery() -> None:
+    model = fd.Model.uniform(fd.DINA(), q_matrix=Q)
+    table = model.parameter_table()
+    table.loc["q0.intercept", ["value", "free", "free_id"]] = [0.15, False, -1]
+    table.loc["q1.intercept", "free_id"] = table.loc["q2.intercept", "free_id"]
+    method = fd.EM(max_iter=20, fixed_mastery={"a": 0.5})
+    result = fd.fit(model, DATA, table=table, method=method, se=None)  # none with fixed_mastery
+    assert result.spec.constrained_items and result._n_fixed_latent == 1
+    loaded = round_trip(result)
+    assert loaded.spec.constrained_items == result.spec.constrained_items
+    assert (loaded._n_fixed_latent, loaded.n_params) == (1, result.n_params)
+    assert loaded.free_parameter_names() == result.free_parameter_names()
+    same(result.parameter_table(), loaded.parameter_table())
+
+
 def test_floats_keep_every_bit() -> None:
     values = np.array([0.1 + 0.2, -0.0, 5e-324, 1.7976931348623157e308, np.nan, np.inf, -np.inf])
     frame = pd.DataFrame({"x": values, "s": pd.Series(["a", None, "b", "c", "d", "e", "f"])})
