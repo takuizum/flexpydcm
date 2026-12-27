@@ -295,8 +295,9 @@ def test_other_functions_refuse_or_work(fitted):
     ):
         with pytest.raises(SpecificationError):
             call()
-    with pytest.raises(SpecificationError, match=r"to_json.* does not support VBFitResult"):
-        shared.to_json()
+    loaded = fd.VBFitResult.from_json(freed.to_json())
+    assert loaded.spec.group_names == ("a", "b")
+    pd.testing.assert_frame_equal(loaded.classes, freed.classes)
     # Methods of EM fits only; a VB fit of one population does not have them either.
     for name in (
         "m2",
