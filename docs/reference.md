@@ -249,8 +249,8 @@ Hidden Markov model of this model at several time points. The data have the colu
 
 ## Item models
 
-All item models take `monotone=False`. With `monotone=True` (`GDINA`, `DINA` and `DINO` only) the
-success probability never decreases when an attribute is added.
+All item models take `monotone=False`. With `monotone=True` (`GDINA`, `SPCDM`, `DINA` and `DINO`
+only) the success probability never decreases when an attribute is added or its level rises.
 
 ### `GDINA`
 

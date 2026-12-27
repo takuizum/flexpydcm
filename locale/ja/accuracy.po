@@ -77,6 +77,9 @@ msgstr "sequential モデル"
 msgid "Polytomous attributes: pG-DINA, GDM"
 msgstr "多値属性: pG-DINA, GDM"
 
+msgid "Polytomous attributes: hierarchies, multiple groups, monotone items"
+msgstr "多値属性: 階層、多母集団、単調な項目"
+
 msgid "Polytomous attributes: `SPCDM`, `FAM`, GDM-PA"
 msgstr "多値属性: `SPCDM`, `FAM`, GDM-PA"
 
@@ -484,6 +487,15 @@ msgstr ""
 "クラスの割合は 4e-11 で一致する。R にない sp-CDM は参照実装なしで確かめた。flexpydcm の G-DINA をダミー属性に当てはめたときの最大値と 1e-6 で一致し、\n"
 "パラメタ数も同じ。pG-DINA・sp-CDM・fA-M・GDM では、許されるクラスを列挙して結果の表から計算し直した対数尤度が 1e-6 で一致する。水準が 2 つなら\n"
 "2 値属性の階層と同じ結果になり、20000 人では項目確率が 0.05、クラスの割合が 0.02 以内で真値に戻る（[`tests/test_polytomous_hierarchy.py`](../tests/test_polytomous_hierarchy.py)）"
+
+msgid "[`benchmarks/compare_polytomous_groups.py`](../benchmarks/compare_polytomous_groups.py): multiple groups and monotone items with polytomous attributes against R GDINA `GDINA(group = )` and `GDINA(mono.constraint = TRUE)` on simulated data. Two and three groups (G-DINA and DINA; up to 3 attributes with 3, 2 and 4 levels and 5% missing responses): the numbers of parameters are the same, the log-likelihood agrees to 2e-9, the item probabilities to 5e-10 and the class proportions to 4e-10. Monotone G-DINA items where the constraint is active, in one and two groups: 3e-9, 2e-8 and 5e-9. The monotone sp-CDM, which R does not offer, is compared with GDINA's monotone G-DINA on the dummy attributes `1{A >= m}` with a linear hierarchy, the same model: 8e-8, 5e-8 and 2e-9 (GDINA keeps the order only to 1e-9). The isotonic regression on the order of the levels is also checked against a general constrained optimizer, and freeing every item gives one fit per group ([`tests/test_polytomous_groups.py`](../tests/test_polytomous_groups.py))"
+msgstr ""
+"[`benchmarks/compare_polytomous_groups.py`](../benchmarks/compare_polytomous_groups.py): 多値属性での多母集団と単調な項目を、シミュレーションデータで\n"
+"R GDINA の `GDINA(group = )`・`GDINA(mono.constraint = TRUE)` と比べる。2 群と 3 群（G-DINA と DINA。3・2・4 水準の 3 属性、欠測 5% まで）では、\n"
+"パラメタ数は同じ、対数尤度は 2e-9、項目確率は 5e-10、クラスの割合は 4e-10 で一致する。制約が効く単調な G-DINA 項目は、1 群と 2 群で 3e-9・2e-8・5e-9。\n"
+"R にない単調な sp-CDM は、同じモデルである、ダミー属性 `1{A >= m}` に線形階層を置いた GDINA の単調な G-DINA と比べ、8e-8・5e-8・2e-9 で一致する\n"
+"（GDINA は順序を 1e-9 までしか守らない）。水準の順序での単調回帰は汎用の制約付き最適化とも照合し、すべての項目を群ごとに分けると群ごとの推定と一致する\n"
+"（[`tests/test_polytomous_groups.py`](../tests/test_polytomous_groups.py)）"
 
 msgid "Multiple-choice models"
 msgstr "多肢選択のモデル"

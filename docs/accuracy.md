@@ -29,6 +29,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Parameters equal across items | no reference (gradient, a duplicated item) |
 | Sequential models | R GDINA |
 | Polytomous attributes: pG-DINA, GDM | R GDINA, CDM |
+| Polytomous attributes: hierarchies, multiple groups, monotone items | R GDINA |
 | Polytomous attributes: `SPCDM`, `FAM`, GDM-PA | no reference (special cases, independent likelihood) |
 | Tetrachoric structural models | R mvtnorm (class proportions and structural part) |
 | Higher-order model of polytomous attributes | R mirt (structural part) |
@@ -317,6 +318,17 @@ the other models, because CDM computes a different quantity in two ways:
   results are those of the binary hierarchy, and with 20000 persons the item probabilities
   come back within 0.05 and the class proportions within 0.02
   ([`tests/test_polytomous_hierarchy.py`](../tests/test_polytomous_hierarchy.py))
+- [`benchmarks/compare_polytomous_groups.py`](../benchmarks/compare_polytomous_groups.py): multiple groups and monotone items
+  with polytomous attributes against R GDINA `GDINA(group = )` and `GDINA(mono.constraint = TRUE)`
+  on simulated data. Two and three groups (G-DINA and DINA; up to 3 attributes with 3, 2 and 4
+  levels and 5% missing responses): the numbers of parameters are the same, the log-likelihood
+  agrees to 2e-9, the item probabilities to 5e-10 and the class proportions to 4e-10. Monotone
+  G-DINA items where the constraint is active, in one and two groups: 3e-9, 2e-8 and 5e-9. The
+  monotone sp-CDM, which R does not offer, is compared with GDINA's monotone G-DINA on the
+  dummy attributes `1{A >= m}` with a linear hierarchy, the same model: 8e-8, 5e-8 and 2e-9
+  (GDINA keeps the order only to 1e-9). The isotonic regression on the order of the levels is
+  also checked against a general constrained optimizer, and freeing every item gives one fit
+  per group ([`tests/test_polytomous_groups.py`](../tests/test_polytomous_groups.py))
 
 ### Multiple-choice models
 

@@ -140,8 +140,8 @@ def test_unsupported_features(simulated):
     spec, data = simulated
     with pytest.raises(SpecificationError, match="Polytomous attributes"):
         spec.with_latent(LogLinear(max_order=1))
-    with pytest.raises(SpecificationError, match="monotone"):
-        Model.uniform(GDINA(monotone=True), q_matrix=Q, attribute_levels=3)
+    with pytest.raises(SpecificationError, match="Polytomous attributes"):
+        spec.fix(item="item1", intercept=0.2)
     with pytest.raises(SpecificationError, match="VB does not support polytomous"):
         fit(spec, data.responses, method=VB())
     result = fit(spec, data.responses)

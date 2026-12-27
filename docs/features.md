@@ -33,10 +33,12 @@ models. The latent distribution takes starting values only.
 
 ### Monotone items
 
-Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM and Gibbs sampling (see
+Monotone items (`monotone=True` for `GDINA`, `SPCDM`, `DINA` and `DINO`), EM and Gibbs sampling (see
 [estimation methods](#estimation-methods)) only: the M-step of EM is the isotonic regression of the
 success proportions on the order of the attribute patterns, the exact maximum under the order.
-G-DINA items with at most 4 required attributes. The standard errors ignore the order restrictions
+G-DINA items with at most 4 required attributes. With polytomous attributes the order is that of the
+indicators of the required levels (pG-DINA) or of the levels (`SPCDM`; for example two required
+attributes with up to 5 levels, not three with 3 levels). The standard errors ignore the order restrictions
 (as for unconstrained items). The constrained likelihood can have several local maxima.
 
 ### Polytomous attributes
@@ -54,10 +56,11 @@ per attribute and level) the sp-CDM's likelihood can have several maxima; try se
 (`EM(n_starts=...)`). EM with the saturated distribution or the higher-order model (`HigherOrder`,
 with adjacent-category logits for every polytomous attribute; Zhan, Wang & Li, 2020).
 Attribute hierarchies (`with_hierarchy`) relate levels: `("A1>=2", "A2")` permits level 1 of A2 only
-from level 2 of A1, and a name alone means level 1 or higher.
+from level 2 of A1, and a name alone means level 1 or higher. Multiple groups (`with_groups`,
+`free_across_groups`) and monotone items work as for binary attributes.
 
-Not yet available with VB, other latent distributions, multiple groups, fixed or equal parameters, monotone items, polytomous or longitudinal responses, or the diagnostics
-(`item_fit`, `m2`, `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`,
+Not yet available with VB, other latent distributions, fixed or equal parameters, polytomous or
+longitudinal responses, or the diagnostics (`item_fit`, `m2`, `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`,
 `validate_q_matrix`).
 
 ### Polytomous responses

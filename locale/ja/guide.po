@@ -927,6 +927,15 @@ msgstr "01・02・11・12 の割合は 0"
 msgid "the level of A2 never exceeds the level of A1"
 msgstr "A2 の水準は A1 の水準を超えない"
 
+msgid "Multiple groups and monotone items work as for binary attributes. The success probability of a monotone item never decreases when a level rises:"
+msgstr "多母集団と単調な項目は、2 値属性と同じように使える。単調な項目の正答確率は、水準が上がっても下がらない。"
+
+msgid "one label per person"
+msgstr "1 人に 1 つのラベル"
+
+msgid "group, attribute, level, proportion"
+msgstr "群・属性・水準・割合"
+
 msgid "15. Nonparametric classification"
 msgstr "15. ノンパラメトリックな分類"
 

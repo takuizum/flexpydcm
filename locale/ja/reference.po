@@ -215,9 +215,9 @@ msgstr "どの時点の間でも同じ遷移行列にする。"
 msgid "Item models"
 msgstr "項目モデル"
 
-msgid "All item models take `monotone=False`. With `monotone=True` (`GDINA`, `DINA` and `DINO` only) the success probability never decreases when an attribute is added."
+msgid "All item models take `monotone=False`. With `monotone=True` (`GDINA`, `SPCDM`, `DINA` and `DINO` only) the success probability never decreases when an attribute is added or its level rises."
 msgstr ""
-"どの項目モデルにも `monotone=False` がある。`monotone=True`（`GDINA`・`DINA`・`DINO` のみ）では、属性が増えても\n"
+"どの項目モデルにも `monotone=False` がある。`monotone=True`（`GDINA`・`SPCDM`・`DINA`・`DINO` のみ）では、属性が増えたり水準が上がったりしても\n"
 "正答確率が下がらない。"
 
 msgid "Saturated G-DINA model with all main effects and interactions (de la Torre, 2011). The links give the same fit and differ only in the scale of the parameters."
