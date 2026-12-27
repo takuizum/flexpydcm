@@ -689,16 +689,18 @@ def _fit_em(
     else:
         latent_start = design.latent_start
     latent0 = np.tile(latent_start, (design.n_groups, 1))
-    delta0 = starting_delta(design)
-    if design.has_constraints:
-        delta0 = constrained_start(design, delta0, method.probability_bound)
+    if method.init is None:
+        delta0 = starting_delta(design)
+        if design.has_constraints:
+            delta0 = constrained_start(design, delta0, method.probability_bound)
+    else:
+        # The default start is not used, so it need not satisfy the constraints.
+        delta0, latent0 = _initial_values(design, method.init, method.probability_bound)
     pseudo_counts = _item_pseudo_counts(spec, design, method)
     class_pseudo = (
         None if method.class_prior is None else jnp.asarray(method.class_prior.concentration - 1.0)
     )
     mastery = _mastery_constraint(spec, design, method)
-    if method.init is not None:
-        delta0, latent0 = _initial_values(design, method.init, method.probability_bound)
     if mastery is not None:
         latent0 = np.asarray(_core.fix_mastery(jnp.asarray(latent0), *mastery))
 
