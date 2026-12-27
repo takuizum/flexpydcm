@@ -64,6 +64,12 @@ msgstr "[ノンパラメトリックな分類](#15-nonparametric-classification)
 msgid "[Errors and warnings](#16-errors-and-warnings)"
 msgstr "[エラーと警告](#16-errors-and-warnings)"
 
+msgid "[Figures](#17-figures)"
+msgstr "[図](#17-figures)"
+
+msgid "[Gibbs sampling (experimental)](#18-gibbs-sampling-experimental)"
+msgstr "[ギブスサンプリング（experimental）](#18-gibbs-sampling-experimental)"
+
 msgid "1. Setup and data"
 msgstr "1. 準備とデータ"
 
@@ -186,6 +192,27 @@ msgstr "事後モードでの対数尤度"
 msgid "`item_prior` also takes a mapping from item names to priors; items left out get none. `init` starts from an earlier fit of the same model, and `fixed_mastery` fixes the mastery proportion of one attribute. Fits over a grid of values give its profile likelihood:"
 msgstr "`item_prior` には項目名から事前分布への対応も渡せる。含めなかった項目には事前分布を置かない。`init` は同じモデルの前の推定結果から始め、`fixed_mastery` は 1 つの属性の習得率を固定する。値を変えて推定すればプロファイル尤度になる:"
 
+msgid "Editing the parameter table"
+msgstr "パラメタ表の編集"
+
+msgid "`Model.parameter_table()` lists every parameter with its starting value, whether it is free, its prior and its number `free_id`. Edit the table with pandas and pass it to `fit(..., table=...)`:"
+msgstr "`Model.parameter_table()` は、すべてのパラメタについて、初期値、自由に推定するか、事前分布、番号 `free_id` を一覧にする。pandas で編集して `fit(..., table=...)` に渡す:"
+
+msgid "make them equal"
+msgstr "等しくする"
+
+msgid "change only the starting value"
+msgstr "初期値だけを変える"
+
+msgid "The table replaces the fixed and equal parameters of the model. Settings that it cannot express raise an error that names the rows."
+msgstr "表は、モデルの固定・等値の指定を置き換える。表で表せない指定は、該当する行の名前を示すエラーになる。"
+
+msgid "`FitResult.parameter_table()` is the same table with the estimates as values. Rows have the same names in every model, so the values of an item bank can be copied into the table of a new form:"
+msgstr "`FitResult.parameter_table()` は、推定値が入った同じ形の表を返す。行の名前はどのモデルでも同じ付け方なので、項目バンクの値を新しいフォームの表に写せる:"
+
+msgid "the other items and the class proportions"
+msgstr "残りの項目とクラスの割合"
+
 msgid "Watching a fit"
 msgstr "推定の経過を見る"
 
@@ -235,6 +262,42 @@ msgstr "事後確率が最も高い 0/1 のパターン"
 
 msgid "0/1 pattern with the highest likelihood"
 msgstr "尤度が最も高い 0/1 のパターン"
+
+msgid "Bootstrap"
+msgstr "ブートストラップ"
+
+msgid "`bootstrap()` gives standard errors and percentile intervals of the item parameters, class proportions and attribute prevalences without relying on the asymptotic approximation:"
+msgstr "`bootstrap()` は、項目パラメタ・クラスの割合・属性の習得率の標準誤差とパーセンタイル区間を、漸近近似に頼らずに求める。"
+
+msgid "item, param, estimate, se, boot_mean, boot_se, bias, lower, upper"
+msgstr "item, param, estimate, se, boot_mean, boot_se, bias, lower, upper"
+
+msgid "the same columns, without se"
+msgstr "同じ列（se なし）"
+
+msgid "intervals at another level"
+msgstr "別の水準の区間"
+
+msgid "replicates that converged; the others are left out"
+msgstr "収束した反復の数。収束しなかった反復は除く"
+
+msgid "`method=\"nonparametric\"` (the default) draws persons with replacement and `method=\"parametric\"` simulates responses from the fitted model."
+msgstr "`method=\"nonparametric\"`（既定）は受検者を復元抽出し、`method=\"parametric\"` は当てはめたモデルから反応を生成する。"
+
+msgid "Plausible values"
+msgstr "plausible values"
+
+msgid "A point estimate hides how uncertain a classification is, so analyses that relate mastery to other variables should not treat it as observed. Plausible values are draws of each person's attribute pattern from its posterior distribution. Run the analysis on every set and combine the results by Rubin's rules:"
+msgstr "点推定は分類の不確かさを隠すので、習得をほかの変数と関連づける分析では、点推定を観測値のように扱ってはいけません。plausible values は、各受検者の属性パターンを事後分布から引いた値です。引いた組ごとに分析を行い、Rubin の規則で統合します:"
+
+msgid "the first set; columns A1, A2, A3"
+msgstr "1 組目。列は A1, A2, A3"
+
+msgid "The `key` is required: the same key, data and model give the same draws. `\"PV\"` works wherever the EAP does: single and multiple groups (`group=`), covariates (`covariates=`, each person's own prior), mixtures (the pattern is drawn, not the component), sequential, multiple-choice and polytomous-attribute models (levels are drawn), EM and variational Bayes. A longitudinal result draws whole paths over the time points (`long.score(df_long, method=\"PV\", key=key)`), so the changes within a set are draws too. Multilevel results have no `score()` and so no plausible values."
+msgstr "`key` は必須です。同じ key、データ、モデルからは同じ値が出ます。`\"PV\"` は EAP が使える場面で使えます: 単一の集団と多母集団（`group=`）、共変量（`covariates=`、受検者ごとの事前分布）、混合モデル（引くのはパターンで、成分ではない）、sequential・多肢選択・多値属性のモデル（水準を引く）、EM と変分ベイズ。縦断モデルの結果は時点をまたぐ経路全体を引く（`long.score(df_long, method=\"PV\", key=key)`）ので、組の中の時点間の変化も抽出値です。マルチレベルの結果には `score()` がないため、plausible values もありません。"
+
+msgid "The draws are conditional on the estimated parameters (the variational expectations for VB): they carry the uncertainty about a person's pattern, not about the parameters. To relate the pattern to a variable without bias, put that variable into the model as a covariate."
+msgstr "抽出は推定したパラメタ（VB では変分期待値）を条件としています。受検者のパターンの不確かさは反映しますが、パラメタの不確かさは反映しません。パターンと変数の関係を偏りなく調べるには、その変数を共変量としてモデルに入れてください。"
 
 msgid "5. Variational Bayes"
 msgstr "5. 変分ベイズ"
@@ -293,6 +356,12 @@ msgstr "Wald 検定: item, model, x2, df, p, adj_p"
 
 msgid "likelihood ratio tests, refitting the item"
 msgstr "推定し直す尤度比検定"
+
+msgid "`compare_fits()` puts any number of models in one table: the information criteria (AIC, BIC, CAIC, SABIC) and the likelihood ratio test of each model against the one before it. Give nested models from the most restricted to the least restricted. The test is left out (NaN) when a model does not have more parameters than the one before it. As in `lr_test()`, nothing else about the nesting is checked, so read the test only for models that are nested:"
+msgstr ""
+"`compare_fits()` はモデルをいくつでも 1 つの表に並べる。情報量規準（AIC・BIC・CAIC・SABIC）と、1 つ前のモデルに対する\n"
+"尤度比検定を出す。入れ子のモデルを制約の強い順に渡す。1 つ前のモデルよりパラメタ数が多くない行では、検定の列は NaN に\n"
+"なる。`lr_test()` と同じく、入れ子かどうかをそれ以上は調べないので、検定は入れ子のモデルについてだけ読む:"
 
 msgid "`wald()` tests your own hypotheses about the free parameters, linear or not:"
 msgstr "`wald()` は、自由パラメタについて自分で立てた仮説（線形でも非線形でもよい）を検定する:"
@@ -773,3 +842,26 @@ msgstr "17. 図"
 
 msgid "`flexpydcm.plotting` draws the tables of a result with matplotlib, an optional dependency: `pip install \"flexpydcm[plot]\"`. Every function draws into one matplotlib `Axes` (the one given as `ax`, or a new figure) and returns it. The [API reference](reference.md#plotting) lists the figures."
 msgstr "`flexpydcm.plotting` は結果の表を matplotlib で描きます。matplotlib は省略可能な依存で、`pip install \"flexpydcm[plot]\"` で入ります。どの関数も 1 つの matplotlib `Axes`（`ax` で渡したもの、または新しい図）に描いて返します。図の一覧は [API リファレンス](reference.md#plotting)にあります。"
+
+msgid "18. Gibbs sampling (experimental)"
+msgstr "18. ギブスサンプリング（experimental）"
+
+msgid "`flexpydcm.experimental` holds estimators whose interface may still change; calling one emits an `ExperimentalWarning`. `fit_gibbs()` draws from the posterior of a DINA or DINO model (Culpepper, 2015) with `guessing < 1 - slip`. Unlike variational Bayes it does not approximate the posterior, so its standard deviations are not too small. It needs a random `key`; the same key gives the same draws."
+msgstr ""
+"`flexpydcm.experimental` には、使い方がまだ変わりうる推定法を置く。呼び出すと `ExperimentalWarning` が出る。\n"
+"`fit_gibbs()` は、`guessing < 1 - slip` の制約のもとで DINA・DINO モデルの事後分布から標本を引く（Culpepper, 2015）。変分ベイズと違って\n"
+"事後分布を近似しないので、標準偏差が小さく出すぎない。乱数の `key` が必要で、同じ `key` なら同じ標本になる。"
+
+msgid "mean, sd, 95% interval, R-hat and effective sample sizes per parameter"
+msgstr "パラメタごとの平均、標準偏差、95% 区間、R-hat、有効標本サイズ"
+
+msgid "chains x draws x items"
+msgstr "チェーン × 標本 × 項目"
+
+msgid "posterior mastery probabilities of the persons"
+msgstr "受検者の事後習得確率"
+
+msgid "Check `rhat` (close to 1; a `ConvergenceWarning` above 1.05) and the effective sample sizes before using the results. `gibbs.to_inference_data()` converts the draws for ArviZ, which the extra `flexpydcm[arviz]` installs."
+msgstr ""
+"結果を使う前に、`rhat`（1 に近いこと。1.05 を超えると `ConvergenceWarning`）と有効標本サイズを確かめる。\n"
+"`gibbs.to_inference_data()` は標本を ArviZ の形式に変換する。ArviZ は extra の `flexpydcm[arviz]` で入る。"

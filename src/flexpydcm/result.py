@@ -5,7 +5,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal, get_args
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 import jax
 import jax.numpy as jnp
@@ -41,6 +41,10 @@ from flexpydcm.errors import FlexpydcmWarning, SpecificationError
 from flexpydcm.items import ACDM, DINA, DINO, LLM, RRUM, ItemModel
 from flexpydcm.method import EM
 from flexpydcm.model import Model
+from flexpydcm.plausible import check_plausible_arguments, plausible_frame
+
+if TYPE_CHECKING:
+    from flexpydcm.bootstrap import BootstrapMethod, BootstrapResult
 
 __all__ = [
     "ClassificationAccuracy",
@@ -51,7 +55,8 @@ __all__ = [
     "lr_test",
 ]
 
-ScoreMethod = Literal["EAP", "MAP", "MLE"]
+ScoreMethod = Literal["EAP", "MAP", "MLE", "PV"]
+PointMethod = Literal["EAP", "MAP", "MLE"]
 ItemModelTest = Literal["wald", "lr"]
 QValidationMethod = Literal["pvaf", "stepwise_wald", "hull"]
 HullIndex = Literal["pvaf", "r2"]
@@ -343,6 +348,8 @@ class _BaseResult:
         covariates: Any = None,
         item_names: Sequence[str] | None = None,
         method: ScoreMethod = "EAP",
+        n_draws: int = 5,
+        key: jax.Array | None = None,
     ) -> pd.DataFrame:
         """Estimate the attribute profiles of persons.
 
@@ -356,24 +363,35 @@ class _BaseResult:
         covariates : DataFrame, optional
             Covariates of every person, for a model with covariates
             (:meth:`Model.with_covariates`), as for :func:`~flexpydcm.fit`; required there for
-            ``"EAP"`` and ``"MAP"``, whose prior is the persons' class proportions.
+            ``"EAP"``, ``"MAP"`` and ``"PV"``, whose prior is the persons' class proportions.
         item_names : sequence of str, optional
             Column names when ``data`` is an array.
-        method : {"EAP", "MAP", "MLE"}
+        method : {"EAP", "MAP", "MLE", "PV"}
             ``"EAP"``: posterior mastery probability of each attribute. ``"MAP"`` / ``"MLE"``:
             the 0/1 attribute pattern of the class with the highest posterior probability /
             likelihood. With polytomous attributes, ``"EAP"`` gives the posterior probability
-            of every level and ``"MAP"`` / ``"MLE"`` the levels.
+            of every level and ``"MAP"`` / ``"MLE"`` the levels. ``"PV"``: ``n_draws`` plausible
+            values, independent draws of each person's attribute pattern from its posterior
+            (:mod:`flexpydcm.plausible`); analyse every set and combine the results with
+            :func:`~flexpydcm.pool_plausible_values`.
+        n_draws : int, default 5
+            Number of plausible values per person (``"PV"`` only).
+        key : JAX PRNG key, optional
+            E.g. ``jax.random.key(0)``; required for ``"PV"`` and only used by it. The same
+            key, data and model give the same draws.
 
         Returns
         -------
         DataFrame
             One row per person and one column per attribute (per attribute and level, a
-            MultiIndex, for ``"EAP"`` with polytomous attributes).
+            MultiIndex, for ``"EAP"`` with polytomous attributes). ``"PV"``: 0/1 (or level)
+            values with MultiIndex columns (``draw`` = 1, ..., ``n_draws``; ``attribute``), so
+            that ``scores[1]`` is the first set.
         """
         check_x64()
         if method not in get_args(ScoreMethod):
-            raise SpecificationError(f"Unknown method={method!r}; use 'EAP', 'MAP' or 'MLE'.")
+            raise SpecificationError(f"Unknown method={method!r}; use 'EAP', 'MAP', 'MLE' or 'PV'.")
+        check_plausible_arguments(method, n_draws, key)
         responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
         group_index = prepare_groups(self.spec, group, responses.shape[0], require_all=False)
         log_priors = (
@@ -394,6 +412,15 @@ class _BaseResult:
         if self.spec.components:  # the posterior of the patterns, summed over the components
             posterior = pattern_sums(self._design, posterior)
             patterns = patterns[: self._design.n_patterns]
+        if key is not None:  # method="PV"
+            return plausible_frame(
+                posterior,
+                patterns,
+                n_draws=n_draws,
+                key=key,
+                index=index,
+                attribute_names=self.spec.attribute_names,
+            )
         if method == "EAP" and self.spec.has_polytomous_attributes:
             keys, indicator = self._levels()
             return pd.DataFrame(
@@ -711,7 +738,7 @@ class _BaseResult:
         data: Any,
         *,
         item_names: Sequence[str] | None = None,
-        method: ScoreMethod = "EAP",
+        method: PointMethod = "EAP",
     ) -> pd.DataFrame:
         r"""Reliability of every attribute.
 
@@ -805,7 +832,7 @@ class _BaseResult:
         check_x64()
         self._single_group("reliability()")
         self._binary_attributes("reliability()")
-        if method not in get_args(ScoreMethod):
+        if method not in get_args(PointMethod):
             raise SpecificationError(f"Unknown method={method!r}; use 'EAP', 'MAP' or 'MLE'.")
         responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
         posterior = self._posterior(responses, observed, uniform_prior=False)
@@ -1108,6 +1135,109 @@ class FitResult(_BaseResult):
             }
         )
 
+    def bootstrap(
+        self,
+        data: Any,
+        *,
+        n_replicates: int = 200,
+        method: BootstrapMethod = "nonparametric",
+        key: jax.Array,
+        group: Any = None,
+        item_names: Sequence[str] | None = None,
+        level: float = 0.95,
+        batch_size: int | None = None,
+        progress: bool = False,
+        verbose: bool | int = False,
+    ) -> BootstrapResult:
+        r"""Bootstrap standard errors and percentile intervals.
+
+        Every replicate is a data set with as many persons as the data of the fit (in every
+        group of a multiple-group model):
+
+        - ``"nonparametric"``: persons drawn with replacement, with their missing responses
+          (Efron & Tibshirani, 1993, ch. 6);
+        - ``"parametric"``: attribute patterns drawn from the estimated class proportions and
+          responses from the estimated item probabilities, as :func:`flexpydcm.simulate` does,
+          with the missing responses of the data.
+
+        The model is estimated on every replicate with the settings of the fit (one start; the
+        priors and the fixed mastery proportion of :class:`~flexpydcm.EM` included),
+        from the estimates of the fit so that the replicates stay at the same maximum. The
+        proportions of the saturated distribution start with a weight of 0.01 on the uniform
+        distribution, because EM cannot move a proportion away from 0. With :math:`B`
+        converged replicates :math:`\hat\theta^{*}_b`,
+
+        .. math::
+
+            \widehat{\mathrm{se}} = \sqrt{\frac{1}{B - 1}
+            \sum_b \bigl(\hat\theta^{*}_b - \bar\theta^{*}\bigr)^2},
+
+        and the interval at level :math:`1 - \alpha` runs from the :math:`\alpha / 2` to the
+        :math:`1 - \alpha / 2` quantile of the :math:`\hat\theta^{*}_b` (Efron & Tibshirani,
+        1993, ch. 13). The replicates keep the order constraints of monotone items, which the
+        asymptotic standard errors ignore. When an estimate is at the boundary of the parameter
+        space the bootstrap distribution is not consistent either (Andrews, 2000), so its
+        intervals are only a rough guide there.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like, shape (n_persons, n_items)
+            The responses the model was fitted to.
+        n_replicates : int
+            Number of replicates, at least 2. Intervals need more than standard errors (1000
+            or more).
+        method : {"nonparametric", "parametric"}
+            How the replicates are drawn.
+        key : jax.Array
+            JAX PRNG key, e.g. ``jax.random.key(0)``; the same key gives the same replicates.
+        group : array-like of shape (n_persons,), optional
+            Group of every person, as in :func:`flexpydcm.fit`.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        level : float
+            Level of the percentile intervals, in (0, 1).
+        batch_size : int, optional
+            Replicates estimated together (default: up to 16, fewer for large data). It changes
+            the speed and the memory use, not the draws.
+        progress : bool
+            Show the number of finished replicates on ``sys.stderr``.
+        verbose : bool or int
+            Log to the ``flexpydcm`` logger, as in :func:`flexpydcm.fit`.
+
+        Returns
+        -------
+        BootstrapResult
+            Tables of the item parameters, class proportions and attribute prevalences.
+
+        Raises
+        ------
+        SpecificationError
+            If an argument is invalid, the data do not match the fit, or the model has
+            covariates, mixture components or multiple-choice items, or attributes whose labels
+            are interchangeable (the same items require them).
+
+        Warns
+        -----
+        ConvergenceWarning
+            If replicates did not converge or had an item (step) without responses. They are
+            left out; see :attr:`BootstrapResult.converged`.
+        """
+        from flexpydcm.bootstrap import bootstrap
+
+        return bootstrap(
+            self,
+            data,
+            n_replicates=n_replicates,
+            method=method,
+            key=key,
+            group=group,
+            item_names=item_names,
+            level=level,
+            batch_size=batch_size,
+            progress=progress,
+            verbose=verbose,
+        )
+
     def _item_fit_tables(
         self, data: Any, item_names: Sequence[str] | None, p_adjust: PAdjust
     ) -> ItemFitTables:
@@ -1207,6 +1337,23 @@ class FitResult(_BaseResult):
                 **tables.pairs,
             }
         )
+
+    def parameter_table(self) -> pd.DataFrame:
+        """Return :meth:`Model.parameter_table` of the fitted model with the estimates as values.
+
+        Pass it to ``fit(..., table=...)`` to continue from this fit, or copy values into the
+        table of another model by row name, e.g. to fix the items of an item bank.
+
+        Returns
+        -------
+        DataFrame
+            ``value`` holds the estimates (and the fixed values), ``prior`` the item priors of
+            the fit.
+        """
+        from flexpydcm._parameter_table import check_supported, design_table
+
+        check_supported(self.spec)
+        return design_table(self._design, self._delta, self._latent_params, self._method.item_prior)
 
     def free_parameter_names(self) -> list[str]:
         r"""Names of the free parameters, in the order of :attr:`vcov`.
