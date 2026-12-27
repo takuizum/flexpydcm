@@ -34,8 +34,9 @@ env:
   JAX_COMPILATION_CACHE_DIR: ${{ github.workspace }}/.jax-cache
   JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0"
   JAX_PERSISTENT_CACHE_MIN_ENTRY_SIZE_BYTES: "0"
-  # Keeps the cache from growing without bound across runs (least recently used entries go).
-  JAX_COMPILATION_CACHE_MAX_SIZE: "1000000000"
+  # No JAX_COMPILATION_CACHE_MAX_SIZE: with a limit, every write reads all entries under one file
+  # lock, which made the tests slower than without a cache (#172). The step before each save drops
+  # a cache that has grown too large instead.
   # Per-test cap (pytest --timeout). The slowest test takes under a minute serially.
   TEST_TIMEOUT: "1800"
 
@@ -129,6 +130,10 @@ jobs:
             --timeout "$TEST_TIMEOUT" --timeout-method thread \
             --durations-file tests/durations-fast.json \
             --write-durations "durations-fast-${{ matrix.shard }}.json"
+      - name: Drop a JAX compilation cache above 500 MB
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          if [ -d .jax-cache ] && [ "$(du -sm .jax-cache | cut -f1)" -gt 500 ]; then rm -rf .jax-cache; fi
       - name: Save JAX compilation cache
         if: always() && github.event_name != 'pull_request'
         uses: actions/cache/save@v5
@@ -200,6 +205,10 @@ jobs:
           uv run pytest -v --durations=15 --shard "${{ matrix.shard }}/2" \
             --timeout "$TEST_TIMEOUT" --timeout-method thread \
             --write-durations "durations-${{ matrix.shard }}.json"
+      - name: Drop a JAX compilation cache above 500 MB
+        if: always() && github.event_name != 'pull_request'
+        run: |
+          if [ -d .jax-cache ] && [ "$(du -sm .jax-cache | cut -f1)" -gt 500 ]; then rm -rf .jax-cache; fi
       - name: Save JAX compilation cache
         if: always() && github.event_name != 'pull_request'
         uses: actions/cache/save@v5

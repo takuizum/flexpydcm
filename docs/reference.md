@@ -118,7 +118,8 @@ Set the [distribution of the attributes](#attribute-distributions).
 Model.with_hierarchy(prerequisites)
 ```
 
-Attribute hierarchy: forbid the patterns that master an attribute without its prerequisite.
+Attribute hierarchy: forbid the patterns that master an attribute without its prerequisite. For
+polytomous attributes `"A1>=2"` names a level; a name alone means level 1 or higher.
 
 | Argument | Description |
 |---|---|
@@ -248,8 +249,9 @@ Hidden Markov model of this model at several time points. The data have the colu
 
 ## Item models
 
-All item models take `monotone=False`. With `monotone=True` (`GDINA`, `DINA`, `DINO` and your own
-models with their structures) the success probability never decreases when an attribute is added.
+All item models take `monotone=False`. With `monotone=True` (`GDINA`, `SPCDM`, `DINA`, `DINO` and
+your own models with their structures) the success probability never decreases when an attribute is
+added or its level rises.
 
 ### `GDINA`
 
@@ -1589,7 +1591,7 @@ emits an `ExperimentalWarning`.
 
 ### `fit_gibbs`
 
-Draw from the posterior of a DINA, DINO, G-DINA or LLM model by Gibbs sampling (see the
+Draw from the posterior of a DINA, DINO, G-DINA, LLM or MC-DINA model by Gibbs sampling (see the
 [guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult).
 
 ```text
@@ -1599,7 +1601,7 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 
 | Argument | Description |
 |---|---|
-| `spec` | `Model` with `DINA`, `DINO` and `GDINA` (identity link) items, or with `LLM` and `GDINA` (logit link) items, and the `Saturated` distribution. `GDINA(monotone=True)` constrains the draws to be monotone. |
+| `spec` | `Model` with `DINA`, `DINO` and `GDINA` (identity link) items, or with `LLM` and `GDINA` (logit link) items, or an MC-DINA model (`Model.mc_dina`), and the `Saturated` distribution. `GDINA(monotone=True)` constrains the draws to be monotone. |
 | `data` | 0/1 responses. |
 | `key` | JAX random key, for example `jax.random.key(0)`. |
 | `n_chains` | Number of chains, run together from random starts. |
@@ -1616,18 +1618,22 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to
 `guessing < 1 - slip`), `success` (`BetaPrior` on every success probability of the G-DINA items
 with the identity link), `intercept` and `effects` (`NormalPrior` on the coefficients of the items on
-the logit scale) and `class_probs` (`DirichletPrior`).
+the logit scale), `options` (`DirichletPrior` on the option probabilities in every group of an
+MC-DINA item) and `class_probs` (`DirichletPrior`).
 
 ### `GibbsResult`
 
 | Attribute or method | Description |
 |---|---|
 | `summary()` | Mean, sd, 2.5%, 50% and 97.5% quantiles, Monte Carlo error, R-hat and effective sample sizes of every parameter. |
-| `draws` | Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA or LLM items, `success_probs`; `item_params`, the coefficients of the items on the logit scale; `class_probs` and `attribute_probs`. |
-| `group_labels` | For `success_probs`, the patterns of the required attributes of every item (`"0"` and `"1"`, the ideal response, for DINA and DINO items). |
+| `draws` | Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA or LLM items, `success_probs`; `item_params`, the coefficients of the items on the logit scale; `option_probs` for an MC-DINA model; `class_probs` and `attribute_probs`. |
+| `group_labels` | For `success_probs`, the patterns of the required attributes of every item (`"0"` and `"1"`, the ideal response, for DINA and DINO items); for `option_probs`, the options coded for every group. |
+| `option_codes` | For `option_probs`, the response codes of the options of every item. |
 | `param_names` | For `item_params`, the names of the coefficients of every item. |
 | `profiles(method="EAP")` | Mastery probabilities of the persons, or the most probable pattern (`"MAP"`). |
 | `posterior` | Posterior class probabilities, persons x classes. |
 | `loglik` | Marginal log-likelihood of every draw. |
 | `classes` | Class of every person in every draw, with `store_classes=True`. |
+| `label_switching()` | Classes that change their meaning along a chain (`within`) or between chains (`between`); `chains` has a row per chain, `permutations` the matching of every draw. |
+| `posterior_predictive_check(data, *, key, n_replicates=500, item_names=None)` | Observed fit statistics against data sets drawn from the posterior: the tables `items` and `pairs`, and the `overall` p-values. |
 | `to_inference_data()` | Convert to ArviZ (extra `flexpydcm[arviz]`). |

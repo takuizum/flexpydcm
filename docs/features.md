@@ -40,10 +40,12 @@ models. The latent distribution takes starting values only.
 
 ### Monotone items
 
-Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM and Gibbs sampling (see
+Monotone items (`monotone=True` for `GDINA`, `SPCDM`, `DINA` and `DINO`), EM and Gibbs sampling (see
 [estimation methods](#estimation-methods)) only: the M-step of EM is the isotonic regression of the
 success proportions on the order of the attribute patterns, the exact maximum under the order.
-G-DINA items with at most 4 required attributes. The standard errors ignore the order restrictions
+G-DINA items with at most 4 required attributes. With polytomous attributes the order is that of the
+indicators of the required levels (pG-DINA) or of the levels (`SPCDM`; for example two required
+attributes with up to 5 levels, not three with 3 levels). The standard errors ignore the order restrictions
 (as for unconstrained items). The constrained likelihood can have several local maxima.
 
 ### Polytomous attributes
@@ -60,10 +62,12 @@ P = delta_0 + sum_k delta_k min(q_jk, alpha_k)). On data that identify the class
 per attribute and level) the sp-CDM's likelihood can have several maxima; try several starts
 (`EM(n_starts=...)`). EM with the saturated distribution or the higher-order model (`HigherOrder`,
 with adjacent-category logits for every polytomous attribute; Zhan, Wang & Li, 2020).
+Attribute hierarchies (`with_hierarchy`) relate levels: `("A1>=2", "A2")` permits level 1 of A2 only
+from level 2 of A1, and a name alone means level 1 or higher. Multiple groups (`with_groups`,
+`free_across_groups`) and monotone items work as for binary attributes.
 
-Not yet available with VB, other latent distributions, attribute hierarchies, multiple groups, fixed
-or equal parameters, monotone items, polytomous or longitudinal responses, or the diagnostics
-(`item_fit`, `m2`, `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`,
+Not yet available with VB, other latent distributions, fixed or equal parameters, polytomous or
+longitudinal responses, or the diagnostics (`item_fit`, `m2`, `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`,
 `validate_q_matrix`).
 
 ### Polytomous responses
@@ -262,14 +266,17 @@ within the cluster classes is checked against R glca.
   normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation
 - Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA`, `DINO` and
   `GDINA` (identity link) items, which may be mixed, and for `LLM` and `GDINA` (logit link) items,
-  with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015;
-  Yamaguchi & Templin, 2022; Balamuta & Culpepper, 2022, with a known Q-matrix; Beta and Dirichlet
-  priors, on the logit scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`,
-  and the monotonicity constraint of G-DINA items with `monotone=True`, for at most 4 required
+  and for the MC-DINA model, with the saturated distribution, optionally with an attribute
+  hierarchy (Culpepper, 2015; Yamaguchi & Templin, 2022; Balamuta & Culpepper, 2022, with a known
+  Q-matrix; Yamaguchi, 2020, for the model and priors of MC-DINA; Beta and Dirichlet priors, on
+  the logit scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`, and the
+  monotonicity constraint of G-DINA items with `monotone=True`, for at most 4 required
   attributes). Posterior means, standard deviations, intervals, R-hat and effective sample sizes,
-  conversion to ArviZ. Not yet for other item models, other attribute distributions, groups,
-  mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential,
-  multiple-choice and longitudinal models. Not compared with a reference implementation
+  conversion to ArviZ; detection of label switching and posterior predictive checks of the
+  proportions correct and the item pairs (not for MC-DINA). Not yet for other item models, other
+  attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous
+  attributes, or sequential, MC-rDINA and longitudinal models. Not compared with a reference
+  implementation
   (see [accuracy and validation](accuracy.md))
 - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`
   (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal,

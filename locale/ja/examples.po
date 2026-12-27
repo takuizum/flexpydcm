@@ -10,10 +10,10 @@ msgstr ""
 msgid "Examples"
 msgstr "分析例"
 
-msgid "Two analyses of real data with the bundled data sets. The code on this page runs top to bottom as one script. For the other features see the [user guide](guide.md)."
+msgid "Two analyses of real data with the bundled data sets. The code on this page runs top to bottom as one script. For the other features see the [user guide](guide.md). The [tutorials](https://github.com/takuizum/flexpydcm-tutorials) analyse the same data in more detail, in notebooks that run on Google Colab."
 msgstr ""
 "同梱の実データを使った 2 つの分析例。このページのコードは、上から順に 1 つのスクリプトとして動く。ほかの機能は\n"
-"[ユーザーガイド](guide.md)を参照。"
+"[ユーザーガイド](guide.md)を参照。同じデータのさらに詳しい分析は[チュートリアル](https://github.com/takuizum/flexpydcm-tutorials)にある（Google Colab で動くノートブック）。"
 
 msgid "Bundled data sets (identical to the copies in R CDM and GDINA; the files come from the MIT-licensed R package [edmdata](https://github.com/tmsalab/edmdata)):"
 msgstr ""

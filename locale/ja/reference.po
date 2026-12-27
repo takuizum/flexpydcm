@@ -107,8 +107,8 @@ msgstr "[属性の分布](#attribute-distributions)を指定する。"
 msgid "For example `HigherOrder()`."
 msgstr "`HigherOrder()` など。"
 
-msgid "Attribute hierarchy: forbid the patterns that master an attribute without its prerequisite."
-msgstr "属性階層。前提の属性なしに属性を習得するパターンを除く。"
+msgid "Attribute hierarchy: forbid the patterns that master an attribute without its prerequisite. For polytomous attributes `\"A1>=2\"` names a level; a name alone means level 1 or higher."
+msgstr "属性の階層。前提の属性を習得せずに習得するパターンを禁止する。多値属性では `\"A1>=2\"` のように水準を指定し、属性名だけなら水準 1 以上を表す。"
 
 msgid "Pairs (prerequisite, attribute)."
 msgstr "(前提, 属性) の組。"
@@ -215,8 +215,8 @@ msgstr "どの時点の間でも同じ遷移行列にする。"
 msgid "Item models"
 msgstr "項目モデル"
 
-msgid "All item models take `monotone=False`. With `monotone=True` (`GDINA`, `DINA`, `DINO` and your own models with their structures) the success probability never decreases when an attribute is added."
-msgstr "すべての項目モデルは `monotone=False` を引数に持ちます。`monotone=True`（`GDINA`、`DINA`、`DINO` と、これらと同じ構造を持つ独自のモデルのみ）では、習得した属性が増えても正答確率が下がりません。"
+msgid "All item models take `monotone=False`. With `monotone=True` (`GDINA`, `SPCDM`, `DINA`, `DINO` and your own models with their structures) the success probability never decreases when an attribute is added or its level rises."
+msgstr "すべての項目モデルは `monotone=False` を引数に持ちます。`monotone=True`（`GDINA`、`SPCDM`、`DINA`、`DINO` と、これらと同じ構造を持つ独自のモデルのみ）では、習得した属性が増えても、水準が上がっても、正答確率が下がりません。"
 
 msgid "Saturated G-DINA model with all main effects and interactions (de la Torre, 2011). The links give the same fit and differ only in the scale of the parameters."
 msgstr "主効果と交互作用をすべて含む飽和 G-DINA モデル（de la Torre, 2011）。リンク関数を変えても当てはまりは同じで、パラメタの尺度だけが変わる。"
@@ -1433,14 +1433,14 @@ msgstr "Experimental"
 msgid "In `flexpydcm.experimental`. The interface may change without a deprecation period, and every call emits an `ExperimentalWarning`."
 msgstr "`flexpydcm.experimental` にある。使い方は予告なく変わりうる。呼び出すたびに `ExperimentalWarning` が出る。"
 
-msgid "Draw from the posterior of a DINA, DINO, G-DINA or LLM model by Gibbs sampling (see the [guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult)."
+msgid "Draw from the posterior of a DINA, DINO, G-DINA, LLM or MC-DINA model by Gibbs sampling (see the [guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult)."
 msgstr ""
-"ギブスサンプリングで DINA・DINO・G-DINA・LLM モデルの事後分布から標本を引く（[ガイド](guide.md#18-gibbs-sampling-experimental)を参照）。\n"
+"ギブスサンプリングで DINA・DINO・G-DINA・LLM・MC-DINA モデルの事後分布から標本を引く（[ガイド](guide.md#18-gibbs-sampling-experimental)を参照）。\n"
 "[`GibbsResult`](#gibbsresult) を返す。"
 
-msgid "`Model` with `DINA`, `DINO` and `GDINA` (identity link) items, or with `LLM` and `GDINA` (logit link) items, and the `Saturated` distribution. `GDINA(monotone=True)` constrains the draws to be monotone."
+msgid "`Model` with `DINA`, `DINO` and `GDINA` (identity link) items, or with `LLM` and `GDINA` (logit link) items, or an MC-DINA model (`Model.mc_dina`), and the `Saturated` distribution. `GDINA(monotone=True)` constrains the draws to be monotone."
 msgstr ""
-"`DINA`・`DINO`・`GDINA`（恒等リンク）項目、または `LLM`・`GDINA`（ロジットリンク）項目と、`Saturated` 分布の `Model`。\n"
+"`DINA`・`DINO`・`GDINA`（恒等リンク）項目、または `LLM`・`GDINA`（ロジットリンク）項目、または MC-DINA モデル（`Model.mc_dina`）と、`Saturated` 分布の `Model`。\n"
 "`GDINA(monotone=True)` は標本を単調に制約する。"
 
 msgid "0/1 responses."
@@ -1470,22 +1470,25 @@ msgstr "配列を渡すときの列名。"
 msgid "Keep the draws of the class of every person."
 msgstr "各受検者のクラスの標本を残す。"
 
-msgid "The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to `guessing < 1 - slip`), `success` (`BetaPrior` on every success probability of the G-DINA items with the identity link), `intercept` and `effects` (`NormalPrior` on the coefficients of the items on the logit scale) and `class_probs` (`DirichletPrior`)."
+msgid "The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to `guessing < 1 - slip`), `success` (`BetaPrior` on every success probability of the G-DINA items with the identity link), `intercept` and `effects` (`NormalPrior` on the coefficients of the items on the logit scale), `options` (`DirichletPrior` on the option probabilities in every group of an MC-DINA item) and `class_probs` (`DirichletPrior`)."
 msgstr ""
 "`fit_gibbs` の事前分布。`guessing` と `slip`（`BetaPrior`。`guessing < 1 - slip` で切断する前の分布）、\n"
 "`success`（恒等リンクの G-DINA 項目の各正答確率の `BetaPrior`）、`intercept` と `effects`（ロジット尺度の項目の係数の `NormalPrior`）、\n"
-"`class_probs`（`DirichletPrior`）。"
+"`options`（MC-DINA 項目の各グループの選択肢の確率の `DirichletPrior`）、`class_probs`（`DirichletPrior`）。"
 
 msgid "Mean, sd, 2.5%, 50% and 97.5% quantiles, Monte Carlo error, R-hat and effective sample sizes of every parameter."
 msgstr "各パラメタの平均、標準偏差、2.5%・50%・97.5% 分位点、モンテカルロ誤差、R-hat、有効標本サイズ。"
 
-msgid "Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA or LLM items, `success_probs`; `item_params`, the coefficients of the items on the logit scale; `class_probs` and `attribute_probs`."
+msgid "Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA or LLM items, `success_probs`; `item_params`, the coefficients of the items on the logit scale; `option_probs` for an MC-DINA model; `class_probs` and `attribute_probs`."
 msgstr ""
-"`guessing`・`slip`（G-DINA・LLM 項目があるときは代わりに `success_probs`）、`item_params`（ロジット尺度の項目の係数）、\n"
+"`guessing`・`slip`（G-DINA・LLM 項目があるときは代わりに `success_probs`）、`item_params`（ロジット尺度の項目の係数）、MC-DINA モデルでは `option_probs`、\n"
 "`class_probs`、`attribute_probs` の標本（チェーン × 標本 × …）。"
 
-msgid "For `success_probs`, the patterns of the required attributes of every item (`\"0\"` and `\"1\"`, the ideal response, for DINA and DINO items)."
-msgstr "`success_probs` に対応する、各項目の必要な属性のパターン（DINA・DINO 項目では理想反応の `\"0\"` と `\"1\"`）。"
+msgid "For `success_probs`, the patterns of the required attributes of every item (`\"0\"` and `\"1\"`, the ideal response, for DINA and DINO items); for `option_probs`, the options coded for every group."
+msgstr "`success_probs` に対応する、各項目の必要な属性のパターン（DINA・DINO 項目では理想反応の `\"0\"` と `\"1\"`）。`option_probs` では、各グループにコードされた選択肢。"
+
+msgid "For `option_probs`, the response codes of the options of every item."
+msgstr "`option_probs` に対応する、各項目の選択肢の反応コード。"
 
 msgid "For `item_params`, the names of the coefficients of every item."
 msgstr "`item_params` に対応する、各項目の係数の名前。"
@@ -1501,6 +1504,14 @@ msgstr "各標本の周辺対数尤度。"
 
 msgid "Class of every person in every draw, with `store_classes=True`."
 msgstr "各標本での受検者のクラス（`store_classes=True` のとき）。"
+
+msgid "Classes that change their meaning along a chain (`within`) or between chains (`between`); `chains` has a row per chain, `permutations` the matching of every draw."
+msgstr ""
+"チェーンの途中（`within`）やチェーンの間（`between`）で意味が入れ替わったクラス。`chains` はチェーンごとに 1 行、\n"
+"`permutations` は各標本のクラスの対応。"
+
+msgid "Observed fit statistics against data sets drawn from the posterior: the tables `items` and `pairs`, and the `overall` p-values."
+msgstr "観測した適合度の統計量と、事後分布から生成したデータの比較。表 `items`・`pairs` と、全体の p 値 `overall`。"
 
 msgid "Convert to ArviZ (extra `flexpydcm[arviz]`)."
 msgstr "ArviZ の形式に変換する（extra の `flexpydcm[arviz]`）。"

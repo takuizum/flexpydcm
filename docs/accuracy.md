@@ -29,6 +29,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Parameters equal across items | no reference (gradient, a duplicated item) |
 | Sequential models | R GDINA |
 | Polytomous attributes: pG-DINA, GDM | R GDINA, CDM |
+| Polytomous attributes: hierarchies, multiple groups, monotone items | R GDINA |
 | Polytomous attributes: `SPCDM`, `FAM`, GDM-PA | no reference (special cases, independent likelihood) |
 | Tetrachoric structural models | R mvtnorm (class proportions and structural part) |
 | Higher-order model of polytomous attributes | R mirt (structural part) |
@@ -329,6 +330,32 @@ the other models, because CDM computes a different quantity in two ways:
   with 4 levels, 18 items, 4000 persons) it stays below the max-fA-M with the logit link, the
   log-likelihood recomputed from the reported parameters over all classes agrees to 1e-6,
   and the gradient at the estimate is below 1e-4
+- [`benchmarks/compare_polytomous_hierarchy.py`](../benchmarks/compare_polytomous_hierarchy.py): attribute hierarchies among
+  polytomous attributes. R GDINA has hierarchies of binary attributes only, so the pG-DINA is
+  compared with the same model on the dummy attributes `1{A >= m}`: GDINA `GDINA(att.str = )`
+  with a linear hierarchy among the dummies of an attribute and the prerequisites between
+  attributes. On simulated data (2 attributes with 3 levels, G-DINA and DINA; 3 attributes with
+  3, 2 and 4 levels and 5% missing responses) the numbers of parameters are the same, the
+  log-likelihood agrees to 6e-11, the item
+  probabilities of the permitted patterns to 7e-11 and the class proportions to 4e-11. The
+  sp-CDM, which R does not offer, is checked without a reference implementation: it reaches the
+  maximum of flexpydcm's G-DINA on the dummy attributes to 1e-6 with the same number of
+  parameters. For the pG-DINA, sp-CDM, fA-M and GDM the log-likelihood recomputed from the
+  reported tables by enumerating the permitted classes agrees to 1e-6. With two levels the
+  results are those of the binary hierarchy, and with 20000 persons the item probabilities
+  come back within 0.05 and the class proportions within 0.02
+  ([`tests/test_polytomous_hierarchy.py`](../tests/test_polytomous_hierarchy.py))
+- [`benchmarks/compare_polytomous_groups.py`](../benchmarks/compare_polytomous_groups.py): multiple groups and monotone items
+  with polytomous attributes against R GDINA `GDINA(group = )` and `GDINA(mono.constraint = TRUE)`
+  on simulated data. Two and three groups (G-DINA and DINA; up to 3 attributes with 3, 2 and 4
+  levels and 5% missing responses): the numbers of parameters are the same, the log-likelihood
+  agrees to 2e-9, the item probabilities to 5e-10 and the class proportions to 4e-10. Monotone
+  G-DINA items where the constraint is active, in one and two groups: 3e-9, 2e-8 and 5e-9. The
+  monotone sp-CDM, which R does not offer, is compared with GDINA's monotone G-DINA on the
+  dummy attributes `1{A >= m}` with a linear hierarchy, the same model: 8e-8, 5e-8 and 2e-9
+  (GDINA keeps the order only to 1e-9). The isotonic regression on the order of the levels is
+  also checked against a general constrained optimizer, and freeing every item gives one fit
+  per group ([`tests/test_polytomous_groups.py`](../tests/test_polytomous_groups.py))
 
 ### Multiple-choice models
 
@@ -462,6 +489,13 @@ the other models, because CDM computes a different quantity in two ways:
   quarter of a standard error (G-DINA) of those of VB. When every item requires one attribute, the
   monotone G-DINA model has the posterior of the DINA model. The Pólya-Gamma draws have the
   theoretical mean, variance and Laplace transform
+- [`tests/test_experimental_gibbs_mc.py`](../tests/test_experimental_gibbs_mc.py): `fit_gibbs()` for
+  the MC-DINA model. In a problem of 6 persons and 3 items the posterior means of the option
+  probabilities and class proportions are within 5 Monte Carlo standard errors of the exact ones, by
+  enumeration. In simulated data (3000 persons, 5% missing) they are within 0.4 posterior standard
+  deviations of the EM estimates and of the posterior means of VB, and the standard deviations within
+  15% of the EM standard errors. Items with two options and one required attribute have the
+  posterior of the G-DINA sampler
 - [`benchmarks/simulate_gibbs_sbc.py`](../benchmarks/simulate_gibbs_sbc.py): simulation-based
   calibration (Talts et al., 2018) with parameters drawn from the priors, 100 persons, 6 items and
   2 attributes for DINA and DINO, 3 otherwise. The ranks of the true values among the draws are
@@ -469,9 +503,25 @@ the other models, because CDM computes a different quantity in two ways:
   0.48 (DINO) and 0.85 and 0.47 (monotone G-DINA), each from 300 data sets, and 0.89 and 0.38
   (monotone log-linear CDM) and 0.51 and 0.31 (LLM with a prior of positive effects), each from
   200 data sets
+- MC-DINA in the same benchmark (5 items of 2 to 4 options, 2 attributes, 300 data sets each). With 5
+  persons and the usual starting values the ranks are uniform (p = 0.92 and 0.95). With 100 persons
+  they are uniform when the chain passes through the true values (Besag & Clifford, 1989; p = 0.37
+  and 0.77), but not from the usual starting values (p < 0.001): in data drawn from uniform priors the
+  options coded to a group are not its likely ones, and the chains do not travel to the modes with
+  other labels of the classes
 - [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
   effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
   simulated chains (1e-8)
+- [`tests/test_experimental_gibbs_checks.py`](../tests/test_experimental_gibbs_checks.py):
+  `label_switching()` finds classes that were permuted by hand along a chain and between chains, and
+  nothing in a well separated DINA model. In a data set of 200 persons the chains of the unconstrained
+  G-DINA model reverse attributes and are flagged; with the monotonicity constraint they are not.
+  `posterior_predictive_check()` agrees with an independent simulation in NumPy
+- [`benchmarks/simulate_gibbs_predictive_checks.py`](../benchmarks/simulate_gibbs_predictive_checks.py):
+  posterior predictive checks of 80 simulated data sets (DINA, 500 persons, 14 items). With
+  the right Q-matrix the overall p-value (log odds ratios) is below 0.05 in none, and 1.0% of the
+  pairs lie outside (0.025, 0.975), fewer than the nominal 5% as the data are used twice. With a
+  wrong attribute in one item the overall p-value is below 0.05 in all
 - The article of Culpepper (2015) was not available; the full conditionals of the DINA model
   were checked against the source of its R package dina, whose draws are not compared. Those of the
   G-DINA model and of the items on the logit scale were checked against the accepted manuscripts of

@@ -4,7 +4,8 @@ English | [日本語](https://takuizum.github.io/flexpydcm/ja/guide/)
 
 How to specify, fit and interpret diagnostic classification models with flexpydcm. The code on this
 page runs top to bottom as one script, on simulated data. For analyses of real data with their
-output, see the [examples](examples.md); for the limits of each feature, [features](features.md);
+output, see the [examples](examples.md); for one kind of analysis at a time, explained step by step in
+notebooks, the [tutorials](https://github.com/takuizum/flexpydcm-tutorials); for the limits of each feature, [features](features.md);
 for the arguments of each function, the [API reference](reference.md).
 
 1. [Setup and data](#1-setup-and-data)
@@ -926,6 +927,33 @@ gdm_spec = Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_l
 fit(gdm_spec, df_levels, method=EM(n_starts=4, seed=1), se=None).starts
 ```
 
+A hierarchy among polytomous attributes relates levels. `"A1>=2"` names a level, and a name alone
+means level 1 or higher:
+
+```python
+# no level of A2 without level 2 of A1
+advanced_first = level_spec.with_hierarchy([("A1>=2", "A2")])
+hierarchy_levels_df = simulate(advanced_first, 1000, seed=8).responses
+fit(advanced_first, hierarchy_levels_df).classes  # 01, 02, 11 and 12 have proportion 0
+
+# the level of A2 never exceeds the level of A1
+level_spec.with_hierarchy([("A1", "A2"), ("A1>=2", "A2>=2")])
+```
+
+Multiple groups and monotone items work as for binary attributes. The success probability of a
+monotone item never decreases when a level rises:
+
+```python
+from flexpydcm import Saturated
+
+form = np.repeat(["a", "b"], len(df_levels) // 2)  # one label per person
+two_groups = level_spec.with_groups(a=Saturated(), b=Saturated())
+fit(two_groups, df_levels, group=form).attributes  # group, attribute, level, proportion
+
+monotone_spec = Model.uniform(SPCDM(monotone=True), q_matrix=q_levels, attribute_levels=3)
+fit(monotone_spec, df_levels).item_probabilities
+```
+
 ## 15. Nonparametric classification
 
 `classify()` estimates no item parameters and no distribution of the attribute patterns, so it suits
@@ -1067,3 +1095,42 @@ gibbs.summary().loc["item_params"]  # one row per coefficient, e.g. q4[intercept
 
 `LLM` has no monotonicity constraint. If the meaning of a class changes along a chain, `rhat` is
 large; a prior on the effects with a positive mean, as here, makes that less likely.
+
+An MC-DINA model ([section 12](#12-multiple-choice-responses)) has option probabilities in every
+group of an item, each with the Dirichlet prior `GibbsPriors(options=...)`:
+
+```python
+gibbs = fit_gibbs(mc_spec, df_mc, key=jax.random.key(0), n_warmup=500, n_draws=500)
+gibbs.summary().loc["option_probs"]  # q4[2]:1 is option 1 in the group coded to option 2
+gibbs.draws["option_probs"]  # chains x draws x items x groups x options
+```
+
+The chains start where every group prefers the options coded to it, but nothing enforces that. When the
+options do not separate the groups, other labels of the classes may fit as well; the chains then
+need not visit them, and `rhat` does not show it.
+
+Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a
+chain or between the chains, which can happen without a monotonicity constraint.
+`posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those
+of data sets drawn from the posterior. Neither supports MC-DINA models yet:
+
+```python
+dina = Model.uniform(DINA(), q_matrix=q_matrix)
+data = simulate(dina, 1000, seed=1).responses
+gibbs = fit_gibbs(dina, data, key=jax.random.key(0), n_warmup=500, n_draws=500)
+
+switching = gibbs.label_switching()
+switching.within, switching.between  # both False here
+switching.chains  # per chain: its labels, number of switches, share of switched draws
+
+check = gibbs.posterior_predictive_check(data, key=jax.random.key(1), n_replicates=200)
+check.overall  # one p-value each for the correlations and the log odds ratios of all pairs
+check.items  # proportion correct and the worst pair of every item
+check.pairs  # correlation and log odds ratio of every pair
+```
+
+A posterior predictive p-value is near 0.5 under a well fitting model. For `overall` and the `max_z`
+columns a value near 0 means misfit; for a proportion, a correlation or a log odds ratio, a value near
+0 or 1. The data are used twice, so the p-values are conservative: an inconspicuous one is weak
+evidence of fit. `label_switching()` does not question labels that all chains share, so also check that
+the success probabilities rise with the attributes.

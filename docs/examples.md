@@ -3,7 +3,9 @@
 English | [日本語](https://takuizum.github.io/flexpydcm/ja/examples/)
 
 Two analyses of real data with the bundled data sets. The code on this page runs top to bottom as one
-script. For the other features see the [user guide](guide.md).
+script. For the other features see the [user guide](guide.md). The
+[tutorials](https://github.com/takuizum/flexpydcm-tutorials) analyse the same data in more
+detail, in notebooks that run on Google Colab.
 
 Bundled data sets (identical to the copies in R CDM and GDINA; the files come from the
 MIT-licensed R package [edmdata](https://github.com/tmsalab/edmdata)):

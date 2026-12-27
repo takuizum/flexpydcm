@@ -10,11 +10,12 @@ msgstr ""
 msgid "User guide"
 msgstr "ユーザーガイド"
 
-msgid "How to specify, fit and interpret diagnostic classification models with flexpydcm. The code on this page runs top to bottom as one script, on simulated data. For analyses of real data with their output, see the [examples](examples.md); for the limits of each feature, [features](features.md); for the arguments of each function, the [API reference](reference.md)."
+msgid "How to specify, fit and interpret diagnostic classification models with flexpydcm. The code on this page runs top to bottom as one script, on simulated data. For analyses of real data with their output, see the [examples](examples.md); for one kind of analysis at a time, explained step by step in notebooks, the [tutorials](https://github.com/takuizum/flexpydcm-tutorials); for the limits of each feature, [features](features.md); for the arguments of each function, the [API reference](reference.md)."
 msgstr ""
 "flexpydcm で診断分類モデルを指定し、推定し、結果を読む方法をまとめる。このページのコードは、シミュレーションデータを\n"
-"使い、上から順に 1 つのスクリプトとして動く。実データの分析と出力は[分析例](examples.md)、機能ごとの制限は\n"
-"[機能一覧](features.md)、関数の引数は [API リファレンス](reference.md)を参照。"
+"使い、上から順に 1 つのスクリプトとして動く。実データの分析と出力は[分析例](examples.md)、分析の種類ごとに手順を 1 つずつ説明する\n"
+"ノートブックは[チュートリアル](https://github.com/takuizum/flexpydcm-tutorials)、機能ごとの制限は[機能一覧](features.md)、関数の引数は\n"
+"[API リファレンス](reference.md)を参照。"
 
 msgid "[Setup and data](#1-setup-and-data)"
 msgstr "[準備とデータ](#1-setup-and-data)"
@@ -996,6 +997,27 @@ msgstr "水準そのものを logit 尺度で使う（von Davier, 2008）"
 msgid "several local maxima are common: try more starts (for example 20)"
 msgstr "局所最大が複数あることが多いので、初期値を増やす（20 個など）"
 
+msgid "A hierarchy among polytomous attributes relates levels. `\"A1>=2\"` names a level, and a name alone means level 1 or higher:"
+msgstr "多値属性どうしの階層は、水準の間の関係として書く。`\"A1>=2\"` のように水準を指定し、属性名だけなら水準 1 以上を表す。"
+
+msgid "no level of A2 without level 2 of A1"
+msgstr "A1 が水準 2 でなければ、A2 は水準 1 以上にならない"
+
+msgid "01, 02, 11 and 12 have proportion 0"
+msgstr "01・02・11・12 の割合は 0"
+
+msgid "the level of A2 never exceeds the level of A1"
+msgstr "A2 の水準は A1 の水準を超えない"
+
+msgid "Multiple groups and monotone items work as for binary attributes. The success probability of a monotone item never decreases when a level rises:"
+msgstr "多母集団と単調な項目は、2 値属性と同じように使える。単調な項目の正答確率は、水準が上がっても下がらない。"
+
+msgid "one label per person"
+msgstr "1 人に 1 つのラベル"
+
+msgid "group, attribute, level, proportion"
+msgstr "群・属性・水準・割合"
+
 msgid "15. Nonparametric classification"
 msgstr "15. ノンパラメトリックな分類"
 
@@ -1115,5 +1137,45 @@ msgstr ""
 "`LLM` には単調性の制約がない。チェーンの途中でクラスの意味が変わると、`rhat` が大きくなる。この例のように効果の事前平均を正にすると、\n"
 "起こりにくくなる。"
 
-#~ msgid "One transformation for everybody does not give persons with the same attributes equivalent scores. `method=\"local\"` equates within every latent class (van der Linden, 2000; Xin & Zhang, 2015), and the estimated pattern of a person chooses the transformation:"
-#~ msgstr "全員に 1 つの変換を使うと、同じ属性を持つ受検者の得点が同等にならない。`method=\"local\"` は潜在クラスごとに等化し（van der Linden, 2000; Xin & Zhang, 2015）、受検者ごとの変換は推定した習得パターンで選ぶ:"
+msgid "An MC-DINA model ([section 12](#12-multiple-choice-responses)) has option probabilities in every group of an item, each with the Dirichlet prior `GibbsPriors(options=...)`:"
+msgstr ""
+"MC-DINA モデル（[12 節](#12-multiple-choice-responses)）は、項目の各グループに選択肢の確率をもつ。それぞれの事前分布は、\n"
+"ディリクレ分布 `GibbsPriors(options=...)`:"
+
+msgid "q4[2]:1 is option 1 in the group coded to option 2"
+msgstr "q4[2]:1 は、選択肢 2 にコードされたグループが選択肢 1 を選ぶ確率"
+
+msgid "chains x draws x items x groups x options"
+msgstr "チェーン × 標本 × 項目 × グループ × 選択肢"
+
+msgid "The chains start where every group prefers the options coded to it, but nothing enforces that. When the options do not separate the groups, other labels of the classes may fit as well; the chains then need not visit them, and `rhat` does not show it."
+msgstr ""
+"チェーンは、各グループが自分にコードされた選択肢を選びやすい状態から始まるが、そうなるように強制はしない。選択肢がグループをよく\n"
+"分けないときは、クラスの別のラベルも同じくらい当てはまることがある。チェーンがそれらを訪れるとは限らず、`rhat` にも表れない。"
+
+msgid "Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a chain or between the chains, which can happen without a monotonicity constraint. `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those of data sets drawn from the posterior. Neither supports MC-DINA models yet:"
+msgstr ""
+"結果を確かめるメソッドが 2 つある。`label_switching()` は、チェーンの途中やチェーンの間で意味が入れ替わったクラスを探す。\n"
+"単調性の制約がないと起こりうる。`posterior_predictive_check()` は、`item_fit()` と `item_pair_fit()` の統計量を、\n"
+"事後分布から生成したデータの統計量と比べる。どちらも MC-DINA モデルにはまだ使えない。"
+
+msgid "both False here"
+msgstr "ここではどちらも False"
+
+msgid "per chain: its labels, number of switches, share of switched draws"
+msgstr "チェーンごとのラベル、入れ替えの回数、入れ替わった標本の割合"
+
+msgid "one p-value each for the correlations and the log odds ratios of all pairs"
+msgstr "全項目対の相関と対数オッズ比について、p 値を 1 つずつ"
+
+msgid "proportion correct and the worst pair of every item"
+msgstr "各項目の正答率と、最もずれの大きい項目対"
+
+msgid "correlation and log odds ratio of every pair"
+msgstr "各項目対の相関と対数オッズ比"
+
+msgid "A posterior predictive p-value is near 0.5 under a well fitting model. For `overall` and the `max_z` columns a value near 0 means misfit; for a proportion, a correlation or a log odds ratio, a value near 0 or 1. The data are used twice, so the p-values are conservative: an inconspicuous one is weak evidence of fit. `label_switching()` does not question labels that all chains share, so also check that the success probabilities rise with the attributes."
+msgstr ""
+"事後予測 p 値は、当てはまりのよいモデルでは 0.5 に近い。`overall` と `max_z` の列では 0 に近い値が、正答率・相関・対数オッズ比では\n"
+"0 か 1 に近い値が、当てはまりの悪さを示す。データを 2 回使うので p 値は保守的で、目立たない値は当てはまりのよさの弱い根拠にしかならない。\n"
+"`label_switching()` は、すべてのチェーンが同じラベルをもつ場合はそのラベルを疑わない。属性を習得すると正答確率が上がっているかも確かめる。"

@@ -133,6 +133,8 @@ morphosyntactic  cohesive  lexical
 **<https://takuizum.github.io/flexpydcm/ja/>**
 
 - [ユーザーガイド](https://takuizum.github.io/flexpydcm/ja/guide/): モデルの指定、推定、結果の読み方と、機能ごとの使い方
+- [チュートリアルとケーススタディ](https://github.com/takuizum/flexpydcm-tutorials/blob/main/README.ja.md): 分析の目的ごとに
+  結果を 1 つずつ説明するノートブック。Google Colab ですぐに動かせる
 - [分析例](https://takuizum.github.io/flexpydcm/ja/examples/): 同梱の実データを使った分析
 - [機能一覧](https://takuizum.github.io/flexpydcm/ja/features/): できることと制限
 - [API リファレンス](https://takuizum.github.io/flexpydcm/ja/reference/): 公開クラス・関数と引数
