@@ -186,6 +186,7 @@ def test_chain_of_three_forms(linked):
     assert with_table.loglik == pytest.approx(third.loglik, abs=1e-8)
 
 
+@pytest.mark.slow
 def test_other_fits(linked):
     """Priors, a higher-order distribution, groups, other names and weights."""
     _, b, bank, _, _ = linked
@@ -220,6 +221,7 @@ def test_other_fits(linked):
         assert (corrected.parameters["se"] >= corrected.parameters["se_fixed"] - 1e-12).all()
 
 
+@pytest.mark.slow
 def test_weights_are_repeated_rows(linked):
     _, b, bank, _, _ = linked
     weights = np.tile([1.0, 2.0], 1500)

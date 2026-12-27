@@ -276,7 +276,7 @@ What you can do with a weighted fit:
 
 | | |
 |---|---|
-| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()`, `fix_common_items()`, `screen_common_items()`, `score_distribution()`, `equate_observed_scores()` |
+| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()`, `fix_common_items()`, `propagate_bank_uncertainty()`, `screen_common_items()`, `score_distribution()`, `equate_observed_scores()` |
 | Fits again with the same weights | `dif()`, `screen_common_items(data=...)`; `dif_screen()` takes `weights=` itself |
 | Information criteria only, no tests | `compare_fits()`; the fits must have the same weights |
 | `SpecificationError` | `m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `bootstrap()`, `profile_ci()`, `lr_test()`, and `test="lr"` of `item_model_tests()`, `dif()` and `dif_screen()` |
@@ -700,11 +700,26 @@ from flexpydcm import fix_common_items, screen_common_items
 spec_a = Model.uniform(GDINA(), q_matrix=q_matrix.loc[form_a.columns])
 spec_b = Model.uniform(GDINA(), q_matrix=q_matrix.loc[form_b.columns])
 bank = fit(spec_a, form_a)
-fit(fix_common_items(spec_b, bank), form_b)  # bank: also a saved parameter_table()
+linked_b = fit(fix_common_items(spec_b, bank), form_b)  # bank: also a saved parameter_table()
 ```
 
-The standard errors of this fit take the values of the bank as known. Check first whether common items
-have changed since then (item parameter drift):
+The standard errors of this fit take the values of the bank as known, so they are too small, above all
+those of the class proportions. `propagate_bank_uncertainty()` adds the sampling error of the bank:
+
+```python
+from flexpydcm import propagate_bank_uncertainty
+
+linked = propagate_bank_uncertainty(linked_b, bank, form_b)
+linked.parameters  # se_fixed (bank taken as known) and the corrected se
+linked.fit  # the same estimates with the corrected vcov, e.g. for wald()
+```
+
+`linked` is also the bank of the next form, with the items of both forms and their joint covariance:
+fit `fix_common_items(spec_c, linked)` and pass `linked` as `bank` again, so that the errors add up
+along the chain. The persons of the bank and of the new form must be different.
+
+Check first whether common items have changed since the bank was made (item parameter drift), which the
+standard errors do not show:
 
 ```python
 alone = fit(spec_b, form_b)  # the new form by itself

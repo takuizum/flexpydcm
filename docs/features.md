@@ -192,6 +192,8 @@ classification accuracy are for a single group only.
 
 Forms with common items are estimated together with `Model.with_groups`, or one after the other with
 `fix_common_items()`, which fixes the common items at the values of an item bank (binary items).
+`propagate_bank_uncertainty()` adds the sampling error of the bank to the standard errors of the new
+form, also along a chain of forms (not for monotone items).
 `screen_common_items()` compares the common items of two separate fits (item parameter drift): Wald
 tests, the RMSD of the expected item scores, and a new fit without the flagged items. Not available for
 MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of
