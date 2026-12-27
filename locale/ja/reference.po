@@ -1081,6 +1081,42 @@ msgstr "項目モデル（既定は `GDINA()`）と `EM` の設定。"
 msgid "Result of `compare_n_attributes`: `n_attributes`, `criterion`, `table` (one row per candidate) and `q_matrices`."
 msgstr "`compare_n_attributes` の結果。`n_attributes`, `criterion`, `table`（候補ごとに 1 行）, `q_matrices` を持つ。"
 
+msgid "Classical item analysis"
+msgstr "古典的項目分析"
+
+msgid "Functions of [flexpyctt](https://pypi.org/project/flexpyctt/), re-exported as they are; they use no model. `data` is a pandas DataFrame or a NumPy array (persons x items). The formulas are in the docstrings."
+msgstr "[flexpyctt](https://pypi.org/project/flexpyctt/) の関数をそのまま再公開している。モデルは使わない。`data` は pandas の DataFrame か NumPy の配列（受検者 × 項目）。数式は docstring にある。"
+
+msgid "Difficulty and item-total and item-rest correlations of every item; a DataFrame."
+msgstr "難易度（正答率）と項目-合計・項目-残りの相関。DataFrame。"
+
+msgid "Coefficient alpha with Feldt's interval; an [`AlphaResult`](#alpharesult)."
+msgstr "Feldt の信頼区間つきの α 係数。[`AlphaResult`](#alpharesult)。"
+
+msgid "McDonald's omega total from a one-factor model; an [`OmegaResult`](#omegaresult)."
+msgstr "1 因子モデルによる McDonald の ω total。[`OmegaResult`](#omegaresult)。"
+
+msgid "0/1 scores of chosen options against the answer key `key`; a DataFrame."
+msgstr "選んだ選択肢を正答キー `key` で 0/1 に採点する。DataFrame。"
+
+msgid "How often every option is chosen, overall and by total-score group; a DataFrame."
+msgstr "選択肢ごとの選択率を、全体と合計得点の群ごとに出す。DataFrame。"
+
+msgid "Mantel-Haenszel DIF for 0/1 items and two groups; a [`DIFResult`](#difresult)."
+msgstr "0/1 項目・2 群の Mantel-Haenszel 法による DIF。[`DIFResult`](#difresult)。"
+
+msgid "Logistic-regression DIF for 0/1 items and two groups; a [`DIFResult`](#difresult)."
+msgstr "0/1 項目・2 群のロジスティック回帰による DIF。[`DIFResult`](#difresult)。"
+
+msgid "Result of `coefficient_alpha`: `alpha`, `standardized_alpha`, `confidence_interval` and `if_deleted`."
+msgstr "`coefficient_alpha` の結果: `alpha`、`standardized_alpha`、`confidence_interval`、`if_deleted`。"
+
+msgid "Result of `coefficient_omega`: `omega`, `loadings` and `uniquenesses`."
+msgstr "`coefficient_omega` の結果: `omega`、`loadings`、`uniquenesses`。"
+
+msgid "Result of `mantel_haenszel` and `logistic_dif`: `table` (one row per item), `anchor_items` and `converged`."
+msgstr "`mantel_haenszel` と `logistic_dif` の結果: `table`（1 項目 1 行）、`anchor_items`、`converged`。"
+
 msgid "Nonparametric classification"
 msgstr "ノンパラメトリックな分類"
 

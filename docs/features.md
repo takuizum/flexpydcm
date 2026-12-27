@@ -329,6 +329,10 @@ attribute (agreement, kappa, lambda, Youden's index, tetrachoric correlation, se
 specificity), for both EM and VB. Not with polytomous attributes, multiple groups, mixtures or
 covariates.
 
+## Classical item analysis
+
+Analyses that use no model, from [flexpyctt](https://pypi.org/project/flexpyctt/) and re-exported as they are: item difficulty and item-total and item-rest correlations (`item_analysis`), coefficient alpha and omega (`coefficient_alpha`, `coefficient_omega`), scoring with an answer key (`score_responses`), option analysis of multiple-choice items (`distractor_analysis`; useful before MC-DINA, MC-rDINA or MC-SDT), and DIF matched on the observed score for 0/1 items and two groups (`mantel_haenszel`, `logistic_dif`). flexpydcm's tests only check that they are passed through; their validation is documented by flexpyctt.
+
 ## Q-matrix
 
 ### Validation

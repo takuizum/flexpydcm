@@ -73,6 +73,19 @@ polars DataFrames are accepted wherever a DataFrame is (`pip install "flexpydcm[
 - one row per item: a first string column gives the item names; without one, the rows are in item order, as for an array;
 - one row per (item, option) or (item, step): the first two columns are those two.
 
+### Item analysis before fitting
+
+Before specifying a model, the items can be checked without one. These functions come from [flexpyctt](https://pypi.org/project/flexpyctt/), which is installed with flexpydcm (it needs only NumPy, SciPy and pandas); flexpydcm re-exports them as they are, as flexpyirt does. They take a pandas DataFrame or a NumPy array.
+
+```python
+from flexpydcm import coefficient_alpha, item_analysis, mantel_haenszel
+
+item_analysis(df)  # difficulty, item-total and item-rest correlations
+coefficient_alpha(df).alpha
+group = np.where(np.arange(len(df)) % 2 == 0, "r", "f")
+mantel_haenszel(df, group=group, focal="f").table  # DIF matched on the observed score
+```
+
 ## 2. Specifying a model
 
 A `Model` holds the item models, the Q-matrix and the distribution of the attributes. It is
