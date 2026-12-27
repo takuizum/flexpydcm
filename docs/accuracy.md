@@ -299,8 +299,9 @@ the other models, because CDM computes a different quantity in two ways:
   transformation of a person are those of van der Linden (2002, Eqs. 18 to 20,
   [ERIC ED473530](https://eric.ed.gov/?id=ED473530)), with the latent class in place of the ability. The
   report assumes continuous distributions; the even spread of every score is a choice of flexpydcm. It
-  gives no example that can be recomputed. Only the abstract of Xin and Zhang (2015) was available, so
-  their equations and results were not compared. A form equates to itself, and the results agree with
+  gives no example that can be recomputed. Xin and Zhang (2015) define the same transformations for
+  attribute patterns (Eq. 7), choose that of the estimated pattern (Eq. 8) without naming the estimator,
+  and do not say how the discrete scores are made continuous. A form equates to itself, and the results agree with
   exact rational arithmetic, also for probabilities below 1e-30
   ([`tests/test_equating.py`](../tests/test_equating.py))
 - In a simulation with forms of 15 items and different populations
@@ -310,6 +311,16 @@ the other models, because CDM computes a different quantity in two ways:
   with 2000 persons the bias of the equated scores of the persons is up to 0.03 by the estimated class
   and 0.04 by the posterior mean, whose root mean squared error is slightly smaller in three of
   the four classes. As in van der Linden's simulations, both are less biased than one transformation for everybody
+- The conclusions of the simulation study of Xin and Zhang (2015), not its numbers, which the paper only
+  shows in figures. [`benchmarks/simulate_local_equating.py`](../benchmarks/simulate_local_equating.py)
+  takes their conditions (6 attributes, 36 DINA items, no common items), but a Q-matrix of its own with
+  the same numbers of items that require one, two and three attributes, new item parameters in each of 50
+  replications and the MAP estimate of the pattern. The mean absolute bias given the true pattern and
+  the score is 0.05 score points with local equating and 0.17 with one transformation for everybody
+  (equivalent groups, 10,000 persons per form), and 0.05 against 0.15 and 0.17 with populations of
+  different ability. It grows as the sample shrinks (0.12 against 0.19 with 1000 persons) and with 5% and
+  10% of the answers reversed at random (0.09 against 0.19 and 0.15 against 0.22). Local equating is not
+  better in every pattern: its bias is smaller in 91% of them with 10,000 persons and in 71% with 1000
 - [`benchmarks/compare_mixture.py`](../benchmarks/compare_mixture.py): two-component mixtures against R CDM's `gdina` on the DCM
   with the component as one more attribute (saturated distribution; a G-DINA item freed across
   the components requires that attribute too, a freed DINA item has the design `1, Z, eta,
