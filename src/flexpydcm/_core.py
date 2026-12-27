@@ -61,6 +61,9 @@ def _report(
         jax.debug.callback(on_iteration, it, value, change, ordered=True)
 
 
+BOUND_ROUNDING = 1e-12
+"""Rounding error, relative to one plus the bound on the link scale, with which a linear
+predictor of an additive item counts as at its bound."""
 N_LINE_SEARCH_STEPS = 12
 """Step sizes ``1, 1/2, 1/4, ...`` tried by the Newton line searches."""
 EMPTY_GROUP_COUNT = 1e-10
@@ -770,14 +773,97 @@ def _expected_loglik_item(
     return jnp.sum(R * jnp.log(p) + (N - R) * jnp.log1p(-p))
 
 
-def _feasible_expected_loglik_item(
-    delta: Array, M: Array, R: Array, N: Array, link_id: Array, bound: float | Array
-) -> Array:
-    """Like :func:`_expected_loglik_item` but ``-inf`` outside the probability bounds."""
-    p = _inverse_link(M @ delta, link_id)
-    feasible = jnp.all((p >= bound) & (p <= 1 - bound))
-    value = jnp.where(feasible, _expected_loglik_item(delta, M, R, N, link_id, bound), -jnp.inf)
-    return jnp.nan_to_num(value, nan=-jnp.inf, posinf=-jnp.inf)
+def _face_newton_direction(gradient: Array, curvature: Array, inward: Array) -> Array:
+    r"""Newton direction that does not leave the bounds the item is at.
+
+    With the gradient :math:`g`, the negative Hessian :math:`A` and the rows :math:`B` of the
+    probabilities at a bound (signed so that :math:`Bd \ge 0` moves into the bounds), solves
+
+    .. math::
+
+        \max_d\; g^\top d - \tfrac12 d^\top A d \quad \text{subject to } Bd \ge 0
+
+    through its dual: :math:`d = A^{-1}(g + B^\top\lambda)` with multipliers
+    :math:`\lambda \ge 0`, zero for the rows with :math:`Bd > 0`. The multipliers are a
+    nonnegative least squares problem, solved by the active-set method of Lawson & Hanson
+    (1974, ch. 23): the row that :math:`d` violates most joins the active rows, whose
+    multipliers are solved for, and a row whose multiplier would become negative leaves them.
+    Each round adds or removes one row; without a violated row there is no round and :math:`d`
+    is the Newton direction.
+
+    Parameters
+    ----------
+    gradient : Array, shape (P,)
+    curvature : Array, shape (P, P)
+        Positive definite.
+    inward : Array, shape (L, P)
+        Rows :math:`B`; rows of zeros for the probabilities that are not at a bound.
+
+    Returns
+    -------
+    Array, shape (P,)
+
+    References
+    ----------
+    Lawson, C. L., & Hanson, R. J. (1974). *Solving least squares problems*. Prentice-Hall.
+    """
+    n_params = gradient.shape[0]
+    factor = jax.scipy.linalg.cho_factor(curvature)
+    newton = jax.scipy.linalg.cho_solve(factor, gradient)
+    tolerance = 1e-12 * jnp.max(jnp.abs(inward) @ jnp.abs(newton))
+    # At most P independent rows can be active: P slots hold their indices.
+    State = tuple[Array, Array, Array, Array, Array, Array]
+
+    def violated(state: State) -> Array:
+        _, used, _, direction, solving, n_rounds = state
+        outward = jnp.min(inward @ direction) < -tolerance
+        return (solving | (outward & ~used.all())) & (n_rounds < 6 * n_params)
+
+    def round_(state: State) -> State:
+        rows, used, multipliers, direction, solving, n_rounds = state
+        # Add the most violated row, unless the multipliers are still being solved for.
+        slot = jnp.argmin(used)
+        entering = jnp.argmin(inward @ direction)
+        rows = jnp.where(solving, rows, rows.at[slot].set(entering))
+        multipliers = jnp.where(solving, multipliers, multipliers.at[slot].set(0.0))
+        used = jnp.where(solving, used, used.at[slot].set(True))
+        # Multipliers that hold the active rows at Bd = 0.
+        active = inward[rows] * used[:, None]
+        response = jax.scipy.linalg.cho_solve(factor, active.T)
+        gram = active @ response
+        scale = jnp.where(used, 1 / jnp.sqrt(jnp.where(used, jnp.diag(gram), 1.0)), 1.0)
+        gram = gram * scale[:, None] * scale + jnp.diag(jnp.where(used, 1e-14, 1.0))
+        solved = jnp.linalg.solve(gram, -scale * (active @ newton)) * scale * used
+        negative = used & (solved <= 0)
+        # Move towards them until the first multiplier reaches zero; its row leaves.
+        shares = jnp.where(
+            negative, multipliers / jnp.where(negative, multipliers - solved, 1.0), jnp.inf
+        )
+        blocked = negative.any()
+        moved = multipliers + jnp.where(blocked, jnp.min(shares), 1.0) * (solved - multipliers)
+        leaving = blocked & (jnp.arange(n_params) == jnp.argmin(shares))
+        used = used & ~leaving
+        multipliers = jnp.where(used, jnp.maximum(moved, 0.0), 0.0)
+        direction = jnp.where(blocked, direction, newton + response @ solved)
+        return rows, used, multipliers, direction, blocked, n_rounds + 1
+
+    start = (
+        jnp.zeros(n_params, dtype=int),
+        jnp.zeros(n_params, dtype=bool),
+        jnp.zeros_like(gradient),
+        newton,
+        jnp.asarray(False),
+        jnp.asarray(0),
+    )
+    return jax.lax.while_loop(violated, round_, start)[3]
+
+
+def _at_bounds(eta: Array, lower: Array, upper: Array) -> tuple[Array, Array]:
+    """Whether linear predictors are at (or beyond) their bounds, up to rounding."""
+    return (
+        eta - lower <= BOUND_ROUNDING * (1 + jnp.abs(lower)),
+        upper - eta <= BOUND_ROUNDING * (1 + jnp.abs(upper)),
+    )
 
 
 def _newton_step_item(
@@ -788,24 +874,85 @@ def _newton_step_item(
     link_id: Array,
     mask: Array,
     bound: float | Array,
+    restricted: Array,
 ) -> Array:
-    """One damped Newton step with a feasibility-preserving line search.
+    r"""One damped Newton step of an additive item within the probability bounds.
 
-    The objective is concave in delta for all three links, so the Newton direction is an ascent
-    direction; step halving keeps every probability inside the bounds.
+    Maximizes the expected complete-data log-likelihood :math:`Q_j`, which is concave in
+    :math:`\delta_j` for all three links, under :math:`\epsilon \le P_{jc} \le 1 - \epsilon`.
+    On the link scale these are the linear constraints :math:`h(\epsilon) \le M_c\delta_j \le
+    h(1 - \epsilon)`, and the step is that of an active-set method (Nocedal & Wright, 2006, ch.
+    16):
+
+    1. The direction :math:`d` is the Newton direction among those that do not move a
+       probability that is at a bound out of it (:func:`_face_newton_direction`). It is zero
+       only where the Karush-Kuhn-Tucker conditions hold,
+       :math:`\nabla Q_j = \sum_c (\mu_c - \lambda_c) M_c` with :math:`\lambda_c \ge 0` for
+       the probabilities at :math:`\epsilon`, :math:`\mu_c \ge 0` for those at
+       :math:`1 - \epsilon` and zero for the others: the constrained maximum.
+    2. The first step size tried is :math:`\min(1, s)`, where :math:`s` is the size at which
+       the first other probability reaches a bound. It is taken if :math:`Q_j` still increases
+       there (then it increases along the whole step, by concavity); otherwise the best of its
+       halvings, if it increases :math:`Q_j`.
+
+    A step can therefore end exactly at a bound, and the next one moves the other parameters
+    along it. Halving the step until every probability is inside the bounds instead would stop
+    all parameters of the item as soon as one probability is close to a bound.
+
+    Parameters
+    ----------
+    restricted : Array of bool, shape (L,)
+        Classes whose probabilities the bounds restrict: those permitted by the attribute
+        hierarchy, to which the item applies. All ``False`` for items with a closed-form
+        M-step, whose Newton steps are not used.
+
+    References
+    ----------
+    Nocedal, J., & Wright, S. J. (2006). *Numerical optimization* (2nd ed.). Springer.
     """
-    gradient = jax.grad(_expected_loglik_item)(delta, M, R, N, link_id, bound)
-    hessian = jax.hessian(_expected_loglik_item)(delta, M, R, N, link_id, bound)
-    hessian = hessian - jnp.diag(1.0 - mask) - 1e-8 * jnp.eye(delta.shape[0])
-    direction = -jnp.linalg.solve(hessian, gradient) * mask
-    step_sizes = 0.5 ** jnp.arange(N_LINE_SEARCH_STEPS)
-    values = jax.vmap(
-        lambda size: _feasible_expected_loglik_item(
-            delta + size * direction, M, R, N, link_id, bound
+    lower = _link(jnp.asarray(bound, dtype=delta.dtype), link_id)
+    upper = _link(1 - jnp.asarray(bound, dtype=delta.dtype), link_id)
+
+    def expected_loglik(delta: Array) -> Array:
+        eta = M @ delta
+        # Only the value is clipped (rounding): the derivatives are those at the bound.
+        eta = eta + jax.lax.stop_gradient(jnp.clip(eta, lower, upper) - eta)
+        p = _inverse_link(eta, link_id)
+        return jnp.sum(R * jnp.log(p) + (N - R) * jnp.log1p(-p))
+
+    # A starting point outside the bounds is pulled towards the probabilities 0.5.
+    middle = jnp.zeros_like(delta).at[0].set(_link(jnp.asarray(0.5, dtype=delta.dtype), link_id))
+    offset = M @ (delta - middle)
+    allowed = jnp.where(offset > 0, upper - middle[0], middle[0] - lower)
+    shrink = jnp.min(
+        jnp.where(
+            restricted & (jnp.abs(offset) > allowed + BOUND_ROUNDING * (1 + jnp.abs(allowed))),
+            allowed / jnp.maximum(jnp.abs(offset), allowed),
+            1.0,
         )
-    )(step_sizes)
-    best = jnp.argmax(values)
-    improved = values[best] > _feasible_expected_loglik_item(delta, M, R, N, link_id, bound)
+    )
+    delta = jnp.where(shrink < 1, middle + shrink * (delta - middle), delta)
+
+    eta = M @ delta
+    at_lower, at_upper = _at_bounds(eta, lower, upper)
+    at_lower, at_upper = at_lower & restricted, at_upper & restricted
+    gradient = jax.grad(expected_loglik)(delta) * mask
+    curvature = -jax.hessian(expected_loglik)(delta)
+    curvature = curvature + jnp.diag(1.0 - mask) + 1e-8 * jnp.eye(delta.shape[0])
+    inward = M * (at_lower.astype(delta.dtype) - at_upper.astype(delta.dtype))[:, None]
+    direction = _face_newton_direction(gradient, curvature, inward) * mask
+
+    rate = M @ direction
+    room = jnp.where(rate < 0, eta - lower, upper - eta)
+    approaches = restricted & (((rate < 0) & ~at_lower) | ((rate > 0) & ~at_upper))
+    sizes = jnp.where(approaches, room / jnp.where(approaches, jnp.abs(rate), 1.0), jnp.inf)
+    largest = jnp.minimum(1.0, jnp.min(sizes))
+    still_increasing = jax.grad(expected_loglik)(delta + largest * direction) @ direction >= 0
+    step_sizes = largest * 0.5 ** jnp.arange(N_LINE_SEARCH_STEPS)
+    values = jax.vmap(lambda size: expected_loglik(delta + size * direction))(step_sizes)
+    values = jnp.nan_to_num(values, nan=-jnp.inf, posinf=-jnp.inf)
+    best = jnp.where(still_increasing, 0, jnp.argmax(values))
+    improved = still_increasing | (values[best] > expected_loglik(delta))
     return jnp.where(improved, delta + step_sizes[best] * direction, delta)
 
 
@@ -840,6 +987,12 @@ def isotonic_regression(values: Array, weights: Array, lower: Array, upper: Arra
     )
     inner = jnp.min(jnp.where(lower[None, :, :] > 0, average[:, :, None], jnp.inf), axis=1)
     return jnp.max(jnp.where(upper > 0, inner, -jnp.inf), axis=0)
+
+
+def additive_restrictions(problem: Problem) -> Array:
+    """Probabilities that the bounds restrict in the Newton steps of additive items, (J, L)."""
+    newton = ~(problem.closed_form | problem.constrained)
+    return newton[:, None] & problem.class_mask & (problem.relevance > 0)
 
 
 def _m_step_items(
@@ -881,12 +1034,16 @@ def _m_step_items(
     delta_closed = jnp.einsum("jpl,jl->jp", problem.M_pinv, _link(P, problem.link_id[:, None]))
 
     # Additive models: a few Newton steps per item (generalised EM).
+    restricted = additive_restrictions(problem)
     mask = problem.mask.astype(delta.dtype)
-    delta_newton = delta
-    for _ in range(n_newton):
-        delta_newton = jax.vmap(_newton_step_item, in_axes=(0, 0, 0, 0, 0, 0, None))(
-            delta_newton, problem.M, R, N, problem.link_id, mask, bound
+
+    def newton_step(_: int, delta: Array) -> Array:
+        return jax.vmap(_newton_step_item, in_axes=(0, 0, 0, 0, 0, 0, None, 0))(
+            delta, problem.M, R, N, problem.link_id, mask, bound, restricted
         )
+
+    # A loop, not n_newton copies of the step: the step is then compiled once.
+    delta_newton = jax.lax.fori_loop(0, n_newton, newton_step, delta)
     delta_new = jnp.where(problem.closed_form[:, None], delta_closed, delta_newton)
     if constrained:
         delta_joint = _m_step_constrained(delta, R, N, problem, bound, n_newton)
@@ -1145,7 +1302,8 @@ def em(
     :math:`-\infty` stay there), and with ``mastery`` rescaled by :func:`fix_mastery`, so that
     the candidate satisfies the constraint. The candidate is accepted when its objective
     :math:`\ell` (the log-likelihood, plus the log prior densities with ``item_pseudo_counts``
-    or ``class_pseudo_count``) is finite and at least :math:`\ell(x_1)`; otherwise
+    or ``class_pseudo_count``) is finite and at least :math:`\ell(x_1)` and its additive items
+    are within the probability bounds; otherwise
     :math:`\eta` is halved (towards :math:`x'(-1) = x_2`, accepted without the comparison, so
     the objective never decreases) up to :data:`SQUAREM_MAX_BACKTRACK` times. The iteration
     ends with the stabilising EM step :math:`x_{\text{new}} = F(x')` from the E-step at the accepted
@@ -1276,13 +1434,25 @@ def em(
             )
             return delta, latent
 
+        def within_bounds(delta: Array) -> Array:
+            """Whether additive items keep the bounds, which their Newton steps start from."""
+            predictor = jnp.einsum("jlp,jp->jl", problem.M, delta)
+            lower = _link(jnp.asarray(bound, dtype=delta.dtype), problem.link_id)[:, None]
+            upper = _link(1 - jnp.asarray(bound, dtype=delta.dtype), problem.link_id)[:, None]
+            outside = (lower - predictor > BOUND_ROUNDING * (1 + jnp.abs(lower))) | (
+                predictor - upper > BOUND_ROUNDING * (1 + jnp.abs(upper))
+            )
+            return ~(outside & additive_restrictions(problem)).any()
+
         Trial = tuple[Array, Array, Array, Array, Array, Array]
 
         def trial(eta: Array) -> Trial:
             delta, latent = candidate(eta)
             P, log_class_probs, posterior, loglik = e_step(delta, latent)
             objective = log_posterior(loglik, delta, log_class_probs)
-            ok = (eta == 0.0) | (jnp.isfinite(objective) & (objective >= objective1))
+            ok = (eta == 0.0) | (
+                jnp.isfinite(objective) & (objective >= objective1) & within_bounds(delta)
+            )
             return ok, delta, latent, P, log_class_probs, posterior
 
         def backtrack_cond(carry: tuple[Array, Array, Trial]) -> Array:
