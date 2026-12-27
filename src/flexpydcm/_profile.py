@@ -383,6 +383,7 @@ def profile_ci(
         raise SpecificationError(f"level must be a number in (0, 1), got {level!r}.")
     design = result._design
     lookup = accepted_names(result)
+    n_items = design.n_free_item_params
     mastery = _mastery_names(result)
     if clash := sorted(set(lookup) & set(mastery)):
         raise SpecificationError(f"The parameter names {', '.join(clash)} are ambiguous.")
@@ -396,6 +397,13 @@ def profile_ci(
     for name in chosen:
         if name in mastery:
             continue
+        # Both the log-odds of free_parameter_names() and the proportions of parameter_table().
+        in_latent = "latent" in name.split(".")[:2]
+        if lookup.get(name, n_items if in_latent else -1) >= n_items:
+            raise SpecificationError(
+                f"profile_ci() cannot fix the latent parameter {name!r}; only item parameters and "
+                "mastery proportions ('mastery.<attribute>') are available."
+            )
         if name not in lookup:
             raise SpecificationError(
                 f"Unknown parameter {name!r}; use the item parameters of "
@@ -403,11 +411,6 @@ def profile_ci(
                 + (f" ({', '.join(mastery)})." if mastery else ", which this model does not have.")
             )
         column = lookup[name]
-        if column >= design.n_free_item_params:
-            raise SpecificationError(
-                f"profile_ci() cannot fix the latent parameter {name!r}; only item parameters and "
-                "mastery proportions ('mastery.<attribute>') are available."
-            )
         if monotone[design.free_entries[column][0]]:
             raise SpecificationError(
                 f"profile_ci() cannot fix {name!r}: it is not available for monotone items yet."

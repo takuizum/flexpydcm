@@ -262,6 +262,7 @@ def test_errors(data):
         (["item9.intercept"], "Unknown parameter"),
         (["mastery.A9"], "Unknown parameter"),
         ([result.free_parameter_names()[-1]], "latent parameter"),
+        (["latent.10"], "latent parameter"),  # as in parameter_table()
         ("item1.intercept", "not a str"),
     ):
         with pytest.raises(SpecificationError, match=message):
@@ -277,3 +278,26 @@ def test_errors(data):
     with pytest.raises(SpecificationError, match="monotone"):
         monotone.profile_ci(data, parameters=["item1.intercept"])
     assert not hasattr(fit(spec, data, method=VB()), "profile_ci")
+
+
+def test_fits_from_a_parameter_table(data):
+    """The names are the index of the table, whose fixed and equal parameters are kept."""
+    table = Model.uniform(DINA(), q_matrix=Q).parameter_table()
+    table.loc["item1.intercept", ["value", "free"]] = 0.2, False
+    table.loc["item4.intercept", "free_id"] = table.loc["item2.intercept", "free_id"]
+    spec = Model.uniform(DINA(), q_matrix=Q)
+    result = fit(spec, data, table=table, method=EM(**TIGHT), se=None)
+    intervals = result.profile_ci(data, parameters=["item1.A1", "item4.intercept"])
+    for name, rows in (
+        ("item1.A1", ["item1.A1"]),
+        ("item4.intercept", ["item2.intercept", "item4.intercept"]),
+    ):
+        for value in interval(intervals, name):
+            fixed = table.copy()
+            for row in rows:
+                fixed.loc[row, ["value", "free"]] = value, False
+            restricted = fit(spec, data, table=fixed, method=EM(**TIGHT), se=None)
+            deviance = 2 * (result.loglik - restricted.loglik)
+            assert deviance == pytest.approx(CRITICAL, abs=1e-3)
+    with pytest.raises(SpecificationError, match="Unknown parameter"):
+        result.profile_ci(data, parameters=["item1.intercept"])  # fixed in the table
