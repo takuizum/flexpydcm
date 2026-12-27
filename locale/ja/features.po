@@ -467,6 +467,3 @@ msgstr ""
 "重み付きハミング距離・罰則付きハミング距離）と `GNPC`（Chiu, Sun & Bian, 2018。一部の属性を習得したパターンの\n"
 "理想反応を分類と交互に最小二乗法で推定）、錯乱肢をコード化した多肢選択式項目の `MCNPC`（Wang, Chiu & Köhn,\n"
 "2023）、Q 行列の精緻化 `refine_q_matrix()`（Chiu, 2013）。欠測の反応は距離に入れない。R の NPCDTools と照合済み。"
-
-#~ msgid "Forms with common items are estimated together with `Model.with_groups`, or one after the other with `fix_common_items()`, which fixes the common items at the values of an item bank (binary items). `screen_common_items()` compares the common items of two separate fits (item parameter drift): Wald tests, the RMSD of the expected item scores, and a new fit without the flagged items. Not available for MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of `HigherOrder` and the GDM, and observed-score equating, are not available."
-#~ msgstr "共通項目のある複数のフォームは、`Model.with_groups` で同時に推定するか、`fix_common_items()` で共通項目を項目バンクの値に固定して順に推定する（2 値の項目）。`screen_common_items()` は、別々に推定した 2 つの結果の共通項目を比べる（項目パラメタのドリフト）。Wald 検定、期待項目得点の RMSD、フラグした項目を除いた推定のやり直しができる。MC-DINA モデル、混合モデル、共変量、多値の属性には未対応。`HigherOrder` と GDM の能力の尺度のリンキングと、観測得点の等化はできない。"

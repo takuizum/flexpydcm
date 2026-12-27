@@ -25,10 +25,15 @@ from flexpydcm import (
     GDINA,
     GDM,
     SPCDM,
+    VB,
     BayesNet,
+    FitResult,
     HigherOrder,
     Model,
     fit,
+    fix_common_items,
+    score_distribution,
+    screen_common_items,
     simulate,
 )
 from flexpydcm._design import compile_design
@@ -247,3 +252,37 @@ def test_bayes_net_reads_level_names():
     named = compile_design(spec.with_hierarchy([("A1>=1", "A2>=1")]))
     assert named.latent_param_names == plain.latent_param_names
     assert np.array_equal(named.latent_design, plain.latent_design)
+
+
+def test_json_weights_and_score_distribution(data):
+    responses = data.responses.iloc[:600]
+    spec = model(SPCDM())
+    counts = np.random.default_rng(5).integers(0, 4, len(responses))
+    weighted = fit(spec, responses, method=METHOD, weights=counts, se=None)
+    repeated = fit(spec, responses.loc[responses.index.repeat(counts)], method=METHOD, se=None)
+    assert weighted.loglik == pytest.approx(repeated.loglik, abs=1e-6)
+    assert (weighted.class_probs[~weighted._design.class_mask] == 0).all()
+
+    restored = FitResult.from_json(weighted.to_json())
+    assert restored.spec.prerequisites == spec.prerequisites
+    assert restored.is_weighted
+    pd.testing.assert_frame_equal(restored.classes, weighted.classes)
+    pd.testing.assert_frame_equal(restored.item_probabilities, weighted.item_probabilities)
+
+    by_class = score_distribution(weighted, by_class=True)
+    assert list(by_class["pattern"].unique()) == PERMITTED
+    table = score_distribution(weighted)
+    assert table["probability"].sum() == pytest.approx(1)
+    mean = (table["score"] * table["probability"]).sum()
+    assert mean == pytest.approx((weighted.item_class_probs @ weighted.class_probs).sum())
+
+
+def test_vb_and_linking_are_refused(data):
+    spec = model(GDINA())
+    with pytest.raises(SpecificationError, match="VB does not support polytomous attributes"):
+        fit(spec, data.responses, method=VB())
+    result = fit(spec, data.responses, se=None)
+    with pytest.raises(SpecificationError, match="not available for polytomous attributes"):
+        screen_common_items(result, result)
+    with pytest.raises(SpecificationError, match="no fixed or equal parameters"):
+        fix_common_items(spec, result)
