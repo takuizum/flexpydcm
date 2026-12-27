@@ -223,12 +223,14 @@ def differences(reference: dict[str, Any]) -> list[dict[str, float]]:
     results = []
     for pair in reference["states"]:
         before, after = converter.state(pair["before"]), converter.state(pair["after"])
+        start = [jnp.asarray(before[key]) for key in ("beta_a", "beta_b")]
+        start.append(jnp.asarray(before["dirichlet"])[None])  # one row per population
         step = _core.cavi(
             problem,
-            *(jnp.asarray(before[key]) for key in ("beta_a", "beta_b", "dirichlet")),
+            *start,
             prior_a=jnp.asarray(before["prior_a"]),
             prior_b=jnp.asarray(before["prior_b"]),
-            prior_dirichlet=jnp.asarray(before["prior_dirichlet"]),
+            prior_dirichlet=jnp.asarray(before["prior_dirichlet"])[None],
             tol=0.0,
             max_iter=1,
         )
@@ -236,10 +238,10 @@ def differences(reference: dict[str, Any]) -> list[dict[str, float]]:
         posterior = np.asarray(
             _core.cavi(
                 problem,
-                *(jnp.asarray(before[key]) for key in ("beta_a", "beta_b", "dirichlet")),
+                *start,
                 prior_a=jnp.asarray(before["prior_a"]),
                 prior_b=jnp.asarray(before["prior_b"]),
-                prior_dirichlet=jnp.asarray(before["prior_dirichlet"]),
+                prior_dirichlet=jnp.asarray(before["prior_dirichlet"])[None],
                 tol=0.0,
                 max_iter=0,
             ).posterior
@@ -248,7 +250,7 @@ def differences(reference: dict[str, Any]) -> list[dict[str, float]]:
             "beta_a": (np.asarray(step.beta_a) - before["prior_a"], "prior_a"),
             "beta_b": (np.asarray(step.beta_b) - before["prior_b"], "prior_b"),
             "dirichlet": (
-                np.asarray(step.dirichlet) - before["prior_dirichlet"],
+                np.asarray(step.dirichlet)[0] - before["prior_dirichlet"],
                 "prior_dirichlet",
             ),
         }

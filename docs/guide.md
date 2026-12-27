@@ -234,8 +234,8 @@ What you can do with a weighted fit:
 
 | | |
 |---|---|
-| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()` |
-| Fits again with the same weights | `dif()`; `dif_screen()` takes `weights=` itself |
+| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()`, `fix_common_items()`, `screen_common_items()` |
+| Fits again with the same weights | `dif()`, `screen_common_items(data=...)`; `dif_screen()` takes `weights=` itself |
 | Information criteria only, no tests | `compare_fits()`; the fits must have the same weights |
 | `SpecificationError` | `m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `bootstrap()`, `profile_ci()`, `lr_test()`, and `test="lr"` of `item_model_tests()`, `dif()` and `dif_screen()` |
 
@@ -327,6 +327,18 @@ within a set are draws too. Multilevel results have no `score()` and so no plaus
 The draws are conditional on the estimated parameters (the variational expectations for VB): they
 carry the uncertainty about a person's pattern, not about the parameters. To relate the pattern to a
 variable without bias, put that variable into the model as a covariate.
+
+### Saving and loading
+
+`to_json()` saves an EM fit as plain JSON (never `pickle`), and `FitResult.from_json()` loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again).
+
+```python
+text = res.to_json()  # or res.to_json("fit.json") to write a file
+from_json = type(res).from_json(text)  # or FitResult.from_json("fit.json")
+from_json.score(df)
+```
+
+The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and only `FitResult` can be saved yet (not the variational Bayes, longitudinal, multilevel or MC-SDT results).
 
 ## 5. Variational Bayes
 
@@ -566,6 +578,7 @@ mg = fit(grouped, df, group=group)
 mg.classes  # group, pattern, proportion
 mg.score(df, group=group)
 fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)  # q3, q7 per group
+fit(grouped, df, group=group, method=VB()).classes  # group, pattern, proportion, sd
 mg.dif(df, group=group, items=["q1", "q4"])  # DIF tests: item, converged, x2, df, p, adj_p
 ```
 
@@ -597,6 +610,50 @@ dif_effect_sizes(freed)  # signed_, unsigned_ and maximum_difference; also takes
 ```
 
 Items shared across groups have differences of 0.
+
+### Forms with common items
+
+With a correct model and the saturated distribution of the attributes, the item parameters of a DCM do
+not depend on the population (de la Torre & Lee, 2010). Forms with common items therefore need no
+transformation of a scale. Either estimate the forms together, with one group per form and missing
+values for the items of the other form:
+
+```python
+import pandas as pd
+
+form_a, form_b = df.iloc[:500, :8], df.iloc[500:, 4:]  # items 5 to 8 are in both forms
+forms = pd.concat([form_a, form_b])  # NaN where a form lacks an item
+form = np.repeat(["a", "b"], [500, 500])
+both = spec.with_groups(a=Saturated(), b=Saturated())
+fit(both, forms, group=form, se=None).classes  # the item parameters are shared
+```
+
+or fix the common items at the values of an earlier fit, the item bank, and estimate the new items and
+the class proportions of the new population:
+
+```python
+from flexpydcm import fix_common_items, screen_common_items
+
+spec_a = Model.uniform(GDINA(), q_matrix=q_matrix.loc[form_a.columns])
+spec_b = Model.uniform(GDINA(), q_matrix=q_matrix.loc[form_b.columns])
+bank = fit(spec_a, form_a)
+fit(fix_common_items(spec_b, bank), form_b)  # bank: also a saved parameter_table()
+```
+
+The standard errors of this fit take the values of the bank as known. Check first whether common items
+have changed since then (item parameter drift):
+
+```python
+alone = fit(spec_b, form_b)  # the new form by itself
+screened = screen_common_items(alone, bank, data=form_b)
+screened.table  # item, x2, df, p, adj_p, rmsd, maximum_difference, flagged
+screened.fit  # form_b with the unflagged common items fixed at the bank's values
+```
+
+The Wald tests flag small changes in large samples; `statistic="rmsd"` flags by the size of the
+difference instead. An item model that does not fit also makes the parameters differ between
+populations. To test the common items within the joint model use `dif_screen(both, forms, group=form,
+items=[...])` with the names of the common items.
 
 ### Mixture models
 

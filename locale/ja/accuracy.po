@@ -107,6 +107,18 @@ msgstr "R の nnet・`glm`・`optim`（構造の部分）、R の poLCA（モデ
 msgid "Multiple groups"
 msgstr "多母集団"
 
+msgid "R CDM, GDINA (EM); no reference for VB (separate fits, direct implementation in NumPy)"
+msgstr "R の CDM・GDINA（EM）。VB は参照実装なし（群ごとの推定、NumPy による直接の実装）"
+
+msgid "Forms with common items: estimated together, or with fixed items"
+msgstr "共通項目のある複数フォーム: 同時推定、項目の固定"
+
+msgid "Screening of common items"
+msgstr "共通項目のスクリーニング"
+
+msgid "no reference (one fit of both forms, simulation)"
+msgstr "参照なし（両フォームの同時推定、シミュレーション）"
+
 msgid "Mixture models"
 msgstr "混合モデル"
 
@@ -395,6 +407,12 @@ msgstr ""
 "R の CDM `gdina(group =, invariance =)`（全項目共通は GDINA `GDINA(group =)` とも）と対数尤度・パラメタ数・\n"
 "項目確率・群ごとのクラス割合で一致する（[`tests/test_multigroup.py`](../tests/test_multigroup.py)）"
 
+msgid "[`benchmarks/compare_linking.py`](../benchmarks/compare_linking.py): two forms with 5 common items and different populations, DINA and G-DINA. Estimated together, with the items of the other form missing, the log-likelihood, number of parameters, item probabilities and class proportions agree to 1e-7 with R CDM `gdina(group =)` and GDINA `GDINA(group =)`; with the common items fixed by `fix_common_items()` they agree with CDM `gdina(delta.fixed =)` ([`tests/test_linking.py`](../tests/test_linking.py))"
+msgstr "[`benchmarks/compare_linking.py`](../benchmarks/compare_linking.py): 共通項目が 5 個で母集団の異なる 2 つのフォーム（DINA と G-DINA）。相手のフォームの項目を欠測として同時に推定すると、対数尤度・パラメタ数・項目の正答確率・クラスの比率が、R CDM の `gdina(group =)` と GDINA の `GDINA(group =)` に 1e-7 以内で一致する。`fix_common_items()` で共通項目を固定した推定は、CDM の `gdina(delta.fixed =)` と一致する（[`tests/test_linking.py`](../tests/test_linking.py)）"
+
+msgid "`screen_common_items()` has no reference implementation in R. Its statistics follow from the reported estimates and covariances, and it flags the same item as the Wald tests within one fit of both forms. In 200 simulated pairs of samples per condition, with 500 or 2000 persons per form, the DINA and G-DINA models and different populations, the 5% tests reject 4.8 to 5.6% of the items without drift, and the mean difference of their estimates is within the simulation error of 0. A guessing probability that rises from 0.2 to 0.35 is found in 68 to 76% of the samples of 500 persons and in all samples of 2000 ([`benchmarks/simulate_common_item_screening.py`](../benchmarks/simulate_common_item_screening.py))"
+msgstr "`screen_common_items()` には R の参照実装がない。統計量は、表示される推定値と共分散から計算したものと一致し、両フォームを同時に推定したときの Wald 検定と同じ項目をフラグする。条件ごとに 200 組の標本を生成したシミュレーション（1 フォーム 500 人または 2000 人、DINA と G-DINA、異なる母集団）では、ドリフトのない項目を 5% 検定が棄却する割合は 4.8〜5.6% で、推定値の差の平均はシミュレーション誤差の範囲で 0 になる。当て推量の確率が 0.2 から 0.35 に上がった項目は、500 人では標本の 68〜76%、2000 人ではすべての標本で見つかる（[`benchmarks/simulate_common_item_screening.py`](../benchmarks/simulate_common_item_screening.py)）"
+
 msgid "[`benchmarks/compare_mixture.py`](../benchmarks/compare_mixture.py): two-component mixtures against R CDM's `gdina` on the DCM with the component as one more attribute (saturated distribution; a G-DINA item freed across the components requires that attribute too, a freed DINA item has the design `1, Z, eta, eta*Z` through `Mj`, `method = \"ML\"`). Started from flexpydcm's estimates, CDM stays at them: log-likelihood within 1e-11, class and mixing proportions 1e-10, item probabilities 2e-5 (EM stops early along flat directions), same number of parameters. From its default start CDM reaches the same maximum for the DINA mixture and a lower one (by 4.9) for the G-DINA mixture. The all-free G-DINA mixture also reproduces flexpydcm's own fit with the extra attribute ([`tests/test_mixture.py`](../tests/test_mixture.py)). Mixtures with other structural models are checked by the stationarity of their M-step and simulation only"
 msgstr ""
 "[`benchmarks/compare_mixture.py`](../benchmarks/compare_mixture.py): 2 成分の混合を、成分を 1 つ多い属性とみなした DCM として R CDM の `gdina` と比較\n"
@@ -549,6 +567,14 @@ msgstr ""
 "NumPy の実装と一致すること（1e-8。3 時点・欠測あり、測定不変性あり / なし）、小さい問題で全経路を列挙した\n"
 "厳密な対数周辺尤度を ELBO が超えないこと、ELBO が単調に増えること、第 2 時点が未観測で遷移の事前分布を\n"
 "強くすると横断の VB に近づくこと、シミュレーションでパラメタが回復することを確かめている"
+
+msgid "[`tests/test_vb_multigroup.py`](../tests/test_vb_multigroup.py): VB for multiple-group models. No other package fits this model, so it is not compared with R. With every item free across groups the fit equals the separate fits of the groups (bound 1e-7, posterior parameters relative 1e-6, also with missing responses). With shared and free items, one iteration and the bound equal a direct NumPy implementation (relative 1e-9), which gives those of a single population for one group; the converged fit is a fixed point of its update. The bound never decreases and is below the exact log evidence of a tiny problem (all memberships enumerated), and simulated class proportions and item probabilities are recovered"
+msgstr ""
+"[`tests/test_vb_multigroup.py`](../tests/test_vb_multigroup.py): 多母集団モデルの VB。このモデルを推定するパッケージはほかにないので、R と照合していない。\n"
+"全項目を群別にすると、群ごとに別々に推定した結果と一致する（下界 1e-7、事後分布のパラメタは相対 1e-6。欠測ありを含む）。\n"
+"共通の項目と群別の項目があるとき、1 回の反復と下界が NumPy による直接の実装と一致する（相対 1e-9）。この実装は、群が 1 つなら\n"
+"単一母集団の更新と一致する。収束した推定値はその更新の不動点になっている。下界は反復ごとに減らず、小さな問題の厳密な対数周辺尤度\n"
+"（所属をすべて列挙）を下回る。シミュレーションで、クラスの割合と項目の確率が回復する"
 
 msgid "Gibbs sampling"
 msgstr "ギブスサンプリング"

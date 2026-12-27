@@ -34,7 +34,9 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Higher-order model of polytomous attributes | R mirt (structural part) |
 | `BayesNet` | likelihood maximised directly in R |
 | Covariates | R nnet, `glm` and `optim` (structural part); R poLCA (one whole model) |
-| Multiple groups | R CDM, GDINA |
+| Multiple groups | R CDM, GDINA (EM); no reference for VB (separate fits, direct implementation in NumPy) |
+| Forms with common items: estimated together, or with fixed items | R CDM, GDINA |
+| Screening of common items | no reference (one fit of both forms, simulation) |
 | Mixture models | R CDM (saturated distribution) |
 | Multilevel models | R glca (saturated distribution) |
 | MC-DINA | R CDM (EM), R variationalDCM (VB) |
@@ -220,6 +222,18 @@ the other models, because CDM computes a different quantity in two ways:
   item probabilities and class proportions per group agree with R CDM
   `gdina(group =, invariance =)` (and, for all items shared, GDINA `GDINA(group =)`)
   ([`tests/test_multigroup.py`](../tests/test_multigroup.py))
+- [`benchmarks/compare_linking.py`](../benchmarks/compare_linking.py): two forms with 5 common items and different populations, DINA
+  and G-DINA. Estimated together, with the items of the other form missing, the log-likelihood, number
+  of parameters, item probabilities and class proportions agree to 1e-7 with R CDM `gdina(group =)` and
+  GDINA `GDINA(group =)`; with the common items fixed by `fix_common_items()` they agree with CDM
+  `gdina(delta.fixed =)` ([`tests/test_linking.py`](../tests/test_linking.py))
+- `screen_common_items()` has no reference implementation in R. Its statistics follow from the reported
+  estimates and covariances, and it flags the same item as the Wald tests within one fit of both forms.
+  In 200 simulated pairs of samples per condition, with 500 or 2000 persons per form, the DINA and
+  G-DINA models and different populations, the 5% tests reject 4.8 to 5.6% of the items without drift, and
+  the mean difference of their estimates is within the simulation error of 0. A guessing probability
+  that rises from 0.2 to 0.35 is found in 68 to 76% of the samples of 500 persons and in all samples
+  of 2000 ([`benchmarks/simulate_common_item_screening.py`](../benchmarks/simulate_common_item_screening.py))
 - [`benchmarks/compare_mixture.py`](../benchmarks/compare_mixture.py): two-component mixtures against R CDM's `gdina` on the DCM
   with the component as one more attribute (saturated distribution; a G-DINA item freed across
   the components requires that attribute too, a freed DINA item has the design `1, Z, eta,
@@ -395,6 +409,15 @@ the other models, because CDM computes a different quantity in two ways:
   enumerated), that it increases monotonically, that the fit tends to the cross-sectional
   VB fit when the second time point is unobserved and the transition prior is made strong,
   and that simulated parameters are recovered
+
+- [`tests/test_vb_multigroup.py`](../tests/test_vb_multigroup.py): VB for multiple-group models. No other package fits this
+  model, so it is not compared with R. With every item free across groups the fit equals the
+  separate fits of the groups (bound 1e-7, posterior parameters relative 1e-6, also with missing
+  responses). With shared and free items, one iteration and the bound equal a direct NumPy
+  implementation (relative 1e-9), which gives those of a single population for one group; the
+  converged fit is a fixed point of its update. The bound never decreases and is below the exact
+  log evidence of a tiny problem (all memberships enumerated), and simulated class proportions and
+  item probabilities are recovered
 
 ### Gibbs sampling
 

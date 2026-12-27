@@ -177,9 +177,11 @@ class VB:
     The posterior is approximated by :math:`q(Z)\,q(\theta)\,q(\pi)` with conjugate priors, so
     every update is closed form and the algorithm is deterministic (Yamaguchi & Okada, 2020).
     Supported item models: ``GDINA``, ``DINA`` and ``DINO``, and the MC-DINA model of
-    :meth:`Model.mc_dina` (Yamaguchi, 2020). For the MC-rDINA model of :meth:`Model.mc_rdina`
-    the option utilities get normal posteriors through stick-breaking and Pólya-Gamma
-    augmentation (see :func:`flexpydcm._core.utility_cavi`). For a longitudinal model
+    :meth:`Model.mc_dina` (Yamaguchi, 2020). In a multiple-group model
+    (:meth:`Model.with_groups`; not for MC-DINA) every group :math:`g` has its own factor
+    :math:`q(\pi_g)`, and a shared item pools the persons of all groups. For the MC-rDINA model of
+    :meth:`Model.mc_rdina` the option utilities get normal posteriors through stick-breaking and
+    Pólya-Gamma augmentation (see :func:`flexpydcm._core.utility_cavi`). For a longitudinal model
     (:meth:`Model.longitudinal`) the class memberships of a person at the time points stay
     dependent in :math:`q(Z)` and the rows of the transition matrices get Dirichlet posteriors
     (Yamaguchi & Martinez, 2024).
@@ -194,8 +196,8 @@ class VB:
     item_prior : BetaPrior
         Prior on every item success probability.
     class_prior : DirichletPrior
-        Prior on the latent class proportions (at the first time point of a longitudinal
-        model).
+        Prior on the latent class proportions (of every group of a multiple-group model, at
+        the first time point of a longitudinal model).
     option_prior : DirichletPrior
         Prior on the option probabilities of every group of every item of an MC-DINA model
         (symmetric over the options); not used by other models.
