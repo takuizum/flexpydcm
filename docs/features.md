@@ -180,8 +180,9 @@ standardised, and categorical ones must be coded as numbers.
 A latent distribution per group with `Model.with_groups`, and group-specific item parameters with
 `free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items
 with the saturated distribution; not compared with a reference implementation, see
-[accuracy and validation](accuracy.md)). Fit, classification accuracy and `item_model_tests` are for
-a single group only.
+[accuracy and validation](accuracy.md)). `item_model_tests()` (EM) tests a shared item with the
+information of all groups, and a freed item once: the reduced model holds in every group. Fit and
+classification accuracy are for a single group only.
 
 ### Common items
 

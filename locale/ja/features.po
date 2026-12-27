@@ -199,11 +199,8 @@ msgstr ""
 msgid "Multiple groups"
 msgstr "多母集団"
 
-msgid "A latent distribution per group with `Model.with_groups`, and group-specific item parameters with `free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items with the saturated distribution; not compared with a reference implementation, see [accuracy and validation](accuracy.md)). Fit, classification accuracy and `item_model_tests` are for a single group only."
-msgstr ""
-"`Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ（George & Robitzsch, 2014）を、\n"
-"EM または `VB`（飽和分布の `GDINA`・`DINA`・`DINO` 項目。参照実装とは照合していない。\n"
-"[精度と検証](accuracy.md)を参照）で推定する。適合度・分類精度・`item_model_tests` は単一母集団のみ。"
+msgid "A latent distribution per group with `Model.with_groups`, and group-specific item parameters with `free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items with the saturated distribution; not compared with a reference implementation, see [accuracy and validation](accuracy.md)). `item_model_tests()` (EM) tests a shared item with the information of all groups, and a freed item once: the reduced model holds in every group. Fit and classification accuracy are for a single group only."
+msgstr "`Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ（George & Robitzsch, 2014）を、EM または `VB`（飽和分布の `GDINA`・`DINA`・`DINO` 項目。参照実装とは照合していない。[精度と検証](accuracy.md)を参照）で推定する。`item_model_tests()`（EM）は、群間で共通の項目を全群の情報で検定し、群別の項目は「縮約モデルが全群で成り立つ」ことを 1 回で検定する。適合度と分類精度は単一母集団のみ。"
 
 msgid "Common items"
 msgstr "共通項目"
