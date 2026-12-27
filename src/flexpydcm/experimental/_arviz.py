@@ -20,13 +20,14 @@ if TYPE_CHECKING:
 
 __all__ = ["DIMS", "to_inference_data"]
 
-DIMS: dict[str, str] = {
-    "guessing": "item",
-    "slip": "item",
-    "class_probs": "class",
-    "attribute_probs": "attribute",
+DIMS: dict[str, tuple[str, ...]] = {
+    "guessing": ("item",),
+    "slip": ("item",),
+    "success_probs": ("item", "group"),
+    "class_probs": ("class",),
+    "attribute_probs": ("attribute",),
 }
-"""Dimension of every entry of ``GibbsResult.draws`` after (chain, draw)."""
+"""Dimensions of every entry of ``GibbsResult.draws`` after (chain, draw)."""
 
 
 def _import_arviz() -> Any:
@@ -66,6 +67,8 @@ def to_inference_data(result: GibbsResult) -> Any:
         "prior_guessing_b": float(priors.guessing.b),
         "prior_slip_a": float(priors.slip.a),
         "prior_slip_b": float(priors.slip.b),
+        "prior_success_a": float(priors.success.a),
+        "prior_success_b": float(priors.success.b),
         "prior_class_concentration": float(priors.class_probs.concentration),
     }
 
@@ -78,14 +81,21 @@ def to_inference_data(result: GibbsResult) -> Any:
         )
 
     posterior: dict[str, tuple[tuple[str, ...], np.ndarray]] = {
-        name: (("chain", "draw", DIMS[name]), values) for name, values in result.draws.items()
+        name: (("chain", "draw", *DIMS[name]), values) for name, values in result.draws.items()
     }
     if result.classes is not None:
         posterior["classes"] = (("chain", "draw", "person"), result.classes)
+    constant: dict[str, tuple[tuple[str, ...], np.ndarray]] = {
+        "q_matrix": (("item", "attribute"), result.spec.q_matrix)
+    }
+    if result.group_labels:
+        n_groups = max(map(len, result.group_labels))
+        labels = [[*row, *[""] * (n_groups - len(row))] for row in result.group_labels]
+        constant["group_labels"] = (("item", "group"), np.array(labels))
     groups = {
         "posterior": dataset(posterior),
         "sample_stats": dataset({"loglik": (("chain", "draw"), result.loglik)}),
-        "constant_data": dataset({"q_matrix": (("item", "attribute"), result.spec.q_matrix)}),
+        "constant_data": dataset(constant),
     }
     if int(str(arviz.__version__).split(".")[0]) >= 1:
         return xr.DataTree.from_dict(groups)

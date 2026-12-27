@@ -876,11 +876,12 @@ msgstr "`flexpydcm.plotting` は結果の表を matplotlib で描きます。mat
 msgid "18. Gibbs sampling (experimental)"
 msgstr "18. ギブスサンプリング（experimental）"
 
-msgid "`flexpydcm.experimental` holds estimators whose interface may still change; calling one emits an `ExperimentalWarning`. `fit_gibbs()` draws from the posterior of a DINA or DINO model (Culpepper, 2015) with `guessing < 1 - slip`. Unlike variational Bayes it does not approximate the posterior, so its standard deviations are not too small. It needs a random `key`; the same key gives the same draws."
+msgid "`flexpydcm.experimental` holds estimators whose interface may still change; calling one emits an `ExperimentalWarning`. `fit_gibbs()` draws from the posterior of a DINA or DINO model (Culpepper, 2015) with `guessing < 1 - slip`, or of a G-DINA model (see below). Unlike variational Bayes it does not approximate the posterior, so its standard deviations are not too small. It needs a random `key`; the same key gives the same draws."
 msgstr ""
 "`flexpydcm.experimental` には、使い方がまだ変わりうる推定法を置く。呼び出すと `ExperimentalWarning` が出る。\n"
-"`fit_gibbs()` は、`guessing < 1 - slip` の制約のもとで DINA・DINO モデルの事後分布から標本を引く（Culpepper, 2015）。変分ベイズと違って\n"
-"事後分布を近似しないので、標準偏差が小さく出すぎない。乱数の `key` が必要で、同じ `key` なら同じ標本になる。"
+"`fit_gibbs()` は、`guessing < 1 - slip` の制約のもとでの DINA・DINO モデル（Culpepper, 2015）や、G-DINA モデル（後述）の\n"
+"事後分布から標本を引く。変分ベイズと違って事後分布を近似しないので、標準偏差が小さく出すぎない。乱数の `key` が必要で、\n"
+"同じ `key` なら同じ標本になる。"
 
 msgid "mean, sd, 95% interval, R-hat and effective sample sizes per parameter"
 msgstr "パラメタごとの平均、標準偏差、95% 区間、R-hat、有効標本サイズ"
@@ -895,3 +896,15 @@ msgid "Check `rhat` (close to 1; a `ConvergenceWarning` above 1.05) and the effe
 msgstr ""
 "結果を使う前に、`rhat`（1 に近いこと。1.05 を超えると `ConvergenceWarning`）と有効標本サイズを確かめる。\n"
 "`gibbs.to_inference_data()` は標本を ArviZ の形式に変換する。ArviZ は extra の `flexpydcm[arviz]` で入る。"
+
+msgid "A G-DINA item has one success probability per pattern of its required attributes, each with the Beta prior `GibbsPriors(success=...)`. With `monotone=True` every draw satisfies the constraint that mastering more attributes never lowers the success probability (Yamaguchi & Templin, 2022). Prefer it to the default `monotone=False`: without the constraint a chain may exchange the meaning of the classes."
+msgstr ""
+"G-DINA 項目は、必要な属性のパターンごとに 1 つの正答確率をもち、それぞれにベータ分布の事前分布 `GibbsPriors(success=...)` を置く。\n"
+"`monotone=True` にすると、習得した属性が増えても正答確率が下がらないという制約を、すべての標本が満たす（Yamaguchi & Templin, 2022）。\n"
+"既定の `monotone=False` よりこちらを勧める。制約がないと、チェーンの途中でクラスの意味が入れ替わることがある。"
+
+msgid "one row per item and pattern, e.g. q4[10]"
+msgstr "項目とパターンごとに 1 行。例: q4[10]"
+
+msgid "chains x draws x items x patterns, NaN where an item has fewer"
+msgstr "チェーン × 標本 × 項目 × パターン。パターンが少ない項目の余りは NaN"

@@ -1303,13 +1303,13 @@ msgstr "Experimental"
 msgid "In `flexpydcm.experimental`. The interface may change without a deprecation period, and every call emits an `ExperimentalWarning`."
 msgstr "`flexpydcm.experimental` にある。使い方は予告なく変わりうる。呼び出すたびに `ExperimentalWarning` が出る。"
 
-msgid "Draw from the posterior of a DINA or DINO model by Gibbs sampling (see the [guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult)."
+msgid "Draw from the posterior of a DINA, DINO or G-DINA model by Gibbs sampling (see the [guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult)."
 msgstr ""
-"ギブスサンプリングで DINA・DINO モデルの事後分布から標本を引く（[ガイド](guide.md#18-gibbs-sampling-experimental)を参照）。\n"
+"ギブスサンプリングで DINA・DINO・G-DINA モデルの事後分布から標本を引く（[ガイド](guide.md#18-gibbs-sampling-experimental)を参照）。\n"
 "[`GibbsResult`](#gibbsresult) を返す。"
 
-msgid "`Model` with `DINA` and `DINO` items and the `Saturated` distribution."
-msgstr "`DINA`・`DINO` 項目と `Saturated` 分布の `Model`。"
+msgid "`Model` with `DINA`, `DINO` and `GDINA` (identity link) items and the `Saturated` distribution. `GDINA(monotone=True)` constrains the draws to be monotone."
+msgstr "`DINA`・`DINO`・`GDINA`（恒等リンク）項目と `Saturated` 分布の `Model`。`GDINA(monotone=True)` は標本を単調に制約する。"
 
 msgid "0/1 responses."
 msgstr "0/1 の反応。"
@@ -1338,16 +1338,19 @@ msgstr "配列を渡すときの列名。"
 msgid "Keep the draws of the class of every person."
 msgstr "各受検者のクラスの標本を残す。"
 
-msgid "The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to `guessing < 1 - slip`) and `class_probs` (`DirichletPrior`)."
+msgid "The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to `guessing < 1 - slip`), `success` (`BetaPrior` on every success probability of the G-DINA items) and `class_probs` (`DirichletPrior`)."
 msgstr ""
 "`fit_gibbs` の事前分布。`guessing` と `slip`（`BetaPrior`。`guessing < 1 - slip` で切断する前の分布）、\n"
-"`class_probs`（`DirichletPrior`）。"
+"`success`（G-DINA 項目の各正答確率の `BetaPrior`）、`class_probs`（`DirichletPrior`）。"
 
 msgid "Mean, sd, 2.5%, 50% and 97.5% quantiles, Monte Carlo error, R-hat and effective sample sizes of every parameter."
 msgstr "各パラメタの平均、標準偏差、2.5%・50%・97.5% 分位点、モンテカルロ誤差、R-hat、有効標本サイズ。"
 
-msgid "Draws (chains x draws x ...) of `guessing`, `slip`, `class_probs` and `attribute_probs`."
-msgstr "`guessing`・`slip`・`class_probs`・`attribute_probs` の標本（チェーン × 標本 × …）。"
+msgid "Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA items, `success_probs`; `class_probs` and `attribute_probs`."
+msgstr "`guessing`・`slip`（G-DINA 項目があるときは代わりに `success_probs`）、`class_probs`、`attribute_probs` の標本（チェーン × 標本 × …）。"
+
+msgid "For `success_probs`, the patterns of the required attributes of every item (`\"0\"` and `\"1\"`, the ideal response, for DINA and DINO items)."
+msgstr "`success_probs` に対応する、各項目の必要な属性のパターン（DINA・DINO 項目では理想反応の `\"0\"` と `\"1\"`）。"
 
 msgid "Mastery probabilities of the persons, or the most probable pattern (`\"MAP\"`)."
 msgstr "受検者の習得確率、または最も確率の高いパターン（`\"MAP\"`）。"
