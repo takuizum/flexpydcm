@@ -208,8 +208,8 @@ msgstr "`Model.with_groups` で群ごとの潜在分布、`free_across_groups` �
 msgid "Common items"
 msgstr "共通項目"
 
-msgid "Forms with common items are estimated together with `Model.with_groups`, or one after the other with `fix_common_items()`, which fixes the common items at the values of an item bank (binary items). `screen_common_items()` compares the common items of two separate fits (item parameter drift): Wald tests, the RMSD of the expected item scores, and a new fit without the flagged items. Not available for MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of `HigherOrder` and the GDM is not available."
-msgstr "共通項目のある複数のフォームは、`Model.with_groups` で同時に推定するか、`fix_common_items()` で共通項目を項目バンクの値に固定して順に推定する（2 値の項目）。`screen_common_items()` は、別々に推定した 2 つの結果の共通項目を比べる（項目パラメタのドリフト）。Wald 検定、期待項目得点の RMSD、フラグした項目を除いた推定のやり直しができる。MC-DINA モデル、混合モデル、共変量、多値の属性には未対応。`HigherOrder` と GDM の能力の尺度のリンキングはできない。"
+msgid "Forms with common items are estimated together with `Model.with_groups`, or one after the other with `fix_common_items()`, which fixes the common items at the values of an item bank (binary items). `propagate_bank_uncertainty()` adds the sampling error of the bank to the standard errors of the new form, also along a chain of forms (not for monotone items). `screen_common_items()` compares the common items of two separate fits (item parameter drift): Wald tests, the RMSD of the expected item scores, and a new fit without the flagged items. Not available for MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of `HigherOrder` and the GDM is not available."
+msgstr "共通項目をもつフォームは、`Model.with_groups` で同時に推定するか、共通項目を項目バンクの値に固定する `fix_common_items()` で順に推定する（二値項目）。`propagate_bank_uncertainty()` は、バンクの標本誤差を新しいフォームの標準誤差に加える。フォームの連鎖にも使える（単調性の制約がある項目は不可）。`screen_common_items()` は、別々に推定した 2 つの結果の共通項目を比べる（項目パラメタのドリフト）。Wald 検定、期待項目得点の RMSD、検出した項目を除いた再推定を行う。MC-DINA と混合モデル、共変量、多値の属性には使えない。`HigherOrder` と GDM の能力尺度のリンキングはできない。"
 
 msgid "Total scores"
 msgstr "合計得点"

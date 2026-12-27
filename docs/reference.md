@@ -1071,8 +1071,34 @@ A `Model` with the common items of `spec` fixed at the values of an item bank, a
 | Argument | Description |
 |---|---|
 | `spec` | Model of the new form. |
-| `bank` | An earlier fit, or its `parameter_table()` (e.g. read from a file). |
+| `bank` | An earlier fit, its `parameter_table()` (e.g. read from a file), or a `LinkedFitResult`. |
 | `items` | Common items, or a mapping from the names in `spec` to those in `bank`; default: the same names. |
+
+### `propagate_bank_uncertainty`
+
+```text
+propagate_bank_uncertainty(result, bank, data, *, items=None, group=None, item_names=None)
+```
+
+Add the sampling error of the item bank to the standard errors of a fit of `fix_common_items(spec, bank)`. The estimates do not change. Returns a [`LinkedFitResult`](#linkedfitresult).
+
+| Argument | Description |
+|---|---|
+| `result` | EM fit of the new form with standard errors. |
+| `bank` | The fit the values were taken from, with standard errors, or the `LinkedFitResult` of the form before. Its persons must not be among those of `result`. |
+| `data`, `group`, `item_names` | The responses `result` was fitted to. |
+| `items` | As for `fix_common_items`; default: the fixed items of `result` with the same name in the bank. |
+
+### `LinkedFitResult`
+
+Result of `propagate_bank_uncertainty`, and the item bank for the next form.
+
+| Attribute | Description |
+|---|---|
+| `fit` | The `FitResult` with the corrected `vcov` and standard errors. |
+| `parameters` | One row per free parameter: `block`, `item`, `param`, `estimate`, `se_fixed` (the bank taken as known), `se` (corrected). |
+| `bank` | Item parameters of the new form and of the items that only the bank has: `item`, `param`, `value`, `se`. |
+| `bank_vcov` | Joint covariance matrix of the rows of `bank`. |
 
 ### `screen_common_items`
 

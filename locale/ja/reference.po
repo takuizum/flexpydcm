@@ -947,11 +947,44 @@ msgstr "`spec` の共通項目を項目バンクの値に固定した `Model` �
 msgid "Model of the new form."
 msgstr "新しいフォームのモデル。"
 
-msgid "An earlier fit, or its `parameter_table()` (e.g. read from a file)."
-msgstr "以前の推定結果、またはその `parameter_table()`（ファイルから読んだものでもよい）。"
+msgid "An earlier fit, its `parameter_table()` (e.g. read from a file), or a `LinkedFitResult`."
+msgstr "以前の推定結果、その `parameter_table()`（ファイルから読んだものなど）、または `LinkedFitResult`。"
 
 msgid "Common items, or a mapping from the names in `spec` to those in `bank`; default: the same names."
 msgstr "共通項目、または `spec` での名前から `bank` での名前への対応。既定は同じ名前の項目。"
+
+msgid "Add the sampling error of the item bank to the standard errors of a fit of `fix_common_items(spec, bank)`. The estimates do not change. Returns a [`LinkedFitResult`](#linkedfitresult)."
+msgstr "`fix_common_items(spec, bank)` を推定した結果の標準誤差に、項目バンクの標本誤差を加える。推定値は変わらない。[`LinkedFitResult`](#linkedfitresult) を返す。"
+
+msgid "EM fit of the new form with standard errors."
+msgstr "新しいフォームの EM の結果（標準誤差つき）。"
+
+msgid "The fit the values were taken from, with standard errors, or the `LinkedFitResult` of the form before. Its persons must not be among those of `result`."
+msgstr "固定した値のもとになった推定結果（標準誤差つき）、または 1 つ前のフォームの `LinkedFitResult`。その受検者が `result` の受検者に含まれていてはならない。"
+
+msgid "The responses `result` was fitted to."
+msgstr "`result` の推定に使った回答。"
+
+msgid "As for `fix_common_items`; default: the fixed items of `result` with the same name in the bank."
+msgstr "`fix_common_items` と同じ。既定は、`result` で固定された項目のうち、バンクに同じ名前があるもの。"
+
+msgid "Result of `propagate_bank_uncertainty`, and the item bank for the next form."
+msgstr "`propagate_bank_uncertainty` の結果で、次のフォームの項目バンクにもなる。"
+
+msgid "Attribute"
+msgstr "属性"
+
+msgid "The `FitResult` with the corrected `vcov` and standard errors."
+msgstr "`vcov` と標準誤差を補正した `FitResult`。"
+
+msgid "One row per free parameter: `block`, `item`, `param`, `estimate`, `se_fixed` (the bank taken as known), `se` (corrected)."
+msgstr "自由パラメタごとに 1 行: `block`、`item`、`param`、`estimate`、`se_fixed`（バンクを既知とみなした値）、`se`（補正した値）。"
+
+msgid "Item parameters of the new form and of the items that only the bank has: `item`, `param`, `value`, `se`."
+msgstr "新しいフォームの項目と、バンクだけにある項目のパラメタ: `item`、`param`、`value`、`se`。"
+
+msgid "Joint covariance matrix of the rows of `bank`."
+msgstr "`bank` の行の同時共分散行列。"
 
 msgid "Compare the common items of two separate EM fits to different persons (item parameter drift). Returns a [`CommonItemScreeningResult`](#commonitemscreeningresult)."
 msgstr "異なる受検者について別々に EM で推定した 2 つの結果の共通項目を比べる（項目パラメタのドリフト）。[`CommonItemScreeningResult`](#commonitemscreeningresult) を返す。"
@@ -973,9 +1006,6 @@ msgstr "source の反応。渡すと、フラグのない共通項目を target 
 
 msgid "Result of `screen_common_items`."
 msgstr "`screen_common_items` の結果。"
-
-msgid "Attribute"
-msgstr "属性"
 
 msgid "One row per common item: `item`, `target_item`, `x2`, `df`, `p`, `adj_p`, `rmsd`, `maximum_difference`, `flagged`."
 msgstr "共通項目ごとに 1 行: `item`、`target_item`、`x2`、`df`、`p`、`adj_p`、`rmsd`、`maximum_difference`、`flagged`。"

@@ -749,8 +749,20 @@ msgstr "もう 1 つは、共通項目を以前の推定値（項目バンク）
 msgid "bank: also a saved parameter_table()"
 msgstr "bank には保存した parameter_table() も渡せる"
 
-msgid "The standard errors of this fit take the values of the bank as known. Check first whether common items have changed since then (item parameter drift):"
-msgstr "この推定の標準誤差は、バンクの値を既知とみなしたもの。先に、共通項目が以前から変わっていないか（項目パラメタのドリフト）を調べる:"
+msgid "The standard errors of this fit take the values of the bank as known, so they are too small, above all those of the class proportions. `propagate_bank_uncertainty()` adds the sampling error of the bank:"
+msgstr "この推定の標準誤差は、バンクの値を既知とみなすので小さすぎる。特にクラスの割合で差が大きい。`propagate_bank_uncertainty()` は、バンクの標本誤差を加える:"
+
+msgid "se_fixed (bank taken as known) and the corrected se"
+msgstr "se_fixed（バンクを既知とみなした値）と、補正した se"
+
+msgid "the same estimates with the corrected vcov, e.g. for wald()"
+msgstr "推定値は同じで、vcov を補正した結果。wald() などに使う"
+
+msgid "`linked` is also the bank of the next form, with the items of both forms and their joint covariance: fit `fix_common_items(spec_c, linked)` and pass `linked` as `bank` again, so that the errors add up along the chain. The persons of the bank and of the new form must be different."
+msgstr "`linked` は次のフォームのバンクにもなり、両方のフォームの項目とその同時共分散をもつ。`fix_common_items(spec_c, linked)` を推定し、`bank` にも `linked` を渡すと、誤差が連鎖に沿って積み上がる。バンクの受検者と新しいフォームの受検者は、別の人でなければならない。"
+
+msgid "Check first whether common items have changed since the bank was made (item parameter drift), which the standard errors do not show:"
+msgstr "バンクを作ったあとに共通項目が変わっていないか（項目パラメタのドリフト）を、先に確かめる。変化の影響は標準誤差に表れない:"
 
 msgid "the new form by itself"
 msgstr "新しいフォームだけの推定"

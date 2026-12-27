@@ -232,6 +232,17 @@ the other models, because CDM computes a different quantity in two ways:
   of parameters, item probabilities and class proportions agree to 1e-7 with R CDM `gdina(group =)` and
   GDINA `GDINA(group =)`; with the common items fixed by `fix_common_items()` they agree with CDM
   `gdina(delta.fixed =)` ([`tests/test_linking.py`](../tests/test_linking.py))
+- `propagate_bank_uncertainty()` has no reference implementation. It follows the two-step estimation of
+  Gong and Samaniego (1981). The change of the estimates with the fixed values agrees with that of new
+  fits at moved values, also along a chain of three forms, and after adding the information that the new
+  form has about the common items the standard errors agree to 5% with those of one fit of both forms
+  ([`tests/test_bank_uncertainty.py`](../tests/test_bank_uncertainty.py))
+- In 300 simulated chains of three forms of 12 items, 6 of them common, with 500 persons in the bank
+  and 2000 per new form ([`benchmarks/simulate_bank_uncertainty.py`](../benchmarks/simulate_bank_uncertainty.py)),
+  the 95% intervals of the second form contain the log-odds of the classes in 82% (G-DINA) and 89% (DINA)
+  of the samples when the bank is taken as known, and in 96% and 95% with
+  `propagate_bank_uncertainty()`; for the item parameters 93% and 94%, and 95% and 96%. In the third form
+  the corrected rates are 94 to 97%, and with 2000 persons in the bank (G-DINA) 94 to 95%
 - `screen_common_items()` has no reference implementation in R. Its statistics follow from the reported
   estimates and covariances, and it flags the same item as the Wald tests within one fit of both forms.
   In 200 simulated pairs of samples per condition, with 500 or 2000 persons per form, the DINA and
