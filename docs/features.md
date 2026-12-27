@@ -181,8 +181,9 @@ standardised, and categorical ones must be coded as numbers.
 A latent distribution per group with `Model.with_groups`, and group-specific item parameters with
 `free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items
 with the saturated distribution; not compared with a reference implementation, see
-[accuracy and validation](accuracy.md)). Fit, classification accuracy and `item_model_tests` are for
-a single group only.
+[accuracy and validation](accuracy.md)). `item_model_tests()` (EM) tests a shared item with the
+information of all groups, and a freed item once: the reduced model holds in every group. Fit and
+classification accuracy are for a single group only.
 
 ### Common items
 
@@ -191,7 +192,17 @@ Forms with common items are estimated together with `Model.with_groups`, or one 
 `screen_common_items()` compares the common items of two separate fits (item parameter drift): Wald
 tests, the RMSD of the expected item scores, and a new fit without the flagged items. Not available for
 MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of
-`HigherOrder` and the GDM, and observed-score equating, are not available.
+`HigherOrder` and the GDM is not available.
+
+### Total scores
+
+`score_distribution()`: the distribution of the total score that a model implies, in the population and
+in every latent class, for all or some of the items. Binary and sequential items, one or several groups,
+EM and VB. Not available for multiple-choice, mixture, multilevel and longitudinal models.
+
+`equate_observed_scores()`: equipercentile equating of the total scores of two forms in the new, the
+old or a synthetic population, and local equating within every latent class. Same models as
+`score_distribution()`. No standard errors, smoothing or other kernels than the uniform one.
 
 ### Mixture models
 
@@ -293,8 +304,8 @@ proportions and the transition matrices).
 ### Figures
 
 `flexpydcm.plotting` (the `plot` extra: matplotlib) draws item probabilities, class proportions and
-attribute prevalences, person profiles, item pair residuals, DIF by group, the mesa plot of
-Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the
+attribute prevalences, person profiles, item pair residuals, DIF by group, DIF effect
+sizes, the mesa plot of Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the
 [API reference](reference.md#plotting). Maximum likelihood results have no error bars on the item
 probabilities, and there are no observed proportions per latent group to overlay.
 

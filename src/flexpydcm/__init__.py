@@ -35,6 +35,7 @@ from flexpydcm.dimensionality import (
     compare_n_attributes,
     parallel_analysis,
 )
+from flexpydcm.equating import EquatingResult, equate_observed_scores, score_distribution
 from flexpydcm.fit import fit
 from flexpydcm.items import ACDM, DINA, DINO, FAM, GDINA, GDM, LLM, RRUM, SPCDM, ItemModel
 from flexpydcm.latent import (
@@ -113,6 +114,7 @@ __all__ = [
     "DIFResult",
     "DIFScreenResult",
     "DirichletPrior",
+    "EquatingResult",
     "FactorLoading",
     "FactorLoadingEstimate",
     "FitResult",
@@ -160,6 +162,7 @@ __all__ = [
     "dif_screen",
     "distractor_analysis",
     "enable_compilation_cache",
+    "equate_observed_scores",
     "errors",
     "estimate_q_matrix",
     "fit",
@@ -172,6 +175,7 @@ __all__ = [
     "parallel_analysis",
     "pool_plausible_values",
     "refine_q_matrix",
+    "score_distribution",
     "score_responses",
     "screen_common_items",
     "simulate",

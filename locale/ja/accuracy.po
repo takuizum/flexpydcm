@@ -113,6 +113,24 @@ msgstr "R の CDM・GDINA（EM）。VB は参照実装なし（群ごとの推�
 msgid "Forms with common items: estimated together, or with fixed items"
 msgstr "共通項目のある複数フォーム: 同時推定、項目の固定"
 
+msgid "Distribution of the total score"
+msgstr "合計得点の分布"
+
+msgid "no reference (enumeration of all response patterns, simulation)"
+msgstr "参照なし（全反応パターンの列挙、シミュレーション）"
+
+msgid "Equipercentile equating of total scores"
+msgstr "合計得点の等パーセンタイル等化"
+
+msgid "R equate (equating of given distributions)"
+msgstr "R の equate（与えた分布の等化）"
+
+msgid "Local equating of total scores"
+msgstr "合計得点の局所等化"
+
+msgid "no reference (definition, exact arithmetic, simulation)"
+msgstr "参照なし（定義、厳密な計算、シミュレーション）"
+
 msgid "Screening of common items"
 msgstr "共通項目のスクリーニング"
 
@@ -412,6 +430,15 @@ msgstr "[`benchmarks/compare_linking.py`](../benchmarks/compare_linking.py): 共
 
 msgid "`screen_common_items()` has no reference implementation in R. Its statistics follow from the reported estimates and covariances, and it flags the same item as the Wald tests within one fit of both forms. In 200 simulated pairs of samples per condition, with 500 or 2000 persons per form, the DINA and G-DINA models and different populations, the 5% tests reject 4.8 to 5.6% of the items without drift, and the mean difference of their estimates is within the simulation error of 0. A guessing probability that rises from 0.2 to 0.35 is found in 68 to 76% of the samples of 500 persons and in all samples of 2000 ([`benchmarks/simulate_common_item_screening.py`](../benchmarks/simulate_common_item_screening.py))"
 msgstr "`screen_common_items()` には R の参照実装がない。統計量は、表示される推定値と共分散から計算したものと一致し、両フォームを同時に推定したときの Wald 検定と同じ項目をフラグする。条件ごとに 200 組の標本を生成したシミュレーション（1 フォーム 500 人または 2000 人、DINA と G-DINA、異なる母集団）では、ドリフトのない項目を 5% 検定が棄却する割合は 4.8〜5.6% で、推定値の差の平均はシミュレーション誤差の範囲で 0 になる。当て推量の確率が 0.2 から 0.35 に上がった項目は、500 人では標本の 68〜76%、2000 人ではすべての標本で見つかる（[`benchmarks/simulate_common_item_screening.py`](../benchmarks/simulate_common_item_screening.py)）"
+
+msgid "`score_distribution()` is compared with the sum over all response patterns of 6 items (binary, and sequential with up to 3 steps; one and two groups), to a relative error of 1e-12, and with the frequencies of the total scores of 20,000 simulated persons who were not used in the fit ([`tests/test_score_distribution.py`](../tests/test_score_distribution.py))"
+msgstr "`score_distribution()` を、6 項目の全反応パターンの和（2 値と、最大 3 ステップの逐次モデル。1 群と 2 群）と比べ、相対誤差 1e-12 で一致する。推定に使っていない 20,000 人のシミュレーションの合計得点の度数とも比べている（[`tests/test_score_distribution.py`](../tests/test_score_distribution.py)）"
+
+msgid "[`benchmarks/compare_equating.py`](../benchmarks/compare_equating.py): the equated scores of `equate_observed_scores()` agree to 1e-8 with R equate 2.0.9 `equate(type = \"equipercentile\")`, given the same two distributions, for forms of 12 and 15 items in the new, the old and a synthetic population. How the distributions follow from the model has no reference; it is checked with `score_distribution()` ([`tests/test_equating.py`](../tests/test_equating.py))"
+msgstr "[`benchmarks/compare_equating.py`](../benchmarks/compare_equating.py): 同じ 2 つの分布を与えると、`equate_observed_scores()` の等化得点は R の equate 2.0.9 の `equate(type = \"equipercentile\")` と 1e-8 以内で一致する（12 項目と 15 項目のフォーム。新しいフォーム、古いフォーム、合成した母集団）。モデルから分布を導く部分には参照がなく、`score_distribution()` と照合している（[`tests/test_equating.py`](../tests/test_equating.py)）"
+
+msgid "`method=\"local\"` has no reference implementation, and it was not compared with the equations or the results of Xin and Zhang (2015), of which only the abstract was available. It applies the same equipercentile method to the distributions within a class, which follows the definition of van der Linden (2000). A form equates to itself, and the results agree with exact rational arithmetic, also for probabilities below 1e-30. In a simulation with forms of 15 items and different populations, the bias within the classes is at most 0.03 score points with 500 persons per form and rounds to 0.00 with 2000. The bias of one transformation for everybody is up to 0.10 with both ([`benchmarks/simulate_equating.py`](../benchmarks/simulate_equating.py))"
+msgstr "`method=\"local\"` には参照実装がない。Xin and Zhang (2015) は要旨しか入手できず、論文の式や結果とは照合していない。クラスごとの分布に同じ等パーセンタイル法を当てたもので、van der Linden (2000) の定義に従う。同じフォームどうしの等化は恒等になり、1e-30 より小さい確率でも厳密な有理数計算と一致する。15 項目のフォームと異なる母集団のシミュレーションでは、クラス内の偏りは 1 フォーム 500 人で最大 0.03 点、2000 人では丸めて 0.00 点になる。全員に 1 つの変換を使うと、どちらの人数でも偏りは最大 0.10 点になる（[`benchmarks/simulate_equating.py`](../benchmarks/simulate_equating.py)）"
 
 msgid "[`benchmarks/compare_mixture.py`](../benchmarks/compare_mixture.py): two-component mixtures against R CDM's `gdina` on the DCM with the component as one more attribute (saturated distribution; a G-DINA item freed across the components requires that attribute too, a freed DINA item has the design `1, Z, eta, eta*Z` through `Mj`, `method = \"ML\"`). Started from flexpydcm's estimates, CDM stays at them: log-likelihood within 1e-11, class and mixing proportions 1e-10, item probabilities 2e-5 (EM stops early along flat directions), same number of parameters. From its default start CDM reaches the same maximum for the DINA mixture and a lower one (by 4.9) for the G-DINA mixture. The all-free G-DINA mixture also reproduces flexpydcm's own fit with the extra attribute ([`tests/test_mixture.py`](../tests/test_mixture.py)). Mixtures with other structural models are checked by the stationarity of their M-step and simulation only"
 msgstr ""
@@ -735,6 +762,9 @@ msgstr ""
 "Wald 統計量は `modelcomp(method = \"Wald\", Wald.args = list(SE.type = 3))` と、GDINA の推定値で評価して\n"
 "相対 1e-10、flexpydcm 自身の推定で 7e-9 で一致し、自由度と Holm の調整済み p 値も一致する。尤度比統計量は、\n"
 "GDINA で段階を推定し直した逸脱度の差と 1.5e-10 で一致する（[`tests/test_sequential_item_model_tests.py`](../tests/test_sequential_item_model_tests.py)）"
+
+msgid "[`benchmarks/compare_multigroup_item_model_tests.py`](../benchmarks/compare_multigroup_item_model_tests.py): the tests of reduced models in two-group fits against R GDINA. With every item shared, the Wald statistics agree with `modelcomp(method = \"Wald\", Wald.args = list(SE.type = 3))` to a relative 4e-6 and the likelihood ratio statistics with the deviance differences of the refitted models to 2e-10. `modelcomp()` has no joint test of an item that is free across groups (it tests the virtual item of every group by itself), so for two such items the joint Wald statistic is computed in the R script from GDINA's estimates and covariance; it agrees to a relative 1e-6, and the likelihood ratio statistic with the refit that replaces both virtual items to 2e-10 ([`tests/test_multigroup_item_model_tests.py`](../tests/test_multigroup_item_model_tests.py))"
+msgstr "[`benchmarks/compare_multigroup_item_model_tests.py`](../benchmarks/compare_multigroup_item_model_tests.py): 2 群の当てはめでの縮約モデルの検定を R の GDINA と照合する。全項目が群間で共通のとき、Wald 統計量は `modelcomp(method = \"Wald\", Wald.args = list(SE.type = 3))` と相対 4e-6 で、尤度比統計量は推定し直したモデルの逸脱度の差と 2e-10 で一致する。`modelcomp()` には群別の項目の同時検定がない（各群の仮想項目を別々に検定する）ため、群別の 2 項目については、GDINA の推定値と共分散から R スクリプトの中で同時 Wald 統計量を計算した。これとは相対 1e-6 で一致し、尤度比統計量は両方の仮想項目を置き換えて推定し直した結果と 2e-10 で一致する（[`tests/test_multigroup_item_model_tests.py`](../tests/test_multigroup_item_model_tests.py)）"
 
 msgid "`FitResult.wald()` is not compared with R directly. Its linear hypotheses reproduce the statistics of `item_model_tests()` (which agree with R GDINA, above) and `dif()`, and its nonlinear ones a delta method worked out by hand ([`tests/test_wald.py`](../tests/test_wald.py))"
 msgstr "`FitResult.wald()` は R と直接は照合していない。線形の仮説は `item_model_tests()`（上のとおり R の GDINA と一致）と `dif()` の統計量を再現し、非線形の仮説は手計算のデルタ法と一致する（[`tests/test_wald.py`](../tests/test_wald.py)）"

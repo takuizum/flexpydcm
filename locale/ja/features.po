@@ -201,17 +201,23 @@ msgstr ""
 msgid "Multiple groups"
 msgstr "多母集団"
 
-msgid "A latent distribution per group with `Model.with_groups`, and group-specific item parameters with `free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items with the saturated distribution; not compared with a reference implementation, see [accuracy and validation](accuracy.md)). Fit, classification accuracy and `item_model_tests` are for a single group only."
-msgstr ""
-"`Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ（George & Robitzsch, 2014）を、\n"
-"EM または `VB`（飽和分布の `GDINA`・`DINA`・`DINO` 項目。参照実装とは照合していない。\n"
-"[精度と検証](accuracy.md)を参照）で推定する。適合度・分類精度・`item_model_tests` は単一母集団のみ。"
+msgid "A latent distribution per group with `Model.with_groups`, and group-specific item parameters with `free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items with the saturated distribution; not compared with a reference implementation, see [accuracy and validation](accuracy.md)). `item_model_tests()` (EM) tests a shared item with the information of all groups, and a freed item once: the reduced model holds in every group. Fit and classification accuracy are for a single group only."
+msgstr "`Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ（George & Robitzsch, 2014）を、EM または `VB`（飽和分布の `GDINA`・`DINA`・`DINO` 項目。参照実装とは照合していない。[精度と検証](accuracy.md)を参照）で推定する。`item_model_tests()`（EM）は、群間で共通の項目を全群の情報で検定し、群別の項目は「縮約モデルが全群で成り立つ」ことを 1 回で検定する。適合度と分類精度は単一母集団のみ。"
 
 msgid "Common items"
 msgstr "共通項目"
 
-msgid "Forms with common items are estimated together with `Model.with_groups`, or one after the other with `fix_common_items()`, which fixes the common items at the values of an item bank (binary items). `screen_common_items()` compares the common items of two separate fits (item parameter drift): Wald tests, the RMSD of the expected item scores, and a new fit without the flagged items. Not available for MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of `HigherOrder` and the GDM, and observed-score equating, are not available."
-msgstr "共通項目のある複数のフォームは、`Model.with_groups` で同時に推定するか、`fix_common_items()` で共通項目を項目バンクの値に固定して順に推定する（2 値の項目）。`screen_common_items()` は、別々に推定した 2 つの結果の共通項目を比べる（項目パラメタのドリフト）。Wald 検定、期待項目得点の RMSD、フラグした項目を除いた推定のやり直しができる。MC-DINA モデル、混合モデル、共変量、多値の属性には未対応。`HigherOrder` と GDM の能力の尺度のリンキングと、観測得点の等化はできない。"
+msgid "Forms with common items are estimated together with `Model.with_groups`, or one after the other with `fix_common_items()`, which fixes the common items at the values of an item bank (binary items). `screen_common_items()` compares the common items of two separate fits (item parameter drift): Wald tests, the RMSD of the expected item scores, and a new fit without the flagged items. Not available for MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of `HigherOrder` and the GDM is not available."
+msgstr "共通項目のある複数のフォームは、`Model.with_groups` で同時に推定するか、`fix_common_items()` で共通項目を項目バンクの値に固定して順に推定する（2 値の項目）。`screen_common_items()` は、別々に推定した 2 つの結果の共通項目を比べる（項目パラメタのドリフト）。Wald 検定、期待項目得点の RMSD、フラグした項目を除いた推定のやり直しができる。MC-DINA モデル、混合モデル、共変量、多値の属性には未対応。`HigherOrder` と GDM の能力の尺度のリンキングはできない。"
+
+msgid "Total scores"
+msgstr "合計得点"
+
+msgid "`score_distribution()`: the distribution of the total score that a model implies, in the population and in every latent class, for all or some of the items. Binary and sequential items, one or several groups, EM and VB. Not available for multiple-choice, mixture, multilevel and longitudinal models."
+msgstr "`score_distribution()`: モデルから導かれる合計得点の分布。母集団全体と潜在クラスごとの分布を、全項目または一部の項目について求める。2 値の項目と逐次モデルの項目、単一の母集団と多母集団、EM と VB に対応する。多肢選択、混合、マルチレベル、縦断のモデルには未対応。"
+
+msgid "`equate_observed_scores()`: equipercentile equating of the total scores of two forms in the new, the old or a synthetic population, and local equating within every latent class. Same models as `score_distribution()`. No standard errors, smoothing or other kernels than the uniform one."
+msgstr "`equate_observed_scores()`: 2 つのフォームの合計得点の等化。新しいフォーム、古いフォーム、または合成した母集団での等パーセンタイル等化と、潜在クラスごとの局所等化ができる。対応するモデルは `score_distribution()` と同じ。標準誤差、平滑化、一様以外のカーネルには未対応。"
 
 msgid "Mixture models"
 msgstr "混合モデル"
@@ -315,8 +321,8 @@ msgstr "`to_json()` と `FitResult.from_json()` で EM の推定結果（`FitRes
 msgid "Figures"
 msgstr "図"
 
-msgid "`flexpydcm.plotting` (the `plot` extra: matplotlib) draws item probabilities, class proportions and attribute prevalences, person profiles, item pair residuals, DIF by group, the mesa plot of Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the [API reference](reference.md#plotting). Maximum likelihood results have no error bars on the item probabilities, and there are no observed proportions per latent group to overlay."
-msgstr "`flexpydcm.plotting`（`plot` extra: matplotlib）は、項目の正答確率、クラスの割合と属性の習得率、受検者のプロファイル、項目対の残差、群ごとの DIF、Q 行列の検証の mesa plot、遷移行列、反復の履歴、パラメタの楕円を描きます。[API リファレンス](reference.md#plotting)を参照してください。最尤推定の結果では項目の確率に誤差棒はなく、潜在グループごとの観測比率を重ねることもできません。"
+msgid "`flexpydcm.plotting` (the `plot` extra: matplotlib) draws item probabilities, class proportions and attribute prevalences, person profiles, item pair residuals, DIF by group, DIF effect sizes, the mesa plot of Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the [API reference](reference.md#plotting). Maximum likelihood results have no error bars on the item probabilities, and there are no observed proportions per latent group to overlay."
+msgstr "`flexpydcm.plotting`（`plot` extra: matplotlib）は、項目の正答確率、クラスの割合と属性の習得率、受検者のプロファイル、項目対の残差、群ごとの DIF、DIF の効果量、Q 行列の検証の mesa plot、遷移行列、反復の履歴、パラメタの楕円を描きます。[API リファレンス](reference.md#plotting)を参照してください。最尤推定の結果では項目の確率に誤差棒はなく、潜在グループごとの観測比率を重ねることもできません。"
 
 msgid "Fit, tests and classification accuracy"
 msgstr "適合度・検定・分類精度"
@@ -461,3 +467,6 @@ msgstr ""
 "重み付きハミング距離・罰則付きハミング距離）と `GNPC`（Chiu, Sun & Bian, 2018。一部の属性を習得したパターンの\n"
 "理想反応を分類と交互に最小二乗法で推定）、錯乱肢をコード化した多肢選択式項目の `MCNPC`（Wang, Chiu & Köhn,\n"
 "2023）、Q 行列の精緻化 `refine_q_matrix()`（Chiu, 2013）。欠測の反応は距離に入れない。R の NPCDTools と照合済み。"
+
+#~ msgid "Forms with common items are estimated together with `Model.with_groups`, or one after the other with `fix_common_items()`, which fixes the common items at the values of an item bank (binary items). `screen_common_items()` compares the common items of two separate fits (item parameter drift): Wald tests, the RMSD of the expected item scores, and a new fit without the flagged items. Not available for MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of `HigherOrder` and the GDM, and observed-score equating, are not available."
+#~ msgstr "共通項目のある複数のフォームは、`Model.with_groups` で同時に推定するか、`fix_common_items()` で共通項目を項目バンクの値に固定して順に推定する（2 値の項目）。`screen_common_items()` は、別々に推定した 2 つの結果の共通項目を比べる（項目パラメタのドリフト）。Wald 検定、期待項目得点の RMSD、フラグした項目を除いた推定のやり直しができる。MC-DINA モデル、混合モデル、共変量、多値の属性には未対応。`HigherOrder` と GDM の能力の尺度のリンキングと、観測得点の等化はできない。"
