@@ -386,24 +386,28 @@ the other models, because CDM computes a different quantity in two ways:
 
 ### Gibbs sampling
 
-- [`tests/test_experimental_gibbs.py`](../tests/test_experimental_gibbs.py): `fit_gibbs()` for the
-  DINA and DINO models, without a reference implementation of the sampler. In a problem of 6 persons
-  and 3 items (with missing responses, uniform and informative priors, and an attribute hierarchy)
-  the posterior means of the guessing, slip and class probabilities are within 5 Monte Carlo
-  standard errors of the exact ones, computed by enumerating every assignment of the persons to the
-  classes. In simulated data of 3000 persons and 14 items the posterior means are within a quarter
-  of a standard error of the EM estimates, the posterior standard deviations within 12% of the EM
-  standard errors, and the means within 0.003 of those of VB
+- [`tests/test_experimental_gibbs.py`](../tests/test_experimental_gibbs.py): `fit_gibbs()`, without
+  a reference implementation of the sampler. In a problem of 6 persons and 3 items (missing
+  responses, uniform and informative priors, an attribute hierarchy, a G-DINA item with and without
+  the monotonicity constraint) the posterior means of the item parameters and of the class
+  proportions are within 5 Monte Carlo standard errors of the exact ones, computed by enumerating
+  every assignment of the persons to the classes. In simulated data of 14 items the posterior means
+  are within 0.25 (DINA and DINO, 3000 persons) and 0.35 (unconstrained G-DINA, 5000 persons) of a
+  standard error of the EM estimates, the posterior standard deviations within 12% and 15% of the EM
+  standard errors, and the means within 0.003 and a quarter of a standard error of those of VB. When
+  every item requires one attribute, the monotone G-DINA model has the posterior of the DINA model
 - [`benchmarks/simulate_gibbs_sbc.py`](../benchmarks/simulate_gibbs_sbc.py): simulation-based
   calibration (Talts et al., 2018) with parameters drawn from the priors, 100 persons, 6 items and
-  2 attributes. The ranks of the true values among the draws are uniform for all 16 parameters: in
-  600 data sets per model, the combined chi-square tests give p = 0.71 and 0.60 (DINA) and 0.78 and
-  0.48 (DINO), each from 300 data sets
+  2 attributes (3 for the monotone G-DINA model). The ranks of the true values among the draws are
+  uniform for all parameters (16 for DINA and DINO, 30 for G-DINA): in 600 data sets per model, the
+  combined chi-square tests give p = 0.71 and 0.60 (DINA), 0.78 and 0.48 (DINO) and 0.85 and
+  0.47 (G-DINA), each from 300 data sets
 - [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
   effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
   simulated chains (1e-8)
-- The article of Culpepper (2015) was not available; the full conditionals were checked against the
-  source of its R package dina, whose draws are not compared
+- The article of Culpepper (2015) was not available; the full conditionals of the DINA model
+  were checked against the source of its R package dina, whose draws are not compared. Those of the
+  G-DINA model were checked against the accepted manuscript of Yamaguchi & Templin (2022)
 
 ### Model, item and person fit
 

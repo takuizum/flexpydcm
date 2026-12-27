@@ -1293,7 +1293,7 @@ emits an `ExperimentalWarning`.
 
 ### `fit_gibbs`
 
-Draw from the posterior of a DINA or DINO model by Gibbs sampling (see the
+Draw from the posterior of a DINA, DINO or G-DINA model by Gibbs sampling (see the
 [guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult).
 
 ```text
@@ -1303,7 +1303,7 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 
 | Argument | Description |
 |---|---|
-| `spec` | `Model` with `DINA` and `DINO` items and the `Saturated` distribution. |
+| `spec` | `Model` with `DINA`, `DINO` and `GDINA` (identity link) items and the `Saturated` distribution. `GDINA(monotone=True)` constrains the draws to be monotone. |
 | `data` | 0/1 responses. |
 | `key` | JAX random key, for example `jax.random.key(0)`. |
 | `n_chains` | Number of chains, run together from random starts. |
@@ -1318,14 +1318,16 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 ### `GibbsPriors`
 
 The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to
-`guessing < 1 - slip`) and `class_probs` (`DirichletPrior`).
+`guessing < 1 - slip`), `success` (`BetaPrior` on every success probability of the G-DINA items)
+and `class_probs` (`DirichletPrior`).
 
 ### `GibbsResult`
 
 | Attribute or method | Description |
 |---|---|
 | `summary()` | Mean, sd, 2.5%, 50% and 97.5% quantiles, Monte Carlo error, R-hat and effective sample sizes of every parameter. |
-| `draws` | Draws (chains x draws x ...) of `guessing`, `slip`, `class_probs` and `attribute_probs`. |
+| `draws` | Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA items, `success_probs`; `class_probs` and `attribute_probs`. |
+| `group_labels` | For `success_probs`, the patterns of the required attributes of every item (`"0"` and `"1"`, the ideal response, for DINA and DINO items). |
 | `profiles(method="EAP")` | Mastery probabilities of the persons, or the most probable pattern (`"MAP"`). |
 | `posterior` | Posterior class probabilities, persons x classes. |
 | `loglik` | Marginal log-likelihood of every draw. |

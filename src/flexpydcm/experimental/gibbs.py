@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from flexpydcm._data import prepare_responses
-from flexpydcm._design import compile_design, pattern_labels
+from flexpydcm._design import Design, compile_design, pattern_labels
 from flexpydcm._precision import check_x64
 from flexpydcm._progress import check_progress
 from flexpydcm._report import stage
@@ -26,7 +26,7 @@ from flexpydcm.errors import ConvergenceWarning, SpecificationError
 from flexpydcm.experimental import _arviz, _gibbs
 from flexpydcm.experimental._warnings import ExperimentalWarning
 from flexpydcm.experimental.diagnostics import ess_bulk, ess_tail, mcse_mean, rhat
-from flexpydcm.items import DINA, DINO
+from flexpydcm.items import DINA, DINO, GDINA
 from flexpydcm.latent import Saturated
 from flexpydcm.model import Model
 from flexpydcm.priors import BetaPrior, DirichletPrior
@@ -46,7 +46,9 @@ class GibbsPriors:
     For the DINA and DINO models :math:`g_j \sim \mathrm{Beta}(a_g, b_g)` and
     :math:`s_j \sim \mathrm{Beta}(a_s, b_s)`, jointly truncated to :math:`g_j < 1 - s_j`, and
     :math:`\pi \sim \mathrm{Dir}(\delta, \dots, \delta)` over the permitted classes. The
-    defaults are uniform, as in the R package ``dina``.
+    defaults are uniform, as in the R package ``dina``. For a G-DINA item the success probability
+    of every reduced attribute pattern is :math:`\mathrm{Beta}(a, b)`, for ``monotone=True``
+    jointly truncated to the monotonicity constraint (Yamaguchi & Templin, 2022).
 
     Parameters
     ----------
@@ -57,15 +59,18 @@ class GibbsPriors:
         :math:`1 - s_j`), before truncation.
     class_probs : DirichletPrior
         Prior of the latent class proportions.
+    success : BetaPrior
+        Prior of every success probability of the G-DINA items, before truncation.
     """
 
     guessing: BetaPrior = field(default_factory=BetaPrior)
     slip: BetaPrior = field(default_factory=BetaPrior)
     class_probs: DirichletPrior = field(default_factory=DirichletPrior)
+    success: BetaPrior = field(default_factory=BetaPrior)
 
     def __post_init__(self) -> None:
         """Validate the types of the priors."""
-        for name in ("guessing", "slip"):
+        for name in ("guessing", "slip", "success"):
             if not isinstance(getattr(self, name), BetaPrior):
                 raise SpecificationError(f"{name} must be a BetaPrior.")
         if not isinstance(self.class_probs, DirichletPrior):
@@ -80,8 +85,10 @@ class GibbsResult:
     """Model specification that was estimated."""
     draws: dict[str, np.ndarray]
     """Kept draws of every parameter, shape (n_chains, n_draws, ...): ``guessing`` and ``slip``
-    (n_items), ``class_probs`` (n_classes) and ``attribute_probs``, the attribute prevalences
-    (n_attributes)."""
+    (n_items) or, for a model with G-DINA items, ``success_probs`` (n_items, n_groups);
+    ``class_probs`` (n_classes) and ``attribute_probs``, the attribute prevalences
+    (n_attributes). The groups of an item are named by ``group_labels``; ``success_probs`` is NaN
+    where an item has fewer groups or only forbidden classes belong to the group."""
     loglik: np.ndarray
     """Marginal log-likelihood (class memberships summed out) at every kept draw, shape
     (n_chains, n_draws)."""
@@ -102,6 +109,10 @@ class GibbsResult:
     classes: np.ndarray | None = None
     """Draws of the persons' class (row of ``patterns``), shape (n_chains, n_draws, n_persons),
     with ``store_classes=True``."""
+    group_labels: tuple[tuple[str, ...], ...] = ()
+    """For ``success_probs``, the groups of every item: the reduced attribute patterns of a
+    G-DINA item (over its required attributes in Q-matrix column order, e.g. ``"10"``), and
+    ``"0"`` and ``"1"``, the ideal response, for a DINA or DINO item."""
 
     @property
     def n_chains(self) -> int:
@@ -115,17 +126,27 @@ class GibbsResult:
 
     def _entries(self) -> list[tuple[str, str, np.ndarray]]:
         """Return (parameter, name, draws) of every free scalar quantity."""
-        labels = {
-            "item": self.spec.item_names,
-            "class": tuple(pattern_labels(self.patterns)),
-            "attribute": self.spec.attribute_names,
+        labels: dict[tuple[str, ...], tuple[str, ...]] = {
+            ("item",): self.spec.item_names,
+            ("class",): tuple(pattern_labels(self.patterns)),
+            ("attribute",): self.spec.attribute_names,
         }
-        return [
-            (parameter, name, values[:, :, i])
-            for parameter, values in self.draws.items()
-            for i, name in enumerate(labels[_arviz.DIMS[parameter]])
-            if parameter != "class_probs" or self.class_mask[i]
-        ]
+        entries = []
+        for parameter, values in self.draws.items():
+            if parameter == "success_probs":
+                entries += [
+                    (parameter, f"{item}[{label}]", values[:, :, j, g])
+                    for j, item in enumerate(self.spec.item_names)
+                    for g, label in enumerate(self.group_labels[j])
+                    if not np.isnan(values[0, 0, j, g])
+                ]
+                continue
+            entries += [
+                (parameter, name, values[:, :, i])
+                for i, name in enumerate(labels[_arviz.DIMS[parameter]])
+                if parameter != "class_probs" or self.class_mask[i]
+            ]
+        return entries
 
     def summary(self) -> pd.DataFrame:
         r"""Posterior summary and convergence diagnostics of every parameter.
@@ -133,7 +154,8 @@ class GibbsResult:
         Returns
         -------
         DataFrame
-            One row per (``parameter``, ``name``): ``guessing`` and ``slip`` per item,
+            One row per (``parameter``, ``name``): ``guessing`` and ``slip`` per item or
+            ``success_probs`` per item and group (e.g. ``item3[10]``),
             ``class_probs`` per permitted attribute pattern and ``attribute_probs`` (prevalence)
             per attribute. Columns ``mean``, ``sd``, ``q2.5``, ``q50``, ``q97.5`` (the central
             95% interval and the median), ``mcse_mean``, ``rhat`` (rank-normalized
@@ -195,9 +217,10 @@ class GibbsResult:
             ``az.InferenceData`` under ArviZ 0.x, ``xarray.DataTree`` (its successor, with the
             same groups) under ArviZ 1.x. Group ``posterior`` holds ``draws`` with the dims
             ``chain``, ``draw`` and ``item``, ``class`` or ``attribute`` (and ``classes``, dim
-            ``person``, when stored); the proportions of classes that the attribute hierarchy
-            forbids are 0. Group ``sample_stats`` holds ``loglik`` and group ``constant_data``
-            the ``q_matrix``. The ``attrs`` hold the settings and the priors.
+            ``person``, when stored); ``success_probs`` has the dims ``item`` and ``group``. The
+            proportions of classes that the attribute hierarchy forbids are 0. Group
+            ``sample_stats`` holds ``loglik`` and group ``constant_data`` the ``q_matrix`` (and
+            ``group_labels``). The ``attrs`` hold the settings and the priors.
 
         Raises
         ------
@@ -215,7 +238,7 @@ class GibbsResult:
 
 
 def _check_supported(spec: Model) -> None:
-    """Raise unless ``spec`` is a DINA / DINO model with a saturated latent distribution."""
+    """Raise unless the sampler covers the items and the latent distribution of ``spec``."""
     unsupported = [
         (spec.is_longitudinal, "longitudinal models"),
         (spec.is_mc or spec.is_mc_rdina, "multiple-choice models"),
@@ -231,11 +254,65 @@ def _check_supported(spec: Model) -> None:
     for is_present, what in unsupported:
         if is_present:
             raise SpecificationError(f"fit_gibbs() does not support {what} yet.")
-    others = sorted({type(m).__name__ for _, m in spec.items if type(m) not in (DINA, DINO)})
+    others = sorted({type(m).__name__ for _, m in spec.items if type(m) not in (DINA, DINO, GDINA)})
     if others:
         raise SpecificationError(
-            f"fit_gibbs() supports DINA and DINO items only, got {', '.join(others)}."
+            f"fit_gibbs() supports DINA, DINO and GDINA items only, got {', '.join(others)}."
         )
+    links = sorted({m.link for _, m in spec.items if type(m) is GDINA and m.link != "identity"})
+    if links:
+        raise SpecificationError(
+            f"fit_gibbs() supports GDINA items with link='identity' only, got {', '.join(links)}."
+        )
+
+
+def _has_groups(design: Design) -> np.ndarray:
+    """Whether a permitted class belongs to each group of each item, shape (J, G)."""
+    used: np.ndarray = design.H[:, np.asarray(design.class_mask, dtype=bool)].any(axis=1)
+    return used
+
+
+def _is_gdina(spec: Model) -> np.ndarray:
+    """Which items are G-DINA items (a design calls one-attribute DINA items saturated, too)."""
+    return np.array([type(model) is GDINA for _, model in spec.items])
+
+
+def _group_labels(spec: Model, design: Design) -> tuple[tuple[str, ...], ...]:
+    """Reduced patterns of the G-DINA items, ideal responses of the others."""
+    return tuple(
+        labels if is_gdina else ("0", "1")
+        for is_gdina, labels in zip(_is_gdina(spec), design.reduced_labels, strict=True)
+    )
+
+
+def _group_prior(spec: Model, design: Design, priors: GibbsPriors) -> _gibbs.GroupPrior:
+    r"""Prior and order of the groups of every item for :data:`_gibbs.GROUP_ITEMS`.
+
+    DINA and DINO items keep their priors: :math:`\theta_{j0} = g_j`, and
+    :math:`\theta_{j1} = 1 - s_j \sim \mathrm{Beta}(b_s, a_s)`, always with
+    :math:`\theta_{j0} \le \theta_{j1}`.
+    """
+    n_items, _, n_groups = design.H.shape
+    groups = np.arange(n_groups)
+    prior_a = np.full((n_items, n_groups), float(priors.success.a))
+    prior_b = np.full((n_items, n_groups), float(priors.success.b))
+    is_gdina = _is_gdina(spec)
+    prior_a[~is_gdina, :2] = priors.guessing.a, priors.slip.b
+    prior_b[~is_gdina, :2] = priors.guessing.b, priors.slip.a
+    # The first required attribute is the most significant bit of the group number.
+    subset = (groups[:, None] & ~groups[None, :]) == 0
+    ordered = np.asarray(design.monotone, dtype=bool) | ~is_gdina
+    used = _has_groups(design)
+    below = subset & ~np.eye(n_groups, dtype=bool) & ordered[:, None, None]
+    below = below & used[:, :, None] & used[:, None, :]
+    n_required = np.where(is_gdina, design.n_required, 1)
+    n_mastered = np.array([int(g).bit_count() for g in groups])
+    return _gibbs.GroupPrior(
+        a=jnp.asarray(prior_a),
+        b=jnp.asarray(prior_b),
+        below=jnp.asarray(below),
+        share=jnp.asarray(np.minimum(n_mastered / n_required[:, None], 1.0)),
+    )
 
 
 def _check_count(name: str, value: object, minimum: int) -> None:
@@ -257,10 +334,11 @@ def fit_gibbs(
     store_classes: bool = False,
     progress: bool = False,
 ) -> GibbsResult:
-    r"""Draw from the posterior of a DINA or DINO model by Gibbs sampling (Culpepper, 2015).
+    r"""Draw from the posterior of a DINA, DINO or G-DINA model by Gibbs sampling.
 
-    With the ideal response :math:`\eta_{jc}` of class :math:`c` to item :math:`j` (1 when the
-    class has all, for DINO any, of the required attributes),
+    For DINA and DINO items (Culpepper, 2015), with the ideal response :math:`\eta_{jc}` of class
+    :math:`c` to item :math:`j` (1 when the class has all, for DINO any, of the required
+    attributes),
 
     .. math::
 
@@ -278,14 +356,25 @@ def fit_gibbs(
     3. the class of every person from :math:`P(z_i = c \mid \cdot) \propto
        \pi_c \prod_j P_{jc}^{x_{ij}} (1 - P_{jc})^{1 - x_{ij}}`.
 
-    Missing responses (NaN) are skipped. DINA and DINO items may be mixed, and an attribute
-    hierarchy (:meth:`Model.with_hierarchy`) restricts the classes.
+    A G-DINA item (Yamaguchi & Templin, 2022) has a success probability
+    :math:`\theta_{jg}` for every reduced attribute pattern :math:`g`. Step 1 draws each from
+    its Beta distribution given the responses of the persons in the group. With
+    ``GDINA(monotone=True)`` the distribution is truncated between the largest probability of
+    the patterns with a subset of the attributes of :math:`g` and the smallest one of the patterns
+    with a superset, so that mastering more attributes never lowers the success probability; with
+    the default ``monotone=False`` it is not. The constraint also keeps the meaning of the
+    classes from changing along a chain and is recommended.
+
+    Missing responses (NaN) are skipped. The item models may be mixed, and an attribute hierarchy
+    (:meth:`Model.with_hierarchy`) restricts the classes; the success probability of a pattern
+    that only forbidden classes have is left out of the model.
 
     Parameters
     ----------
     spec : Model
-        Model with :class:`~flexpydcm.DINA` and :class:`~flexpydcm.DINO` items and the
-        :class:`~flexpydcm.Saturated` latent distribution.
+        Model with :class:`~flexpydcm.DINA`, :class:`~flexpydcm.DINO` and
+        :class:`~flexpydcm.GDINA` (identity link) items and the :class:`~flexpydcm.Saturated`
+        latent distribution.
     data : DataFrame or array-like, shape (n_persons, n_items)
         Responses coded 0/1; NaN is missing.
     key : jax.Array
@@ -331,13 +420,17 @@ def fit_gibbs(
     Notes
     -----
     The truncated Beta variates are drawn by inversion of the distribution function. The formulas
-    were checked against the source of Culpepper's R package ``dina``, not against the text of
-    the paper.
+    of the DINA model were checked against the source of Culpepper's R package ``dina``, not
+    against the text of the paper.
 
     References
     ----------
     Culpepper, S. A. (2015). Bayesian estimation of the DINA model with Gibbs sampling. Journal
     of Educational and Behavioral Statistics, 40(5), 454-476. doi:10.3102/1076998615595403
+
+    Yamaguchi, K., & Templin, J. (2022). A Gibbs sampling algorithm with monotonicity constraints
+    for diagnostic classification models. Journal of Classification, 39, 24-54.
+    doi:10.1007/s00357-021-09392-7
     """
     warnings.warn(
         "fit_gibbs is experimental; its API may change without notice.",
@@ -357,6 +450,19 @@ def fit_gibbs(
     _check_supported(spec)
     responses, observed, index = prepare_responses(spec, data, item_names=item_names)
     design = compile_design(spec)
+    has_guessing = all(type(model) in (DINA, DINO) for _, model in spec.items)
+    item_prior: Any
+    if has_guessing:
+        item_block = _gibbs.DINA_ITEMS
+        item_prior = _gibbs.TwoGroupPrior(
+            guessing_a=jnp.asarray(float(priors.guessing.a)),
+            guessing_b=jnp.asarray(float(priors.guessing.b)),
+            slip_a=jnp.asarray(float(priors.slip.a)),
+            slip_b=jnp.asarray(float(priors.slip.b)),
+        )
+    else:
+        item_block = _gibbs.GROUP_ITEMS
+        item_prior = _group_prior(spec, design, priors)
     settings = {"n_chains": n_chains, "n_warmup": n_warmup, "n_draws": n_draws, "thin": thin}
     with stage("Gibbs sampling", progress=progress):
         out = jax.device_get(
@@ -367,26 +473,25 @@ def fit_gibbs(
                     incorrect=jnp.asarray(observed * (1 - responses)),
                     H=jnp.asarray(design.H),
                     class_mask=jnp.asarray(design.class_mask),
-                    item_prior=_gibbs.TwoGroupPrior(
-                        guessing_a=jnp.asarray(float(priors.guessing.a)),
-                        guessing_b=jnp.asarray(float(priors.guessing.b)),
-                        slip_a=jnp.asarray(float(priors.slip.a)),
-                        slip_b=jnp.asarray(float(priors.slip.b)),
-                    ),
+                    item_prior=item_prior,
                     class_concentration=jnp.asarray(float(priors.class_probs.concentration)),
                 ),
-                item_block=_gibbs.DINA_ITEMS,
+                item_block=item_block,
                 latent_block=_gibbs.SATURATED_CLASSES,
                 store_classes=bool(store_classes),
                 **settings,
             )
         )
     class_probs = np.exp(out.latent["log_class_probs"])
+    item_draws = {name: np.asarray(values) for name, values in out.items.items()}
+    if not has_guessing:
+        item_draws["success_probs"] = np.where(
+            _has_groups(design), item_draws["success_probs"], np.nan
+        )
     result = GibbsResult(
         spec=spec,
         draws={
-            "guessing": np.asarray(out.items["guessing"]),
-            "slip": np.asarray(out.items["slip"]),
+            **item_draws,
             "class_probs": class_probs,
             "attribute_probs": class_probs @ design.patterns,
         },
@@ -398,6 +503,7 @@ def fit_gibbs(
         priors=priors,
         settings=settings,
         classes=None if out.classes is None else np.asarray(out.classes),
+        group_labels=() if has_guessing else _group_labels(spec, design),
     )
     _warn_convergence(result)
     return result
