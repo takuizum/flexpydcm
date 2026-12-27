@@ -73,6 +73,19 @@ polars DataFrames are accepted wherever a DataFrame is (`pip install "flexpydcm[
 - one row per item: a first string column gives the item names; without one, the rows are in item order, as for an array;
 - one row per (item, option) or (item, step): the first two columns are those two.
 
+### Item analysis before fitting
+
+Before specifying a model, the items can be checked without one. These functions come from [flexpyctt](https://pypi.org/project/flexpyctt/), which is installed with flexpydcm (it needs only NumPy, SciPy and pandas); flexpydcm re-exports them as they are, as flexpyirt does. They take a pandas DataFrame or a NumPy array.
+
+```python
+from flexpydcm import coefficient_alpha, item_analysis, mantel_haenszel
+
+item_analysis(df)  # difficulty, item-total and item-rest correlations
+coefficient_alpha(df).alpha
+group = np.where(np.arange(len(df)) % 2 == 0, "r", "f")
+mantel_haenszel(df, group=group, focal="f").table  # DIF matched on the observed score
+```
+
 ## 2. Specifying a model
 
 A `Model` holds the item models, the Q-matrix and the distribution of the attributes. It is
@@ -224,6 +237,24 @@ res.score(df, method="MAP")  # 0/1 pattern with the highest posterior probabilit
 res.score(df, method="MLE")  # 0/1 pattern with the highest likelihood
 ```
 
+### Bootstrap
+
+`bootstrap()` gives standard errors and percentile intervals of the item parameters, class
+proportions and attribute prevalences without relying on the asymptotic approximation:
+
+```python
+import jax
+
+boot = res.bootstrap(df, n_replicates=1000, key=jax.random.key(0))
+boot.parameters  # item, param, estimate, se, boot_mean, boot_se, bias, lower, upper
+boot.classes, boot.attributes  # the same columns, without se
+boot.interval(0.9)  # intervals at another level
+boot.n_converged  # replicates that converged; the others are left out
+```
+
+`method="nonparametric"` (the default) draws persons with replacement and `method="parametric"`
+simulates responses from the fitted model.
+
 ### Plausible values
 
 A point estimate hides how uncertain a classification is, so analyses that relate mastery to other
@@ -323,6 +354,17 @@ dina.lagrange(df, release="item_model")  # G-DINA instead of DINA, item by item
 fixed = fit(spec.fix(item="q1", intercept=0.2), df, se=None)
 fixed.lagrange(df, release="fixed")  # released, x2, df, p, adj_p, expected_change
 ```
+
+`profile_ci()` gives confidence intervals from the likelihood ratio. They stay inside the range of the
+parameter, so use them instead of the standard errors for success probabilities or mastery proportions
+near 0 or 1:
+
+```python
+dina.profile_ci(df, parameters=["q1.intercept", "mastery.A1"])  # estimate, lower, upper, ...
+```
+
+Every interval refits the model about ten times; without `parameters` it covers all item parameters
+and mastery proportions.
 
 ## 8. The distribution of the attributes
 
@@ -481,6 +523,35 @@ mg.score(df, group=group)
 fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)  # q3, q7 per group
 mg.dif(df, group=group, items=["q1", "q4"])  # DIF tests: item, converged, x2, df, p, adj_p
 ```
+
+`dif()` tests an item with all other items as anchors. If some of those have DIF too, items without
+DIF are flagged as well. Name items known to be free of DIF with `anchors=`, or let `dif_screen()`
+remove the flagged items from the anchors:
+
+```python
+from flexpydcm import dif_screen
+
+screen = dif_screen(grouped, df, group=group, items=["q1", "q2", "q3"], scheme="add_sequential")
+screen.table  # every item tested against the final anchors
+screen.flagged_items, screen.anchor_items
+screen.history  # the tests of every round
+screen.fit  # the model with the flagged items free across groups
+```
+
+With `scheme="drop_sequential"` a flag is never removed, so an item flagged in the first round
+because of the other items stays flagged; read its `adj_p` in `screen.table`.
+
+In a large sample a small difference is significant too. `dif_effect_sizes()` gives the size of the
+differences between the groups in score points, per item and for the whole test:
+
+```python
+from flexpydcm import dif_effect_sizes
+
+freed = fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)
+dif_effect_sizes(freed)  # signed_, unsigned_ and maximum_difference; also takes `screen`
+```
+
+Items shared across groups have differences of 0.
 
 ### Mixture models
 

@@ -114,6 +114,18 @@ msgstr "1 項目 1 行: 先頭が文字列の列ならそれが項目名。そ�
 msgid "one row per (item, option) or (item, step): the first two columns are those two."
 msgstr "（項目, 選択肢）または（項目, 段階）ごとに 1 行: 先頭の 2 列がその 2 つ。"
 
+msgid "Item analysis before fitting"
+msgstr "推定の前の項目分析"
+
+msgid "Before specifying a model, the items can be checked without one. These functions come from [flexpyctt](https://pypi.org/project/flexpyctt/), which is installed with flexpydcm (it needs only NumPy, SciPy and pandas); flexpydcm re-exports them as they are, as flexpyirt does. They take a pandas DataFrame or a NumPy array."
+msgstr "モデルを指定する前に、モデルを使わずに項目を確かめられる。以下の関数は [flexpyctt](https://pypi.org/project/flexpyctt/)（flexpydcm と一緒に入る。依存は NumPy・SciPy・pandas だけ）のもので、flexpyirt と同じく、flexpydcm はそのまま再公開している。引数は pandas の DataFrame か NumPy の配列。"
+
+msgid "difficulty, item-total and item-rest correlations"
+msgstr "難易度、項目-合計・項目-残りの相関"
+
+msgid "DIF matched on the observed score"
+msgstr "観測得点でマッチングする DIF"
+
 msgid "2. Specifying a model"
 msgstr "2. モデルの指定"
 
@@ -263,6 +275,27 @@ msgstr "事後確率が最も高い 0/1 のパターン"
 msgid "0/1 pattern with the highest likelihood"
 msgstr "尤度が最も高い 0/1 のパターン"
 
+msgid "Bootstrap"
+msgstr "ブートストラップ"
+
+msgid "`bootstrap()` gives standard errors and percentile intervals of the item parameters, class proportions and attribute prevalences without relying on the asymptotic approximation:"
+msgstr "`bootstrap()` は、項目パラメタ・クラスの割合・属性の習得率の標準誤差とパーセンタイル区間を、漸近近似に頼らずに求める。"
+
+msgid "item, param, estimate, se, boot_mean, boot_se, bias, lower, upper"
+msgstr "item, param, estimate, se, boot_mean, boot_se, bias, lower, upper"
+
+msgid "the same columns, without se"
+msgstr "同じ列（se なし）"
+
+msgid "intervals at another level"
+msgstr "別の水準の区間"
+
+msgid "replicates that converged; the others are left out"
+msgstr "収束した反復の数。収束しなかった反復は除く"
+
+msgid "`method=\"nonparametric\"` (the default) draws persons with replacement and `method=\"parametric\"` simulates responses from the fitted model."
+msgstr "`method=\"nonparametric\"`（既定）は受検者を復元抽出し、`method=\"parametric\"` は当てはめたモデルから反応を生成する。"
+
 msgid "Plausible values"
 msgstr "plausible values"
 
@@ -362,6 +395,15 @@ msgstr "項目ごとに DINA を G-DINA に替える"
 
 msgid "released, x2, df, p, adj_p, expected_change"
 msgstr "released, x2, df, p, adj_p, expected_change"
+
+msgid "`profile_ci()` gives confidence intervals from the likelihood ratio. They stay inside the range of the parameter, so use them instead of the standard errors for success probabilities or mastery proportions near 0 or 1:"
+msgstr "`profile_ci()` は尤度比による信頼区間を返す。区間はパラメタの取りうる範囲に収まるので、0 や 1 に近い正答確率や習得率では標準誤差の代わりに使う:"
+
+msgid "estimate, lower, upper, ..."
+msgstr "estimate, lower, upper, ..."
+
+msgid "Every interval refits the model about ten times; without `parameters` it covers all item parameters and mastery proportions."
+msgstr "1 つの区間につきモデルを 10 回ほど推定し直す。`parameters` を省くと、すべての項目パラメタと習得率の区間を求める。"
 
 msgid "8. The distribution of the attributes"
 msgstr "8. 属性の分布"
@@ -528,6 +570,30 @@ msgstr "q3, q7 は群ごとに推定"
 
 msgid "DIF tests: item, converged, x2, df, p, adj_p"
 msgstr "DIF 検定: item, converged, x2, df, p, adj_p"
+
+msgid "`dif()` tests an item with all other items as anchors. If some of those have DIF too, items without DIF are flagged as well. Name items known to be free of DIF with `anchors=`, or let `dif_screen()` remove the flagged items from the anchors:"
+msgstr "`dif()` はほかの全項目をアンカーにして項目を検定する。その中にも DIF のある項目があると、DIF のない項目まで検出される。DIF がないと分かっている項目を `anchors=` で指定するか、`dif_screen()` で検出された項目をアンカーから外す。"
+
+msgid "every item tested against the final anchors"
+msgstr "最終的なアンカーに対する各項目の検定"
+
+msgid "the tests of every round"
+msgstr "各ラウンドの検定"
+
+msgid "the model with the flagged items free across groups"
+msgstr "検出された項目を群別にしたモデル"
+
+msgid "With `scheme=\"drop_sequential\"` a flag is never removed, so an item flagged in the first round because of the other items stays flagged; read its `adj_p` in `screen.table`."
+msgstr "`scheme=\"drop_sequential\"` では一度付いた検出が外れない。ほかの項目の影響で最初のラウンドに検出された項目は検出されたまま残るので、`screen.table` の `adj_p` を見る。"
+
+msgid "In a large sample a small difference is significant too. `dif_effect_sizes()` gives the size of the differences between the groups in score points, per item and for the whole test:"
+msgstr "標本が大きいと小さな差も有意になる。`dif_effect_sizes()` は群の間の差の大きさを、項目ごととテスト全体について得点の単位で示す。"
+
+msgid "signed_, unsigned_ and maximum_difference; also takes `screen`"
+msgstr "signed_・unsigned_・maximum_difference。`screen` も渡せる"
+
+msgid "Items shared across groups have differences of 0."
+msgstr "群の間で共通の項目の差は 0 になる。"
 
 msgid "Mixture models"
 msgstr "混合モデル"

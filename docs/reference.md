@@ -666,6 +666,24 @@ Reliability of every attribute; also a method of `VBFitResult`. Returns `attribu
 |---|---|
 | `method` | How an attribute is classified: `"EAP"` (posterior probability of at least 0.5), or as in the `"MAP"` or `"MLE"` pattern, for which `accuracy` and `consistency` are those of `classification_accuracy()`. |
 
+#### `FitResult.bootstrap`
+
+```text
+FitResult.bootstrap(data, *, n_replicates=200, method="nonparametric", key, group=None,
+    item_names=None, level=0.95, batch_size=None, progress=False, verbose=False)
+```
+
+Bootstrap standard errors and percentile intervals, as a [`BootstrapResult`](#bootstrapresult). Every replicate is estimated from the estimates of the fit, with its settings.
+
+| Argument | Description |
+|---|---|
+| `data`, `group` | The data (and groups) of the fit. |
+| `n_replicates` | Number of replicates; intervals need 1000 or more. |
+| `method` | `"nonparametric"` draws persons with replacement (within groups), `"parametric"` simulates from the fitted model. Both keep the missing responses. |
+| `key` | JAX PRNG key, such as `jax.random.key(0)`; the same key gives the same replicates. |
+| `level` | Level of the intervals. |
+| `batch_size` | Replicates estimated together (default: up to 16); affects speed and memory only. |
+
 #### `FitResult.item_model_tests`
 
 ```text
@@ -736,10 +754,25 @@ Score (Lagrange multiplier) tests of releasing constraints, without fitting agai
 | `information` | `"opg"`: outer product of the scores; `"hessian"`: observed information, which can inflate the statistic when a constraint is clearly wrong. |
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
 
+#### `FitResult.profile_ci`
+
+```text
+FitResult.profile_ci(data, *, parameters=None, level=0.95, group=None, item_names=None)
+```
+
+Profile-likelihood confidence intervals, by refitting the model with the parameter fixed. Returns `parameter`, `estimate`, `lower`, `upper`, `lower_at_bound` and `upper_at_bound`; an end point is at the bound when no value on that side is rejected. An interval is NaN, with a warning, when a refit does not converge or finds a larger likelihood than the estimates.
+
+| Argument | Description |
+|---|---|
+| `data`, `group` | The responses and groups the model was fitted to. |
+| `parameters` | Names of item parameters as in `free_parameter_names()`, and `"mastery.<attribute>"` for mastery proportions; default: all of them that are available. |
+| `level` | Confidence level. |
+
 #### `FitResult.dif`
 
 ```text
-FitResult.dif(data, *, group, items=None, test="wald", p_adjust="holm", item_names=None)
+FitResult.dif(data, *, group, items=None, anchors=None, test="wald", p_adjust="holm",
+    item_names=None)
 ```
 
 DIF test of every item of a multiple-group fit, with the other items as anchors. Returns `item`, `converged`, `x2`, `df`, `p`, `adj_p`.
@@ -747,7 +780,8 @@ DIF test of every item of a multiple-group fit, with the other items as anchors.
 | Argument | Description |
 |---|---|
 | `group` | Group of every person, as in `fit`. |
-| `items` | Items to test; default: all shared items. |
+| `items` | Items to test; default: all shared items, or with `anchors` those that are not anchors. |
+| `anchors` | Items shared across groups; all others are free. Default: all but the tested item. The list may be empty. |
 | `test` | `"wald"` or `"lr"`. |
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
 
@@ -858,6 +892,20 @@ Result of `classification_accuracy()`.
 | `classes` | Accuracy per latent class. |
 | `confusion` | Probability of every classification (columns) given the true pattern (rows). |
 
+### `BootstrapResult`
+
+Result of `FitResult.bootstrap()`. The tables have the columns `estimate`, `boot_mean`, `boot_se`, `bias`, `lower` and `upper`.
+
+| Attribute or method | Description |
+|---|---|
+| `parameters` | Item parameters, with the standard error `se` of the fit. |
+| `classes`, `attributes` | Class proportions and attribute prevalences. |
+| `replicates` | Estimates of every replicate, one row each (NaN if it was left out). |
+| `n_replicates`, `n_converged`, `converged` | Replicates drawn, the number that converged, and which ones. |
+| `method`, `level` | How the replicates were drawn, and the level of the intervals. |
+| `interval(level=0.95)` | Percentile intervals at another level. |
+| `summary()` | Readable text. |
+
 ### `QMatrixValidation`
 
 Result of `validate_q_matrix()`.
@@ -927,6 +975,59 @@ Result of `fit_mc_sdt`. Also has `elbo`, `converged` and `n_iter`.
 | `knowledge` | Probability that a person knows the answer; persons x items. |
 | `option_probs` | Option probabilities with and without knowing the answer. |
 | `options` | Option codes in stick-breaking order. |
+
+## Differential item functioning
+
+[`FitResult.dif`](#fitresultdif) tests the items with given anchors.
+
+### `dif_screen`
+
+```text
+dif_screen(spec, data, *, group, items=None, anchors=None, scheme="drop", test="wald",
+    p_adjust="BH", alpha=0.05, max_iter=10, method=None, se="hessian", item_names=None)
+```
+
+Test the items of a multiple-group model for DIF and purify the anchors. Returns a [`DIFScreenResult`](#difscreenresult).
+
+| Argument | Description |
+|---|---|
+| `spec` | Multiple-group model (`Model.with_groups`). Items it frees across groups stay free. |
+| `items` | Items to test; default: all shared items that are not in `anchors`. The others are always shared. |
+| `anchors` | Items that are never tested and always shared across groups. |
+| `scheme` | `"drop"`: one round, as `FitResult.dif`. `"drop_sequential"`: frees the flagged items and tests the others again, until the flags repeat; a flag is never removed. `"add_sequential"`: starts with all tested items free, then tests the flagged ones again, until the flags repeat. |
+| `test` | `"wald"` or `"lr"`. |
+| `p_adjust` | `"BH"`, `"holm"` or `"none"`, over the tested items. |
+| `alpha` | Level of the flags. |
+| `max_iter` | Largest number of rounds. |
+| `se` | Standard errors of the final fit and of the Wald tests. |
+
+### `DIFScreenResult`
+
+Result of `dif_screen`.
+
+| Attribute or method | Description |
+|---|---|
+| `table` | Tests given the final flags: `item`, `converged`, `x2`, `df`, `p`, `adj_p`, `flagged`. |
+| `flagged_items`, `anchor_items` | Items with DIF, and items shared across groups in the final model. |
+| `history` | One row per round and item: the columns of `table`, `round` and `retested`. |
+| `fit` | `FitResult` of the final model, with the flagged items free. |
+| `scheme`, `test` | As given. |
+| `n_rounds`, `converged` | Number of rounds, and whether the flags repeated. |
+
+### `dif_effect_sizes`
+
+```text
+dif_effect_sizes(result, *, focal=None, items=None, weights="focal")
+```
+
+Sizes of the differences between groups, in score points: focal minus reference (the first group). Returns `group` (the focal group), `level` (`"item"` or `"test"`), `item`, `signed_difference`, `unsigned_difference`, `maximum_difference`. The rows with `level="test"` compare the expected scores summed over the items. Items shared across groups have differences of 0.
+
+| Argument | Description |
+|---|---|
+| `result` | EM fit of a multiple-group model with the items of interest free across groups, or a `DIFScreenResult`. |
+| `focal` | Focal group or groups; default: all but the first. |
+| `items` | Items to compare and to sum over; default: all. |
+| `weights` | Group whose class proportions weight the differences: `"focal"` or `"reference"`. |
 
 ## Q-matrix
 
@@ -1128,6 +1229,82 @@ Estimate a Q-matrix by factor loadings for every number of attributes and compar
 ### `AttributeNumberComparison`
 
 Result of `compare_n_attributes`: `n_attributes`, `criterion`, `table` (one row per candidate) and `q_matrices`.
+
+## Classical item analysis
+
+Functions of [flexpyctt](https://pypi.org/project/flexpyctt/), re-exported as they are; they use no model. `data` is a pandas DataFrame or a NumPy array (persons x items). The formulas are in the docstrings.
+
+### `item_analysis`
+
+```text
+item_analysis(data, *, correlation="pearson", missing="pairwise")
+```
+
+Difficulty and item-total and item-rest correlations of every item; a DataFrame.
+
+### `coefficient_alpha`
+
+```text
+coefficient_alpha(data, *, missing="pairwise", confidence_level=0.95)
+```
+
+Coefficient alpha with Feldt's interval; an [`AlphaResult`](#alpharesult).
+
+### `coefficient_omega`
+
+```text
+coefficient_omega(data, *, correlation="pearson")
+```
+
+McDonald's omega total from a one-factor model; an [`OmegaResult`](#omegaresult).
+
+### `score_responses`
+
+```text
+score_responses(data, *, key, missing="incorrect")
+```
+
+0/1 scores of chosen options against the answer key `key`; a DataFrame.
+
+### `distractor_analysis`
+
+```text
+distractor_analysis(data, *, key, n_groups=3)
+```
+
+How often every option is chosen, overall and by total-score group; a DataFrame.
+
+### `mantel_haenszel`
+
+```text
+mantel_haenszel(data, *, group, focal, items=None, anchor_items=None, matching=None,
+    purify=False, max_iter=10, p_adjust="none", alpha=0.05, continuity_correction=True,
+    classification="ets")
+```
+
+Mantel-Haenszel DIF for 0/1 items and two groups; a [`DIFResult`](#difresult).
+
+### `logistic_dif`
+
+```text
+logistic_dif(data, *, group, focal, items=None, anchor_items=None, matching=None,
+    purify=False, max_iter=10, p_adjust="none", alpha=0.05, kind="both",
+    test="likelihood_ratio")
+```
+
+Logistic-regression DIF for 0/1 items and two groups; a [`DIFResult`](#difresult).
+
+### `AlphaResult`
+
+Result of `coefficient_alpha`: `alpha`, `standardized_alpha`, `confidence_interval` and `if_deleted`.
+
+### `OmegaResult`
+
+Result of `coefficient_omega`: `omega`, `loadings` and `uniquenesses`.
+
+### `DIFResult`
+
+Result of `mantel_haenszel` and `logistic_dif`: `table` (one row per item), `anchor_items` and `converged`.
 
 ## Nonparametric classification
 

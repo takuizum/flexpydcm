@@ -272,6 +272,18 @@ msgstr ""
 "（端末以外では要約行のみ。`FLEXPYDCM_PROGRESS=0` で無効化）。`fit(..., verbose=1)` は段階ごとに、`verbose=2` は反復・初期値ごとに\n"
 "`flexpydcm` ロガーへ記録を出す。どちらも推定値は変わらない"
 
+msgid "Bootstrap"
+msgstr "ブートストラップ"
+
+msgid "`FitResult.bootstrap()` with standard errors and percentile intervals (Efron & Tibshirani, 1993) of the item parameters, class proportions and attribute prevalences, by resampling persons (nonparametric) or simulating from the fitted model (parametric). Multiple groups, sequential models, polytomous attributes, the structural models without covariates, monotone, fixed or equal parameters, and the priors and fixed mastery proportion of `EM` are supported. Not for `VB`, covariates, mixtures, MC-DINA, longitudinal or multilevel models, nor when the labels of two attributes are interchangeable (the same items require them). The parameters of a structural model are not in the result, and there are no bootstrap p-values of fit statistics. At the boundary of the parameter space (a proportion of 0, an active order constraint) the intervals are only a rough guide (Andrews, 2000)."
+msgstr ""
+"`FitResult.bootstrap()` による、項目パラメタ・クラスの割合・属性の習得率の標準誤差とパーセンタイル区間（Efron & Tibshirani, 1993）。\n"
+"受検者の再標本化（ノンパラメトリック）か、当てはめたモデルからの生成（パラメトリック）による。多母集団、sequential モデル、\n"
+"多値属性、共変量のない構造モデル、単調性の制約、固定・等値のパラメタ、`EM` の事前分布と習得率の固定に対応する。`VB`、共変量、\n"
+"混合モデル、MC-DINA、縦断モデル、マルチレベルモデルと、2 つの属性のラベルが入れ替え可能な場合（同じ項目がその両方を必要とする）は\n"
+"対象外。構造モデルのパラメタは結果に含まれず、適合度統計量のブートストラップ p 値もない。パラメタ空間の境界（割合が 0、順序制約が\n"
+"効いている）では、区間は大まかな目安にとどまる（Andrews, 2000）。"
+
 msgid "Missing data, scoring and simulation"
 msgstr "欠測・スコアリング・データ生成"
 
@@ -309,16 +321,20 @@ msgstr ""
 msgid "`FitResult.wald()` tests a linear or nonlinear hypothesis about the free parameters (Wald, 1943) with the covariance chosen by `se=`. It returns NaN with a warning when the hypothesis involves an estimate at the boundary, where the test is not valid."
 msgstr "`FitResult.wald()` は、自由パラメタについての線形・非線形の仮説を、`se=` で選んだ共分散で検定する（Wald, 1943）。仮説が境界上の推定値を含むときは検定が正しくないので、警告を出して NaN を返す。"
 
-msgid "`FitResult.lagrange()` gives score (Lagrange multiplier) tests (Rao, 1948) of releasing fixed item parameters, parameters equal across items, items shared across groups (DIF) and reduced item models, without fitting again, and the change of the parameters expected on release. In small samples it rejects somewhat too often (see [accuracy](accuracy.md#item-level-model-tests-and-dif)). Not yet available for MC-DINA models, mixture models, covariates and monotone items."
-msgstr "`FitResult.lagrange()` は、固定した項目パラメタ、項目間で等しいパラメタ、群間で共通の項目（DIF）、縮約した項目モデルの制約を外すべきかを、推定し直さずにスコア検定（ラグランジュ乗数検定; Rao, 1948）で調べ、制約を外したときに期待されるパラメタの変化も返す。小標本では棄却がやや多すぎる（[検証](accuracy.md#item-level-model-tests-and-dif)を参照）。MC-DINA モデル、混合モデル、共変量、単調性制約のある項目とはまだ併用できない。"
+msgid "`FitResult.lagrange()` gives score (Lagrange multiplier) tests (Rao, 1948) of releasing fixed item parameters, parameters equal across items, items shared across groups (DIF) and reduced item models, without fitting again, and the change of the parameters expected on release. In small samples it rejects somewhat too often (see [accuracy](accuracy.md#item-level-model-tests-and-dif)). Not yet available for MC-DINA models, mixture models, covariates, monotone items and `EM(fixed_mastery=...)`. After a fit with priors it uses the log posterior; items with an `item_prior` cannot be tested for DIF or another item model then."
+msgstr "`FitResult.lagrange()` は、固定した項目パラメタ、項目間で等しいパラメタ、群間で共通の項目（DIF）、縮約した項目モデルの制約を外すべきかを、推定し直さずにスコア検定（ラグランジュ乗数検定; Rao, 1948）で調べ、制約を外したときに期待されるパラメタの変化も返す。小標本では棄却がやや多すぎる（[検証](accuracy.md#item-level-model-tests-and-dif)を参照）。MC-DINA モデル、混合モデル、共変量、単調性制約のある項目、`EM(fixed_mastery=...)` とはまだ併用できない。事前分布つきの推定の後では対数事後密度を使う。このとき、`item_prior` のある項目は DIF と別の項目モデルの検定ができない。"
+
+msgid "`FitResult.profile_ci()` gives profile-likelihood confidence intervals (Venzon & Moolgavkar, 1988) of item parameters and attribute mastery proportions, which stay in the range of the parameter and exist for estimates at the boundary. Mastery proportions need a single group with the saturated distribution and binary attributes. Not yet available for the other parameters of the latent distribution, monotone items, sequential, MC-DINA and mixture models, covariates, and fits with `EM(item_prior=...)`, `EM(class_prior=...)` or `EM(fixed_mastery=...)`."
+msgstr "`FitResult.profile_ci()` は、項目パラメタと属性の習得率のプロファイル尤度による信頼区間（Venzon & Moolgavkar, 1988）を返す。区間はパラメタの取りうる範囲に収まり、推定値が境界にあっても求まる。習得率には、単一の群、飽和分布、2 値の属性が必要。潜在分布のその他のパラメタ、単調性制約のある項目、逐次モデル、MC-DINA モデル、混合モデル、共変量、`EM(item_prior=...)`・`EM(class_prior=...)`・`EM(fixed_mastery=...)` の当てはめには未対応。"
 
 msgid "Differential item functioning (DIF)"
 msgstr "特異項目機能（DIF）"
 
-msgid "Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with `FitResult.dif()`. All other items serve as anchors."
-msgstr ""
-"`FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。\n"
-"アンカーは検定しないほかの全項目。"
+msgid "Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with `FitResult.dif()`. All other items serve as anchors, or those given with `anchors=`. `dif_screen()` purifies the anchors: it takes the flagged items out and tests again, by the schemes `\"drop\"` (a single round), `\"drop_sequential\"` and `\"add_sequential\"` of R mirt's `DIF()`."
+msgstr "`FitResult.dif()` による項目ごとの Wald 検定（Hou, de la Torre & Nandakumar, 2014）・尤度比検定。アンカーはほかの全項目か、`anchors=` で指定した項目。`dif_screen()` はアンカーを純化する。検出された項目をアンカーから外して検定し直す手順で、方式は R の mirt の `DIF()` にある `\"drop\"`（1 ラウンドのみ）、`\"drop_sequential\"`、`\"add_sequential\"`。"
+
+msgid "`dif_effect_sizes()` gives the signed, unsigned and maximum difference of the expected scores between groups, per item (Meade, 2010) and for the test (DTF; Chalmers, Counsell & Flora, 2016). The indices are defined for item response models; here the sum over the latent classes replaces the average over the trait. They are checked by hand calculation only, not against R."
+msgstr "`dif_effect_sizes()` は、群の間の期待得点の差（符号つき、符号なし、最大）を項目ごと（Meade, 2010）とテスト全体（DTF。Chalmers, Counsell & Flora, 2016）について求める。もとの指標は項目反応モデルのもので、ここでは特性についての平均を潜在クラスについての和に置き換えている。手計算とだけ照合しており、R とは照合していない。"
 
 msgid "Person fit"
 msgstr "個人適合度"
@@ -346,6 +362,12 @@ msgstr "属性の信頼性"
 
 msgid "`reliability()` with the test-retest reliability (Templin & Bradshaw, 2013) and the agreement measures of Johnson & Sinharay (2018) for the accuracy and the consistency of the classification of every attribute (agreement, kappa, lambda, Youden's index, tetrachoric correlation, sensitivity, specificity), for both EM and VB. Not with polytomous attributes, multiple groups, mixtures or covariates."
 msgstr "`reliability()`。再テスト信頼性（Templin & Bradshaw, 2013）と、属性ごとの分類の精度・一貫性についての Johnson & Sinharay (2018) の一致の指標（一致率、κ、λ、Youden の指標、四分相関、感度、特異度）。EM・VB の両方。多値属性、多母集団、混合モデル、共変量とはまだ併用できない。"
+
+msgid "Classical item analysis"
+msgstr "古典的項目分析"
+
+msgid "Analyses that use no model, from [flexpyctt](https://pypi.org/project/flexpyctt/) and re-exported as they are: item difficulty and item-total and item-rest correlations (`item_analysis`), coefficient alpha and omega (`coefficient_alpha`, `coefficient_omega`), scoring with an answer key (`score_responses`), option analysis of multiple-choice items (`distractor_analysis`; useful before MC-DINA, MC-rDINA or MC-SDT), and DIF matched on the observed score for 0/1 items and two groups (`mantel_haenszel`, `logistic_dif`). flexpydcm's tests only check that they are passed through; their validation is documented by flexpyctt."
+msgstr "モデルを使わない分析。[flexpyctt](https://pypi.org/project/flexpyctt/) の関数をそのまま再公開している: 項目の難易度と項目-合計・項目-残りの相関（`item_analysis`）、α 係数と ω（`coefficient_alpha`、`coefficient_omega`）、正答キーによる採点（`score_responses`）、多肢選択項目の選択肢分析（`distractor_analysis`。MC-DINA・MC-rDINA・MC-SDT の前の確認に使える）、0/1 項目・2 群の観測得点でマッチングする DIF（`mantel_haenszel`、`logistic_dif`）。flexpydcm のテストは受け渡しだけを確かめる。関数の検証は flexpyctt の文書にある。"
 
 msgid "Q-matrix"
 msgstr "Q 行列"
