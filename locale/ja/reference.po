@@ -587,8 +587,11 @@ msgstr "各受検者の群。多母集団の当てはめで `test=\"lr\"` を使
 msgid "`\"wald\"`, or `\"lr\"`, which refits the model for every test."
 msgstr "`\"wald\"` か、検定ごとに推定し直す `\"lr\"`。"
 
-msgid "Items and reduced models to test."
-msgstr "検定する項目と縮約モデル。"
+msgid "Items to test (default: every item with a reduced model)."
+msgstr "検定する項目（既定: 縮約モデルのあるすべての項目）。"
+
+msgid "Reduced models (default: `DINA`, `DINO`, `ACDM`, `LLM` and `RRUM` for `GDINA` items; `GDINA` and `FAM` with the three links for `SPCDM` items with a polytomous attribute). A model is tested for the items of which it is a special case."
+msgstr "縮約モデル（既定: `GDINA` の項目は `DINA`・`DINO`・`ACDM`・`LLM`・`RRUM`、多値属性を求める `SPCDM` の項目は `GDINA` と 3 つのリンクの `FAM`）。モデルは、それが特殊型になる項目についてだけ検定する。"
 
 msgid "The [parameter table](#modelparameter_table) of the fitted model with the estimates as `value`."
 msgstr "当てはめたモデルの[パラメタ表](#modelparameter_table)。`value` に推定値が入る。"

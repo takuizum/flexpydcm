@@ -747,18 +747,20 @@ equate_observed_scores(alone, bank, population="synthetic", synthetic_weight=0.5
 ```
 
 One transformation for everybody does not give persons with the same attributes equivalent scores.
-`method="local"` equates within every latent class (van der Linden, 2000; Xin & Zhang, 2015), and the
-estimated pattern of a person chooses the transformation:
+`method="local"` equates within every latent class (van der Linden, 2000, 2002; Xin & Zhang, 2015). The
+class of a person is not known: use the transformation of the class with the highest posterior
+probability, or the mean of all transformations over the posterior probabilities of the person:
 
 ```python
 local = equate_observed_scores(alone, bank, method="local").table  # pattern, score, equated
-persons = pd.DataFrame(
-    {
-        "pattern": alone.score(form_b, method="MAP").astype(str).agg("".join, axis=1),
-        "score": form_b.sum(axis=1).astype(int),
-    }
-)
-persons.merge(local, on=["pattern", "score"], how="left")
+total = form_b.sum(axis=1).astype(int)
+pattern = alone.score(form_b, method="MAP").astype(str).agg("".join, axis=1)
+persons = pd.DataFrame({"pattern": pattern, "score": total})
+persons.merge(local, on=["pattern", "score"], how="left")  # by the estimated class
+
+per_class = local.pivot(index="score", columns="pattern", values="equated")
+posterior = pd.DataFrame(alone.posterior, columns=alone.classes["pattern"])[per_class.columns]
+(posterior.to_numpy() * per_class.loc[total].to_numpy()).sum(axis=1)  # posterior mean
 ```
 
 There are no standard errors of the equated scores yet. Leave out persons with missing answers: their
@@ -965,6 +967,26 @@ fit(two_groups, df_levels, group=form).attributes  # group, attribute, level, pr
 
 monotone_spec = Model.uniform(SPCDM(monotone=True), q_matrix=q_levels, attribute_levels=3)
 fit(monotone_spec, df_levels).item_probabilities
+```
+
+Item fit and the DIF tests are called as for binary attributes:
+
+```python
+level_res.item_fit(df_levels)
+fit(two_groups, df_levels, group=form).dif(df_levels, group=form, items=["p5"])
+```
+
+`item_model_tests()` tests whether a simpler model can replace the model of an item. For `SPCDM`
+items the default candidates are the pG-DINA (`GDINA`: only reaching the required level matters)
+and the fA-M (`FAM`: no interactions), and other special cases can be named:
+
+```python
+level_res.item_model_tests()  # DINA, DINO, ACDM, LLM and RRUM of the required levels
+
+sp_spec = Model.uniform(SPCDM(), q_matrix=q_levels, attribute_levels=3)
+sp_res = fit(sp_spec, df_levels, se="opg")
+sp_res.item_model_tests()  # GDINA, FAM, FAM(link='logit'), FAM(link='log')
+sp_res.item_model_tests(items=["p5"], models=[GDINA(), DINA(), GDM()])
 ```
 
 ## 15. Nonparametric classification

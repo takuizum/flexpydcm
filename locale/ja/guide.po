@@ -785,11 +785,17 @@ msgstr "`equate_observed_scores()` は、新しいフォームの各得点に対
 msgid "score, equated: in the population of the new form"
 msgstr "score, equated。新しいフォームの母集団での等化"
 
-msgid "One transformation for everybody does not give persons with the same attributes equivalent scores. `method=\"local\"` equates within every latent class (van der Linden, 2000; Xin & Zhang, 2015), and the estimated pattern of a person chooses the transformation:"
-msgstr "全員に 1 つの変換を使うと、同じ属性を持つ受検者の得点が同等にならない。`method=\"local\"` は潜在クラスごとに等化し（van der Linden, 2000; Xin & Zhang, 2015）、受検者ごとの変換は推定した習得パターンで選ぶ:"
+msgid "One transformation for everybody does not give persons with the same attributes equivalent scores. `method=\"local\"` equates within every latent class (van der Linden, 2000, 2002; Xin & Zhang, 2015). The class of a person is not known: use the transformation of the class with the highest posterior probability, or the mean of all transformations over the posterior probabilities of the person:"
+msgstr "全員に 1 つの変換を使うと、同じ属性を持つ受検者の得点が同等にならない。`method=\"local\"` は潜在クラスごとに等化する（van der Linden, 2000, 2002; Xin & Zhang, 2015）。受検者のクラスは未知なので、事後確率が最も高いクラスの変換を使うか、全クラスの変換を受検者の事後確率で平均する:"
 
 msgid "pattern, score, equated"
 msgstr "pattern, score, equated"
+
+msgid "by the estimated class"
+msgstr "推定したクラスで選ぶ"
+
+msgid "posterior mean"
+msgstr "事後平均"
 
 msgid "There are no standard errors of the equated scores yet. Leave out persons with missing answers: their total score is too low."
 msgstr "等化した得点の標準誤差はまだない。欠測のある受検者は合計得点が低く出るので除く。"
@@ -1023,6 +1029,18 @@ msgstr "1 人に 1 つのラベル"
 
 msgid "group, attribute, level, proportion"
 msgstr "群・属性・水準・割合"
+
+msgid "Item fit and the DIF tests are called as for binary attributes:"
+msgstr "項目適合と DIF 検定の呼び方は 2 値属性と同じです。"
+
+msgid "`item_model_tests()` tests whether a simpler model can replace the model of an item. For `SPCDM` items the default candidates are the pG-DINA (`GDINA`: only reaching the required level matters) and the fA-M (`FAM`: no interactions), and other special cases can be named:"
+msgstr "`item_model_tests()` は、項目のモデルをより単純なモデルに置き換えられるかを検定します。`SPCDM` の項目の既定の候補は pG-DINA（`GDINA`。求める水準に達したかだけが効く）と fA-M（`FAM`。交互作用がない）で、ほかの特殊型も指定できます。"
+
+msgid "DINA, DINO, ACDM, LLM and RRUM of the required levels"
+msgstr "求める水準についての DINA・DINO・ACDM・LLM・RRUM"
+
+msgid "GDINA, FAM, FAM(link='logit'), FAM(link='log')"
+msgstr "GDINA, FAM, FAM(link='logit'), FAM(link='log')"
 
 msgid "15. Nonparametric classification"
 msgstr "15. ノンパラメトリックな分類"
