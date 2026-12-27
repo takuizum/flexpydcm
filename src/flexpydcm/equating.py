@@ -1,19 +1,55 @@
-"""Total scores under a fitted model."""
+"""Total scores under a fitted model, and their equating."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Literal, get_args
 
 import numpy as np
 import pandas as pd
 
 from flexpydcm._design import pattern_labels
-from flexpydcm._equating import lord_wingersky
+from flexpydcm._equating import equipercentile, lord_wingersky
 from flexpydcm.errors import SpecificationError
 from flexpydcm.result import FitResult, VBFitResult
 
-__all__ = ["score_distribution"]
+__all__ = ["EquatingResult", "equate_observed_scores", "score_distribution"]
+
+EquatingMethod = Literal["equipercentile", "local"]
+EquatingPopulation = Literal["new", "old", "synthetic"]
+
+
+@dataclass(frozen=True, eq=False, repr=False)
+class EquatingResult:
+    """Result of :func:`flexpydcm.equate_observed_scores`."""
+
+    table: pd.DataFrame
+    """Conversion table: ``score`` (total score on the new form) and ``equated`` (its equivalent on
+    the old form); for ``method="local"`` with a leading ``pattern`` column, one table per latent
+    class."""
+    method: EquatingMethod
+    """Equating method."""
+    new_items: tuple[str, ...]
+    """Items of the new form."""
+    old_items: tuple[str, ...]
+    """Items of the old form."""
+    synthetic_weight: float | None
+    """Weight of the new form's population in the synthetic population (1 for ``"new"``, 0 for
+    ``"old"``); ``None`` for ``method="local"``, which does not depend on a population."""
+    new_distribution: pd.DataFrame
+    """Distribution of the total score of the new form that was equated: columns of
+    :func:`score_distribution`, with ``pattern`` for ``method="local"``."""
+    old_distribution: pd.DataFrame
+    """The same for the old form."""
+
+    def __repr__(self) -> str:
+        """Return a short summary."""
+        weight = "" if self.synthetic_weight is None else f", weight of new {self.synthetic_weight}"
+        return (
+            f"EquatingResult({self.method}{weight}): {len(self.new_items)} items to "
+            f"{len(self.old_items)} items"
+        )
 
 
 @dataclass(frozen=True)
@@ -154,15 +190,159 @@ def score_distribution(
     observed-score "equatings". *Applied Psychological Measurement*, 8(4), 453-461.
     """
     form = _form(result, items, group, caller="score_distribution")
-    if not by_class:
-        return pd.DataFrame(
-            {"score": form.scores, "probability": form.score_probs @ form.class_probs}
-        )
-    classes = np.flatnonzero(form.permitted)
+    return _by_class(form) if by_class else _mixed(form, form.class_probs)
+
+
+def _mixed(form: _Form, class_probs: np.ndarray) -> pd.DataFrame:
+    """Tabulate the distribution in a population with the class proportions ``class_probs``."""
+    return pd.DataFrame({"score": form.scores, "probability": form.score_probs @ class_probs})
+
+
+def _by_class(form: _Form) -> pd.DataFrame:
+    """Tabulate the distribution in every permitted class."""
+    return _per_class(form, "probability", form.score_probs[:, form.permitted])
+
+
+def _per_class(form: _Form, column: str, values: np.ndarray) -> pd.DataFrame:
+    """Long table of (n_scores, n_permitted) values."""
+    patterns = np.array(form.patterns, dtype=object)[form.permitted]
     return pd.DataFrame(
         {
-            "pattern": np.repeat(np.array(form.patterns, dtype=object)[classes], len(form.scores)),
-            "score": np.tile(form.scores, len(classes)),
-            "probability": form.score_probs[:, classes].T.ravel(),
+            "pattern": np.repeat(patterns, len(form.scores)),
+            "score": np.tile(form.scores, len(patterns)),
+            column: values.T.ravel(),
         }
+    )
+
+
+def equate_observed_scores(
+    new: FitResult | VBFitResult,
+    old: FitResult | VBFitResult,
+    *,
+    method: EquatingMethod = "equipercentile",
+    new_items: Iterable[str] | None = None,
+    old_items: Iterable[str] | None = None,
+    new_group: str | None = None,
+    old_group: str | None = None,
+    population: EquatingPopulation = "new",
+    synthetic_weight: float | None = None,
+) -> EquatingResult:
+    r"""Equate the total scores of a new form to those of an old form under fitted models.
+
+    Both forms measure the same attributes. Their distributions of the total score in every latent
+    class, :math:`f_X(x \mid c)` and :math:`f_Y(y \mid c)`, follow from the item parameters
+    (:func:`score_distribution`), which do not depend on the population if the models are right.
+    The forms therefore need neither common items nor equivalent groups, but the classes must have
+    the same meaning in both.
+
+    ``method="equipercentile"`` equates the distributions of both forms in one synthetic population
+    with the class proportions :math:`w\pi^{(X)}_c + (1 - w)\pi^{(Y)}_c`, as in the observed-score
+    equating of item response models (Kolen & Brennan, 2014, ch. 6):
+
+    .. math::
+
+        f_X(x) = \sum_c \bigl[w\pi^{(X)}_c + (1 - w)\pi^{(Y)}_c\bigr] f_X(x \mid c), \qquad
+        e_Y(x) = Q^{-1}\bigl(P(x)\bigr),
+
+    with :math:`f_Y` likewise and the percentile-rank functions :math:`P` and :math:`Q` of the two
+    distributions, where every score is spread evenly over :math:`[x - \tfrac12, x + \tfrac12)`.
+
+    ``method="local"`` equates within every latent class,
+
+    .. math::
+
+        e_Y(x \mid c) = Q_c^{-1}\bigl(P_c(x)\bigr),
+
+    a family of transformations, one per attribute pattern: the local equating of van der Linden
+    (2000) with the latent class in place of the ability, which Xin and Zhang (2015) proposed for
+    diagnostic models. Within a class the equated scores have the distribution of the old form's
+    scores up to their discreteness, which one transformation for everybody cannot achieve. To
+    use it, choose the class of every person, for example with ``score(method="MAP")``.
+
+    Parameters
+    ----------
+    new, old : FitResult or VBFitResult
+        Fits that contain the new and the old form; may be the same fit. The attributes must have
+        the same names, order, levels and hierarchy. The estimates are used as if they were known.
+    method : {"equipercentile", "local"}
+        One transformation for a population, or one per latent class.
+    new_items, old_items : iterable of str, optional
+        Items of each form; default: all items of the fit.
+    new_group, old_group : str, optional
+        Group whose items and class proportions are used; required for a multiple-group fit.
+    population : {"new", "old", "synthetic"}
+        Population of ``"equipercentile"``: that of the new form (:math:`w = 1`), of the old form
+        (:math:`w = 0`), or a mixture with :math:`w` = ``synthetic_weight``.
+    synthetic_weight : float, optional
+        Weight :math:`w` of the new form's population, in [0, 1]; for ``population="synthetic"``.
+
+    Returns
+    -------
+    EquatingResult
+
+    Raises
+    ------
+    SpecificationError
+        If the attributes of the fits differ, an option is invalid, or for a model that
+        :func:`score_distribution` does not support.
+
+    References
+    ----------
+    Kolen, M. J., & Brennan, R. L. (2014). *Test equating, scaling, and linking* (3rd ed.).
+    Springer.
+
+    van der Linden, W. J. (2000). A test-theoretic approach to observed-score equating.
+    *Psychometrika*, 65(4), 437-456.
+
+    Xin, T., & Zhang, J. (2015). Local equating of cognitively diagnostic modeled observed scores.
+    *Applied Psychological Measurement*, 39(1), 44-61.
+    """
+    if method not in get_args(EquatingMethod):
+        raise SpecificationError(f"Unknown method={method!r}; use 'equipercentile' or 'local'.")
+    if population not in get_args(EquatingPopulation):
+        raise SpecificationError(
+            f"Unknown population={population!r}; use 'new', 'old' or 'synthetic'."
+        )
+    if method == "local" and (population != "new" or synthetic_weight is not None):
+        raise SpecificationError(
+            "population and synthetic_weight are only used with method='equipercentile'."
+        )
+    if (population == "synthetic") != (synthetic_weight is not None):
+        raise SpecificationError(
+            "synthetic_weight is needed with population='synthetic' and only used there."
+        )
+    if synthetic_weight is not None and not 0.0 <= synthetic_weight <= 1.0:
+        raise SpecificationError(f"synthetic_weight must be in [0, 1], got {synthetic_weight}.")
+    caller = "equate_observed_scores"
+    x = _form(new, new_items, new_group, caller=caller, role="new")
+    y = _form(old, old_items, old_group, caller=caller, role="old")
+    if new.spec.attribute_names != old.spec.attribute_names or new.spec.levels != old.spec.levels:
+        raise SpecificationError(
+            "new and old must have the same attributes with the same levels, in the same order; "
+            f"got {', '.join(new.spec.attribute_names)} and {', '.join(old.spec.attribute_names)}."
+        )
+    if not np.array_equal(x.permitted, y.permitted):
+        raise SpecificationError("new and old must have the same attribute hierarchy.")
+
+    if method == "local":
+        weight = None
+        classes = np.flatnonzero(x.permitted)
+        equated = [equipercentile(x.score_probs[:, c], y.score_probs[:, c]) for c in classes]
+        table = _per_class(x, "equated", np.column_stack(equated))
+        distributions = _by_class(x), _by_class(y)
+    else:
+        weight = {"new": 1.0, "old": 0.0}.get(population, synthetic_weight)
+        assert weight is not None
+        class_probs = weight * x.class_probs + (1 - weight) * y.class_probs
+        distributions = _mixed(x, class_probs), _mixed(y, class_probs)
+        f, g = (d["probability"].to_numpy() for d in distributions)
+        table = pd.DataFrame({"score": x.scores, "equated": equipercentile(f, g)})
+    return EquatingResult(
+        table=table,
+        method=method,
+        new_items=x.items,
+        old_items=y.items,
+        synthetic_weight=weight,
+        new_distribution=distributions[0],
+        old_distribution=distributions[1],
     )

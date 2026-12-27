@@ -1118,6 +1118,35 @@ Distribution of the total score that a fitted model implies (Lord & Wingersky, 1
 | `group` | Group whose class proportions and items are used; required for a multiple-group model. |
 | `by_class` | One distribution per latent class, with a leading `pattern` column. |
 
+### `equate_observed_scores`
+
+```text
+equate_observed_scores(new, old, *, method="equipercentile", new_items=None, old_items=None,
+    new_group=None, old_group=None, population="new", synthetic_weight=None)
+```
+
+Equate the total scores of a new form to those of an old form under fitted models with the same attributes. Returns an [`EquatingResult`](#equatingresult).
+
+| Argument | Description |
+|---|---|
+| `new`, `old` | Fits that contain the forms; may be the same fit. |
+| `method` | `"equipercentile"`: one transformation for a population. `"local"`: one per latent class. |
+| `new_items`, `old_items` | Items of each form; default: all items of the fit. |
+| `new_group`, `old_group` | Group whose items and class proportions are used, for a multiple-group fit. |
+| `population` | Population of `"equipercentile"`: `"new"`, `"old"` or `"synthetic"`, a mixture of both. |
+| `synthetic_weight` | Weight of the population of the new form in the mixture, from 0 to 1. |
+
+### `EquatingResult`
+
+Result of `equate_observed_scores`.
+
+| Attribute | Description |
+|---|---|
+| `table` | `score` and `equated`; for `"local"` with a leading `pattern` column. |
+| `new_distribution`, `old_distribution` | The distributions that were equated, as from `score_distribution`. |
+| `method`, `new_items`, `old_items` | Method and items used. |
+| `synthetic_weight` | Weight of the population of the new form (1 for `"new"`, 0 for `"old"`), or `None` for `"local"`. |
+
 ## Q-matrix
 
 ### `check_identifiability`

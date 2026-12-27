@@ -37,6 +37,8 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Multiple groups | R CDM, GDINA (EM); no reference for VB (separate fits, direct implementation in NumPy) |
 | Forms with common items: estimated together, or with fixed items | R CDM, GDINA |
 | Distribution of the total score | no reference (enumeration of all response patterns, simulation) |
+| Equipercentile equating of total scores | R equate (equating of given distributions) |
+| Local equating of total scores | no reference (definition, exact arithmetic, simulation) |
 | Screening of common items | no reference (one fit of both forms, simulation) |
 | Mixture models | R CDM (saturated distribution) |
 | Multilevel models | R glca (saturated distribution) |
@@ -239,6 +241,19 @@ the other models, because CDM computes a different quantity in two ways:
   sequential with up to 3 steps; one and two groups), to a relative error of 1e-12, and with the
   frequencies of the total scores of 20,000 simulated persons who were not used in the fit
   ([`tests/test_score_distribution.py`](../tests/test_score_distribution.py))
+- [`benchmarks/compare_equating.py`](../benchmarks/compare_equating.py): the equated scores of
+  `equate_observed_scores()` agree to 1e-8 with R equate 2.0.9 `equate(type = "equipercentile")`, given
+  the same two distributions, for forms of 12 and 15 items in the new, the old and a synthetic
+  population. How the distributions follow from the model has no reference; it is checked with
+  `score_distribution()` ([`tests/test_equating.py`](../tests/test_equating.py))
+- `method="local"` has no reference implementation, and it was not compared with the equations or the
+  results of Xin and Zhang (2015), of which only the abstract was available. It applies the same
+  equipercentile method to the distributions within a class, which follows the definition of van der
+  Linden (2000). A form equates to itself, and the results agree with exact rational arithmetic, also
+  for probabilities below 1e-30. In a simulation with forms of 15 items and different populations, the
+  bias within the classes is at most 0.03 score points with 500 persons per form and rounds to 0.00
+  with 2000. The bias of one transformation for everybody is up to 0.10 with both
+  ([`benchmarks/simulate_equating.py`](../benchmarks/simulate_equating.py))
 - [`benchmarks/compare_mixture.py`](../benchmarks/compare_mixture.py): two-component mixtures against R CDM's `gdina` on the DCM
   with the component as one more attribute (saturated distribution; a G-DINA item freed across
   the components requires that attribute too, a freed DINA item has the design `1, Z, eta,

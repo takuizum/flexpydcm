@@ -191,13 +191,17 @@ Forms with common items are estimated together with `Model.with_groups`, or one 
 `screen_common_items()` compares the common items of two separate fits (item parameter drift): Wald
 tests, the RMSD of the expected item scores, and a new fit without the flagged items. Not available for
 MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of
-`HigherOrder` and the GDM, and observed-score equating, are not available.
+`HigherOrder` and the GDM is not available.
 
 ### Total scores
 
 `score_distribution()`: the distribution of the total score that a model implies, in the population and
 in every latent class, for all or some of the items. Binary and sequential items, one or several groups,
 EM and VB. Not available for multiple-choice, mixture, multilevel and longitudinal models.
+
+`equate_observed_scores()`: equipercentile equating of the total scores of two forms in the new, the
+old or a synthetic population, and local equating within every latent class. Same models as
+`score_distribution()`. No standard errors, smoothing or other kernels than the uniform one.
 
 ### Mixture models
 
