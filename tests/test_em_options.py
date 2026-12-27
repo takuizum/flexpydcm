@@ -199,6 +199,34 @@ def test_refits_drop_init(data):
     assert np.isfinite(tests["x2"]).all()
 
 
+def test_init_does_not_need_a_valid_default_start(data):
+    """A fixed value that the default start cannot take, but ``init`` can (#177)."""
+    q, responses = data
+    spec = Model.uniform(GDINA(), q_matrix=q)
+    first = fit(spec, responses, method=EM(**TIGHT), se=None)
+    names = first._design.param_names
+    j = next(j for j, row in enumerate(names) if len(row) == 4)
+    delta = first._delta.copy()
+    delta[j, :4] = [0.05, 0.0, 0.0, 0.9]  # success probabilities 0.05, 0.05, 0.05, 0.95
+    fixed = spec.fix(item=spec.item_names[j], **{names[j][3]: 0.9})
+    with pytest.raises(SpecificationError, match="No valid starting values"):
+        fit(fixed, responses, se=None)
+    results = [
+        fit(fixed, responses, method=EM(init=replace(first, _delta=delta), **options), se=None)
+        for options in (TIGHT, {**TIGHT, "n_starts": 3})
+    ]
+    X, Q = responses.to_numpy(float), q.to_numpy()
+    for result in results:
+        assert result.converged and result.loglik < first.loglik
+        assert result._delta[j, 3] == 0.9
+        # The other items and the class proportions are a fixed point of the NumPy EM.
+        P_new, pi_new, loglik = numpy_em_step(X, Q, result.item_class_probs, result.class_probs)
+        others = np.arange(len(names)) != j
+        assert np.abs(P_new - result.item_class_probs)[others].max() < 1e-6
+        assert np.abs(pi_new - result.class_probs).max() < 1e-6
+        assert result.loglik == pytest.approx(loglik, abs=1e-6)
+
+
 SQUAREM_OPTIONS = {
     "item-prior": {"item_prior": BetaPrior(2.0, 1.5)},
     "item-prior-of-some-items": {

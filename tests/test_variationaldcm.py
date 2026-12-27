@@ -26,7 +26,8 @@ def test_variationaldcm_solution_is_a_fixed_point(name, item_model):
     responses = np.array(REFERENCE["responses"], dtype=float)
     problem = build_problem(compile_design(spec), *prepare_responses(spec, responses)[:2])
     state = [jnp.asarray(REFERENCE[name][key]) for key in ("beta_a", "beta_b", "dirichlet")]
-    settings = {"prior_a": 1.0, "prior_b": 1.0, "prior_dirichlet": jnp.ones(8), "tol": 0.0}
+    state[2] = state[2][None]  # one row per population
+    settings = {"prior_a": 1.0, "prior_b": 1.0, "prior_dirichlet": jnp.ones((1, 8)), "tol": 0.0}
     step = _core.cavi(problem, *state, max_iter=1, **settings)
     for new, old in zip(step[:3], state, strict=True):
         assert np.allclose(new, old, rtol=1e-6)

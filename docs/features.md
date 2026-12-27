@@ -172,8 +172,19 @@ standardised, and categorical ones must be coded as numbers.
 ### Multiple groups
 
 A latent distribution per group with `Model.with_groups`, and group-specific item parameters with
-`free_across_groups` (George & Robitzsch, 2014). EM only. Fit, classification accuracy and
-`item_model_tests` are for a single group only.
+`free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items
+with the saturated distribution; not compared with a reference implementation, see
+[accuracy and validation](accuracy.md)). Fit, classification accuracy and `item_model_tests` are for
+a single group only.
+
+### Common items
+
+Forms with common items are estimated together with `Model.with_groups`, or one after the other with
+`fix_common_items()`, which fixes the common items at the values of an item bank (binary items).
+`screen_common_items()` compares the common items of two separate fits (item parameter drift): Wald
+tests, the RMSD of the expected item scores, and a new fit without the flagged items. Not available for
+MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of
+`HigherOrder` and the GDM, and observed-score equating, are not available.
 
 ### Mixture models
 
@@ -229,8 +240,8 @@ within the cluster classes is checked against R glca.
   `squarem=True`; not yet with covariates, multilevel or longitudinal models, and `item_prior`
   not with the MC-DINA model
 - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
-  and `DINO`, for the MC-DINA model and for longitudinal models (where the class
-  memberships of a person stay dependent across the time points); for the MC-rDINA model
+  and `DINO` (also with multiple groups), for the MC-DINA model and for longitudinal models (where
+  the class memberships of a person stay dependent across the time points); for the MC-rDINA model
   normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation
 - Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA`, `DINO` and
   `GDINA` (identity link) items, which may be mixed, and for `LLM` and `GDINA` (logit link) items,
@@ -267,6 +278,10 @@ Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, plausible values (`score
 [pooled by Rubin's rules](guide.md#plausible-values); not for multilevel models), data generation with `simulate` (also for
 sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class
 proportions and the transition matrices).
+
+### Saving results
+
+`to_json()` and `FitResult.from_json()` save and load an EM fit (`FitResult`: single or multiple groups, mixtures, covariates, sequential and MC-DINA models) as strict, versioned JSON without `pickle`. The other results cannot be saved yet.
 
 ### Figures
 

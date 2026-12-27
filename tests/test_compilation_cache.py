@@ -10,7 +10,6 @@ import json
 import os
 import subprocess
 import sys
-import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -57,18 +56,11 @@ def restore_jax_config() -> Iterator[None]:
         "jax_compilation_cache_max_size",
     )
     before = {name: getattr(jax.config, name) for name in names}
-    # CI sets a size limit, with which JAX needs the `filelock` package to write any entry.
-    jax.config.update("jax_compilation_cache_max_size", -1)
     compilation_cache.reset_cache()
     yield
     for name, value in before.items():
         jax.config.update(name, value)
     compilation_cache.reset_cache()
-    # Without `filelock`, JAX warns once when it opens the cache again. Compile here, so that a
-    # later test that turns warnings into errors does not get that warning.
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        jax.jit(lambda x: x + 1)(0.0).block_until_ready()
 
 
 def _fit_in_new_process(cache: Path) -> dict:
