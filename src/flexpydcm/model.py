@@ -254,26 +254,18 @@ class Model:
             raise SpecificationError(
                 f"A required level exceeds the highest level of {', '.join(too_high)}."
             )
-        if self.has_polytomous_attributes:
-            if (
-                self.steps
-                or self.groups is not None
-                or self.fixed
-                or self.equal_items
-                or self.times
-                or not isinstance(self.latent, Saturated | HigherOrder)
-            ):
-                raise SpecificationError(
-                    "Polytomous attributes are available for single-population models of binary "
-                    "items with the saturated or higher-order attribute distribution and no "
-                    "fixed or equal parameters yet."
-                )
-            monotone = [name for name, model in self.items if model.monotone]
-            if monotone:
-                raise SpecificationError(
-                    f"monotone=True is not available with polytomous attributes yet "
-                    f"({', '.join(monotone)})."
-                )
+        if self.has_polytomous_attributes and (
+            self.steps
+            or self.fixed
+            or self.equal_items
+            or self.times
+            or not isinstance(self.latent, Saturated | HigherOrder)
+        ):
+            raise SpecificationError(
+                "Polytomous attributes are available for models of binary items with the "
+                "saturated or higher-order attribute distribution and no fixed or equal "
+                "parameters yet."
+            )
 
     def _validate_times(self) -> None:
         if len(self.times) < 2 or len(set(self.times)) != len(self.times):

@@ -309,7 +309,7 @@ class _BaseResult:
                 rows.append(patterns[:, k] == m)
         return keys, np.array(rows, dtype=float)
 
-    def _by_group(self, labels: Sequence[str], columns: dict[str, np.ndarray]) -> pd.DataFrame:
+    def _by_group(self, labels: Sequence[Any], columns: dict[str, np.ndarray]) -> pd.DataFrame:
         """Long table of (n_groups, n) arrays with a leading ``group`` column, or of (n,)."""
         if not self.groups:
             return pd.DataFrame(columns)
@@ -352,16 +352,17 @@ class _BaseResult:
         ``level`` and ``proportion``. A multiple-group model has a leading ``group`` column.
         """
         names = self.spec.attribute_names
+        n_groups = len(self.groups) or 1
         if self.spec.has_polytomous_attributes:
             keys, indicator = self._levels()
-            return pd.DataFrame(
+            return self._by_group(
+                keys,
                 {
-                    "attribute": [name for name, _ in keys],
-                    "level": [m for _, m in keys],
-                    "proportion": indicator @ self.class_probs,
-                }
+                    "attribute": np.tile([name for name, _ in keys], n_groups),
+                    "level": np.tile([m for _, m in keys], n_groups),
+                    "proportion": self.class_probs @ indicator.T,
+                },
             )
-        n_groups = len(self.groups) or 1
         return self._by_group(
             names,
             {
@@ -911,12 +912,13 @@ class _BaseResult:
     def _prevalence_line(self) -> str:
         if self.spec.has_polytomous_attributes:
             table = self.attributes
+            keys = ["group", "attribute"] if self.groups else ["attribute"]
             return "\n".join(
-                f"  level proportions of {name}: "
+                f"  level proportions of {key[-1]}{f' ({key[0]})' if self.groups else ''}: "
                 + ", ".join(
                     f"{m}={p:.3f}" for m, p in zip(rows["level"], rows["proportion"], strict=True)
                 )
-                for name, rows in table.groupby("attribute", sort=False)
+                for key, rows in table.groupby(keys, sort=False)
             )
         prevalence = self.attributes
         groups = prevalence["group"] if self.groups else [""] * len(prevalence)
