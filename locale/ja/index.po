@@ -164,6 +164,11 @@ msgstr "次に読むもの"
 msgid "[User guide](guide.md): specifying and fitting models, reading the results, and how to use each feature"
 msgstr "[ユーザーガイド](guide.md): モデルの指定、推定、結果の読み方と、機能ごとの使い方"
 
+msgid "[Tutorials and case studies](https://github.com/takuizum/flexpydcm-tutorials): notebooks by kind of analysis, with every result explained, ready to run on Google Colab"
+msgstr ""
+"[チュートリアルとケーススタディ](https://github.com/takuizum/flexpydcm-tutorials): 分析の目的ごとに結果を 1 つずつ説明する\n"
+"ノートブック。Google Colab ですぐに動かせる"
+
 msgid "[Examples](examples.md): analyses of the bundled data sets"
 msgstr "[分析例](examples.md): 同梱の実データを使った分析"
 

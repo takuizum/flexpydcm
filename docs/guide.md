@@ -4,7 +4,8 @@ English | [日本語](https://takuizum.github.io/flexpydcm/ja/guide/)
 
 How to specify, fit and interpret diagnostic classification models with flexpydcm. The code on this
 page runs top to bottom as one script, on simulated data. For analyses of real data with their
-output, see the [examples](examples.md); for the limits of each feature, [features](features.md);
+output, see the [examples](examples.md); for one kind of analysis at a time, explained step by step in
+notebooks, the [tutorials](https://github.com/takuizum/flexpydcm-tutorials); for the limits of each feature, [features](features.md);
 for the arguments of each function, the [API reference](reference.md).
 
 1. [Setup and data](#1-setup-and-data)
