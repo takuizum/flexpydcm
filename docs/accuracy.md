@@ -275,6 +275,17 @@ the other models, because CDM computes a different quantity in two ways:
   the samples with 3 attributes and 1000 persons, and `A` and `B` in 93 to 96% in the other conditions.
   The 5% test of invariance rejects 2 to 5%. With 3 attributes and 1000 persons a slope can diverge, and
   `method="haebara"` then sometimes gives a useless `A` (above 10); the other two methods do not
+- `chain_ability_links()` agrees with R equateIRT 2.5.2 `chainec()` for a chain of three forms with
+  `method="haebara"` and `"stocking_lord"`: the constants, their standard errors and their covariance to
+  1e-7 ([`benchmarks/compare_ability_linking.py`](../benchmarks/compare_ability_linking.py)). Minimum
+  distance has no reference implementation; for it and for longer chains, groups of one fit and mirrored
+  abilities the results agree with exact transformations, numerical derivatives and a closed form
+  ([`tests/test_ability_chain.py`](../tests/test_ability_chain.py)). In 300 simulated chains of three
+  forms with 5 attributes each, 4 of them shared with the next form
+  ([`benchmarks/simulate_ability_chain.py`](../benchmarks/simulate_ability_chain.py)), the 95% intervals
+  contain `A` and `B` of the first form and the growth from the first to the second form in 92 to 96% of
+  the samples with 1000 or 3000 persons per form and minimum distance. Without the covariance between the
+  links the standard errors would be 13 to 25% too large
 - `score_distribution()` is compared with the sum over all response patterns of 6 items (binary, and
   sequential with up to 3 steps; one and two groups), to a relative error of 1e-12, and with the
   frequencies of the total scores of 20,000 simulated persons who were not used in the fit
