@@ -188,7 +188,6 @@ def test_errors(q_matrix):
         lambda: result.m2(data),
         lambda: result.item_fit(data),
         lambda: result.classification_accuracy(data),
-        lambda: result.item_model_tests(),
     ):
         with pytest.raises(SpecificationError, match="multiple-group"):
             call()

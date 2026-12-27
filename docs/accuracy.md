@@ -29,6 +29,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Parameters equal across items | no reference (gradient, a duplicated item) |
 | Sequential models | R GDINA |
 | Polytomous attributes: pG-DINA, GDM | R GDINA, CDM |
+| Polytomous attributes: hierarchies, multiple groups, monotone items | R GDINA |
 | Polytomous attributes: `SPCDM`, `FAM`, GDM-PA | no reference (special cases, independent likelihood) |
 | Tetrachoric structural models | R mvtnorm (class proportions and structural part) |
 | Higher-order model of polytomous attributes | R mirt (structural part) |
@@ -36,6 +37,9 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Covariates | R nnet, `glm` and `optim` (structural part); R poLCA (one whole model) |
 | Multiple groups | R CDM, GDINA (EM); no reference for VB (separate fits, direct implementation in NumPy) |
 | Forms with common items: estimated together, or with fixed items | R CDM, GDINA |
+| Distribution of the total score | no reference (enumeration of all response patterns, simulation) |
+| Equipercentile equating of total scores | R equate (equating of given distributions) |
+| Local equating of total scores | no reference (definition, exact arithmetic, simulation) |
 | Screening of common items | no reference (one fit of both forms, simulation) |
 | Mixture models | R CDM (saturated distribution) |
 | Multilevel models | R glca (saturated distribution) |
@@ -234,6 +238,23 @@ the other models, because CDM computes a different quantity in two ways:
   the mean difference of their estimates is within the simulation error of 0. A guessing probability
   that rises from 0.2 to 0.35 is found in 68 to 76% of the samples of 500 persons and in all samples
   of 2000 ([`benchmarks/simulate_common_item_screening.py`](../benchmarks/simulate_common_item_screening.py))
+- `score_distribution()` is compared with the sum over all response patterns of 6 items (binary, and
+  sequential with up to 3 steps; one and two groups), to a relative error of 1e-12, and with the
+  frequencies of the total scores of 20,000 simulated persons who were not used in the fit
+  ([`tests/test_score_distribution.py`](../tests/test_score_distribution.py))
+- [`benchmarks/compare_equating.py`](../benchmarks/compare_equating.py): the equated scores of
+  `equate_observed_scores()` agree to 1e-8 with R equate 2.0.9 `equate(type = "equipercentile")`, given
+  the same two distributions, for forms of 12 and 15 items in the new, the old and a synthetic
+  population. How the distributions follow from the model has no reference; it is checked with
+  `score_distribution()` ([`tests/test_equating.py`](../tests/test_equating.py))
+- `method="local"` has no reference implementation, and it was not compared with the equations or the
+  results of Xin and Zhang (2015), of which only the abstract was available. It applies the same
+  equipercentile method to the distributions within a class, which follows the definition of van der
+  Linden (2000). A form equates to itself, and the results agree with exact rational arithmetic, also
+  for probabilities below 1e-30. In a simulation with forms of 15 items and different populations, the
+  bias within the classes is at most 0.03 score points with 500 persons per form and rounds to 0.00
+  with 2000. The bias of one transformation for everybody is up to 0.10 with both
+  ([`benchmarks/simulate_equating.py`](../benchmarks/simulate_equating.py))
 - [`benchmarks/compare_mixture.py`](../benchmarks/compare_mixture.py): two-component mixtures against R CDM's `gdina` on the DCM
   with the component as one more attribute (saturated distribution; a G-DINA item freed across
   the components requires that attribute too, a freed DINA item has the design `1, Z, eta,
@@ -302,6 +323,32 @@ the other models, because CDM computes a different quantity in two ways:
   with 4 levels, 18 items, 4000 persons) it stays below the max-fA-M with the logit link, the
   log-likelihood recomputed from the reported parameters over all classes agrees to 1e-6,
   and the gradient at the estimate is below 1e-4
+- [`benchmarks/compare_polytomous_hierarchy.py`](../benchmarks/compare_polytomous_hierarchy.py): attribute hierarchies among
+  polytomous attributes. R GDINA has hierarchies of binary attributes only, so the pG-DINA is
+  compared with the same model on the dummy attributes `1{A >= m}`: GDINA `GDINA(att.str = )`
+  with a linear hierarchy among the dummies of an attribute and the prerequisites between
+  attributes. On simulated data (2 attributes with 3 levels, G-DINA and DINA; 3 attributes with
+  3, 2 and 4 levels and 5% missing responses) the numbers of parameters are the same, the
+  log-likelihood agrees to 6e-11, the item
+  probabilities of the permitted patterns to 7e-11 and the class proportions to 4e-11. The
+  sp-CDM, which R does not offer, is checked without a reference implementation: it reaches the
+  maximum of flexpydcm's G-DINA on the dummy attributes to 1e-6 with the same number of
+  parameters. For the pG-DINA, sp-CDM, fA-M and GDM the log-likelihood recomputed from the
+  reported tables by enumerating the permitted classes agrees to 1e-6. With two levels the
+  results are those of the binary hierarchy, and with 20000 persons the item probabilities
+  come back within 0.05 and the class proportions within 0.02
+  ([`tests/test_polytomous_hierarchy.py`](../tests/test_polytomous_hierarchy.py))
+- [`benchmarks/compare_polytomous_groups.py`](../benchmarks/compare_polytomous_groups.py): multiple groups and monotone items
+  with polytomous attributes against R GDINA `GDINA(group = )` and `GDINA(mono.constraint = TRUE)`
+  on simulated data. Two and three groups (G-DINA and DINA; up to 3 attributes with 3, 2 and 4
+  levels and 5% missing responses): the numbers of parameters are the same, the log-likelihood
+  agrees to 2e-9, the item probabilities to 5e-10 and the class proportions to 4e-10. Monotone
+  G-DINA items where the constraint is active, in one and two groups: 3e-9, 2e-8 and 5e-9. The
+  monotone sp-CDM, which R does not offer, is compared with GDINA's monotone G-DINA on the
+  dummy attributes `1{A >= m}` with a linear hierarchy, the same model: 8e-8, 5e-8 and 2e-9
+  (GDINA keeps the order only to 1e-9). The isotonic regression on the order of the levels is
+  also checked against a general constrained optimizer, and freeing every item gives one fit
+  per group ([`tests/test_polytomous_groups.py`](../tests/test_polytomous_groups.py))
 
 ### Multiple-choice models
 
@@ -576,6 +623,15 @@ freedom) and mice `pool.scalar()` (Barnard-Rubin degrees of freedom)
   and Holm-adjusted p-values; the likelihood ratio statistics agree to 1.5e-10 with the
   deviance differences of the steps refitted in GDINA
   ([`tests/test_sequential_item_model_tests.py`](../tests/test_sequential_item_model_tests.py))
+- [`benchmarks/compare_multigroup_item_model_tests.py`](../benchmarks/compare_multigroup_item_model_tests.py): the tests of reduced models in
+  two-group fits against R GDINA. With every item shared, the Wald statistics agree with
+  `modelcomp(method = "Wald", Wald.args = list(SE.type = 3))` to a relative 4e-6 and the likelihood
+  ratio statistics with the deviance differences of the refitted models to 2e-10. `modelcomp()` has
+  no joint test of an item that is free across groups (it tests the virtual item of every group by
+  itself), so for two such items the joint Wald statistic is computed in the R script from GDINA's
+  estimates and covariance; it agrees to a relative 1e-6, and the likelihood ratio statistic with
+  the refit that replaces both virtual items to 2e-10
+  ([`tests/test_multigroup_item_model_tests.py`](../tests/test_multigroup_item_model_tests.py))
 - `FitResult.wald()` is not compared with R directly. Its linear hypotheses reproduce the
   statistics of `item_model_tests()` (which agree with R GDINA, above) and `dif()`, and its
   nonlinear ones a delta method worked out by hand ([`tests/test_wald.py`](../tests/test_wald.py))

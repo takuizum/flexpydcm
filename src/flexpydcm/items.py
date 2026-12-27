@@ -44,7 +44,10 @@ class ItemModel:
     """Base class of item models.
 
     Subclasses define ``structure`` (which effects of the required attributes enter the
-    model) and ``link`` (the scale on which the effects are additive).
+    model) and ``link`` (the scale on which the effects are additive). A subclass of your own
+    that defines the two is used like a built-in model; ``structure`` is ``"saturated"``,
+    ``"conjunctive"``, ``"disjunctive"`` or ``"additive"`` and ``link`` is ``"identity"``,
+    ``"logit"`` or ``"log"``. Its other methods and fields are not read.
     """
 
     structure: ClassVar[Structure]
@@ -54,19 +57,69 @@ class ItemModel:
     monotone: bool = field(default=False, kw_only=True)
     r"""Constrain the success probability not to decrease when more of the required attributes
     are mastered: :math:`\alpha^*_j \preceq \alpha'^*_j \Rightarrow P_j(\alpha^*_j) \le
-    P_j(\alpha'^*_j)` (R GDINA's ``mono.constraint``). Available for :class:`GDINA` (items
-    with at most four required attributes), :class:`DINA` and :class:`DINO`, estimated by
-    :class:`~flexpydcm.EM`."""
+    P_j(\alpha'^*_j)` (R GDINA's ``mono.constraint``). For polytomous attributes
+    :math:`\preceq` compares every attribute: for the pG-DINA (:class:`GDINA`, :class:`DINA`,
+    :class:`DINO`) the indicators :math:`1\{\alpha_k \ge q_{jk}\}`, for :class:`SPCDM` the
+    levels, so that the probability does not decrease when a level rises. Available for
+    :class:`GDINA` and :class:`SPCDM` (items with at most four required binary attributes, or
+    for example two attributes with up to five levels), :class:`DINA`, :class:`DINO` and
+    subclasses with their structures, estimated by :class:`~flexpydcm.EM`."""
 
     def __post_init__(self) -> None:
-        """Validate the monotonicity flag."""
+        """Validate the class variables and the monotonicity flag."""
+        check_item_model(self)
         if not isinstance(self.monotone, bool):
             raise SpecificationError(f"monotone must be True or False, got {self.monotone!r}.")
         if self.monotone and self.structure == "additive":
             raise SpecificationError(
-                f"monotone=True is not available for {type(self).__name__} yet; use GDINA, DINA "
-                "or DINO."
+                f"monotone=True is not available for {type(self).__name__} yet; use GDINA, "
+                "SPCDM, DINA or DINO."
             )
+
+
+def check_item_model(model: ItemModel) -> None:
+    """Raise unless the design compiler can build ``model`` (user subclasses included).
+
+    Without this check an unknown structure is compiled as an additive one and an unknown link
+    raises a bare ``KeyError``.
+
+    Raises
+    ------
+    SpecificationError
+        If ``structure`` or ``link`` is missing or unknown, or ``uses_levels`` and
+        ``level_effects`` are combined with a structure that cannot take them.
+    """
+    name = type(model).__name__
+    structure = getattr(model, "structure", None)
+    link = getattr(model, "link", None)
+    if structure is None or link is None:
+        raise SpecificationError(
+            f"{name} must define the class variables structure and link; ItemModel itself is "
+            "a base class (use GDINA(), DINA(), ...)."
+        )
+    allowed = [s for s in get_args(Structure) if s != "grouped"]
+    if structure not in allowed and not (
+        structure == "grouped" and isinstance(model, OptionGroups)
+    ):
+        raise SpecificationError(
+            f"Unknown structure {structure!r} of {name}; use one of {', '.join(allowed)}. New "
+            "design matrices and response functions cannot be added by a subclass yet."
+        )
+    if link not in get_args(Link):
+        raise SpecificationError(f"Unknown link {link!r}; use one of {', '.join(get_args(Link))}.")
+    # Attribute levels give one group per level pattern: the additive structure can take that,
+    # and the saturated one only with an effect for every level.
+    levels_ok = (
+        (structure == "additive" or (structure == "saturated" and model.level_effects))
+        if model.uses_levels
+        else not model.level_effects
+    )
+    if not levels_ok:
+        raise SpecificationError(
+            f"{name} combines uses_levels={model.uses_levels}, "
+            f"level_effects={model.level_effects} and structure {structure!r}, which is not "
+            "supported; leave uses_levels and level_effects False, or subclass GDM, FAM or SPCDM."
+        )
 
 
 @dataclass(frozen=True)
