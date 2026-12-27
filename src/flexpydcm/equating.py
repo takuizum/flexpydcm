@@ -253,16 +253,18 @@ def equate_observed_scores(
 
         e_Y(x \mid c) = Q_c^{-1}\bigl(P_c(x)\bigr),
 
-    a family of transformations, one per attribute pattern. This is the local (conditional)
-    equating that van der Linden (2000; 2002, Eq. 18) derived from Lord's criterion of equity, with
-    the latent class in place of the ability; Xin and Zhang (2015) proposed local equating given
-    the attribute pattern. Within a class the equated scores have the distribution of the old
-    form's scores up to their discreteness, which one transformation for everybody cannot achieve.
-    Van der Linden assumes continuous distribution functions; here every score is spread evenly, as
-    above. The result is a table for all classes, since the class of a person is not known. Use the
-    transformation of the estimated class (``score(method="MAP")``; van der Linden, 2002, Eq. 19),
-    or average over the posterior class probabilities :math:`p(c \mid \mathbf{x}_i)` of the person
-    (Eq. 20):
+    a family of transformations, one per attribute pattern. This is the local (conditional) equating
+    that van der Linden (2000; 2002, Eq. 18) derived from Lord's criterion of equity, with the
+    latent class in place of the ability. Xin and Zhang (2015, Eq. 7) defined the same family for
+    the attribute patterns of diagnostic models. Within a class the equated scores have the
+    distribution of the old form's scores up to their discreteness, which one transformation for
+    everybody cannot achieve. Van der Linden assumes continuous distribution functions, and Xin and
+    Zhang do not say how the discrete scores are made continuous; here every score is spread evenly,
+    as above. The result is a table for all classes, since the class of a person is not known. Use
+    the transformation of the estimated class (``score(method="MAP")``; van der Linden, 2002, Eq.
+    19; Xin & Zhang, 2015, Eq. 8, who do not name the estimator), or average over the posterior
+    class probabilities :math:`p(c \mid \mathbf{x}_i)` of the person (van der
+    Linden, 2002, Eq. 20; not used by Xin and Zhang):
 
     .. math::
 
@@ -294,6 +296,16 @@ def equate_observed_scores(
     SpecificationError
         If the attributes of the fits differ, an option is invalid, or for a model that
         :func:`score_distribution` does not support.
+
+    Notes
+    -----
+    The forms must measure the same construct. Xin and Zhang (2015) require the same attributes with
+    the same hierarchy, and Q-matrices that are either equal, or both sufficient (they contain the
+    reachability matrix of the hierarchy, without a hierarchy the identity matrix) and similar: in
+    their study the same number of items for every number of required attributes. Forms with very
+    different Q-matrices, such as tests for different grades, should not be equated even if they
+    share the attributes and their hierarchy. Only the attributes and the hierarchy are checked
+    here, not the Q-matrices.
 
     References
     ----------
