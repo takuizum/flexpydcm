@@ -1203,6 +1203,3 @@ msgstr ""
 "事後予測 p 値は、当てはまりのよいモデルでは 0.5 に近い。`overall` と `max_z` の列では 0 に近い値が、正答率・相関・対数オッズ比では\n"
 "0 か 1 に近い値が、当てはまりの悪さを示す。データを 2 回使うので p 値は保守的で、目立たない値は当てはまりのよさの弱い根拠にしかならない。\n"
 "`label_switching()` は、すべてのチェーンが同じラベルをもつ場合はそのラベルを疑わない。属性を習得すると正答確率が上がっているかも確かめる。"
-
-#~ msgid "The standard errors of this fit take the values of the bank as known. Check first whether common items have changed since then (item parameter drift):"
-#~ msgstr "この推定の標準誤差は、バンクの値を既知とみなしたもの。先に、共通項目が以前から変わっていないか（項目パラメタのドリフト）を調べる:"

@@ -1548,6 +1548,3 @@ msgstr "観測した適合度の統計量と、事後分布から生成したデ
 
 msgid "Convert to ArviZ (extra `flexpydcm[arviz]`)."
 msgstr "ArviZ の形式に変換する（extra の `flexpydcm[arviz]`）。"
-
-#~ msgid "An earlier fit, or its `parameter_table()` (e.g. read from a file)."
-#~ msgstr "以前の推定結果、またはその `parameter_table()`（ファイルから読んだものでもよい）。"
