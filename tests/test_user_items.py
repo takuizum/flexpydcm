@@ -29,7 +29,9 @@ from flexpydcm import (
     ItemModel,
     Model,
     Saturated,
+    dif_screen,
     fit,
+    fix_common_items,
     simulate,
 )
 from flexpydcm.errors import SpecificationError
@@ -234,6 +236,51 @@ def test_longitudinal() -> None:
     a, b = (fit(spec, data) for spec in specs)
     assert a.loglik == pytest.approx(b.loglik, abs=1e-10)
     assert_same(a.parameters, b.parameters)
+
+
+@pytest.mark.parametrize(("mine", "builtin"), PAIRS, ids=IDS)
+def test_sampling_weights(mine: ItemModel, builtin: ItemModel) -> None:
+    weights = np.random.default_rng(0).uniform(0.5, 2.0, len(DATA))
+    a, b = (
+        fit(Model.uniform(m, q_matrix=Q), DATA, weights=weights, se="sandwich")
+        for m in (mine, builtin)
+    )
+    check_fit(a, b)
+    for result in (a, b):
+        with pytest.raises(SpecificationError, match="sampling weights"):
+            result.bootstrap(DATA, key=jax.random.key(0))
+        with pytest.raises(SpecificationError, match="sampling weights"):
+            result.profile_ci(DATA)
+
+
+def test_dif_screen() -> None:
+    a, b = (
+        dif_screen(
+            Model.uniform(m, q_matrix=Q).with_groups(a=Saturated(), b=Saturated()),
+            DATA,
+            group=GROUP,
+            items=["item1", "item7"],
+        )
+        for m in (MyGDINA(), GDINA())
+    )
+    assert_same(a.table, b.table)
+    assert a.flagged_items == b.flagged_items
+    check_fit(a.fit, b.fit)
+
+
+@pytest.mark.parametrize(("mine", "builtin"), PAIRS, ids=IDS)
+def test_fix_common_items(mine: ItemModel, builtin: ItemModel) -> None:
+    common = [f"item{j}" for j in range(1, 7)]
+    specs = [Model.uniform(m, q_matrix=Q) for m in (mine, builtin)]
+    a, b = (fit(fix_common_items(s, fit(s, DATA), items=common), DATA) for s in specs)
+    check_fit(a, b)
+
+
+def test_to_json_is_refused(fits: tuple[Any, Any]) -> None:
+    mine = fits[0]
+    name = type(mine.spec.items[0][1]).__name__
+    with pytest.raises(SpecificationError, match=f"cannot save a {name}. User-defined"):
+        mine.to_json()
 
 
 class NoStructure(ItemModel):

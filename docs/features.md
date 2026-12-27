@@ -16,8 +16,9 @@ how to use them, the [API reference](reference.md) lists the arguments, and
 Your own item models: a subclass of `ItemModel` with one of the four structures (saturated,
 conjunctive, disjunctive, additive) and one of the three links. It has no reference in R; tests
 check that subclasses which repeat the definitions of DINA and G-DINA give the results of the
-built-in models in estimation, standard errors, scoring, model fit and diagnostics. New response
-functions cannot be added.
+built-in models in estimation, standard errors, scoring, model fit, diagnostics, sampling weights,
+DIF screening and linking by common items. A fit with them cannot be saved with `to_json()`. New
+response functions cannot be added.
 
 ### Fixed and equal parameters
 

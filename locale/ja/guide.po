@@ -176,8 +176,8 @@ msgstr "主効果のみ"
 msgid "`link` is `\"identity\"`, `\"logit\"` or `\"log\"`. For example, DINO on the logit scale:"
 msgstr "`link` は `\"identity\"`、`\"logit\"`、`\"log\"` のいずれかです。たとえば、ロジット尺度の DINO は次のように書きます。"
 
-msgid "A subclass works like the built-in model with the same `structure` and `link`: estimation, standard errors, scoring, model fit and the diagnostics of the result. `VB` and `monotone=True` take the saturated, conjunctive and disjunctive structures only, and the experimental Gibbs sampler takes `DINA` and `DINO` themselves only."
-msgstr "サブクラスは、`structure` と `link` が同じ組み込みモデルと同じように動きます。推定、標準誤差、採点、モデル適合、結果の診断が使えます。`VB` と `monotone=True` が受け付ける構造は saturated、conjunctive、disjunctive だけです。実験的なギブスサンプラーは `DINA` と `DINO` そのものだけを受け付けます。"
+msgid "A subclass works like the built-in model with the same `structure` and `link`: estimation, standard errors, scoring, model fit and the diagnostics of the result, sampling weights, the bootstrap, profile-likelihood intervals, DIF screening and linking by common items, with the limits these have for the built-in model. `VB` and `monotone=True` take the saturated, conjunctive and disjunctive structures only. Two things take the built-in classes only and refuse a subclass with `SpecificationError`: saving with `to_json()`, and the experimental Gibbs sampler."
+msgstr "サブクラスは、`structure` と `link` が同じ組み込みモデルと同じように動きます。推定、標準誤差、採点、モデル適合、結果の診断に加えて、標本ウェイト、ブートストラップ、プロファイル尤度の区間、DIF のスクリーニング、共通項目によるリンキングが使えます。組み込みモデルにある制限はそのまま当てはまります。`VB` と `monotone=True` が受け付ける構造は saturated、conjunctive、disjunctive だけです。次の 2 つは組み込みのクラスそのものだけを受け付け、サブクラスには `SpecificationError` を出します：`to_json()` による保存と、実験的なギブスサンプラーです。"
 
 msgid "This is all that a subclass can change. flexpydcm does not read methods or other fields that you add, so a new response function or design matrix cannot be written this way. A missing or unknown `structure` or `link` raises `SpecificationError`. Leave the class variables `uses_levels` and `level_effects` of polytomous attributes `False`: items then use mastery of the required level, as the pG-DINA does."
 msgstr "サブクラスで変えられるのはこれだけです。追加したメソッドやほかのフィールドを flexpydcm は読まないので、この方法では新しい反応関数や設計行列は書けません。`structure` や `link` がないか未知の値であれば `SpecificationError` になります。多値属性に関わるクラス変数 `uses_levels` と `level_effects` は `False` のままにしてください。この場合、項目は pG-DINA と同じく、要求されるレベルの習得の有無を使います。"
@@ -1066,9 +1066,3 @@ msgid "`LLM` has no monotonicity constraint. If the meaning of a class changes a
 msgstr ""
 "`LLM` には単調性の制約がない。チェーンの途中でクラスの意味が変わると、`rhat` が大きくなる。この例のように効果の事前平均を正にすると、\n"
 "起こりにくくなる。"
-
-#~ msgid "`dif()`; `dif_screen()` takes `weights=` itself"
-#~ msgstr "`dif()`。`dif_screen()` には `weights=` を直接渡す"
-
-#~ msgid "The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and only `FitResult` can be saved yet (not the variational Bayes, longitudinal, multilevel or MC-SDT results)."
-#~ msgstr "ファイルにはスキーマのバージョンがあり、厳密に読む。未知のフィールドや欠けたフィールド、この flexpydcm が知らないバージョンはエラーになる。当てはめた受検者全員のクラス事後確率（使った場合は標本ウェイトも）が入るので、データと同じように扱うこと。`EM(init=...)` と利用者が定義した項目モデルは保存できない。保存できるのは今のところ `FitResult` だけ（変分ベイズ、縦断、マルチレベル、MC-SDT の結果はまだ保存できない）。"

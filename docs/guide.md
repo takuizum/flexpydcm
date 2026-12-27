@@ -139,9 +139,11 @@ fit(Model.uniform(LogitDINO(), q_matrix=q_matrix), df)
 ```
 
 A subclass works like the built-in model with the same `structure` and `link`: estimation,
-standard errors, scoring, model fit and the diagnostics of the result. `VB` and `monotone=True`
-take the saturated, conjunctive and disjunctive structures only, and the experimental Gibbs sampler
-takes `DINA` and `DINO` themselves only.
+standard errors, scoring, model fit and the diagnostics of the result, sampling weights, the
+bootstrap, profile-likelihood intervals, DIF screening and linking by common items, with the limits
+these have for the built-in model. `VB` and `monotone=True` take the saturated, conjunctive and
+disjunctive structures only. Two things take the built-in classes only and refuse a subclass with
+`SpecificationError`: saving with `to_json()`, and the experimental Gibbs sampler.
 
 This is all that a subclass can change. flexpydcm does not read methods or other fields that you
 add, so a new response function or design matrix cannot be written this way. A missing or unknown
