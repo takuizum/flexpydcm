@@ -1000,6 +1000,21 @@ Result of `dif_screen`.
 | `scheme`, `test` | As given. |
 | `n_rounds`, `converged` | Number of rounds, and whether the flags repeated. |
 
+### `dif_effect_sizes`
+
+```text
+dif_effect_sizes(result, *, focal=None, items=None, weights="focal")
+```
+
+Sizes of the differences between groups, in score points: focal minus reference (the first group). Returns `group` (the focal group), `level` (`"item"` or `"test"`), `item`, `signed_difference`, `unsigned_difference`, `maximum_difference`. The rows with `level="test"` compare the expected scores summed over the items. Items shared across groups have differences of 0.
+
+| Argument | Description |
+|---|---|
+| `result` | EM fit of a multiple-group model with the items of interest free across groups, or a `DIFScreenResult`. |
+| `focal` | Focal group or groups; default: all but the first. |
+| `items` | Items to compare and to sum over; default: all. |
+| `weights` | Group whose class proportions weight the differences: `"focal"` or `"reference"`. |
+
 ## Q-matrix
 
 ### `check_identifiability`

@@ -889,6 +889,21 @@ msgstr "指定した値。"
 msgid "Number of rounds, and whether the flags repeated."
 msgstr "ラウンド数と、検出が前のラウンドと同じになったか。"
 
+msgid "Sizes of the differences between groups, in score points: focal minus reference (the first group). Returns `group` (the focal group), `level` (`\"item\"` or `\"test\"`), `item`, `signed_difference`, `unsigned_difference`, `maximum_difference`. The rows with `level=\"test\"` compare the expected scores summed over the items. Items shared across groups have differences of 0."
+msgstr "群の間の差の大きさを得点の単位で求める。焦点群から参照群（最初の群）を引いた値。`group`（焦点群）、`level`（`\"item\"` か `\"test\"`）、`item`、`signed_difference`、`unsigned_difference`、`maximum_difference` を返す。`level=\"test\"` の行は、項目について合計した期待得点を比べる。群の間で共通の項目の差は 0 になる。"
+
+msgid "EM fit of a multiple-group model with the items of interest free across groups, or a `DIFScreenResult`."
+msgstr "調べたい項目を群別にした多母集団モデルの EM の結果か、`DIFScreenResult`。"
+
+msgid "Focal group or groups; default: all but the first."
+msgstr "焦点群（複数可）。既定は最初の群以外のすべて。"
+
+msgid "Items to compare and to sum over; default: all."
+msgstr "比べる項目。テスト全体の行はこれらを合計する。既定は全項目。"
+
+msgid "Group whose class proportions weight the differences: `\"focal\"` or `\"reference\"`."
+msgstr "差の重みにするクラスの割合をどちらの群から取るか。`\"focal\"` か `\"reference\"`。"
+
 msgid "Q-matrix"
 msgstr "Q 行列"
 
