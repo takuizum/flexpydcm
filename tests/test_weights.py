@@ -35,6 +35,7 @@ from flexpydcm import (
     Tetrachoric,
     compare_fits,
     dif_effect_sizes,
+    dif_screen,
     fit,
     lr_test,
     simulate,
@@ -171,6 +172,29 @@ def test_integer_weights_multiple_groups(data):
         repeated = data.loc[data.index.repeat(COUNTS)].reset_index(drop=True)
         theirs = full.dif(repeated, group=np.repeat(GROUP, COUNTS), items=items)
     assert np.allclose(ours["x2"], theirs["x2"], rtol=1e-4)
+
+
+@pytest.mark.slow
+def test_dif_screen_integer_weights(data):
+    spec = Model.uniform(DINA(), q_matrix=Q).with_groups(a=Saturated(), b=Saturated())
+    options = {"items": ["item1", "item6"], "method": TIGHT}
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message=".*with weights=", category=FlexpydcmWarning)
+        ours = dif_screen(spec, data, group=GROUP, weights=COUNTS, **options)
+    repeated = data.loc[data.index.repeat(COUNTS)].reset_index(drop=True)
+    theirs = dif_screen(spec, repeated, group=np.repeat(GROUP, COUNTS), **options)
+    assert ours.fit.is_weighted
+    assert np.allclose(ours.table["x2"], theirs.table["x2"], rtol=1e-4)
+
+
+def test_dif_screen_with_weights(data, sampling):
+    spec = Model.uniform(DINA(), q_matrix=Q).with_groups(a=Saturated(), b=Saturated())
+    screen = dif_screen(spec, data, group=GROUP, items=["item1"], weights=sampling, se=None)
+    fitted = fit(spec, data, group=GROUP, weights=sampling, se="sandwich")
+    expected = fitted.dif(data, group=GROUP, items=["item1"])
+    assert screen.table["x2"].item() == pytest.approx(expected["x2"].item())
+    with pytest.raises(SpecificationError, match="sampling weights"):
+        dif_screen(spec, data, group=GROUP, weights=sampling, test="lr")
 
 
 METHODS = {
@@ -365,6 +389,10 @@ def test_available_statistics(weighted, data):
     assert np.isfinite(weighted.item_model_tests(models=[DINA()])["x2"]).all()
     assert weighted.wald({"item1.A1": 1.0}, rhs=0.5)["df"].item() == 1
     assert len(weighted.person_fit(data)) == N
+    # Plausible values are drawn from the posterior of the weighted estimates.
+    draws = weighted.score(data, method="PV", n_draws=500, key=jax.random.key(0))
+    means = draws.T.groupby(level="attribute").mean().T
+    assert np.allclose(means, weighted.score(data), atol=0.12)
 
 
 def test_compare_fits(weighted, data, sampling):

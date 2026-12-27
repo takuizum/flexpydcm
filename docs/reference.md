@@ -986,7 +986,8 @@ Result of `fit_mc_sdt`. Also has `elbo`, `converged` and `n_iter`.
 
 ```text
 dif_screen(spec, data, *, group, items=None, anchors=None, scheme="drop", test="wald",
-    p_adjust="BH", alpha=0.05, max_iter=10, method=None, se="hessian", item_names=None)
+    p_adjust="BH", alpha=0.05, max_iter=10, method=None, se="hessian", weights=None,
+    item_names=None)
 ```
 
 Test the items of a multiple-group model for DIF and purify the anchors. Returns a [`DIFScreenResult`](#difscreenresult).
@@ -1002,6 +1003,7 @@ Test the items of a multiple-group model for DIF and purify the anchors. Returns
 | `alpha` | Level of the flags. |
 | `max_iter` | Largest number of rounds. |
 | `se` | Standard errors of the final fit and of the Wald tests. |
+| `weights` | [Sampling weights](guide.md#sampling-weights) of every fit; use them with `se="sandwich"`. Not with `test="lr"`. |
 
 ### `DIFScreenResult`
 
