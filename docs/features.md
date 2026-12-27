@@ -13,6 +13,13 @@ how to use them, the [API reference](reference.md) lists the arguments, and
 `GDINA` (identity / logit / log link), `DINA`, `DINO`, `ACDM`, `LLM`, `RRUM`, `GDM`, `SPCDM` and
 `FAM` (identity / logit / log link).
 
+Your own item models: a subclass of `ItemModel` with one of the four structures (saturated,
+conjunctive, disjunctive, additive) and one of the three links. It has no reference in R; tests
+check that subclasses which repeat the definitions of DINA and G-DINA give the results of the
+built-in models in estimation, standard errors, scoring, model fit, diagnostics, sampling weights,
+DIF screening and linking by common items. A fit with them cannot be saved with `to_json()`. New
+response functions cannot be added.
+
 ### Fixed and equal parameters
 
 Fixed item parameters (`Model.fix`) and parameters equal across items (`Model.equal_across_items`),
@@ -33,10 +40,12 @@ models. The latent distribution takes starting values only.
 
 ### Monotone items
 
-Monotone items (`monotone=True` for `GDINA`, `DINA` and `DINO`), EM and Gibbs sampling (see
+Monotone items (`monotone=True` for `GDINA`, `SPCDM`, `DINA` and `DINO`), EM and Gibbs sampling (see
 [estimation methods](#estimation-methods)) only: the M-step of EM is the isotonic regression of the
 success proportions on the order of the attribute patterns, the exact maximum under the order.
-G-DINA items with at most 4 required attributes. The standard errors ignore the order restrictions
+G-DINA items with at most 4 required attributes. With polytomous attributes the order is that of the
+indicators of the required levels (pG-DINA) or of the levels (`SPCDM`; for example two required
+attributes with up to 5 levels, not three with 3 levels). The standard errors ignore the order restrictions
 (as for unconstrained items). The constrained likelihood can have several local maxima.
 
 ### Polytomous attributes
@@ -53,10 +62,12 @@ P = delta_0 + sum_k delta_k min(q_jk, alpha_k)). On data that identify the class
 per attribute and level) the sp-CDM's likelihood can have several maxima; try several starts
 (`EM(n_starts=...)`). EM with the saturated distribution or the higher-order model (`HigherOrder`,
 with adjacent-category logits for every polytomous attribute; Zhan, Wang & Li, 2020).
+Attribute hierarchies (`with_hierarchy`) relate levels: `("A1>=2", "A2")` permits level 1 of A2 only
+from level 2 of A1, and a name alone means level 1 or higher. Multiple groups (`with_groups`,
+`free_across_groups`) and monotone items work as for binary attributes.
 
-Not yet available with VB, other latent distributions, attribute hierarchies, multiple groups, fixed
-or equal parameters, monotone items, polytomous or longitudinal responses, or the diagnostics
-(`item_fit`, `m2`, `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`,
+Not yet available with VB, other latent distributions, fixed or equal parameters, polytomous or
+longitudinal responses, or the diagnostics (`item_fit`, `m2`, `person_fit`, `classification_accuracy`, `item_model_tests`, `dif`,
 `validate_q_matrix`).
 
 ### Polytomous responses
@@ -173,8 +184,9 @@ standardised, and categorical ones must be coded as numbers.
 A latent distribution per group with `Model.with_groups`, and group-specific item parameters with
 `free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items
 with the saturated distribution; not compared with a reference implementation, see
-[accuracy and validation](accuracy.md)). Fit, classification accuracy and `item_model_tests` are for
-a single group only.
+[accuracy and validation](accuracy.md)). `item_model_tests()` (EM) tests a shared item with the
+information of all groups, and a freed item once: the reduced model holds in every group. Fit and
+classification accuracy are for a single group only.
 
 ### Common items
 
@@ -183,7 +195,17 @@ Forms with common items are estimated together with `Model.with_groups`, or one 
 `screen_common_items()` compares the common items of two separate fits (item parameter drift): Wald
 tests, the RMSD of the expected item scores, and a new fit without the flagged items. Not available for
 MC-DINA and mixture models, covariates and polytomous attributes. Linking the ability scales of
-`HigherOrder` and the GDM, and observed-score equating, are not available.
+`HigherOrder` and the GDM is not available.
+
+### Total scores
+
+`score_distribution()`: the distribution of the total score that a model implies, in the population and
+in every latent class, for all or some of the items. Binary and sequential items, one or several groups,
+EM and VB. Not available for multiple-choice, mixture, multilevel and longitudinal models.
+
+`equate_observed_scores()`: equipercentile equating of the total scores of two forms in the new, the
+old or a synthetic population, and local equating within every latent class. Same models as
+`score_distribution()`. No standard errors, smoothing or other kernels than the uniform one.
 
 ### Mixture models
 
@@ -288,8 +310,8 @@ proportions and the transition matrices).
 ### Figures
 
 `flexpydcm.plotting` (the `plot` extra: matplotlib) draws item probabilities, class proportions and
-attribute prevalences, person profiles, item pair residuals, DIF by group, the mesa plot of
-Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the
+attribute prevalences, person profiles, item pair residuals, DIF by group, DIF effect
+sizes, the mesa plot of Q-matrix validation, transition matrices, the iteration history and parameter ellipses; see the
 [API reference](reference.md#plotting). Maximum likelihood results have no error bars on the item
 probabilities, and there are no observed proportions per latent group to overlay.
 

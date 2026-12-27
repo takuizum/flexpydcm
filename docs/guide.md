@@ -110,6 +110,47 @@ guessing stays below one minus slip):
 fit(Model.uniform(GDINA(monotone=True), q_matrix=q_matrix), df)
 ```
 
+### Your own item models
+
+A subclass of `ItemModel` is an item model. It defines two class variables, which choose the
+effects of the required attributes and the scale on which they add up:
+
+| `structure` | Effects in the model | Built-in models |
+|---|---|---|
+| `"saturated"` | every main effect and interaction | `GDINA` |
+| `"conjunctive"` | having all required attributes | `DINA` |
+| `"disjunctive"` | having at least one required attribute | `DINO` |
+| `"additive"` | main effects only | `ACDM`, `LLM`, `RRUM` |
+
+`link` is `"identity"`, `"logit"` or `"log"`. For example, DINO on the logit scale:
+
+```python
+from typing import ClassVar
+
+from flexpydcm import ItemModel
+
+
+class LogitDINO(ItemModel):
+    structure: ClassVar = "disjunctive"
+    link: ClassVar = "logit"
+
+
+fit(Model.uniform(LogitDINO(), q_matrix=q_matrix), df)
+```
+
+A subclass works like the built-in model with the same `structure` and `link`: estimation,
+standard errors, scoring, model fit and the diagnostics of the result, sampling weights, the
+bootstrap, profile-likelihood intervals, DIF screening and linking by common items, with the limits
+these have for the built-in model. `VB` and `monotone=True` take the saturated, conjunctive and
+disjunctive structures only. Two things take the built-in classes only and refuse a subclass with
+`SpecificationError`: saving with `to_json()`, and the experimental Gibbs sampler.
+
+This is all that a subclass can change. flexpydcm does not read methods or other fields that you
+add, so a new response function or design matrix cannot be written this way. A missing or unknown
+`structure` or `link` raises `SpecificationError`. Leave the class variables `uses_levels` and
+`level_effects` of polytomous attributes `False`: items then use mastery of the required level, as
+the pG-DINA does.
+
 ### Fixed and equal parameters
 
 Parameters have the names of `res.parameters` and values on the scale of the item's link:
@@ -234,7 +275,7 @@ What you can do with a weighted fit:
 
 | | |
 |---|---|
-| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()`, `fix_common_items()`, `screen_common_items()` |
+| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()`, `fix_common_items()`, `screen_common_items()`, `score_distribution()`, `equate_observed_scores()` |
 | Fits again with the same weights | `dif()`, `screen_common_items(data=...)`; `dif_screen()` takes `weights=` itself |
 | Information criteria only, no tests | `compare_fits()`; the fits must have the same weights |
 | `SpecificationError` | `m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `bootstrap()`, `profile_ci()`, `lr_test()`, and `test="lr"` of `item_model_tests()`, `dif()` and `dif_screen()` |
@@ -281,6 +322,22 @@ res.score(df)  # "EAP": posterior mastery probability of each attribute
 res.score(df, method="MAP")  # 0/1 pattern with the highest posterior probability
 res.score(df, method="MLE")  # 0/1 pattern with the highest likelihood
 ```
+
+### Total scores
+
+`score_distribution()` gives the distribution of the total score that the model implies, for example to
+compare it with the observed scores or to see how well the total score separates the classes:
+
+```python
+from flexpydcm import score_distribution
+
+score_distribution(res)  # score, probability
+score_distribution(res, items=["q1", "q2", "q3"])  # of these items only
+score_distribution(res, by_class=True)  # pattern, score, probability: one per class
+```
+
+It is the distribution of complete answers. If persons took only some of the items, name these items.
+A sequential item scores the steps completed, and a multiple-group model needs `group=`.
 
 ### Bootstrap
 
@@ -580,7 +637,11 @@ mg.score(df, group=group)
 fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)  # q3, q7 per group
 fit(grouped, df, group=group, method=VB()).classes  # group, pattern, proportion, sd
 mg.dif(df, group=group, items=["q1", "q4"])  # DIF tests: item, converged, x2, df, p, adj_p
+mg.item_model_tests()  # reduced models, with the information of all groups
 ```
+
+`item_model_tests()` tests an item that is free across groups once: the reduced model holds in every
+group. To test a group by itself, fit the model to that group only.
 
 `dif()` tests an item with all other items as anchors. If some of those have DIF too, items without
 DIF are flagged as well. Name items known to be free of DIF with `anchors=`, or let `dif_screen()`
@@ -609,7 +670,8 @@ freed = fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)
 dif_effect_sizes(freed)  # signed_, unsigned_ and maximum_difference; also takes `screen`
 ```
 
-Items shared across groups have differences of 0.
+Items shared across groups have differences of 0. `flexpydcm.plotting.plot_dif_effects(freed)` draws
+the signed and unsigned differences of the freed items ([Figures](#17-figures)).
 
 ### Forms with common items
 
@@ -654,6 +716,37 @@ The Wald tests flag small changes in large samples; `statistic="rmsd"` flags by 
 difference instead. An item model that does not fit also makes the parameters differ between
 populations. To test the common items within the joint model use `dif_screen(both, forms, group=form,
 items=[...])` with the names of the common items.
+
+### Equating total scores
+
+`equate_observed_scores()` gives the total score on an old form that is equivalent to each score on a
+new one. Under the model the forms need no common items for this, only the same attributes with the same
+meaning (common items are a way to check that):
+
+```python
+from flexpydcm import equate_observed_scores
+
+equate_observed_scores(alone, bank).table  # score, equated: in the population of the new form
+equate_observed_scores(alone, bank, population="synthetic", synthetic_weight=0.5).table
+```
+
+One transformation for everybody does not give persons with the same attributes equivalent scores.
+`method="local"` equates within every latent class (van der Linden, 2000; Xin & Zhang, 2015), and the
+estimated pattern of a person chooses the transformation:
+
+```python
+local = equate_observed_scores(alone, bank, method="local").table  # pattern, score, equated
+persons = pd.DataFrame(
+    {
+        "pattern": alone.score(form_b, method="MAP").astype(str).agg("".join, axis=1),
+        "score": form_b.sum(axis=1).astype(int),
+    }
+)
+persons.merge(local, on=["pattern", "score"], how="left")
+```
+
+There are no standard errors of the equated scores yet. Leave out persons with missing answers: their
+total score is too low.
 
 ### Mixture models
 
@@ -829,6 +922,33 @@ Model.uniform(FAM(required_level="maximum"), q_matrix=q_levels, attribute_levels
 gdm_spec = Model.uniform(GDM(), q_matrix=(q_levels > 0).astype(int), attribute_levels=3)
 # several local maxima are common: try more starts (for example 20)
 fit(gdm_spec, df_levels, method=EM(n_starts=4, seed=1), se=None).starts
+```
+
+A hierarchy among polytomous attributes relates levels. `"A1>=2"` names a level, and a name alone
+means level 1 or higher:
+
+```python
+# no level of A2 without level 2 of A1
+advanced_first = level_spec.with_hierarchy([("A1>=2", "A2")])
+hierarchy_levels_df = simulate(advanced_first, 1000, seed=8).responses
+fit(advanced_first, hierarchy_levels_df).classes  # 01, 02, 11 and 12 have proportion 0
+
+# the level of A2 never exceeds the level of A1
+level_spec.with_hierarchy([("A1", "A2"), ("A1>=2", "A2>=2")])
+```
+
+Multiple groups and monotone items work as for binary attributes. The success probability of a
+monotone item never decreases when a level rises:
+
+```python
+from flexpydcm import Saturated
+
+form = np.repeat(["a", "b"], len(df_levels) // 2)  # one label per person
+two_groups = level_spec.with_groups(a=Saturated(), b=Saturated())
+fit(two_groups, df_levels, group=form).attributes  # group, attribute, level, proportion
+
+monotone_spec = Model.uniform(SPCDM(monotone=True), q_matrix=q_levels, attribute_levels=3)
+fit(monotone_spec, df_levels).item_probabilities
 ```
 
 ## 15. Nonparametric classification

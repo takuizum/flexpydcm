@@ -104,6 +104,8 @@ def item_wald_tests(
     delta: np.ndarray,
     vcov: np.ndarray,
     models: list[ItemModel],
+    *,
+    n_groups: int = 1,
 ) -> list[tuple[float, int, float]]:
     r"""Wald tests of reduced models for one saturated item.
 
@@ -114,24 +116,31 @@ def item_wald_tests(
     covariance :math:`J \hat V_{\delta_j} J^\top`, :math:`J = \partial h(p_j) / \partial
     \delta_j`, computed by automatic differentiation.
 
+    For an item freed across groups, :math:`\delta_j = (\delta^{(1)}_j, \dots,
+    \delta^{(G)}_j)` stacks the parameters of the groups and the hypothesis is that the reduced
+    model holds in every group, :math:`(I_G \otimes R)\,h(p_j) = 0`, with :math:`G` times the
+    degrees of freedom.
+
     Parameters
     ----------
     design : Design
         Compiled design; the item must have the saturated structure.
     item : int
-        Item index.
-    delta : ndarray, shape (n_params_j,)
-        Free parameters of the item.
-    vcov : ndarray, shape (n_params_j, n_params_j)
+        Item index (design row); for an item freed across groups, that of any group.
+    delta : ndarray, shape (n_groups * n_params_j,)
+        Free parameters of the item, group by group.
+    vcov : ndarray, shape (n_groups * n_params_j, n_groups * n_params_j)
         Their covariance.
     models : list of ItemModel
         Reduced models to test.
+    n_groups : int
+        Number of groups whose parameters are stacked in ``delta``.
 
     Returns
     -------
     list of (x2, df, p)
     """
-    n_params = len(delta)
+    n_params = len(delta) // n_groups
     n_required = int(design.n_required[item])
     _, classes = design.reduced_patterns(item)
     occurs = np.isin(np.arange(len(classes)), design.reduced[item][design.class_mask])
@@ -143,13 +152,13 @@ def item_wald_tests(
         link = jnp.asarray(LINK_IDS[model.link])
 
         def transformed(values: jax.Array, link: jax.Array = link) -> jax.Array:
-            probabilities = _core._inverse_link(M @ values, own_link)
-            return _core._link(probabilities, link)
+            probabilities = _core._inverse_link(values.reshape(n_groups, -1) @ M.T, own_link)
+            return _core._link(probabilities, link).ravel()
 
         point = jnp.asarray(delta)
         estimate = np.asarray(transformed(point))
         jacobian = np.asarray(jax.jacfwd(transformed)(point))
-        R = restriction_matrix(model.structure, n_required, occurs)
+        R = np.kron(np.eye(n_groups), restriction_matrix(model.structure, n_required, occurs))
         x2, df = wald_statistic(estimate, jacobian @ vcov @ jacobian.T, R)
         results.append((x2, df, float(stats.chi2.sf(x2, df)) if df > 0 else np.nan))
     return results

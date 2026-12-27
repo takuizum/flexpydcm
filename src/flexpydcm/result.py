@@ -131,6 +131,10 @@ class _BaseResult:
         """Raise unless the class proportions are those of one population, shared by all."""
         if self.groups:
             raise SpecificationError(f"{feature} is not available for multiple-group models yet.")
+        self._observed_groups_only(feature)
+
+    def _observed_groups_only(self, feature: str) -> None:
+        """Raise unless the class proportions are shared by all persons (of a group)."""
         if self.spec.components:
             raise SpecificationError(f"{feature} is not available for mixture models yet.")
         if self.spec.has_covariates:
@@ -309,7 +313,7 @@ class _BaseResult:
                 rows.append(patterns[:, k] == m)
         return keys, np.array(rows, dtype=float)
 
-    def _by_group(self, labels: Sequence[str], columns: dict[str, np.ndarray]) -> pd.DataFrame:
+    def _by_group(self, labels: Sequence[Any], columns: dict[str, np.ndarray]) -> pd.DataFrame:
         """Long table of (n_groups, n) arrays with a leading ``group`` column, or of (n,)."""
         if not self.groups:
             return pd.DataFrame(columns)
@@ -352,16 +356,17 @@ class _BaseResult:
         ``level`` and ``proportion``. A multiple-group model has a leading ``group`` column.
         """
         names = self.spec.attribute_names
+        n_groups = len(self.groups) or 1
         if self.spec.has_polytomous_attributes:
             keys, indicator = self._levels()
-            return pd.DataFrame(
+            return self._by_group(
+                keys,
                 {
-                    "attribute": [name for name, _ in keys],
-                    "level": [m for _, m in keys],
-                    "proportion": indicator @ self.class_probs,
-                }
+                    "attribute": np.tile([name for name, _ in keys], n_groups),
+                    "level": np.tile([m for _, m in keys], n_groups),
+                    "proportion": self.class_probs @ indicator.T,
+                },
             )
-        n_groups = len(self.groups) or 1
         return self._by_group(
             names,
             {
@@ -911,12 +916,13 @@ class _BaseResult:
     def _prevalence_line(self) -> str:
         if self.spec.has_polytomous_attributes:
             table = self.attributes
+            keys = ["group", "attribute"] if self.groups else ["attribute"]
             return "\n".join(
-                f"  level proportions of {name}: "
+                f"  level proportions of {key[-1]}{f' ({key[0]})' if self.groups else ''}: "
                 + ", ".join(
                     f"{m}={p:.3f}" for m, p in zip(rows["level"], rows["proportion"], strict=True)
                 )
-                for name, rows in table.groupby("attribute", sort=False)
+                for key, rows in table.groupby(keys, sort=False)
             )
         prevalence = self.attributes
         groups = prevalence["group"] if self.groups else [""] * len(prevalence)
@@ -1717,6 +1723,7 @@ class FitResult(_BaseResult):
         self,
         data: Any | None = None,
         *,
+        group: Any = None,
         test: ItemModelTest = "wald",
         items: Sequence[str] | None = None,
         models: Sequence[ItemModel] = REDUCED_MODELS,
@@ -1753,10 +1760,21 @@ class FitResult(_BaseResult):
           is replaced; the other steps of the item stay G-DINA. Not available with sampling
           weights.
 
+        In a multiple-group fit (:meth:`Model.with_groups`) an item shared across groups is
+        tested once, with the information of all groups, as R GDINA's ``modelcomp()``. An item
+        freed across groups (:meth:`Model.free_across_groups`) is also tested once: the reduced
+        model holds in every group, against G-DINA in every group. The Wald test stacks the
+        groups' parameters :math:`(\delta^{(1)}_j, \dots, \delta^{(G)}_j)` with their joint
+        covariance, the likelihood ratio test replaces the item in every group, and both have
+        :math:`G` times the degrees of freedom.
+
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items), optional
             The responses the model was fitted to; needed for ``test="lr"`` only.
+        group : array-like of shape (n_persons,), optional
+            The persons' groups, as given to :func:`~flexpydcm.fit`; needed for ``test="lr"``
+            of a multiple-group fit only.
         test : {"wald", "lr"}
             Wald tests (from :attr:`vcov`) or likelihood ratio tests (by refitting).
         items : sequence of str, optional
@@ -1789,7 +1807,7 @@ class FitResult(_BaseResult):
         SpecificationError
             If no item can be tested, a requested item is not a G-DINA item with at least two
             attributes, a model is not a reduced model, ``test="wald"`` without :attr:`vcov`
-            or ``test="lr"`` without ``data``.
+            or ``test="lr"`` without ``data`` (or ``group``, for a multiple-group fit).
         """
         check_x64()
         self._unconstrained("item_model_tests()")
@@ -1798,7 +1816,7 @@ class FitResult(_BaseResult):
                 f"item_model_tests() is not available for {self.spec.polytomous_kind} yet."
             )
         self._binary_attributes("item_model_tests()")
-        self._single_group("item_model_tests()")
+        self._observed_groups_only("item_model_tests()")
         check_p_adjust(p_adjust)
         if test not in get_args(ItemModelTest):
             raise SpecificationError(f"Unknown test={test!r}; use 'wald' or 'lr'.")
@@ -1813,7 +1831,8 @@ class FitResult(_BaseResult):
         testable = [
             j
             for j in range(len(names))
-            if design.structures[j] == "saturated" and design.n_required[j] > 1
+            if design.structures[self._design_rows(j)[0]] == "saturated"
+            and design.n_required[self._design_rows(j)[0]] > 1
         ]
         if items is None:
             selected = testable
@@ -1838,14 +1857,21 @@ class FitResult(_BaseResult):
             self._unweighted("item_model_tests(test='lr')", LR_NOT_CHI_SQUARE)
             if data is None:
                 raise SpecificationError("test='lr' fits the model again and needs data.")
-            rows = self._lr_rows(selected, models, data, item_names)
+            rows = self._lr_rows(selected, models, data, group, item_names)
         table = pd.DataFrame(rows, columns=["row", "model", "x2", "df", "p"])
         table["adj_p"] = adjust_p(table["p"].to_numpy(dtype=float), p_adjust)
         tested = table.pop("row").to_numpy()
         if design.sequential:
-            table.insert(0, "step", design.item_step[tested])
+            table.insert(0, "step", [design.item_step[self._design_rows(j)[0]] for j in tested])
         table.insert(0, "item", [names[j] for j in tested])
         return table
+
+    def _design_rows(self, j: int) -> np.ndarray:
+        """Design rows of row ``j`` of the Q-matrix: one, or one per group if it is freed."""
+        spec, design = self.spec, self._design
+        column = spec.response_items.index(spec.item_names[j])
+        step = spec.steps[j] if spec.steps else 1
+        return np.flatnonzero((design.item_source == column) & (design.item_step == step))
 
     def _wald_rows(self, selected: list[int], models: list[ItemModel]) -> list[tuple[Any, ...]]:
         from flexpydcm._wald import item_wald_tests, usable_covariance
@@ -1861,15 +1887,20 @@ class FitResult(_BaseResult):
         rows = []
         invalid = []
         for j in selected:
-            position = np.flatnonzero(item_index == j)
-            delta = self._delta[j, param_index[position]]
+            design_rows = self._design_rows(j)
+            position = np.concatenate([np.flatnonzero(item_index == row) for row in design_rows])
+            delta = self._delta[item_index[position], param_index[position]]
             vcov = self.vcov[np.ix_(position, position)]
-            results = item_wald_tests(self._design, j, delta, vcov, models)
-            _, classes = self._design.reduced_patterns(j)
+            results = item_wald_tests(
+                self._design, design_rows[0], delta, vcov, models, n_groups=len(design_rows)
+            )
+            _, classes = self._design.reduced_patterns(design_rows[0])
             # Under an attribute hierarchy, only the patterns that permitted classes have.
             design = self._design
-            occurs = np.isin(np.arange(len(classes)), design.reduced[j][design.class_mask])
-            probabilities = self.item_class_probs[j, classes[occurs]]
+            occurs = np.isin(
+                np.arange(len(classes)), design.reduced[design_rows[0]][design.class_mask]
+            )
+            probabilities = self.item_class_probs[np.ix_(design_rows, classes[occurs])]
             at_bound = (probabilities <= bound + margin) | (probabilities >= 1 - bound - margin)
             if at_bound.any() or not usable_covariance(vcov):
                 invalid.append(j)
@@ -1879,7 +1910,7 @@ class FitResult(_BaseResult):
         if invalid:
             names = self.spec.item_names
             labels = [
-                f"{names[j]} (step {self._design.item_step[j]})"
+                f"{names[j]} (step {self._design.item_step[self._design_rows(j)[0]]})"
                 if self._design.sequential
                 else names[j]
                 for j in invalid
@@ -1899,6 +1930,7 @@ class FitResult(_BaseResult):
         selected: list[int],
         models: list[ItemModel],
         data: Any,
+        group: Any,
         item_names: Sequence[str] | None,
     ) -> list[tuple[Any, ...]]:
         rows = []
@@ -1911,6 +1943,7 @@ class FitResult(_BaseResult):
                 reduced = self._refit(
                     replace(self.spec, items=items),
                     data,
+                    group=group,
                     item_names=item_names,
                     method=replace(self._method, track=False, init=None),
                     se=None,
