@@ -295,6 +295,8 @@ def test_other_functions_refuse_or_work(fitted):
     ):
         with pytest.raises(SpecificationError):
             call()
+    with pytest.raises(SpecificationError, match=r"to_json.* does not support VBFitResult"):
+        shared.to_json()
     # Methods of EM fits only; a VB fit of one population does not have them either.
     for name in ("m2", "item_fit", "wald", "lagrange", "profile_ci", "bootstrap", "dif"):
         assert not hasattr(shared, name)
@@ -322,6 +324,8 @@ def test_unsupported_models_and_arguments(fitted):
         fit(shared.spec, data, method=method)
     with pytest.raises(SpecificationError, match="No persons in group a"):
         fit(shared.spec, data, group=np.full(400, "b"), method=method)
+    with pytest.raises(SpecificationError, match=r"weights=.*VB"):
+        fit(shared.spec, data, group=labels, weights=np.full(400, 2.0), method=method)
     base = Model.uniform(DINA(), q_matrix=np.asarray(shared.spec.q_matrix))
     structured = base.with_groups(a=fd.Independent(), b=fd.Independent())
     with pytest.raises(SpecificationError, match="Saturated"):
