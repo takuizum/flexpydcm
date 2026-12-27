@@ -11,6 +11,15 @@ rank of the true value among the 99 kept draws is uniform on 0, ..., 99 for ever
 Prints a chi-square test of uniformity (20 bins) per parameter; the smallest p-value should not be
 far below 1 / the number of parameters, and the test pooled over the parameters should not reject.
 
+The pooled statistic is Fisher's, :math:`T = -2 \sum_k \log p_k` over the p-values of the
+parameters. Its :math:`\chi^2_{2K}` distribution, also printed, takes the :math:`K` parameters as
+independent, which they are not (a row of probabilities sums to 1). The p-value to use, "allowing
+for dependence", replaces the truth of every data set by a random one of the 100 values, the truth
+and its draws; see :func:`pooled_p_value`. It takes the draws as exchangeable with the truth:
+autocorrelated draws of a chain started elsewhere make both tests reject too often. With
+``--start truth`` the truth has a random position in a stationary chain, and the test is exact
+however slowly the chain mixes.
+
     uv run python benchmarks/simulate_gibbs_sbc.py --model dina
     uv run python benchmarks/simulate_gibbs_sbc.py --model dino
     uv run python benchmarks/simulate_gibbs_sbc.py --model gdina
@@ -20,6 +29,7 @@ far below 1 / the number of parameters, and the test pooled over the parameters 
     uv run python benchmarks/simulate_gibbs_sbc.py --model longitudinal --no-forgetting
     uv run python benchmarks/simulate_gibbs_sbc.py --model longitudinal --homogeneous
     uv run python benchmarks/simulate_gibbs_sbc.py --model longitudinal --independent
+    uv run python benchmarks/simulate_gibbs_sbc.py --model longitudinal --start fit
     uv run python benchmarks/simulate_gibbs_sbc.py --model gdina-free --relabel
     uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina --start fit --relabel
     uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina
@@ -192,11 +202,8 @@ def sample_mc_dina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.
         jax.jit(jax.vmap(sample))(keys, (correct, incorrect), true_steps, class_probs)
     )
     if at_truth:  # the truth at a random position of a chain running in both directions
-        forward = np.arange(N_DRAWS) < rng.integers(N_DRAWS + 1, size=(n_sets, 1))
-        rows = np.arange(n_sets)[:, None]
-        chain = np.where(forward, 0, 1)
-        draw = np.where(forward, np.arange(N_DRAWS), N_DRAWS - 1 - np.arange(N_DRAWS))
-        steps, drawn_classes = steps[rows, chain, draw], drawn_classes[rows, chain, draw]
+        at = random_position(rng, n_sets)
+        steps, drawn_classes = steps[at], drawn_classes[at]
     else:
         steps, drawn_classes = steps[:, 0], drawn_classes[:, 0]
     exists = np.isfinite(options[0])
@@ -211,8 +218,41 @@ def sample_mc_dina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.
     return names, truth, samples
 
 
+def slip_first(
+    key: jax.Array, params: dict[str, jax.Array], classes: jax.Array, data: _gibbs.Data
+) -> dict[str, jax.Array]:
+    """Draw of the DINA items with the slip before the guessing probabilities.
+
+    It is the draw of the kernel with the two groups, and right and wrong, exchanged (the priors
+    are uniform).
+    """
+    mirrored = data._replace(
+        correct=data.incorrect, incorrect=data.correct, H=data.H[:, :, jnp.array([1, 0])]
+    )
+    exchanged = {"guessing": params["slip"], "slip": params["guessing"]}
+    drawn = _gibbs.DINA_ITEMS.draw(key, exchanged, classes, mirrored)
+    return {"guessing": drawn["slip"], "slip": drawn["guessing"]}
+
+
+def random_position(rng: np.random.Generator, n_sets: int) -> tuple[np.ndarray, ...]:
+    """Indices of the draws that give the truth a random position in its chain.
+
+    Two chains start at the truth, one for each direction of time. Of the draws the first ``m``
+    are taken from the forward and the others from the backward chain, with ``m`` uniform on
+    0, ..., ``N_DRAWS``.
+    """
+    forward = np.arange(N_DRAWS) < rng.integers(N_DRAWS + 1, size=(n_sets, 1))
+    draw = np.where(forward, np.arange(N_DRAWS), N_DRAWS - 1 - np.arange(N_DRAWS))
+    return np.arange(n_sets)[:, None], np.where(forward, 0, 1), draw
+
+
 def sample_longitudinal(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.ndarray]:
-    """The same for the longitudinal DINA model with ``N_TIMES`` time points."""
+    r"""The same for the longitudinal DINA model with ``N_TIMES`` time points.
+
+    With ``--start truth`` the truth has a random position in a stationary chain (Besag &
+    Clifford, 1989). A sweep draws the paths, the guessing and then the slip probabilities; run
+    backwards in time, the chain draws the paths, the slip and then the guessing probabilities.
+    """
     n_sets, n_items = args.n_data_sets, len(Q_MATRIX)
     base = Model.uniform(DINA(), q_matrix=Q_MATRIX)
     spec = base.longitudinal(
@@ -248,8 +288,25 @@ def sample_longitudinal(args: argparse.Namespace) -> tuple[list[str], np.ndarray
             probs = by_class[r][:, z].T
             responses[r, :, t] = rng.random(probs.shape) < probs
     one = jnp.asarray(1.0)
+    at_truth = args.start == "truth"
+    usual_block = _gibbs.INDEPENDENT_ATTRIBUTES if args.independent else _gibbs.MARKOV_CLASSES
+    with np.errstate(divide="ignore"):  # forbidden moves
+        latent_truth = {
+            "log_initial_probs": np.log(initial),
+            "log_transition_probs": np.log(transition[:, block]),
+        }
+        if args.independent:
+            latent_truth["log_learning_probs"] = np.log(learn[:, block])
+            latent_truth["log_forgetting_probs"] = np.log(forget[:, block])
+    start = ({"guessing": success[:, :, 0], "slip": 1 - success[:, :, 1]}, latent_truth)
 
-    def sample(key: jax.Array, x: jax.Array) -> jax.Array:
+    def sample(key: jax.Array, x: jax.Array, start: Any, backward: bool) -> jax.Array:
+        item_block, latent_block = _gibbs.DINA_ITEMS, usual_block
+        if at_truth:
+            item_block = item_block._replace(start=lambda key, data: start[0])
+            latent_block = latent_block._replace(start=lambda key, data: start[1])
+        if backward:
+            item_block = item_block._replace(draw=slip_first)
         out = _gibbs.run_chains(
             key,
             _gibbs.Data(
@@ -261,12 +318,10 @@ def sample_longitudinal(args: argparse.Namespace) -> tuple[list[str], np.ndarray
                 class_concentration=one,
                 transitions=prior,
             ),
-            item_block=_gibbs.DINA_ITEMS,
-            latent_block=(
-                _gibbs.INDEPENDENT_ATTRIBUTES if args.independent else _gibbs.MARKOV_CLASSES
-            ),
+            item_block=item_block,
+            latent_block=latent_block,
             n_chains=1,
-            n_warmup=args.n_warmup,
+            n_warmup=0 if at_truth else args.n_warmup,
             n_draws=N_DRAWS,
             thin=args.thin,
             store_classes=False,
@@ -286,7 +341,13 @@ def sample_longitudinal(args: argparse.Namespace) -> tuple[list[str], np.ndarray
 
     keys = jax.random.split(jax.random.key(args.seed), n_sets)
     rows = jnp.asarray(responses.reshape(n_sets, N_PERSONS * N_TIMES, n_items))
-    samples = jax.device_get(jax.jit(jax.vmap(sample))(keys, rows))
+    run = jax.jit(jax.vmap(sample, in_axes=(0, 0, 0, None)), static_argnums=3)
+    if at_truth:
+        keys = jax.vmap(jax.random.split)(keys)
+        both = [jax.device_get(run(keys[:, i], rows, start, i == 1)) for i in range(2)]
+        samples = np.stack(both, axis=1)[random_position(rng, n_sets)]
+    else:
+        samples = jax.device_get(run(keys, rows, start, False))
     moves = [learn, forget[:, :, can_forget]] if args.independent else [transition[:, :, allowed]]
     truth = np.concatenate(
         [
@@ -313,6 +374,45 @@ def sample_longitudinal(args: argparse.Namespace) -> tuple[list[str], np.ndarray
     return names, truth, samples
 
 
+def pooled_p_value(truth: np.ndarray, samples: np.ndarray, n_replicates: int = 1000) -> float:
+    r"""P-value of Fisher's statistic that allows for dependent parameters.
+
+    With :math:`p_k` the p-value of the chi-square test of the ranks of parameter :math:`k`,
+
+    .. math::
+
+        T = -2 \sum_{k=1}^{K} \log p_k .
+
+    :math:`T \sim \chi^2_{2K}` holds for independent parameters only. Let :math:`v_{r0}` be the
+    true parameters of data set :math:`r` and :math:`v_{r1}, \dots, v_{rM}` the draws, each a
+    vector of all parameters. If the sampler is right and the draws are independent, or the truth
+    has a random position in a stationary chain, every :math:`v_{rm}` is equally likely to be the
+    truth. So for :math:`b = 1, \dots, B` one :math:`m_r` per data set is drawn uniformly from
+    0, ..., M, :math:`T_b` is the statistic with the ranks of :math:`v_{r m_r}` among the other
+    values, and
+
+    .. math::
+
+        p = \frac{1 + \#\{b : T_b \ge T\}}{1 + B} .
+
+    The dependence of the parameters is kept, as the vectors stay whole.
+    """
+    values = np.concatenate([truth[:, None, :], samples], axis=1)  # (sets, 1 + draws, parameters)
+    ranks = values.argsort(axis=1).argsort(axis=1) * N_BINS // values.shape[1]
+    n_sets, n_values, n_parameters = values.shape
+    rng = np.random.default_rng(0)
+
+    def statistic(position: np.ndarray) -> float:
+        bins = ranks[np.arange(n_sets), position] + N_BINS * np.arange(n_parameters)
+        counts = np.bincount(bins.ravel(), minlength=N_BINS * n_parameters)
+        p_values = chisquare(counts.reshape(n_parameters, N_BINS), axis=1).pvalue
+        return float(-2 * np.log(p_values).sum())
+
+    observed = statistic(np.zeros(n_sets, dtype=int))
+    null = [statistic(rng.integers(n_values, size=n_sets)) for _ in range(n_replicates)]
+    return (1 + sum(value >= observed for value in null)) / (1 + n_replicates)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", choices=(*MODELS, "mcdina", "longitudinal"), default="dina")
@@ -321,7 +421,10 @@ def main() -> None:
     parser.add_argument("--thin", type=int, default=10)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
-        "--start", choices=("fit", "truth"), default="truth", help="mcdina: start of the chains"
+        "--start",
+        choices=("fit", "truth"),
+        default="truth",
+        help="mcdina, longitudinal: start of the chains",
     )
     parser.add_argument(
         "--relabel", action="store_true", help="mcdina, gdina-free: redraw the labels every sweep"
@@ -355,7 +458,8 @@ def main() -> None:
         f"{' '.join([args.model, *restricted])}{' relabelled' * args.relabel}, "
         f"seed {args.seed}: {n_sets} data sets, "
         f"smallest p {min(p_values):.3f} of {len(p_values)}, "
-        f"Fisher's combined p {fisher:.3f}, uniformity of the p-values (KS) "
+        f"Fisher's combined p {fisher:.3f} (allowing for dependence "
+        f"{pooled_p_value(truth, samples):.3f}), uniformity of the p-values (KS) "
         f"{kstest(p_values, 'uniform').pvalue:.3f}; {time.perf_counter() - begin:.0f} s"
     )
 
