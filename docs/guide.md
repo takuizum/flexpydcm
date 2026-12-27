@@ -203,6 +203,51 @@ new.loc[common, "free"] = False
 fit(spec, df, table=new).n_params  # the other items and the class proportions
 ```
 
+### Sampling weights
+
+For a sample drawn with unequal probabilities (large-scale assessments, other surveys), pass one weight
+per person with `weights=`. The estimates then maximise the weighted log-likelihood
+$\sum_i w_i \log L_i$. Use `se="sandwich"`, the design-based standard errors (Binder, 1983):
+
+```python
+weights = np.random.default_rng(7).uniform(0.5, 2.0, len(df))  # yours come with the survey
+weights *= len(df) / weights.sum()  # optional: the weights sum to the number of persons
+survey = fit(spec, df, weights=weights, se="sandwich")
+print(survey.summary())  # "persons: ... (sum of weights ...)"
+```
+
+The weights are used as given, not rescaled:
+
+- `loglik`, `deviance`, `aic` and `bic` are on the scale of the weights, and `bic` uses the logarithm of
+  the sum of the weights in place of $\log N$. Rescale the weights as above to compare them with an
+  unweighted fit. R CDM always rescales them so.
+- The estimates and the sandwich standard errors do not change when all weights are multiplied by the
+  same number. With the priors of `EM(item_prior=..., class_prior=...)` they do, because the
+  pseudo-counts of a prior are not weighted.
+- `n_persons` counts the persons with a positive weight. Persons with weight 0 do not enter the
+  estimation, but keep their row in `posterior`.
+
+Integer weights give the same fit as repeating the rows. Only then are `se="hessian"` (the default) and
+`se="opg"` valid, so `fit()` warns when `weights` is used with them.
+
+What you can do with a weighted fit:
+
+| | |
+|---|---|
+| Uses the weighted estimates and their covariance | `parameters`, `classes`, `attributes`, `latent`, `score()`, `person_fit()`, `component_membership()`, `discrimination()`, `wald()`, `item_model_tests()`, `dif_effect_sizes()`, `parameter_table()` |
+| Fits again with the same weights | `dif()`; `dif_screen()` takes `weights=` itself |
+| Information criteria only, no tests | `compare_fits()`; the fits must have the same weights |
+| `SpecificationError` | `m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `bootstrap()`, `profile_ci()`, `lr_test()`, and `test="lr"` of `item_model_tests()`, `dif()` and `dif_screen()` |
+
+The functions in the last row count every person once, or their reference distribution does not hold
+for a weighted likelihood. The Wald tests take their covariance from `se=`, so they too need
+`se="sandwich"`.
+
+`weights` needs `EM` and does not support covariates, multilevel or longitudinal models yet. Clusters and
+strata of the sampling design are not taken into account; persons sampled within schools usually have
+larger standard errors than those reported here. (`cluster=` is the argument of
+[multilevel models](#multilevel-models), not of the standard errors.)
+
 ### Watching a fit
 
 `fit(..., progress=True)` shows one status line on `stderr`, and `verbose=1` or `2` logs through the
@@ -282,6 +327,18 @@ within a set are draws too. Multilevel results have no `score()` and so no plaus
 The draws are conditional on the estimated parameters (the variational expectations for VB): they
 carry the uncertainty about a person's pattern, not about the parameters. To relate the pattern to a
 variable without bias, put that variable into the model as a covariate.
+
+### Saving and loading
+
+`to_json()` saves an EM fit as plain JSON (never `pickle`), and `FitResult.from_json()` loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again).
+
+```python
+text = res.to_json()  # or res.to_json("fit.json") to write a file
+from_json = type(res).from_json(text)  # or FitResult.from_json("fit.json")
+from_json.score(df)
+```
+
+The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and only `FitResult` can be saved yet (not the variational Bayes, longitudinal, multilevel or MC-SDT results).
 
 ## 5. Variational Bayes
 
@@ -801,7 +858,7 @@ plotting.plot_history(result)
 
 `flexpydcm.experimental` holds estimators whose interface may still change; calling one emits an
 `ExperimentalWarning`. `fit_gibbs()` draws from the posterior of a DINA or DINO model
-(Culpepper, 2015) with `guessing < 1 - slip`. Unlike variational Bayes it does not approximate the
+(Culpepper, 2015) with `guessing < 1 - slip`, or of a G-DINA model (see below). Unlike variational Bayes it does not approximate the
 posterior, so its standard deviations are not too small. It needs a random `key`; the same key gives
 the same draws.
 
@@ -827,3 +884,47 @@ gibbs.profiles()  # posterior mastery probabilities of the persons
 Check `rhat` (close to 1; a `ConvergenceWarning` above 1.05) and the effective sample sizes before
 using the results. `gibbs.to_inference_data()` converts the draws for ArviZ, which the extra
 `flexpydcm[arviz]` installs.
+
+A G-DINA item with the identity link has one success probability per pattern of its required attributes, each with the
+Beta prior `GibbsPriors(success=...)`. With `monotone=True` every draw satisfies the constraint
+that mastering more attributes never lowers the success probability (Yamaguchi & Templin, 2022).
+Prefer it to the default `monotone=False`: without the constraint a chain may exchange the meaning
+of the classes.
+
+```python
+gdina = Model.uniform(GDINA(monotone=True), q_matrix=q_matrix)
+gibbs = fit_gibbs(
+    gdina,
+    simulate(gdina, 1000, seed=1).responses,
+    key=jax.random.key(0),
+    n_warmup=500,
+    n_draws=500,
+)
+gibbs.summary().loc["success_probs"]  # one row per item and pattern, e.g. q4[10]
+gibbs.draws["success_probs"]  # chains x draws x items x patterns, NaN where an item has fewer
+```
+
+Items on the logit scale, `LLM` and `GDINA(link="logit")` (the log-linear CDM), have normal priors on
+their intercept and effects and are drawn by Pólya-Gamma augmentation (Balamuta & Culpepper, 2022).
+They cannot be mixed with the item models above. The draws also hold the coefficients. One random
+number per response makes a sweep slower than for the other models, and the chains need more draws
+for the same effective sample size.
+
+```python
+from flexpydcm import LLM, NormalPrior
+
+llm = Model.uniform(LLM(), q_matrix=q_matrix)
+gibbs = fit_gibbs(
+    llm,
+    simulate(llm, 300, seed=1).responses,
+    key=jax.random.key(0),
+    n_chains=2,
+    n_warmup=200,
+    n_draws=800,
+    priors=GibbsPriors(intercept=NormalPrior(-1, 2), effects=NormalPrior(1, 2)),
+)
+gibbs.summary().loc["item_params"]  # one row per coefficient, e.g. q4[intercept] and q4[A1]
+```
+
+`LLM` has no monotonicity constraint. If the meaning of a class changes along a chain, `rhat` is
+large; a prior on the effects with a positive mean, as here, makes that less likely.

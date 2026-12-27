@@ -31,12 +31,14 @@ def build_problem(
     observed: np.ndarray,
     group_index: np.ndarray | None = None,
     regression: _core.Regression | None = None,
+    person_weight: np.ndarray | None = None,
 ) -> _core.Problem:
     """Bundle the data and the design arrays for the jit kernels.
 
     ``responses`` and ``observed`` are in model item order; they are mapped to the design
     rows (see :func:`flexpydcm._data.expand_responses`). ``group_index`` is every person's
-    group (default: all in one population).
+    group (default: all in one population) and ``person_weight`` its sampling weight (default:
+    none, an unweighted likelihood).
     """
     if group_index is None:
         group_index = np.zeros(responses.shape[0], dtype=int)
@@ -64,6 +66,7 @@ def build_problem(
         upper_sets=jnp.asarray(design.upper_sets),
         relevance=jnp.asarray(design.item_relevance),
         regression=regression,
+        person_weight=None if person_weight is None else jnp.asarray(person_weight),
     )
 
 

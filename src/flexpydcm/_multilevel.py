@@ -20,6 +20,7 @@ import pandas as pd
 from flexpydcm import _core, _se
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import Design, compile_design, pattern_labels, starting_delta
+from flexpydcm._json import UnsupportedJSON
 from flexpydcm._params import FreeParameterization
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem, is_complete
@@ -321,7 +322,7 @@ def _latent_frame(design: Design, latent_params: np.ndarray, latent_se: np.ndarr
 
 
 @dataclass(frozen=True, eq=False, repr=False)
-class MultilevelFitResult:
+class MultilevelFitResult(UnsupportedJSON):
     """Result of fitting a multilevel model by EM.
 
     See :meth:`flexpydcm.Model.with_clusters`.
