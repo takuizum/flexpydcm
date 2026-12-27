@@ -631,6 +631,15 @@ msgstr "制約を検定する項目。既定はすべて。"
 msgid "`\"opg\"`: outer product of the scores; `\"hessian\"`: observed information, which can inflate the statistic when a constraint is clearly wrong."
 msgstr "`\"opg\"`: スコアの外積。`\"hessian\"`: 観測情報量。制約が明らかに誤っているときに統計量が大きくなりすぎることがある。"
 
+msgid "Profile-likelihood confidence intervals, by refitting the model with the parameter fixed. Returns `parameter`, `estimate`, `lower`, `upper`, `lower_at_bound` and `upper_at_bound`; an end point is at the bound when no value on that side is rejected. An interval is NaN, with a warning, when a refit does not converge or finds a larger likelihood than the estimates."
+msgstr "パラメタを固定してモデルを推定し直し、プロファイル尤度による信頼区間を求める。`parameter`、`estimate`、`lower`、`upper`、`lower_at_bound`、`upper_at_bound` を返す。その側のどの値も棄却されないとき、端点は範囲の端になる。推定し直しが収束しないか、推定値より大きい尤度が見つかったときは、警告を出して区間を NaN にする。"
+
+msgid "Names of item parameters as in `free_parameter_names()`, and `\"mastery.<attribute>\"` for mastery proportions; default: all of them that are available."
+msgstr "`free_parameter_names()` と同じ項目パラメタの名前と、習得率を表す `\"mastery.<attribute>\"`。既定は対応しているものすべて。"
+
+msgid "Confidence level."
+msgstr "信頼水準。"
+
 msgid "DIF test of every item of a multiple-group fit, with the other items as anchors. Returns `item`, `converged`, `x2`, `df`, `p`, `adj_p`."
 msgstr "多母集団の推定について、ほかの項目をアンカーにして項目ごとに DIF を検定する。`item`, `converged`, `x2`, `df`, `p`, `adj_p` を返す。"
 

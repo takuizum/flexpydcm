@@ -546,6 +546,12 @@ freedom) and mice `pool.scalar()` (Barnard-Rubin degrees of freedom)
   small in small samples. For items of the ECPE data that the DINA model does not fit, the default
   (`information="opg"`) stays close to the likelihood ratio, while the observed information gives a
   statistic several times larger (E7) or none (E12)
+- `FitResult.profile_ci()` has no reference implementation in R. At its end points the likelihood
+  ratio computed with a plain NumPy likelihood maximised by SciPy equals the critical value to 0.005,
+  also for an item with a guessing probability of 0; the intervals agree with a grid of fits with the
+  parameter fixed (`Model.fix()`, `EM(fixed_mastery=...)`), do not depend on the link, and are within
+  6% of the intervals from the standard errors with 20000 persons
+  ([`tests/test_profile_ci.py`](../tests/test_profile_ci.py)). The coverage has not been simulated
 - [`benchmarks/compare_dif.py`](../benchmarks/compare_dif.py): the DIF Wald test agrees with R GDINA `dif(SE.type = 3)` (when the
   covariance between groups is left out as in GDINA; flexpydcm includes it by default, which
   gives larger values), and the likelihood ratio test agrees with the log-likelihood difference

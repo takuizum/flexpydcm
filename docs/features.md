@@ -300,6 +300,13 @@ available for MC-DINA models, mixture models, covariates, monotone items and `EM
 After a fit with priors it uses the log posterior; items with an `item_prior` cannot be tested for DIF
 or another item model then.
 
+`FitResult.profile_ci()` gives profile-likelihood confidence intervals (Venzon & Moolgavkar, 1988) of
+item parameters and attribute mastery proportions, which stay in the range of the parameter and exist
+for estimates at the boundary. Mastery proportions need a single group with the saturated distribution
+and binary attributes. Not yet available for the other parameters of the latent distribution, monotone
+items, sequential, MC-DINA and mixture models, covariates, and fits with `EM(item_prior=...)`,
+`EM(class_prior=...)` or `EM(fixed_mastery=...)`.
+
 ### Differential item functioning (DIF)
 
 Wald (Hou, de la Torre & Nandakumar, 2014) and likelihood ratio tests per item with
