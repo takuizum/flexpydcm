@@ -776,6 +776,30 @@ msgstr "フラグのない共通項目をバンクの値に固定した form_b �
 msgid "The Wald tests flag small changes in large samples; `statistic=\"rmsd\"` flags by the size of the difference instead. An item model that does not fit also makes the parameters differ between populations. To test the common items within the joint model use `dif_screen(both, forms, group=form, items=[...])` with the names of the common items."
 msgstr "Wald 検定は、標本が大きいと小さな変化もフラグする。`statistic=\"rmsd\"` は差の大きさでフラグする。項目モデルが合っていないときも、母集団の間でパラメタに差が出る。同時推定のモデルの中で共通項目を検定するには、共通項目の名前を渡して `dif_screen(both, forms, group=form, items=[...])` を使う。"
 
+msgid "Linking the ability of higher-order models"
+msgstr "高次モデルの能力のリンキング"
+
+msgid "The item parameters need no transformation, but the ability behind `HigherOrder` does: every fit gives its population the mean 0 and the standard deviation 1. `link_abilities()` puts the ability $\\theta$ of one fit on the scale of another, $\\theta^* = A\\theta + B$. The attributes take the place of the common items, so the forms need no items in common:"
+msgstr "項目パラメタに変換は要らないが、`HigherOrder` の能力には要る。どの推定でも、その母集団の能力を平均 0、標準偏差 1 とするからである。`link_abilities()` は、ある推定の能力 $\\theta$ を別の推定の尺度に移す（$\\theta^* = A\\theta + B$）。共通項目の役割は属性が果たすので、フォームに共通項目がなくてもよい:"
+
+msgid "related attributes: simulated class proportions of two populations, 000, 001, ..., 111"
+msgstr "関連のある属性: 2 つの母集団のクラスの割合（000, 001, ..., 111 の順）から生成したデータ"
+
+msgid "mean and standard deviation of the ability in population b on the scale of a"
+msgstr "母集団 b の能力の平均と標準偏差（a の尺度）"
+
+msgid "test that the attributes depend on the ability in the same way in both populations"
+msgstr "属性と能力の関係が両方の母集団で同じかどうかの検定"
+
+msgid "intercepts and slopes of b on the scale of a, their difference and its se"
+msgstr "a の尺度に移した b の切片と傾き、a との差とその標準誤差"
+
+msgid "If the test rejects, look for the attribute with the largest `difference / se` and link by the others with `attributes=[...]`. When the attributes are hardly related, their slopes are near 0 and there is no scale: the constants are NaN, with a warning. `method=\"haebara\"` and `method=\"stocking_lord\"` compare the curves $P(\\alpha_k = 1 \\mid \\theta)$ instead of the parameters. For a multiple-group fit give the same result twice, with `source_group=` and `target_group=`."
+msgstr "検定が有意なら、`difference / se` の絶対値が最大の属性を調べ、`attributes=[...]` で残りの属性だけを使う。属性どうしの関連がほとんどないと、傾きが 0 に近く尺度が定まらない。このとき A と B は NaN になり、警告が出る。`method=\"haebara\"` と `method=\"stocking_lord\"` は、パラメタではなく曲線 $P(\\alpha_k = 1 \\mid \\theta)$ を比べる。多母集団の推定では、同じ結果を 2 回渡し、`source_group=` と `target_group=` を指定する。"
+
+msgid "The constants depend on the few attributes alone, so they are imprecise however many items there are (see [accuracy and validation](accuracy.md)). The levels of the `GDM` are fixed numbers: it has no scale to link."
+msgstr "A と B は少数の属性だけで決まるので、項目がいくら多くても精度は低い（[精度と検証](accuracy.md)を参照）。`GDM` の属性の水準は固定された数値なので、リンキングする尺度がない。"
+
 msgid "Equating total scores"
 msgstr "合計得点の等化"
 
