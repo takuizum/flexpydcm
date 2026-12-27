@@ -990,6 +990,18 @@ msgstr "水準そのものを logit 尺度で使う（von Davier, 2008）"
 msgid "several local maxima are common: try more starts (for example 20)"
 msgstr "局所最大が複数あることが多いので、初期値を増やす（20 個など）"
 
+msgid "A hierarchy among polytomous attributes relates levels. `\"A1>=2\"` names a level, and a name alone means level 1 or higher:"
+msgstr "多値属性どうしの階層は、水準の間の関係として書く。`\"A1>=2\"` のように水準を指定し、属性名だけなら水準 1 以上を表す。"
+
+msgid "no level of A2 without level 2 of A1"
+msgstr "A1 が水準 2 でなければ、A2 は水準 1 以上にならない"
+
+msgid "01, 02, 11 and 12 have proportion 0"
+msgstr "01・02・11・12 の割合は 0"
+
+msgid "the level of A2 never exceeds the level of A1"
+msgstr "A2 の水準は A1 の水準を超えない"
+
 msgid "15. Nonparametric classification"
 msgstr "15. ノンパラメトリックな分類"
 

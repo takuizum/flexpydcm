@@ -107,8 +107,8 @@ msgstr "[属性の分布](#attribute-distributions)を指定する。"
 msgid "For example `HigherOrder()`."
 msgstr "`HigherOrder()` など。"
 
-msgid "Attribute hierarchy: forbid the patterns that master an attribute without its prerequisite."
-msgstr "属性階層。前提の属性なしに属性を習得するパターンを除く。"
+msgid "Attribute hierarchy: forbid the patterns that master an attribute without its prerequisite. For polytomous attributes `\"A1>=2\"` names a level; a name alone means level 1 or higher."
+msgstr "属性の階層。前提の属性を習得せずに習得するパターンを禁止する。多値属性では `\"A1>=2\"` のように水準を指定し、属性名だけなら水準 1 以上を表す。"
 
 msgid "Pairs (prerequisite, attribute)."
 msgstr "(前提, 属性) の組。"

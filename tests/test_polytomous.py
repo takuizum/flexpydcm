@@ -139,8 +139,6 @@ def test_invalid_levels(q, levels, match):
 def test_unsupported_features(simulated):
     spec, data = simulated
     with pytest.raises(SpecificationError, match="Polytomous attributes"):
-        spec.with_hierarchy([("A1", "A2")])
-    with pytest.raises(SpecificationError, match="Polytomous attributes"):
         spec.with_latent(LogLinear(max_order=1))
     with pytest.raises(SpecificationError, match="monotone"):
         Model.uniform(GDINA(monotone=True), q_matrix=Q, attribute_levels=3)
