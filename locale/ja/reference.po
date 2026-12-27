@@ -1055,6 +1055,33 @@ msgstr "属性のパラメタが両方の母集団で同じかどうかの検定
 msgid "The minimum of the criterion, and the method."
 msgstr "基準の最小値と、使った方法。"
 
+msgid "Link the ability of every form to the next one with [`link_abilities`](#link_abilities) and follow the links to the last form (Battauz, 2013). Returns an [`AbilityChainResult`](#abilitychainresult)."
+msgstr "[`link_abilities`](#link_abilities) で各フォームの能力を次のフォームにリンキングし、最後のフォームまでつなぐ（Battauz, 2013）。[`AbilityChainResult`](#abilitychainresult) を返す。"
+
+msgid "The fits in the order of the chain, at least two; the last one gives the scale. A mapping names the forms."
+msgstr "推定結果を連鎖の順に並べたもの。2 つ以上必要で、最後のものが尺度の基準になる。マッピングで渡すと、キーがフォームの名前になる。"
+
+msgid "One entry per link, as `attributes` of `link_abilities`; default: the same names in neighbouring forms."
+msgstr "リンクごとに 1 つ、`link_abilities` の `attributes` と同じ形で指定する。既定は、隣り合うフォームで名前が同じ属性。"
+
+msgid "As in `link_abilities`, for all links."
+msgstr "`link_abilities` と同じ。すべてのリンクに使う。"
+
+msgid "One group per fit, `None` for a fit without groups."
+msgstr "推定結果ごとに 1 つの群。群のない推定結果には `None` を指定する。"
+
+msgid "Result of `chain_ability_links`."
+msgstr "`chain_ability_links` の結果。"
+
+msgid "One row per form: `form`, `A` and `B` (standard deviation and mean of the ability in its population on the scale of the last form), `A_se`, `B_se`."
+msgstr "フォームごとに 1 行。`form`、`A` と `B`（その母集団の能力の標準偏差と平均。最後のフォームの尺度で表す）、`A_se`、`B_se`。"
+
+msgid "Covariance matrix of `A` and `B` of the first form, `A` and `B` of the second, and so on."
+msgstr "1 番目のフォームの `A` と `B`、2 番目のフォームの `A` と `B`、… の順に並べた共分散行列。"
+
+msgid "The `AbilityLinkResult` of every link."
+msgstr "各リンクの `AbilityLinkResult`。"
+
 msgid "Total scores"
 msgstr "合計得点"
 

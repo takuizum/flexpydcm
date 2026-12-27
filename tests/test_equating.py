@@ -2,7 +2,8 @@
 
 The reference file is written by ``benchmarks/compare_equating.py --write-reference`` (R equate
 2.0.9). Local equating has no reference implementation: it is compared with exact rational
-arithmetic and checked by the properties that define it.
+arithmetic and checked by the properties that define it and by the conclusions of a simulation
+study.
 """
 
 import json
@@ -29,6 +30,7 @@ from flexpydcm.errors import SpecificationError
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "benchmarks"))
 from compare_equating import POPULATIONS, equate_populations, fit_forms
+from simulate_local_equating import CONDITIONS, replication, summary
 
 CASES = json.loads((Path(__file__).parent / "reference" / "equating.json").read_text())["cases"]
 
@@ -209,3 +211,25 @@ def test_errors(fits):
     ):
         with pytest.raises(SpecificationError, match=message):
             equate_observed_scores(new, old, **options)
+
+
+@pytest.mark.slow
+def test_conclusions_of_xin_and_zhang():
+    """Bias given the pattern under the conditions of Xin and Zhang (2015), not their numbers.
+
+    ``benchmarks/simulate_local_equating.py`` says what had to be chosen, such as the Q-matrix.
+    """
+    bias = {
+        name: pd.DataFrame([summary(replication(*CONDITIONS[name], seed=s)) for s in range(5)])
+        for name in (
+            "equivalent groups, N=10000",
+            "new low, old medium, N=10000",
+            "new high, old low, N=10000",
+            "equivalent groups, N=10000, 10% errors",
+        )
+    }
+    clean, *unequal, errors = bias.values()
+    for result in (clean, *unequal):
+        assert result["local"].mean() < 0.75 * result["equipercentile"].mean()
+        assert result["local"].mean() < 0.1
+    assert errors["local"].mean() > 2 * clean["local"].mean()

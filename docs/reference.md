@@ -1160,6 +1160,31 @@ Result of `link_abilities`.
 | `x2`, `df`, `p` | Test that the attributes have the same parameters in both populations (minimum distance only). |
 | `criterion`, `method` | The minimum of the criterion, and the method. |
 
+### `chain_ability_links`
+
+```text
+chain_ability_links(fits, *, attributes=None, method="minimum_distance", groups=None)
+```
+
+Link the ability of every form to the next one with [`link_abilities`](#link_abilities) and follow the links to the last form (Battauz, 2013). Returns an [`AbilityChainResult`](#abilitychainresult).
+
+| Argument | Description |
+|---|---|
+| `fits` | The fits in the order of the chain, at least two; the last one gives the scale. A mapping names the forms. |
+| `attributes` | One entry per link, as `attributes` of `link_abilities`; default: the same names in neighbouring forms. |
+| `method` | As in `link_abilities`, for all links. |
+| `groups` | One group per fit, `None` for a fit without groups. |
+
+### `AbilityChainResult`
+
+Result of `chain_ability_links`.
+
+| Attribute | Description |
+|---|---|
+| `table` | One row per form: `form`, `A` and `B` (standard deviation and mean of the ability in its population on the scale of the last form), `A_se`, `B_se`. |
+| `vcov` | Covariance matrix of `A` and `B` of the first form, `A` and `B` of the second, and so on. |
+| `links` | The `AbilityLinkResult` of every link. |
+
 ## Total scores
 
 ### `score_distribution`

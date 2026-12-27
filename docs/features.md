@@ -208,7 +208,8 @@ MC-DINA and mixture models, covariates and polytomous attributes.
 intercepts and slopes of the attributes: minimum distance with a test of their invariance, Haebara and
 Stocking-Lord, with standard errors. For binary attributes without a hierarchy or covariates; not for
 `Tetrachoric(structure="one_factor")`. The levels of the `GDM` are fixed numbers, so it has no scale to
-link.
+link. `chain_ability_links()` follows such links along three or more forms or occasions, with the
+covariance between neighbouring links.
 
 ### Total scores
 

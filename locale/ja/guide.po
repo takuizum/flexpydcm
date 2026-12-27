@@ -800,6 +800,24 @@ msgstr "検定が有意なら、`difference / se` の絶対値が最大の属性
 msgid "The constants depend on the few attributes alone, so they are imprecise in small samples: with three or four attributes take a few thousand persons (see [accuracy and validation](accuracy.md)). The levels of the `GDM` are fixed numbers: it has no scale to link."
 msgstr "A と B は少数の属性だけで決まるので、標本が小さいと精度が低い。属性が 3〜4 個なら数千人のデータを使う（[精度と検証](accuracy.md)を参照）。`GDM` の属性の水準は固定された数値なので、リンキングする尺度がない。"
 
+msgid "`chain_ability_links()` follows the links of three or more forms or occasions, given in their order. The last one gives the scale:"
+msgstr "`chain_ability_links()` は、3 つ以上のフォームや実施回を順に渡すと、リンクをつないでいく。最後のものが尺度の基準になる。"
+
+msgid "form, A, A_se, B, B_se: the ability of every population on the scale of 2023"
+msgstr "form, A, A_se, B, B_se: 各母集団の能力（2023 年の尺度）"
+
+msgid "test of invariance between 2025 and 2024"
+msgstr "2025 年と 2024 年の間の不変性の検定"
+
+msgid "from 2024 to 2025"
+msgstr "2024 年から 2025 年への変化"
+
+msgid "chain.vcov: A and B of 2025, A and B of 2024, ..."
+msgstr "chain.vcov: 2025 年の A と B、2024 年の A と B、…"
+
+msgid "Only neighbouring forms need common attributes, so the forms can measure partly different ones. The covariance includes that two neighbouring links use the same estimates of the form between them. The errors of the links add up: if the first and the last form have enough attributes in common whose parameters have not changed, link them directly."
+msgstr "共通の属性が必要なのは隣り合うフォームだけなので、フォームごとに測る属性が一部違っていてもよい。隣り合う 2 つのリンクは、間にあるフォームの同じ推定値を使う。共分散にはこのことも含まれる。リンクの誤差は積み重なる。最初と最後のフォームに、パラメタの変わっていない共通の属性が十分にあるなら、直接リンキングする。"
+
 msgid "Equating total scores"
 msgstr "合計得点の等化"
 
@@ -820,6 +838,9 @@ msgstr "推定したクラスで選ぶ"
 
 msgid "posterior mean"
 msgstr "事後平均"
+
+msgid "Compare the Q-matrices before you equate, which the function does not do. Xin and Zhang (2015) ask that they are equal, or that both contain the reachability matrix of the attribute hierarchy (without a hierarchy an item for every single attribute) and are similar: in their study the forms have the same number of items that require one, two and three attributes. Forms with very different Q-matrices, such as tests for different grades, should not be equated, even with the same attributes and hierarchy."
+msgstr "等化する前に Q 行列を比べる。この関数は Q 行列を比べない。Xin and Zhang (2015) は、Q 行列が等しいか、どちらも属性の階層の到達可能性行列を含み（階層がなければ、属性ごとにそれだけを測る項目がある）、かつ似ていることを求めている。この論文の研究では、属性を 1 個、2 個、3 個必要とする項目の数が両フォームで同じである。学年の違うテストのように Q 行列が大きく違うフォームは、属性と階層が同じでも等化すべきでない。"
 
 msgid "There are no standard errors of the equated scores yet. Leave out persons with missing answers: their total score is too low."
 msgstr "等化した得点の標準誤差はまだない。欠測のある受検者は合計得点が低く出るので除く。"
