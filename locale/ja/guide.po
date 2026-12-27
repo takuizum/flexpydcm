@@ -831,9 +831,9 @@ msgstr ""
 "結果を使う前に、`rhat`（1 に近いこと。1.05 を超えると `ConvergenceWarning`）と有効標本サイズを確かめる。\n"
 "`gibbs.to_inference_data()` は標本を ArviZ の形式に変換する。ArviZ は extra の `flexpydcm[arviz]` で入る。"
 
-msgid "A G-DINA item has one success probability per pattern of its required attributes, each with the Beta prior `GibbsPriors(success=...)`. With `monotone=True` every draw satisfies the constraint that mastering more attributes never lowers the success probability (Yamaguchi & Templin, 2022). Prefer it to the default `monotone=False`: without the constraint a chain may exchange the meaning of the classes."
+msgid "A G-DINA item with the identity link has one success probability per pattern of its required attributes, each with the Beta prior `GibbsPriors(success=...)`. With `monotone=True` every draw satisfies the constraint that mastering more attributes never lowers the success probability (Yamaguchi & Templin, 2022). Prefer it to the default `monotone=False`: without the constraint a chain may exchange the meaning of the classes."
 msgstr ""
-"G-DINA 項目は、必要な属性のパターンごとに 1 つの正答確率をもち、それぞれにベータ分布の事前分布 `GibbsPriors(success=...)` を置く。\n"
+"恒等リンクの G-DINA 項目は、必要な属性のパターンごとに 1 つの正答確率をもち、それぞれにベータ分布の事前分布 `GibbsPriors(success=...)` を置く。\n"
 "`monotone=True` にすると、習得した属性が増えても正答確率が下がらないという制約を、すべての標本が満たす（Yamaguchi & Templin, 2022）。\n"
 "既定の `monotone=False` よりこちらを勧める。制約がないと、チェーンの途中でクラスの意味が入れ替わることがある。"
 
@@ -842,3 +842,17 @@ msgstr "項目とパターンごとに 1 行。例: q4[10]"
 
 msgid "chains x draws x items x patterns, NaN where an item has fewer"
 msgstr "チェーン × 標本 × 項目 × パターン。パターンが少ない項目の余りは NaN"
+
+msgid "Items on the logit scale, `LLM` and `GDINA(link=\"logit\")` (the log-linear CDM), have normal priors on their intercept and effects and are drawn by Pólya-Gamma augmentation (Balamuta & Culpepper, 2022). They cannot be mixed with the item models above. The draws also hold the coefficients. One random number per response makes a sweep slower than for the other models, and the chains need more draws for the same effective sample size."
+msgstr ""
+"ロジット尺度の項目（`LLM` と、対数線形 CDM にあたる `GDINA(link=\"logit\")`）は、切片と効果に正規分布の事前分布を置き、\n"
+"Pólya-Gamma のデータ拡大で標本を引く（Balamuta & Culpepper, 2022）。上の項目モデルとは混ぜられない。標本には係数も入る。\n"
+"反応 1 つごとに乱数を 1 つ引くので、1 回の反復はほかのモデルより遅い。同じ有効標本サイズを得るのに必要な標本も多い。"
+
+msgid "one row per coefficient, e.g. q4[intercept] and q4[A1]"
+msgstr "係数ごとに 1 行。例: q4[intercept] と q4[A1]"
+
+msgid "`LLM` has no monotonicity constraint. If the meaning of a class changes along a chain, `rhat` is large; a prior on the effects with a positive mean, as here, makes that less likely."
+msgstr ""
+"`LLM` には単調性の制約がない。チェーンの途中でクラスの意味が変わると、`rhat` が大きくなる。この例のように効果の事前平均を正にすると、\n"
+"起こりにくくなる。"
