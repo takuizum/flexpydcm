@@ -30,7 +30,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Sequential models | R GDINA |
 | Polytomous attributes: pG-DINA, GDM | R GDINA, CDM |
 | Polytomous attributes: hierarchies, multiple groups, monotone items | R GDINA |
-| Polytomous attributes: item fit, DIF tests | R GDINA |
+| Polytomous attributes: item fit, DIF tests, tests of reduced item models | R GDINA |
 | Polytomous attributes: `SPCDM`, `FAM`, GDM-PA | no reference (special cases, independent likelihood) |
 | Tetrachoric structural models | R mvtnorm (class proportions and structural part) |
 | Higher-order model of polytomous attributes | R mirt (structural part) |
@@ -361,6 +361,19 @@ the other models, because CDM computes a different quantity in two ways:
   between groups as in GDINA: a relative 2e-7. GDINA has no Wald reference for the sp-CDM here.
   For the fA-M and GDM the Wald and likelihood ratio tests are only compared with each other
   ([`tests/test_polytomous_diagnostics.py`](../tests/test_polytomous_diagnostics.py))
+- [`benchmarks/compare_polytomous_item_model_tests.py`](../benchmarks/compare_polytomous_item_model_tests.py): tests of reduced item
+  models with polytomous attributes against R GDINA, on simulated data of 3000 persons. pG-DINA
+  (3 attributes with 3, 3 and 2 levels), in one group and in two groups with shared items: the
+  Wald statistics agree with `modelcomp(method = "Wald", Wald.args = list(SE.type = 3))` to a
+  relative 1e-6 and the likelihood ratios with the deviances of `GDINA()` refits to 2e-10. The
+  sp-CDM (2 attributes with 3 levels), which R does not offer, is compared with GDINA's G-DINA on
+  the dummy attributes: the likelihood ratios against the pG-DINA and the fA-M with the three links
+  agree to 2e-10 (GDINA stops with an error in one of the 40 refits), and the Wald statistics
+  computed in R from GDINA's estimates and covariance to a relative 2e-6; GDINA's `modelcomp()`
+  does not take these models. The degrees of freedom are the same throughout. The other special
+  cases (`GDM`, the max- and min-fA-M) are checked by their degrees of freedom only, and hierarchies
+  and items free across groups by comparing the Wald and likelihood ratio tests
+  ([`tests/test_polytomous_item_model_tests.py`](../tests/test_polytomous_item_model_tests.py))
 
 ### Multiple-choice models
 

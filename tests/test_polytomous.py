@@ -149,8 +149,6 @@ def test_unsupported_features(simulated):
         with pytest.raises(SpecificationError, match="polytomous attributes"):
             method(data.responses)
     with pytest.raises(SpecificationError, match="polytomous attributes"):
-        result.item_model_tests()
-    with pytest.raises(SpecificationError, match="polytomous attributes"):
         result.validate_q_matrix(data.responses)
 
 
