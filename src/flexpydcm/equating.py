@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal, get_args
@@ -11,7 +12,7 @@ import pandas as pd
 
 from flexpydcm._design import pattern_labels
 from flexpydcm._equating import equipercentile, lord_wingersky
-from flexpydcm.errors import SpecificationError
+from flexpydcm.errors import FlexpydcmWarning, SpecificationError
 from flexpydcm.result import FitResult, VBFitResult
 
 __all__ = ["EquatingResult", "equate_observed_scores", "score_distribution"]
@@ -291,6 +292,12 @@ def equate_observed_scores(
     -------
     EquatingResult
 
+    Warns
+    -----
+    FlexpydcmWarning
+        For ``method="local"``, if the Q-matrices of the forms differ and one of them does not
+        contain the reachability matrix of the attribute hierarchy (see Notes).
+
     Raises
     ------
     SpecificationError
@@ -304,8 +311,8 @@ def equate_observed_scores(
     reachability matrix of the hierarchy, without a hierarchy the identity matrix) and similar: in
     their study the same number of items for every number of required attributes. Forms with very
     different Q-matrices, such as tests for different grades, should not be equated even if they
-    share the attributes and their hierarchy. Only the attributes and the hierarchy are checked
-    here, not the Q-matrices.
+    share the attributes and their hierarchy. A warning is given for ``method="local"`` if the
+    Q-matrices differ and one of them is not sufficient. Whether they are similar is not checked.
 
     References
     ----------
@@ -349,6 +356,7 @@ def equate_observed_scores(
         raise SpecificationError("new and old must have the same attribute hierarchy.")
 
     if method == "local":
+        _warn_insufficient_q_matrix(x, y)
         weight = None
         classes = np.flatnonzero(x.permitted)
         equated = [equipercentile(x.score_probs[:, c], y.score_probs[:, c]) for c in classes]
@@ -370,3 +378,55 @@ def equate_observed_scores(
         new_distribution=distributions[0],
         old_distribution=distributions[1],
     )
+
+
+def _required_patterns(form: _Form) -> np.ndarray:
+    """Smallest permitted pattern that has what each item (or step) requires, sorted rows.
+
+    Under a hierarchy a row that names an attribute alone and one that also names its prerequisites
+    are the same item.
+    """
+    spec = form.result.spec
+    rows = spec.q_matrix[[name in form.items for name in spec.item_names]]
+    closed = _smallest_patterns(form, rows)
+    return np.asarray(closed[np.lexsort(closed.T)])
+
+
+def _smallest_patterns(form: _Form, rows: np.ndarray) -> np.ndarray:
+    patterns = form.result._design.patterns[form.permitted]
+    return np.array([patterns[(patterns >= row).all(axis=1)].min(axis=0) for row in rows])
+
+
+def _warn_insufficient_q_matrix(new: _Form, old: _Form) -> None:
+    """Warn if the Q-matrices differ and one lacks a row of the reachability matrix.
+
+    That matrix has one row per attribute: the attribute with all its prerequisites (Xin & Zhang,
+    2015). A polytomous attribute has one row per level, as it is equivalent to one binary attribute
+    per level in a linear hierarchy.
+    """
+    q = [_required_patterns(form) for form in (new, old)]
+    if np.array_equal(q[0], q[1]):
+        return
+    spec = new.result.spec
+    steps = [(k, level) for k, top in enumerate(spec.levels) for level in range(1, top)]
+    single = np.zeros((len(steps), len(spec.levels)), dtype=int)
+    for i, (k, level) in enumerate(steps):
+        single[i, k] = level
+    reachability = _smallest_patterns(new, single)
+    lacking = []
+    for role, rows in zip(("new", "old"), q, strict=True):
+        missing = [
+            spec.attribute_names[k] + (f">={level}" if spec.levels[k] > 2 else "")
+            for (k, level), row in zip(steps, reachability, strict=True)
+            if not (rows == row).all(axis=1).any()
+        ]
+        if missing:
+            lacking.append(f"the {role} form for {', '.join(missing)}")
+    if lacking:
+        warnings.warn(
+            "The forms have different Q-matrices, and there is no item that requires a single "
+            f"attribute (with its prerequisites) in {' and in '.join(lacking)}. The classes may "
+            "not mean the same in both forms; see the notes of equate_observed_scores().",
+            FlexpydcmWarning,
+            stacklevel=3,
+        )

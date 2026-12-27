@@ -8,6 +8,7 @@ study.
 
 import json
 import sys
+import warnings
 from fractions import Fraction
 from pathlib import Path
 
@@ -17,6 +18,7 @@ import pytest
 
 from flexpydcm import (
     DINA,
+    EM,
     VB,
     Model,
     Saturated,
@@ -26,7 +28,7 @@ from flexpydcm import (
     simulate,
 )
 from flexpydcm._equating import equipercentile, lord_wingersky, percentile_rank
-from flexpydcm.errors import SpecificationError
+from flexpydcm.errors import FlexpydcmWarning, SpecificationError
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "benchmarks"))
 from compare_equating import POPULATIONS, equate_populations, fit_forms
@@ -195,6 +197,64 @@ def test_one_fit_of_both_forms_and_other_models():
     ordered = Model.uniform(DINA(), q_matrix=q.loc[forms["a"]]).with_hierarchy([("A1", "A2")])
     with pytest.raises(SpecificationError, match="same attribute hierarchy"):
         equate_observed_scores(vb, fit(ordered, parts[0], se=None))
+
+
+def equate_q_matrices(new, old, hierarchy=(), levels=None, **options):
+    """Local equating of two forms with the given Q-matrices; returns the warnings."""
+    results = []
+    for seed, rows in enumerate((new, old)):
+        q = pd.DataFrame(rows, columns=["A1", "A2", "A3"][: len(rows[0])])
+        spec = Model.uniform(DINA(), q_matrix=q, attribute_levels=levels)
+        spec = spec.with_hierarchy(hierarchy) if hierarchy else spec
+        data = simulate(spec, 300, seed=seed).responses
+        results.append(fit(spec, data, method=EM(max_iter=20), se=None))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        equate_observed_scores(*results, **{"method": "local", **options})
+    return [w for w in caught if issubclass(w.category, FlexpydcmWarning)]
+
+
+SINGLE = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+PAIRS = [[1, 1, 0], [0, 1, 1], [1, 0, 1]]
+
+
+@pytest.mark.filterwarnings("ignore::flexpydcm.errors.ConvergenceWarning")
+@pytest.mark.parametrize(
+    ("new", "old", "hierarchy"),
+    [
+        (PAIRS, PAIRS[::-1], ()),  # the same items in another order, though not sufficient
+        (SINGLE + PAIRS, SINGLE * 3, ()),  # both sufficient
+        # A1 -> A2 -> A3: rows with and without the prerequisites are the same
+        (SINGLE, [[1, 0, 0], [1, 1, 0], [1, 1, 1]], [("A1", "A2"), ("A2", "A3")]),
+        (SINGLE * 2, [[1, 0, 0], [1, 1, 0], [1, 1, 1]], [("A1", "A2"), ("A2", "A3")]),
+    ],
+)
+def test_no_warning_for_equal_or_sufficient_q_matrices(new, old, hierarchy):
+    assert not equate_q_matrices(new, old, hierarchy)
+
+
+@pytest.mark.filterwarnings("ignore::flexpydcm.errors.ConvergenceWarning")
+def test_warning_for_an_insufficient_q_matrix():
+    """The Q-matrices differ and one lacks a row of the reachability matrix."""
+    lacking = [*SINGLE[:2], *PAIRS]
+    (warning,) = equate_q_matrices(SINGLE + PAIRS, lacking)
+    assert "in the old form for A3." in str(warning.message)
+    assert "new form" not in str(warning.message)
+    assert warning.filename == __file__
+    (both,) = equate_q_matrices(lacking, PAIRS)
+    assert "the new form for A3 and in the old form for A1, A2, A3." in str(both.message)
+    # Only the selected items count, and only for local equating.
+    selected = equate_q_matrices(SINGLE + PAIRS, SINGLE + PAIRS, new_items=["0", "3", "4", "5"])
+    assert "the new form for A2, A3." in str(selected[0].message)
+    assert not equate_q_matrices(SINGLE + PAIRS, lacking, method="equipercentile")
+    # A1 -> A2: an item for A3 and A1 is not the row of A3, which has no prerequisite.
+    (ordered,) = equate_q_matrices(SINGLE, [*SINGLE[:2], [1, 0, 1]], [("A1", "A2")])
+    assert "the old form for A3." in str(ordered.message)
+    # One row per level of a polytomous attribute
+    levels = [[1, 0], [2, 0], [0, 1]]
+    assert not equate_q_matrices(levels, [*levels, [1, 1]], levels=[3, 2])
+    (level,) = equate_q_matrices(levels, [[1, 0], [0, 1], [2, 1]], levels=[3, 2])
+    assert "the old form for A1>=2." in str(level.message)
 
 
 def test_errors(fits):

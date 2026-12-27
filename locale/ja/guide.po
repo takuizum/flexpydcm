@@ -821,8 +821,8 @@ msgstr "推定したクラスで選ぶ"
 msgid "posterior mean"
 msgstr "事後平均"
 
-msgid "Compare the Q-matrices before you equate, which the function does not do. Xin and Zhang (2015) ask that they are equal, or that both contain the reachability matrix of the attribute hierarchy (without a hierarchy an item for every single attribute) and are similar: in their study the forms have the same number of items that require one, two and three attributes. Forms with very different Q-matrices, such as tests for different grades, should not be equated, even with the same attributes and hierarchy."
-msgstr "等化する前に Q 行列を比べる。この関数は Q 行列を比べない。Xin and Zhang (2015) は、Q 行列が等しいか、どちらも属性の階層の到達可能性行列を含み（階層がなければ、属性ごとにそれだけを測る項目がある）、かつ似ていることを求めている。この論文の研究では、属性を 1 個、2 個、3 個必要とする項目の数が両フォームで同じである。学年の違うテストのように Q 行列が大きく違うフォームは、属性と階層が同じでも等化すべきでない。"
+msgid "Compare the Q-matrices before you equate. Xin and Zhang (2015) ask that they are equal, or that both contain the reachability matrix of the attribute hierarchy (without a hierarchy an item for every single attribute) and are similar: in their study the forms have the same number of items that require one, two and three attributes. Forms with very different Q-matrices, such as tests for different grades, should not be equated, even with the same attributes and hierarchy. `method=\"local\"` warns if the Q-matrices differ and one of them does not contain the reachability matrix. Whether they are similar is for you to judge."
+msgstr "等化する前に Q 行列を比べる。Xin and Zhang (2015) は、Q 行列が等しいか、どちらも属性の階層の到達可能性行列を含み（階層がなければ、属性ごとにそれだけを測る項目がある）、かつ似ていることを求めている。この論文の研究では、属性を 1 個、2 個、3 個必要とする項目の数が両フォームで同じである。学年の違うテストのように Q 行列が大きく違うフォームは、属性と階層が同じでも等化すべきでない。`method=\"local\"` は、Q 行列が異なり、どちらかが到達可能性行列を含まないときに警告を出す。似ているかどうかは利用者が判断する。"
 
 msgid "There are no standard errors of the equated scores yet. Leave out persons with missing answers: their total score is too low."
 msgstr "等化した得点の標準誤差はまだない。欠測のある受検者は合計得点が低く出るので除く。"
@@ -1262,6 +1262,9 @@ msgstr ""
 "事後予測 p 値は、当てはまりのよいモデルでは 0.5 に近い。`overall` と `max_z` の列では 0 に近い値が、正答率・相関・対数オッズ比では\n"
 "0 か 1 に近い値が、当てはまりの悪さを示す。データを 2 回使うので p 値は保守的で、目立たない値は当てはまりのよさの弱い根拠にしかならない。\n"
 "`label_switching()` は、すべてのチェーンが同じラベルをもつ場合はそのラベルを疑わない。属性を習得すると正答確率が上がっているかも確かめる。"
+
+#~ msgid "Compare the Q-matrices before you equate, which the function does not do. Xin and Zhang (2015) ask that they are equal, or that both contain the reachability matrix of the attribute hierarchy (without a hierarchy an item for every single attribute) and are similar: in their study the forms have the same number of items that require one, two and three attributes. Forms with very different Q-matrices, such as tests for different grades, should not be equated, even with the same attributes and hierarchy."
+#~ msgstr "等化する前に Q 行列を比べる。この関数は Q 行列を比べない。Xin and Zhang (2015) は、Q 行列が等しいか、どちらも属性の階層の到達可能性行列を含み（階層がなければ、属性ごとにそれだけを測る項目がある）、かつ似ていることを求めている。この論文の研究では、属性を 1 個、2 個、3 個必要とする項目の数が両フォームで同じである。学年の違うテストのように Q 行列が大きく違うフォームは、属性と階層が同じでも等化すべきでない。"
 
 #~ msgid "The constants depend on the few attributes alone, so they are imprecise however many items there are (see [accuracy and validation](accuracy.md)). The levels of the `GDM` are fixed numbers: it has no scale to link."
 #~ msgstr "A と B は少数の属性だけで決まるので、項目がいくら多くても精度は低い（[精度と検証](accuracy.md)を参照）。`GDM` の属性の水準は固定された数値なので、リンキングする尺度がない。"
