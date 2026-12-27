@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any, Literal, get_args
 
 import jax
@@ -18,7 +18,7 @@ from flexpydcm import _core
 from flexpydcm._classification import ClassificationAccuracy, classification_statistics
 from flexpydcm._covariates import CovariateDesign, prepare_covariates
 from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
-from flexpydcm._design import Design, pattern_labels
+from flexpydcm._design import Design, attribute_patterns, item_columns, pattern_labels
 from flexpydcm._discrimination import (
     attribute_kl_discrimination,
     gdina_discrimination,
@@ -40,8 +40,9 @@ from flexpydcm._reliability import attribute_reliability
 from flexpydcm._se import SEMethod
 from flexpydcm._tables import option_posterior_frame, parameter_frame
 from flexpydcm._unsupported import VB_RESULT, ExplainsUnsupported
+from flexpydcm._wald import is_special_case
 from flexpydcm.errors import FlexpydcmWarning, SpecificationError
-from flexpydcm.items import ACDM, DINA, DINO, LLM, RRUM, ItemModel
+from flexpydcm.items import ACDM, DINA, DINO, FAM, GDINA, LLM, RRUM, ItemModel
 from flexpydcm.method import EM
 from flexpydcm.model import Model
 from flexpydcm.plausible import check_plausible_arguments, plausible_frame
@@ -65,7 +66,10 @@ QValidationMethod = Literal["pvaf", "stepwise_wald", "hull"]
 HullIndex = Literal["pvaf", "r2"]
 
 REDUCED_MODELS: tuple[ItemModel, ...] = (DINA(), DINO(), ACDM(), LLM(), RRUM())
-"""Reduced models tested by :meth:`FitResult.item_model_tests` by default."""
+"""Reduced models of a G-DINA item tested by :meth:`FitResult.item_model_tests` by default."""
+
+LEVEL_REDUCED_MODELS: tuple[ItemModel, ...] = (GDINA(), FAM(), FAM(link="logit"), FAM(link="log"))
+"""The same for an :class:`~flexpydcm.SPCDM` item that requires a polytomous attribute."""
 
 LR_NOT_CHI_SQUARE = (
     "twice the difference of weighted log-likelihoods does not have a chi-square distribution. "
@@ -203,11 +207,14 @@ class _BaseResult:
         return None
 
     def _binary(self, feature: str) -> None:
+        self._binary_responses(feature)
+        self._binary_attributes(feature)
+
+    def _binary_responses(self, feature: str) -> None:
         if self.spec.is_sequential:
             raise SpecificationError(
                 f"{feature} is not available for {self.spec.polytomous_kind} yet."
             )
-        self._binary_attributes(feature)
 
     def _binary_attributes(self, feature: str) -> None:
         if self.spec.has_polytomous_attributes:
@@ -941,6 +948,16 @@ class _BaseResult:
         return "\n".join(lines)
 
 
+def _model_label(model: ItemModel) -> str:
+    """Name of an item model with its options that are not the default."""
+    options = [
+        f"{f.name}={getattr(model, f.name)!r}"
+        for f in fields(model)
+        if f.name != "monotone" and getattr(model, f.name) != f.default
+    ]
+    return type(model).__name__ + (f"({', '.join(options)})" if options else "")
+
+
 @dataclass(frozen=True, eq=False, repr=False)
 class FitResult(_BaseResult):
     """Result of marginal maximum likelihood estimation (:class:`flexpydcm.EM`)."""
@@ -1336,7 +1353,7 @@ class FitResult(_BaseResult):
     ) -> ItemFitTables:
         check_x64()
         self._unweighted("Item fit")
-        self._binary("Item fit")
+        self._binary_responses("Item fit")
         self._single_group("Item fit")
         check_p_adjust(p_adjust)
         if self.spec.n_items < 2:
@@ -1370,6 +1387,8 @@ class FitResult(_BaseResult):
         from the estimated item and class probabilities, computed exactly. R GDINA's
         ``itemfit()`` approximates them by simulating responses. :math:`N_j` and
         :math:`N_{jk}` count the persons who answered the item(s); R GDINA uses all persons.
+        The statistics compare the responses with the probabilities of the latent classes, so
+        they are the same for binary and polytomous attributes.
 
         Parameters
         ----------
@@ -1727,7 +1746,7 @@ class FitResult(_BaseResult):
         group: Any = None,
         test: ItemModelTest = "wald",
         items: Sequence[str] | None = None,
-        models: Sequence[ItemModel] = REDUCED_MODELS,
+        models: Sequence[ItemModel] | None = None,
         p_adjust: PAdjust = "holm",
         item_names: Sequence[str] | None = None,
     ) -> pd.DataFrame:
@@ -1769,6 +1788,18 @@ class FitResult(_BaseResult):
         covariance, the likelihood ratio test replaces the item in every group, and both have
         :math:`G` times the degrees of freedom.
 
+        With polytomous attributes a :class:`~flexpydcm.GDINA` item is the pG-DINA model (Chen &
+        de la Torre, 2013): its reduced patterns are those of the indicators :math:`1\{\alpha_k
+        \ge q_{jk}\}`, and the same reduced models of these indicators are tested, as by R
+        GDINA. An :class:`~flexpydcm.SPCDM` item has one probability per combination of the
+        levels of its attributes, :math:`\prod_k M_k` in place of :math:`2^{K_j^*}`. Its
+        reduced models by default are those one step below it: :class:`~flexpydcm.GDINA` (only
+        reaching the required levels matters) and :class:`~flexpydcm.FAM` with the three links
+        (no interactions between the attributes); any other special case can be given in
+        ``models``: the reduced models of the pG-DINA, ``FAM(required_level=...)`` and
+        :class:`~flexpydcm.GDM` (de la Torre, Qiu & Santos, 2025). An sp-CDM item that requires
+        a single polytomous attribute is tested too, against the models that restrict it.
+
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items), optional
@@ -1779,10 +1810,14 @@ class FitResult(_BaseResult):
         test : {"wald", "lr"}
             Wald tests (from :attr:`vcov`) or likelihood ratio tests (by refitting).
         items : sequence of str, optional
-            Items to test (default: every G-DINA item with at least two attributes). An item
-            of a sequential model stands for all its steps that can be tested.
-        models : sequence of ItemModel
-            Reduced models; any item model other than :class:`~flexpydcm.GDINA`.
+            Items to test (default: every G-DINA item with at least two attributes and every
+            sp-CDM item of which a model is a special case). An item of a sequential model
+            stands for all its steps that can be tested.
+        models : sequence of ItemModel, optional
+            Reduced models (default: DINA, DINO, ACDM, LLM and RRUM for G-DINA items; G-DINA
+            and FAM with the three links for sp-CDM items that require a polytomous
+            attribute). A model is tested for the items of which it is a special case with
+            fewer parameters.
         p_adjust : {"holm", "BH", "none"}
             Adjustment of the p-values for multiple tests, over all rows (as R GDINA).
         item_names : sequence of str, optional
@@ -1791,7 +1826,8 @@ class FitResult(_BaseResult):
         Returns
         -------
         DataFrame
-            One row per item and model: ``item``, ``model``, ``x2``, ``df``, ``p``, ``adj_p``;
+            One row per item and model: ``item``, ``model`` (with the options that are not the
+            default, such as ``"FAM(link='logit')"``), ``x2``, ``df``, ``p``, ``adj_p``;
             for a sequential model one row per item, step and model, with a ``step`` column
             after ``item``. With ``test="wald"``, ``x2`` and ``p`` are NaN, with a warning, for
             an item with a success probability at the bound of the EM (``probability_bound``),
@@ -1807,7 +1843,8 @@ class FitResult(_BaseResult):
         ------
         SpecificationError
             If no item can be tested, a requested item is not a G-DINA item with at least two
-            attributes, a model is not a reduced model, ``test="wald"`` without :attr:`vcov`
+            attributes (or an sp-CDM item) of which a model is a special case, a model is not
+            a special case of any tested item, ``test="wald"`` without :attr:`vcov`
             or ``test="lr"`` without ``data`` (or ``group``, for a multiple-group fit).
         """
         check_x64()
@@ -1816,49 +1853,42 @@ class FitResult(_BaseResult):
             raise SpecificationError(
                 f"item_model_tests() is not available for {self.spec.polytomous_kind} yet."
             )
-        self._binary_attributes("item_model_tests()")
         self._observed_groups_only("item_model_tests()")
         check_p_adjust(p_adjust)
         if test not in get_args(ItemModelTest):
             raise SpecificationError(f"Unknown test={test!r}; use 'wald' or 'lr'.")
-        models = list(models)
-        for model in models:
-            if not isinstance(model, ItemModel) or model.structure == "saturated":
-                raise SpecificationError(
-                    f"models must be reduced item models such as DINA(), got {model!r}."
-                )
         design = self._design
         names = self.spec.item_names  # one per Q-matrix row: an item, or a step of an item
-        testable = [
-            j
-            for j in range(len(names))
-            if design.structures[self._design_rows(j)[0]] == "saturated"
-            and design.n_required[self._design_rows(j)[0]] > 1
-        ]
-        if items is None:
-            selected = testable
-        else:
+        if items is not None:
             unknown = [name for name in items if name not in names]
             if unknown:
                 raise SpecificationError(f"Unknown items: {', '.join(map(str, unknown))}.")
+        tests = self._reduced_models(None if models is None else list(models))
+        if items is not None:
             chosen = list(dict.fromkeys(items))
-            selected = [j for name in chosen for j in testable if names[j] == name]
-            wrong = [name for name in chosen if not any(names[j] == name for j in selected)]
+            wrong = [name for name in chosen if not any(names[j] == name for j in tests)]
             if wrong:
                 raise SpecificationError(
-                    "Only GDINA items with at least two attributes can be tested; not "
+                    "Only GDINA items with at least two attributes, and SPCDM items, can be "
+                    "tested, against models that are special cases of theirs; not "
                     f"{', '.join(wrong)}."
                 )
-        if not selected:
+            tests = {j: tests[j] for name in chosen for j in tests if names[j] == name}
+        if not tests:
             raise SpecificationError("No GDINA item with at least two attributes to test.")
+        for model in models or ():
+            if not any(model == other for pairs in tests.values() for other, _ in pairs):
+                raise SpecificationError(
+                    f"{_model_label(model)} is not a special case of the model of a tested item."
+                )
 
         if test == "wald":
-            rows = self._wald_rows(selected, models)
+            rows = self._wald_rows(tests)
         else:
             self._unweighted("item_model_tests(test='lr')", LR_NOT_CHI_SQUARE)
             if data is None:
                 raise SpecificationError("test='lr' fits the model again and needs data.")
-            rows = self._lr_rows(selected, models, data, group, item_names)
+            rows = self._lr_rows(tests, data, group, item_names)
         table = pd.DataFrame(rows, columns=["row", "model", "x2", "df", "p"])
         table["adj_p"] = adjust_p(table["p"].to_numpy(dtype=float), p_adjust)
         tested = table.pop("row").to_numpy()
@@ -1867,6 +1897,47 @@ class FitResult(_BaseResult):
         table.insert(0, "item", [names[j] for j in tested])
         return table
 
+    def _reduced_models(
+        self, models: list[ItemModel] | None
+    ) -> dict[int, list[tuple[ItemModel, np.ndarray]]]:
+        """Reduced models to test for every row of the Q-matrix that has any.
+
+        Every model comes with its design matrix over the latent classes. A model is left out
+        for an item of which it is not a special case with fewer parameters.
+        """
+        for model in models or ():
+            if not isinstance(model, ItemModel):
+                raise SpecificationError(
+                    f"models must be reduced item models such as DINA(), got {model!r}."
+                )
+        spec, design = self.spec, self._design
+        patterns = attribute_patterns(spec.levels)
+
+        def columns(model: ItemModel, j: int) -> np.ndarray:
+            q_row = spec.q_matrix[j]
+            return item_columns(model, q_row, spec.attribute_names, spec.levels, patterns).design
+
+        has_levels = False
+        tests: dict[int, list[tuple[ItemModel, np.ndarray]]] = {}
+        for j, (_, item_model) in enumerate(spec.items):
+            row = self._design_rows(j)[0]
+            if design.structures[row] != "saturated":
+                continue
+            by_level = len(design.reduced_labels[row]) > 2 ** int(design.n_required[row])
+            has_levels |= by_level
+            default = LEVEL_REDUCED_MODELS if by_level else REDUCED_MODELS
+            own = columns(item_model, j)
+            candidates = [(model, columns(model, j)) for model in models or default]
+            pairs = [(model, D) for model, D in candidates if is_special_case(D, own)]
+            if pairs:
+                tests[j] = pairs
+        for model in models or ():
+            if model.structure == "saturated" and (model.uses_levels or not has_levels):
+                raise SpecificationError(
+                    f"models must be reduced item models such as DINA(), got {model!r}."
+                )
+        return tests
+
     def _design_rows(self, j: int) -> np.ndarray:
         """Design rows of row ``j`` of the Q-matrix: one, or one per group if it is freed."""
         spec, design = self.spec, self._design
@@ -1874,7 +1945,9 @@ class FitResult(_BaseResult):
         step = spec.steps[j] if spec.steps else 1
         return np.flatnonzero((design.item_source == column) & (design.item_step == step))
 
-    def _wald_rows(self, selected: list[int], models: list[ItemModel]) -> list[tuple[Any, ...]]:
+    def _wald_rows(
+        self, tests: dict[int, list[tuple[ItemModel, np.ndarray]]]
+    ) -> list[tuple[Any, ...]]:
         from flexpydcm._wald import item_wald_tests, usable_covariance
 
         if self.vcov is None:
@@ -1887,13 +1960,20 @@ class FitResult(_BaseResult):
         margin = 1e-6 * bound
         rows = []
         invalid = []
-        for j in selected:
+        for j, pairs in tests.items():
+            models = [model for model, _ in pairs]
             design_rows = self._design_rows(j)
             position = np.concatenate([np.flatnonzero(item_index == row) for row in design_rows])
             delta = self._delta[item_index[position], param_index[position]]
             vcov = self.vcov[np.ix_(position, position)]
             results = item_wald_tests(
-                self._design, design_rows[0], delta, vcov, models, n_groups=len(design_rows)
+                self._design,
+                design_rows[0],
+                delta,
+                vcov,
+                models,
+                n_groups=len(design_rows),
+                reduced_designs=[D for _, D in pairs],
             )
             _, classes = self._design.reduced_patterns(design_rows[0])
             # Under an attribute hierarchy, only the patterns that permitted classes have.
@@ -1907,7 +1987,7 @@ class FitResult(_BaseResult):
                 invalid.append(j)
                 results = [(np.nan, df, np.nan) for _, df, _ in results]
             for model, (x2, df, p) in zip(models, results, strict=True):
-                rows.append((j, type(model).__name__, x2, df, p))
+                rows.append((j, _model_label(model), x2, df, p))
         if invalid:
             names = self.spec.item_names
             labels = [
@@ -1928,15 +2008,14 @@ class FitResult(_BaseResult):
 
     def _lr_rows(
         self,
-        selected: list[int],
-        models: list[ItemModel],
+        tests: dict[int, list[tuple[ItemModel, np.ndarray]]],
         data: Any,
         group: Any,
         item_names: Sequence[str] | None,
     ) -> list[tuple[Any, ...]]:
         rows = []
-        for j in selected:
-            for model in models:
+        for j, pairs in tests.items():
+            for model, _ in pairs:
                 items = tuple(
                     (name, model if row == j else item_model)
                     for row, (name, item_model) in enumerate(self.spec.items)
@@ -1951,7 +2030,7 @@ class FitResult(_BaseResult):
                 )
                 x2 = 2 * (self.loglik - reduced.loglik)
                 df = len(self.parameters) - len(reduced.parameters)
-                rows.append((j, type(model).__name__, x2, df, float(stats.chi2.sf(x2, df))))
+                rows.append((j, _model_label(model), x2, df, float(stats.chi2.sf(x2, df))))
         return rows
 
     def dif(
@@ -1999,6 +2078,11 @@ class FitResult(_BaseResult):
         freed with all its steps and tested once: :math:`\delta^{(g)}_j` stacks the parameters
         of the steps and :math:`p_j` is their total number. R GDINA's
         ``dif(sequential = TRUE)`` tests every step by itself instead.
+
+        With polytomous attributes :math:`\delta^{(g)}_j` are the parameters of the item's model
+        in group :math:`g`: effects of the indicators :math:`1\{\alpha_k \ge q_{jk}\}` for the
+        pG-DINA, of the levels for :class:`~flexpydcm.SPCDM`, :class:`~flexpydcm.FAM` and
+        :class:`~flexpydcm.GDM`.
 
         Parameters
         ----------
