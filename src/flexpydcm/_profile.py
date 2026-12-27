@@ -12,9 +12,10 @@ test of :math:`H_0: \psi = v`:
 
 (Venzon & Moolgavkar, 1988). :math:`\ell_p(v)` is the maximum of an EM fit with :math:`\psi` fixed:
 as with :meth:`flexpydcm.Model.fix` for an item parameter and with ``EM(fixed_mastery=...)`` for a
-mastery proportion. These fits call the kernel directly, with the data prepared once. The end
-points are the roots of :math:`\sqrt{D(v)} = \sqrt{\chi^2_{1, 1 - \alpha}}`, which is nearly linear
-in :math:`v`, by Brent's method.
+mastery proportion. These fits call the kernel directly, because :func:`flexpydcm.fit` cannot fix a
+parameter in one group only nor a mastery proportion at 0 or 1, and to prepare the data once.
+The end points are the roots of :math:`\sqrt{D(v)} = \sqrt{\chi^2_{1, 1 - \alpha}}`, which is
+nearly linear in :math:`v`, by Brent's method.
 
 The values an item parameter can take are limited, because every success probability of the item is
 in :math:`[\epsilon, 1 - \epsilon]` (``EM(probability_bound=...)``). On the link scale these are
