@@ -981,6 +981,7 @@ sdt.option_probs  # P(option | does not know, knows)
 
 The estimates of `d` are biased upwards, above all with few items; see
 [features](features.md#mc-sdt-model) for the size of the bias.
+[Gibbs sampling](#18-gibbs-sampling-experimental) avoids the approximation behind it.
 
 ## 13. Longitudinal data
 
@@ -1286,6 +1287,36 @@ classes. `relabel=True` does not work for this model; compare the chains.
 The priors are on the utilities, and `order` decides how these give the probabilities. The same priors
 with another `order` are therefore another prior of the probabilities, which matters more the fewer
 persons there are.
+
+The MC-SDT model ([section 12](#12-multiple-choice-responses)) has its own function, as it has no
+attributes. The arguments are those of `fit_mc_sdt()` and the priors separate arguments:
+
+```python
+from flexpydcm.errors import ConvergenceWarning
+from flexpydcm.experimental import fit_mc_sdt_gibbs
+
+with warnings.catch_warnings():
+    # too short to converge: shows the output only
+    warnings.simplefilter("ignore", ConvergenceWarning)
+    gibbs = fit_mc_sdt_gibbs(
+        df_mc.head(200),
+        keys=dict.fromkeys(df_mc.columns, 1),
+        key=jax.random.key(0),
+        n_chains=2,
+        n_warmup=100,
+        n_draws=200,
+        ability_prior=BetaPrior(2, 2),
+    )
+gibbs.summary().loc["item_params"]  # e.g. q1[intercept:2] and q1[discrimination]
+gibbs.abilities  # posterior mean and sd of lambda per person
+gibbs.knowledge  # P(knows the answer) per person and item
+```
+
+The chains mix slowly, as the knowledge states and `d` are drawn in turn: start with the default of
+1000 warm-up sweeps and 1000 draws and check `rhat`. With 1500 persons and 30 items the default took
+about half an hour on 6 cores. `d` depends on the prior of `lambda` even with many persons, so repeat
+the analysis with another `ability_prior` (see [features](features.md#mc-sdt-model)). Every `d` is
+constrained to be positive. With `monotone=False` an item with a wrong key can show a negative `d`.
 
 A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every
 row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws

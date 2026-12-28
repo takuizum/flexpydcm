@@ -137,6 +137,23 @@ sets each; `benchmarks/simulate_mc_sdt_bias.py`):
 | 30 | 0.70 | 1.64 |
 | 60 | 0.48 | 0.99 |
 
+`flexpydcm.experimental.fit_mc_sdt_gibbs()` (experimental) draws from the exact posterior of the same
+model by Gibbs sampling. The posterior itself depends on the prior of `lambda`: the size of `d` is
+inferred from how strongly the answers to different items go together, and that also depends on how
+much `lambda` varies between persons. The prior is the distribution of `lambda` in the population, so
+its influence does not shrink with more persons, nor, up to 30 items, with more items. Mean bias of the
+posterior means of `d` on the first three rows of the simulated data above, where `lambda` was drawn
+from Beta(2, 2) (`--gibbs`):
+
+| Items | Prior Beta(1, 1), the default | Prior Beta(2, 2), the true distribution |
+|---:|---:|---:|
+| 8 | -0.63 | -0.06 |
+| 15 | -0.57 | 0.04 |
+| 30 | -0.58 | 0.01 |
+
+So compare several values of `ability_prior` before reading the size of `d`. The distribution of
+`lambda` is not estimated.
+
 ### Longitudinal data
 
 Longitudinal data with the hidden Markov DCM (`Model.longitudinal`): initial class proportions and a
@@ -302,7 +319,8 @@ within the cluster classes is checked against R glca.
   (`HigherOrder`; de la Torre & Douglas, 2004), with positive slopes drawn by slice sampling (Neal,
   2003), without an attribute hierarchy. The MC-rDINA model (`Model.mc_rdina`; DeCarlo, 2025), with
   normal priors on the utilities, drawn by stick-breaking (Linderman, Johnson & Adams, 2015) and
-  Pólya-Gamma augmentation. Not yet for other item models, other attribute distributions, groups,
+  Pólya-Gamma augmentation. The MC-SDT model has its own function, `fit_mc_sdt_gibbs()` (see
+  [MC-SDT model](#mc-sdt-model)). Not yet for other item models, other attribute distributions, groups,
   mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential models. Not
   compared with a reference implementation (see [accuracy and validation](accuracy.md))
 - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`

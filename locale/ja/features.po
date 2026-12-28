@@ -145,6 +145,22 @@ msgstr ""
 msgid "Items"
 msgstr "項目数"
 
+msgid "`flexpydcm.experimental.fit_mc_sdt_gibbs()` (experimental) draws from the exact posterior of the same model by Gibbs sampling. The posterior itself depends on the prior of `lambda`: the size of `d` is inferred from how strongly the answers to different items go together, and that also depends on how much `lambda` varies between persons. The prior is the distribution of `lambda` in the population, so its influence does not shrink with more persons, nor, up to 30 items, with more items. Mean bias of the posterior means of `d` on the first three rows of the simulated data above, where `lambda` was drawn from Beta(2, 2) (`--gibbs`):"
+msgstr ""
+"`flexpydcm.experimental.fit_mc_sdt_gibbs()`（experimental）は、同じモデルの厳密な事後分布からギブスサンプリングで標本を引く。\n"
+"事後分布そのものが `lambda` の事前分布に左右される。`d` の大きさは、違う項目の回答がどれだけ連動するかから推定され、連動の強さは `lambda` の個人差の大きさにもよるためである。\n"
+"この事前分布は集団での `lambda` の分布なので、人数を増やしても影響は小さくならない。項目を増やしても、30 項目までは小さくならなかった。\n"
+"上のシミュレーションデータの最初の 3 行（`lambda` は Beta(2, 2) から生成）での、`d` の事後平均の偏りの平均は次のとおり（`--gibbs`）:"
+
+msgid "Prior Beta(1, 1), the default"
+msgstr "事前分布 Beta(1, 1)（既定）"
+
+msgid "Prior Beta(2, 2), the true distribution"
+msgstr "事前分布 Beta(2, 2)（真の分布）"
+
+msgid "So compare several values of `ability_prior` before reading the size of `d`. The distribution of `lambda` is not estimated."
+msgstr "`d` の大きさを読む前に、`ability_prior` をいくつか変えて結果を比べること。`lambda` の分布は推定しない。"
+
 msgid "Longitudinal data"
 msgstr "縦断データ"
 
@@ -285,7 +301,7 @@ msgstr ""
 "縦断モデル（受検者のクラスは時点間で従属のまま）に対応する。MC-rDINA モデルでは、効用に正規事前分布を置き、\n"
 "stick-breaking と Pólya-Gamma 補助変数を使う"
 
-msgid "Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA`, `DINO` and `GDINA` (identity link) items, which may be mixed, and for `LLM` and `GDINA` (logit link) items, and for the MC-DINA model, with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015; Yamaguchi & Templin, 2022; Balamuta & Culpepper, 2022, with a known Q-matrix; Yamaguchi, 2020, for the model and priors of MC-DINA; Beta and Dirichlet priors, on the logit scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`, and the monotonicity constraint of G-DINA items with `monotone=True`, for at most 4 required attributes). Posterior means, standard deviations, intervals, R-hat and effective sample sizes, conversion to ArviZ; detection of label switching and posterior predictive checks of the proportions correct and the item pairs, for longitudinal models also across time points (neither works for multiple-choice models); moves between the modes that differ in the labels of the classes with `relabel=True` (MC-DINA, and `GDINA` with the identity link and without the constraint, at most 4 attributes; not for longitudinal models). Longitudinal models with binary items (forward filtering, backward sampling; Carter & Kohn, 1994), with unrestricted transitions or without forgetting, with attributes that change independently, and homogeneous over time. The higher-order distribution (`HigherOrder`; de la Torre & Douglas, 2004), with positive slopes drawn by slice sampling (Neal, 2003), without an attribute hierarchy. The MC-rDINA model (`Model.mc_rdina`; DeCarlo, 2025), with normal priors on the utilities, drawn by stick-breaking (Linderman, Johnson & Adams, 2015) and Pólya-Gamma augmentation. Not yet for other item models, other attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential models. Not compared with a reference implementation (see [accuracy and validation](accuracy.md))"
+msgid "Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA`, `DINO` and `GDINA` (identity link) items, which may be mixed, and for `LLM` and `GDINA` (logit link) items, and for the MC-DINA model, with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015; Yamaguchi & Templin, 2022; Balamuta & Culpepper, 2022, with a known Q-matrix; Yamaguchi, 2020, for the model and priors of MC-DINA; Beta and Dirichlet priors, on the logit scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`, and the monotonicity constraint of G-DINA items with `monotone=True`, for at most 4 required attributes). Posterior means, standard deviations, intervals, R-hat and effective sample sizes, conversion to ArviZ; detection of label switching and posterior predictive checks of the proportions correct and the item pairs, for longitudinal models also across time points (neither works for multiple-choice models); moves between the modes that differ in the labels of the classes with `relabel=True` (MC-DINA, and `GDINA` with the identity link and without the constraint, at most 4 attributes; not for longitudinal models). Longitudinal models with binary items (forward filtering, backward sampling; Carter & Kohn, 1994), with unrestricted transitions or without forgetting, with attributes that change independently, and homogeneous over time. The higher-order distribution (`HigherOrder`; de la Torre & Douglas, 2004), with positive slopes drawn by slice sampling (Neal, 2003), without an attribute hierarchy. The MC-rDINA model (`Model.mc_rdina`; DeCarlo, 2025), with normal priors on the utilities, drawn by stick-breaking (Linderman, Johnson & Adams, 2015) and Pólya-Gamma augmentation. The MC-SDT model has its own function, `fit_mc_sdt_gibbs()` (see [MC-SDT model](#mc-sdt-model)). Not yet for other item models, other attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential models. Not compared with a reference implementation (see [accuracy and validation](accuracy.md))"
 msgstr ""
 "ギブスサンプリング（experimental）: `flexpydcm.experimental.fit_gibbs()`。飽和分布の `DINA`・`DINO`・`GDINA`（恒等リンク）項目（混ぜてよい）と、\n"
 "`LLM`・`GDINA`（ロジットリンク）項目、MC-DINA モデルに使える。属性の階層も指定できる（Culpepper, 2015; Yamaguchi & Templin, 2022;\n"
@@ -298,6 +314,7 @@ msgstr ""
 "属性ごとに独立、時点の間で共通にできる。\n"
 "高次モデルの分布（`HigherOrder`。de la Torre & Douglas, 2004）にも使える。傾きは正に限り、スライスサンプリング（Neal, 2003）で引く。属性の階層とは併用できない。\n"
 "MC-rDINA モデル（`Model.mc_rdina`; DeCarlo, 2025）にも使える。効用に正規分布の事前分布を置き、stick-breaking（Linderman, Johnson & Adams, 2015）と Pólya-Gamma のデータ拡大で引く。\n"
+"MC-SDT モデルには専用の関数 `fit_mc_sdt_gibbs()` がある（[MC-SDT モデル](#mc-sdt-model)を参照）。\n"
 "ほかの項目モデル、ほかの属性の分布、多母集団、混合モデル、共変量、固定・等値のパラメタ、多値属性、sequential\n"
 "モデルにはまだ使えない。参照実装とは照合していない（[精度と検証](accuracy.md)を参照）"
 

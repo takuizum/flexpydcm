@@ -162,6 +162,21 @@ def _responses(data: pd.DataFrame, design: _Design) -> tuple[np.ndarray, np.ndar
     return reached, chosen, observed
 
 
+def _prepare(
+    data: Any, keys: Any, options: Any
+) -> tuple[pd.Index, _Design, np.ndarray, np.ndarray, np.ndarray]:
+    """Validate the arguments; return the person index, the design and :func:`_responses`."""
+    data = frame_to_pandas(data)
+    if not isinstance(data, pd.DataFrame):
+        raise SpecificationError(f"data must be a DataFrame, got {type(data).__name__}.")
+    if len(data) == 0 or data.shape[1] == 0:
+        raise SpecificationError("data must have at least one person and one item.")
+    if len(set(data.columns)) != data.shape[1]:
+        raise SpecificationError("The item names (columns of data) must be unique.")
+    design = _design(*_check_options(data, keys, options))
+    return data.index, design, *_responses(data, design)
+
+
 def fit_mc_sdt(
     data: pd.DataFrame,
     *,
@@ -285,16 +300,8 @@ def fit_mc_sdt(
     for name in ("intercept_prior", "discrimination_prior"):
         if not isinstance(getattr(method, name), NormalPrior):
             raise SpecificationError(f"method.{name} must be a NormalPrior.")
-    data = frame_to_pandas(data)
-    if not isinstance(data, pd.DataFrame):
-        raise SpecificationError(f"data must be a DataFrame, got {type(data).__name__}.")
-    if len(data) == 0 or data.shape[1] == 0:
-        raise SpecificationError("data must have at least one person and one item.")
-    if len(set(data.columns)) != data.shape[1]:
-        raise SpecificationError("The item names (columns of data) must be unique.")
-    items, ordered = _check_options(data, keys, options)
-    design = _design(items, ordered)
-    reached, chosen, observed = _responses(data, design)
+    index, design, reached, chosen, observed = _prepare(data, keys, options)
+    n_persons, items = len(index), design.items
 
     kinds = design.kinds
     intercept, discrimination = method.intercept_prior, method.discrimination_prior
@@ -305,7 +312,7 @@ def fit_mc_sdt(
     cov0 = np.stack([np.diag(v) for v in np.where(kinds >= 0, START_VARIANCE, prior_sd**2)])
     if _verbose.enabled(_verbose.INFO):
         _verbose.info(
-            f"fit_mc_sdt: {len(data)} persons, {len(items)} items, VB (MC-SDT, {inference})"
+            f"fit_mc_sdt: {n_persons} persons, {len(items)} items, VB (MC-SDT, {inference})"
         )
     out = run_reported(
         "VB",
@@ -343,7 +350,7 @@ def fit_mc_sdt(
         n_iter=int(out.n_iter),
         converged=bool(out.converged),
         inference=inference,
-        person_index=data.index,
+        person_index=index,
         _design=design,
     )
     if not result.converged:

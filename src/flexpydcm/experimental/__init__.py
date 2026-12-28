@@ -20,12 +20,14 @@ from flexpydcm.experimental.diagnostics import (
     rhat_basic,
 )
 from flexpydcm.experimental.gibbs import GibbsPriors, GibbsResult, fit_gibbs
+from flexpydcm.experimental.gibbs_mc_sdt import MCSDTGibbsResult, fit_mc_sdt_gibbs
 
 __all__ = [
     "ExperimentalWarning",
     "GibbsPriors",
     "GibbsResult",
     "LabelSwitching",
+    "MCSDTGibbsResult",
     "MissingDependencyError",
     "PosteriorPredictiveCheck",
     "diagnostics",
@@ -33,6 +35,7 @@ __all__ = [
     "ess_bulk",
     "ess_tail",
     "fit_gibbs",
+    "fit_mc_sdt_gibbs",
     "mcse_mean",
     "mcse_sd",
     "rhat",
