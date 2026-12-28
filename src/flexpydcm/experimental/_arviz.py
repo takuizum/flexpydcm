@@ -18,8 +18,9 @@ from flexpydcm.experimental._warnings import MissingDependencyError
 
 if TYPE_CHECKING:
     from flexpydcm.experimental.gibbs import GibbsResult
+    from flexpydcm.experimental.gibbs_mc_sdt import MCSDTGibbsResult
 
-__all__ = ["DIMS", "to_inference_data"]
+__all__ = ["DIMS", "mc_sdt_to_inference_data", "to_inference_data"]
 
 DIMS: dict[str, tuple[str, ...]] = {
     "guessing": ("item",),
@@ -139,6 +140,73 @@ def to_inference_data(result: GibbsResult) -> Any:
         "sample_stats": dataset({"loglik": (("chain", "draw"), result.loglik)}),
         "constant_data": dataset(constant),
     }
+    return _container(arviz, groups)
+
+
+def _container(arviz: Any, groups: dict[str, Any]) -> Any:
+    """Collect the groups in the container of the installed ArviZ version."""
     if int(str(arviz.__version__).split(".")[0]) >= 1:
+        import xarray as xr
+
         return xr.DataTree.from_dict(groups)
     return arviz.InferenceData(**groups)
+
+
+def mc_sdt_to_inference_data(result: MCSDTGibbsResult) -> Any:
+    """Build the ArviZ groups of an MC-SDT ``result``."""
+    arviz = _import_arviz()
+    import xarray as xr
+
+    from flexpydcm import __version__
+
+    dims = {
+        "item_params": ("item", "param"),
+        "option_probs": ("item", "knowledge", "option"),
+        "abilities": ("person",),
+    }
+    coords = {
+        "chain": np.arange(result.n_chains),
+        "draw": np.arange(result.n_draws),
+        "item": list(result.items),
+        "knowledge": [0, 1],
+        "person": np.asarray(result.person_index),
+    }
+    attrs: dict[str, Any] = {
+        "created_at": datetime.now(UTC).isoformat(),
+        "inference_library": "flexpydcm",
+        "inference_library_version": __version__,
+        **result.settings,
+        "prior_intercept_mean": float(result.intercept_prior.mean),
+        "prior_intercept_sd": float(result.intercept_prior.sd),
+        "prior_discrimination_mean": float(result.discrimination_prior.mean),
+        "prior_discrimination_sd": float(result.discrimination_prior.sd),
+        "prior_ability_a": float(result.ability_prior.a),
+        "prior_ability_b": float(result.ability_prior.b),
+    }
+
+    def dataset(variables: dict[str, tuple[tuple[str, ...], np.ndarray]]) -> Any:
+        used = {dim for dims, _ in variables.values() for dim in dims}
+        kept = {dim: value for dim, value in coords.items() if dim in used}
+        return xr.Dataset(variables, coords=kept, attrs=dict(attrs))
+
+    constant: dict[str, tuple[tuple[str, ...], np.ndarray]] = {}
+    for name, dim, rows in (
+        ("param_names", "param", result.param_names),
+        ("option_codes", "option", result.options),
+    ):
+        width = max(map(len, rows))
+        padded = [[*map(str, row), *[""] * (width - len(row))] for row in rows]
+        constant[name] = (("item", dim), np.array(padded))
+    return _container(
+        arviz,
+        {
+            "posterior": dataset(
+                {
+                    name: (("chain", "draw", *dims[name]), values)
+                    for name, values in result.draws.items()
+                }
+            ),
+            "sample_stats": dataset({"loglik": (("chain", "draw"), result.loglik)}),
+            "constant_data": dataset(constant),
+        },
+    )

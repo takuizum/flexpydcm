@@ -996,8 +996,10 @@ msgstr "受検者と項目ごとの q(正答を知っている)"
 msgid "P(option | does not know, knows)"
 msgstr "P(選択肢 | 知らない, 知っている)"
 
-msgid "The estimates of `d` are biased upwards, above all with few items; see [features](features.md#mc-sdt-model) for the size of the bias."
-msgstr "`d` は、特に項目が少ないときに、過大に推定される。偏りの大きさは[機能一覧](features.md#mc-sdt-model)を参照。"
+msgid "The estimates of `d` are biased upwards, above all with few items; see [features](features.md#mc-sdt-model) for the size of the bias. [Gibbs sampling](#18-gibbs-sampling-experimental) avoids the approximation behind it."
+msgstr ""
+"`d` の推定値は上に偏り、項目が少ないほど偏りが大きい。偏りの大きさは[機能と制限](features.md#mc-sdt-model)を参照。\n"
+"[ギブスサンプリング](#18-gibbs-sampling-experimental)なら、その原因の近似を使わない。"
 
 msgid "13. Longitudinal data"
 msgstr "13. 縦断データ"
@@ -1281,6 +1283,28 @@ msgstr ""
 
 msgid "The priors are on the utilities, and `order` decides how these give the probabilities. The same priors with another `order` are therefore another prior of the probabilities, which matters more the fewer persons there are."
 msgstr "事前分布は効用に置く。効用から確率を求める式は `order` で決まるので、同じ事前分布でも `order` を変えると、確率の事前分布は変わる。影響は受検者が少ないほど大きい。"
+
+msgid "The MC-SDT model ([section 12](#12-multiple-choice-responses)) has its own function, as it has no attributes. The arguments are those of `fit_mc_sdt()` and the priors separate arguments:"
+msgstr "MC-SDT モデル（[12 節](#12-multiple-choice-responses)）は属性がないので、専用の関数を使う。引数は `fit_mc_sdt()` と同じで、事前分布は別々の引数で渡す:"
+
+msgid "too short to converge: shows the output only"
+msgstr "収束には短すぎる。出力を示すためだけの実行"
+
+msgid "e.g. q1[intercept:2] and q1[discrimination]"
+msgstr "例: q1[intercept:2] と q1[discrimination]"
+
+msgid "posterior mean and sd of lambda per person"
+msgstr "受検者ごとの lambda の事後平均と標準偏差"
+
+msgid "P(knows the answer) per person and item"
+msgstr "P(正答を知っている)、受検者 x 項目"
+
+msgid "The chains mix slowly, as the knowledge states and `d` are drawn in turn: start with the default of 1000 warm-up sweeps and 1000 draws and check `rhat`. With 1500 persons and 30 items the default took about half an hour on 6 cores. `d` depends on the prior of `lambda` even with many persons, so repeat the analysis with another `ability_prior` (see [features](features.md#mc-sdt-model)). Every `d` is constrained to be positive. With `monotone=False` an item with a wrong key can show a negative `d`."
+msgstr ""
+"正答を知っているかどうかと `d` を交互に引くので、チェーンの混合は遅い。既定のウォームアップ 1000 回と標本 1000 個から始め、`rhat` を確かめる。\n"
+"1500 人・30 項目では、既定の設定で 6 コアを使って約 30 分かかった。\n"
+"人数が多くても `d` は `lambda` の事前分布に左右されるので、別の `ability_prior` でも分析する（[機能と制限](features.md#mc-sdt-model)を参照）。\n"
+"`d` はすべて正に制約される。`monotone=False` にすると、正答キーを誤った項目で `d` が負になりうる。"
 
 msgid "A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws the whole path of a person at once:"
 msgstr ""

@@ -722,6 +722,39 @@ the other models, because CDM computes a different quantity in two ways:
   errors all give p = 0.001 (300 data sets, free effects): no offsets of the branches, the Pólya-Gamma
   variables drawn at a logit of 0, branches after the chosen option counted as reached, the prior
   counted twice, and the utilities drawn without their correlation
+- [`tests/test_experimental_gibbs_mc_sdt.py`](../tests/test_experimental_gibbs_mc_sdt.py):
+  `fit_mc_sdt_gibbs()` for the MC-SDT model, not compared with another package. In two problems of 4
+  persons and 3 items (one missing response; with and without the constraint on `d`, two sets of priors)
+  the posterior means of `b`, `d`, the option probabilities and `lambda` are within 5 Monte Carlo
+  standard errors (plus 0.001) of the exact ones, by enumeration of all knowledge states and quasi-Monte
+  Carlo integration over the priors; the probabilities of knowing an answer are within 0.01. The
+  marginal log-likelihood and the moments of `lambda` given the item parameters equal enumeration and
+  Gauss-Jacobi quadrature (1e-12 and 1e-10). The step for `b` and `d` keeps the joint distribution of
+  the parameters, the knowledge states and the responses (40,000 draws from it, within 4 standard
+  errors). In simulated data (1000 persons, 12 items, 5% missing) the errors of `b` and `d` are on
+  average below 0.5 posterior standard deviations, with a root mean square of 0.7 to 1.3 standard
+  deviations (0.9 to 1.1 for `lambda`)
+- The MC-SDT model in the calibration benchmark (100 persons, 6 items with 2 to 4 options, 1000 data
+  sets each, `--thin 3`, chains in both directions of time): p = 0.94, 0.35 and 0.50 with `d > 0` and
+  0.099, 0.72 and 0.61 without the constraint (seeds 0 to 2). The ranks include that of the
+  log-likelihood. We added it after a first round without it (p = 0.079 to 0.91 for the same six runs),
+  because that round did not detect a sampler that ignores `lambda` when it draws the knowledge states
+  (p = 1.00): this one draws every item from its posterior given the responses to that item alone, which
+  is calibrated for every single parameter. With the log-likelihood it gives p = 0.91 with 300 data
+  sets, where only the log-likelihood is conspicuous (0.006), and 0.003 with 1000 data sets and a new
+  seed (log-likelihood below 0.001). Five other deliberate errors give p = 0.001 (300 data sets, 1000
+  for the last one): no offsets of the branches, the Pólya-Gamma variables drawn at a logit of 0, the
+  prior counted twice, no Beta weights in the draw of `lambda`, and the absolute value of an
+  unconstrained `d` instead of a truncated draw. The test of the exact posterior rejects all six
+- [`benchmarks/simulate_mc_sdt_bias.py`](../benchmarks/simulate_mc_sdt_bias.py) `--gibbs`: posterior
+  means of `d` in the data of the bias table in [features](features.md#mc-sdt-model) (1500 persons,
+  `lambda` from Beta(2, 2), 5 data sets each, two chains). With the default prior Beta(1, 1) they are
+  0.63, 0.57 and 0.58 too small on average for 8, 15 and 30 items, 2.0 to 2.5 posterior standard
+  deviations (root mean square). With the prior Beta(2, 2) the mean errors are -0.06, 0.04 and 0.01, and
+  the root mean squares 0.97, 1.09 and 0.94 standard deviations. So the bias comes from the prior of
+  `lambda` and not from the sampler. The chains are short (500 warm-up sweeps and 500 draws) and mix
+  slowly, with R-hat up to 1.54. With 2000 of each, the prior Beta(2, 2) gives -0.05 for 8 and 0.02 for
+  15 items, with R-hat up to 1.12
 - [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
   effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
   simulated chains (1e-8)

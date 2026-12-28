@@ -37,6 +37,7 @@ however slowly the chain mixes.
     uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina --start fit \
         --n-persons 5 --thin 40
     uv run python benchmarks/simulate_gibbs_sbc.py --model mc-rdina --effects free
+    uv run python benchmarks/simulate_gibbs_sbc.py --model mc-sdt
 
 ``longitudinal`` is the DINA model at three time points, with the initial class proportions and
 every row of the two transition matrices from Dir(1); its transitions can be restricted:
@@ -45,7 +46,8 @@ learning and forgetting probabilities), in any combination. ``higher-order`` is 
 3 attributes and the higher-order distribution, with intercepts from N(0, 2²) and slopes from
 N(0, 2²) truncated to positive values; ``--slopes`` may be ``free``, ``equal`` or ``fixed``.
 ``mc-rdina`` is the MC-rDINA model with 2 attributes and utilities from N(0, 2²); ``--effects`` may
-be ``free`` or ``equal``.
+be ``free`` or ``equal``. ``mc-sdt`` is the MC-SDT model with all parameters from N(0, 2²), the
+discriminations truncated to positive values unless ``--unconstrained``, and uniform abilities.
 ``gdina-free`` is the G-DINA model
 without the monotonicity constraint, whose posterior has modes with other labels of the classes,
 like that of the MC-DINA model. About a minute each (G-DINA, lcdm, llm and longitudinal: three to
@@ -71,7 +73,7 @@ from flexpydcm import DINA, DINO, GDINA, LLM, HigherOrder, Model, NormalPrior  #
 from flexpydcm._data import expand_responses  # noqa: E402
 from flexpydcm._design import compile_design  # noqa: E402
 from flexpydcm._mc_rdina import utility_design  # noqa: E402
-from flexpydcm.experimental import GibbsPriors, _gibbs  # noqa: E402
+from flexpydcm.experimental import GibbsPriors, _gibbs, _gibbs_mc_sdt  # noqa: E402
 from flexpydcm.experimental.gibbs import (  # noqa: E402
     _ability_prior,
     _group_prior,
@@ -83,6 +85,10 @@ from flexpydcm.experimental.gibbs import (  # noqa: E402
     _transition_prior,
     _utility_prior,
 )
+from flexpydcm.experimental.gibbs_mc_sdt import _data as sdt_data  # noqa: E402
+from flexpydcm.experimental.gibbs_mc_sdt import _option_probs as sdt_option_probs  # noqa: E402
+from flexpydcm.mc_sdt import _prepare  # noqa: E402
+from flexpydcm.priors import BetaPrior  # noqa: E402
 
 Q_MATRIX = np.array([[1, 0], [0, 1], [1, 0], [0, 1], [1, 1], [1, 1]])
 Q_THREE = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [0, 1, 1], [1, 1, 1]])
@@ -301,6 +307,89 @@ def sample_mc_rdina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np
         *(f"class_probs[{c}]" for c in range(n_classes)),
     ]
     return names, np.concatenate([params[:, exists], class_probs], axis=1), samples
+
+
+def sample_mc_sdt(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """The same for the MC-SDT model; the ranks are those of the parameters, 5 abilities and
+    the log-likelihood.
+
+    The chain of the item parameters is reversible (a data augmentation step). The ability that the
+    sampler draws goes into the next item parameters, so the pair is not. An ability drawn anew
+    given the item parameters of the kept draw makes the pair exchangeable with the truth.
+
+    The log-likelihood is a quantity of all items together (Modrak et al., 2023). Without it a
+    sampler that ignores the ability when it draws the knowledge states passes: under the uniform
+    prior of the ability it draws every item from its posterior given the responses to that item
+    alone, and such a posterior is calibrated, too.
+    """
+    n_sets, n_options, n_ranked = args.n_data_sets, (4, 4, 3, 3, 2, 4), 5
+    options = {f"i{j}": range(1, n + 1) for j, n in enumerate(n_options)}
+    keys = dict.fromkeys(options, 1)
+    normal, uniform = NormalPrior(0, 2), BetaPrior(1, 1)
+    rng = np.random.default_rng(args.seed)
+
+    def compiled(responses: np.ndarray) -> tuple[Any, Any]:
+        frame = pd.DataFrame(responses, columns=list(options))
+        _, design, *arrays = _prepare(frame, keys, options)
+        return sdt_data(design, *arrays, normal, normal, uniform), design
+
+    _, design = compiled(np.ones((N_PERSONS, len(options))))
+    params = 2 * rng.standard_normal((n_sets, *design.kinds.shape))
+    if not args.unconstrained:
+        params = np.where(design.kinds == 1, abs(params), params)
+    exists = design.kinds >= 0
+    params = np.where(exists, params, 0.0)
+    abilities = rng.uniform(size=(n_sets, N_PERSONS))
+    probs = np.nan_to_num(sdt_option_probs(design, params))
+    data = []
+    for r in range(n_sets):
+        states = (rng.random((N_PERSONS, len(options))) < abilities[r][:, None]).astype(int)
+        cumulative = probs[r][np.arange(len(options)), states].cumsum(axis=-1)
+        position = (rng.random((*states.shape, 1)) > cumulative).sum(axis=-1)
+        data.append(compiled(1 + np.minimum(position, np.array(n_options) - 1))[0])
+    reached, chosen = (jnp.stack([getattr(d, name) for d in data]) for name in data[0]._fields[:2])
+    at_truth = args.start == "truth"
+
+    def sample(key: jax.Array, x: jax.Array, start: jax.Array, backward: bool) -> jax.Array:
+        chain_key, ability_key = jax.random.split(key)
+        one = data[0]._replace(reached=x[0], chosen=x[1])
+        out = _gibbs_mc_sdt.run_chains(
+            chain_key,
+            one,
+            start if at_truth else None,
+            monotone=not args.unconstrained,
+            n_chains=1,
+            n_warmup=0 if at_truth else args.n_warmup,
+            n_draws=N_DRAWS,
+            thin=args.thin,
+            store_abilities=False,
+        )
+        drawn = out.item_params[0]
+        fresh = jax.vmap(lambda k, theta: _gibbs_mc_sdt.draw_knowledge(k, theta, one).abilities)(
+            jax.random.split(ability_key, N_DRAWS), drawn
+        )
+        return jnp.concatenate(
+            [drawn[:, exists], fresh[:, :n_ranked], out.loglik[0][:, None]], axis=1
+        )
+
+    chain_keys = jax.random.split(jax.random.key(args.seed), n_sets)
+    rows = jnp.stack([reached, chosen], axis=1)
+    samples = run_all(sample, chain_keys, rows, jnp.asarray(params), rng if at_truth else None)
+    names = [
+        *(f"param[{j + 1},{p}]" for j, p in zip(*np.nonzero(exists), strict=True)),
+        *(f"ability[{i}]" for i in range(n_ranked)),
+        "loglik",
+    ]
+    true_loglik = jax.lax.map(
+        lambda one: (
+            _gibbs_mc_sdt.draw_knowledge(
+                jax.random.key(0), one[0], data[0]._replace(reached=one[1], chosen=one[2])
+            ).loglik
+        ),
+        (jnp.asarray(params), reached, chosen),
+    )
+    truth = [params[:, exists], abilities[:, :n_ranked], np.asarray(true_loglik)[:, None]]
+    return names, np.concatenate(truth, axis=1), samples
 
 
 def slip_first(
@@ -593,7 +682,7 @@ def pooled_p_value(truth: np.ndarray, samples: np.ndarray, n_replicates: int = 1
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    models = (*MODELS, "mcdina", "mc-rdina", "longitudinal", "higher-order")
+    models = (*MODELS, "mcdina", "mc-rdina", "mc-sdt", "longitudinal", "higher-order")
     parser.add_argument("--model", choices=models, default="dina")
     parser.add_argument("--n-data-sets", type=int, default=300)
     parser.add_argument("--n-warmup", type=int, default=300)
@@ -603,7 +692,7 @@ def main() -> None:
         "--start",
         choices=("fit", "truth"),
         default="truth",
-        help="mcdina, mc-rdina, longitudinal, higher-order: start of the chains",
+        help="mcdina, mc-rdina, mc-sdt, longitudinal, higher-order: start of the chains",
     )
     parser.add_argument(
         "--relabel", action="store_true", help="mcdina, gdina-free: redraw the labels every sweep"
@@ -613,6 +702,7 @@ def main() -> None:
         "--slopes", choices=("free", "equal", "fixed"), default="free", help="higher-order"
     )
     parser.add_argument("--effects", choices=("free", "equal"), default="free", help="mc-rdina")
+    parser.add_argument("--unconstrained", action="store_true", help="mc-sdt: also d < 0")
     restrictions = ("no_forgetting", "homogeneous", "independent")
     for name in restrictions:
         parser.add_argument(f"--{name.replace('_', '-')}", action="store_true", help="longitudinal")
@@ -634,6 +724,9 @@ def main() -> None:
     elif args.model == "mc-rdina":
         names, truth, samples = sample_mc_rdina(args)
         restricted = [args.effects]
+    elif args.model == "mc-sdt":
+        names, truth, samples = sample_mc_sdt(args)
+        restricted = ["unconstrained"] * args.unconstrained
     else:
         names, truth, samples = sample_binary(args)
     ranks = (samples < truth[:, None, :]).sum(axis=1)  # 0, ..., N_DRAWS

@@ -17,7 +17,7 @@ A polars DataFrame may be given wherever a DataFrame is expected (see the [user 
 - Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test), [`compare_fits`](#compare_fits)
 - Q-matrix: [`check_identifiability`](#check_identifiability), [`estimate_q_matrix`](#estimate_q_matrix), [`refine_q_matrix`](#refine_q_matrix), [number of attributes](#number-of-attributes)
 - [Nonparametric classification](#nonparametric-classification), [simulation and data sets](#simulation-and-data-sets), [errors and warnings](#errors-and-warnings)
-- [Experimental](#experimental): `fit_gibbs`
+- [Experimental](#experimental): `fit_gibbs`, `fit_mc_sdt_gibbs`
 
 ## Model
 
@@ -528,7 +528,7 @@ fit_mc_sdt(data, *, keys, options=None, method=None, ability_prior=None,
     inference="collapsed", progress=False)
 ```
 
-Fit the multiple-choice signal detection model (DeCarlo, 2021) by variational Bayes. Returns an [`MCSDTResult`](#mcsdtresult). The estimates of `d` are biased upwards with few items (see [features](features.md#mc-sdt-model)).
+Fit the multiple-choice signal detection model (DeCarlo, 2021) by variational Bayes. Returns an [`MCSDTResult`](#mcsdtresult). The estimates of `d` are biased upwards with few items (see [features](features.md#mc-sdt-model)); [`fit_mc_sdt_gibbs`](#fit_mc_sdt_gibbs) draws from the exact posterior.
 
 | Argument | Description |
 |---|---|
@@ -1741,4 +1741,38 @@ model; the slopes are truncated to positive values).
 | `classes` | Class of every person in every draw, with `store_classes=True`. |
 | `label_switching()` | Classes that change their meaning along a chain (`within`) or between chains (`between`); `chains` has a row per chain (longitudinal with `invariant=False`: per chain and time point), `permutations` the matching of every draw. Not for multiple-choice models. |
 | `posterior_predictive_check(data, *, key, n_replicates=500, item_names=None)` | Observed fit statistics against data sets drawn from the posterior: the tables `items` and `pairs`, and the `overall` p-values. For a longitudinal model the items are the data columns of all time points. Not for multiple-choice models. |
+| `to_inference_data()` | Convert to ArviZ (extra `flexpydcm[arviz]`). |
+
+### `fit_mc_sdt_gibbs`
+
+Draw from the posterior of the MC-SDT model by Gibbs sampling, with the priors of
+[`fit_mc_sdt`](#fit_mc_sdt) (see the [guide](guide.md#18-gibbs-sampling-experimental)). Returns an
+[`MCSDTGibbsResult`](#mcsdtgibbsresult).
+
+```text
+fit_mc_sdt_gibbs(data, *, keys, key, options=None, n_chains=4, n_warmup=1000, n_draws=1000,
+    thin=1, intercept_prior=None, discrimination_prior=None, ability_prior=None, monotone=True,
+    store_abilities=False, progress=False)
+```
+
+| Argument | Description |
+|---|---|
+| `data`, `keys`, `options` | As for [`fit_mc_sdt`](#fit_mc_sdt). |
+| `key`, `n_chains`, `n_warmup`, `n_draws`, `thin`, `progress` | As for [`fit_gibbs`](#fit_gibbs). |
+| `intercept_prior`, `discrimination_prior` | `NormalPrior` on `b` and `d`; default `NormalPrior(0, 2)`. |
+| `ability_prior` | `BetaPrior` on `lambda`; default `BetaPrior(1, 1)`. The estimates of `d` depend on it, whatever the number of persons. |
+| `monotone` | Truncate the prior of every `d` to positive values. Without it, exchanging "knows" and "does not know" for all items fits equally well. |
+| `store_abilities` | Keep the draws of `lambda` of every person. |
+
+### `MCSDTGibbsResult`
+
+| Attribute or method | Description |
+|---|---|
+| `summary()` | As for [`GibbsResult`](#gibbsresult), for `item_params` and `option_probs`. |
+| `draws` | Draws (chains x draws x ...) of `item_params` (items x parameters) and `option_probs` (items x does not know, knows x options); with `store_abilities=True` also `abilities`. |
+| `param_names` | Names of the parameters of every item: `intercept:h` for the distractor with code `h`, and `discrimination`. |
+| `options` | Option codes in stick-breaking order. |
+| `abilities` | Posterior `mean` and `sd` of `lambda` per person. |
+| `knowledge` | Probability that a person knows the answer; persons x items. |
+| `loglik` | Marginal log-likelihood of every draw. |
 | `to_inference_data()` | Convert to ArviZ (extra `flexpydcm[arviz]`). |

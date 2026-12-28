@@ -38,8 +38,8 @@ msgstr "Q 行列: [`check_identifiability`](#check_identifiability)、[`estimate
 msgid "[Nonparametric classification](#nonparametric-classification), [simulation and data sets](#simulation-and-data-sets), [errors and warnings](#errors-and-warnings)"
 msgstr "[ノンパラメトリックな分類](#nonparametric-classification)、[データ生成とデータセット](#simulation-and-data-sets)、[エラーと警告](#errors-and-warnings)"
 
-msgid "[Experimental](#experimental): `fit_gibbs`"
-msgstr "[Experimental](#experimental): `fit_gibbs`"
+msgid "[Experimental](#experimental): `fit_gibbs`, `fit_mc_sdt_gibbs`"
+msgstr "[Experimental](#experimental): `fit_gibbs`、`fit_mc_sdt_gibbs`"
 
 msgid "Model"
 msgstr "モデル"
@@ -416,8 +416,8 @@ msgstr "キャッシュのディレクトリ（なければ作る）。既定は
 msgid "Only programs that took at least this many seconds to compile are written."
 msgstr "コンパイルにこの秒数以上かかったプログラムだけを書く。"
 
-msgid "Fit the multiple-choice signal detection model (DeCarlo, 2021) by variational Bayes. Returns an [`MCSDTResult`](#mcsdtresult). The estimates of `d` are biased upwards with few items (see [features](features.md#mc-sdt-model))."
-msgstr "多肢選択の信号検出モデル（DeCarlo, 2021）を変分ベイズで推定し、[`MCSDTResult`](#mcsdtresult) を返す。項目が少ないと `d` は過大に推定される（[機能一覧](features.md#mc-sdt-model)を参照）。"
+msgid "Fit the multiple-choice signal detection model (DeCarlo, 2021) by variational Bayes. Returns an [`MCSDTResult`](#mcsdtresult). The estimates of `d` are biased upwards with few items (see [features](features.md#mc-sdt-model)); [`fit_mc_sdt_gibbs`](#fit_mc_sdt_gibbs) draws from the exact posterior."
+msgstr "多肢選択の信号検出モデル（DeCarlo, 2021）を変分ベイズで推定する。[`MCSDTResult`](#mcsdtresult) を返す。項目が少ないと `d` の推定値は上に偏る（[機能と制限](features.md#mc-sdt-model)を参照）。[`fit_mc_sdt_gibbs`](#fit_mc_sdt_gibbs) は厳密な事後分布から標本を引く。"
 
 msgid "DataFrame of option codes."
 msgstr "選択肢のコードの DataFrame。"
@@ -1634,3 +1634,36 @@ msgstr ""
 
 msgid "Convert to ArviZ (extra `flexpydcm[arviz]`)."
 msgstr "ArviZ の形式に変換する（extra の `flexpydcm[arviz]`）。"
+
+msgid "Draw from the posterior of the MC-SDT model by Gibbs sampling, with the priors of [`fit_mc_sdt`](#fit_mc_sdt) (see the [guide](guide.md#18-gibbs-sampling-experimental)). Returns an [`MCSDTGibbsResult`](#mcsdtgibbsresult)."
+msgstr "MC-SDT モデルの事後分布から、ギブスサンプリングで標本を引く。事前分布は [`fit_mc_sdt`](#fit_mc_sdt) と同じ（[ガイド](guide.md#18-gibbs-sampling-experimental)を参照）。[`MCSDTGibbsResult`](#mcsdtgibbsresult) を返す。"
+
+msgid "As for [`fit_mc_sdt`](#fit_mc_sdt)."
+msgstr "[`fit_mc_sdt`](#fit_mc_sdt) と同じ。"
+
+msgid "As for [`fit_gibbs`](#fit_gibbs)."
+msgstr "[`fit_gibbs`](#fit_gibbs) と同じ。"
+
+msgid "`NormalPrior` on `b` and `d`; default `NormalPrior(0, 2)`."
+msgstr "`b` と `d` の `NormalPrior`。既定は `NormalPrior(0, 2)`。"
+
+msgid "`BetaPrior` on `lambda`; default `BetaPrior(1, 1)`. The estimates of `d` depend on it, whatever the number of persons."
+msgstr "`lambda` の `BetaPrior`。既定は `BetaPrior(1, 1)`。人数によらず、`d` の推定値はこれに左右される。"
+
+msgid "Truncate the prior of every `d` to positive values. Without it, exchanging \"knows\" and \"does not know\" for all items fits equally well."
+msgstr "すべての `d` の事前分布を正の値に切断する。切断しないと、全項目で「知っている」と「知らない」を入れ替えても同じだけ当てはまる。"
+
+msgid "Keep the draws of `lambda` of every person."
+msgstr "受検者ごとの `lambda` の標本を残す。"
+
+msgid "As for [`GibbsResult`](#gibbsresult), for `item_params` and `option_probs`."
+msgstr "[`GibbsResult`](#gibbsresult) と同じ。対象は `item_params` と `option_probs`。"
+
+msgid "Draws (chains x draws x ...) of `item_params` (items x parameters) and `option_probs` (items x does not know, knows x options); with `store_abilities=True` also `abilities`."
+msgstr "標本（チェーン x 標本 x ...）。`item_params`（項目 x パラメタ）と `option_probs`（項目 x 知らない・知っている x 選択肢）。`store_abilities=True` なら `abilities` も。"
+
+msgid "Names of the parameters of every item: `intercept:h` for the distractor with code `h`, and `discrimination`."
+msgstr "項目ごとのパラメタの名前。コード `h` の錯乱肢は `intercept:h`、ほかに `discrimination`。"
+
+msgid "Posterior `mean` and `sd` of `lambda` per person."
+msgstr "受検者ごとの `lambda` の事後分布の `mean` と `sd`。"

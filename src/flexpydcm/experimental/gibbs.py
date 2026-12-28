@@ -133,6 +133,29 @@ class GibbsPriors:
                 raise SpecificationError(f"{name} must be a DirichletPrior.")
 
 
+def summarize(entries: list[tuple[str, str, np.ndarray]]) -> pd.DataFrame:
+    """Table of :meth:`GibbsResult.summary` from (parameter, name, draws) of every quantity."""
+    rows = []
+    for parameter, name, x in entries:
+        low, median, high = np.quantile(x, [0.025, 0.5, 0.975])
+        rows.append(
+            {
+                "parameter": parameter,
+                "name": name,
+                "mean": float(x.mean()),
+                "sd": float(x.std(ddof=1)),
+                "q2.5": float(low),
+                "q50": float(median),
+                "q97.5": float(high),
+                "mcse_mean": mcse_mean(x),
+                "rhat": rhat(x),
+                "ess_bulk": ess_bulk(x),
+                "ess_tail": ess_tail(x),
+            }
+        )
+    return pd.DataFrame(rows).set_index(["parameter", "name"])
+
+
 @dataclass(frozen=True, eq=False)
 class GibbsResult:
     """Posterior draws of :func:`fit_gibbs`."""
@@ -293,25 +316,7 @@ class GibbsResult:
             interval and the median), ``mcse_mean``, ``rhat`` (rank-normalized
             split-:math:`\hat R`), ``ess_bulk`` and ``ess_tail`` (Vehtari et al., 2021).
         """
-        rows = []
-        for parameter, name, x in self._entries():
-            low, median, high = np.quantile(x, [0.025, 0.5, 0.975])
-            rows.append(
-                {
-                    "parameter": parameter,
-                    "name": name,
-                    "mean": float(x.mean()),
-                    "sd": float(x.std(ddof=1)),
-                    "q2.5": float(low),
-                    "q50": float(median),
-                    "q97.5": float(high),
-                    "mcse_mean": mcse_mean(x),
-                    "rhat": rhat(x),
-                    "ess_bulk": ess_bulk(x),
-                    "ess_tail": ess_tail(x),
-                }
-            )
-        return pd.DataFrame(rows).set_index(["parameter", "name"])
+        return summarize(self._entries())
 
     def profiles(self, *, method: ProfileMethod = "EAP") -> pd.DataFrame:
         """Attribute profiles of the fitted persons.
@@ -484,7 +489,7 @@ class GibbsResult:
         """
         self._check_binary()
         check_x64()
-        _check_count("n_replicates", n_replicates, 1)
+        check_count("n_replicates", n_replicates, 1)
         if self.spec.n_items < 2:
             raise SpecificationError("posterior_predictive_check() needs at least two items.")
         responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
@@ -840,7 +845,7 @@ def _ability_prior(design: Design, priors: GibbsPriors) -> _gibbs.AbilityPrior:
     )
 
 
-def _check_count(name: str, value: object, minimum: int) -> None:
+def check_count(name: str, value: object, minimum: int) -> None:
     if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
         raise SpecificationError(f"{name} must be an integer >= {minimum}, got {value!r}.")
 
@@ -1060,10 +1065,10 @@ def fit_gibbs(
     )
     check_x64()
     check_progress(progress)
-    _check_count("n_chains", n_chains, 1)
-    _check_count("n_warmup", n_warmup, 0)
-    _check_count("n_draws", n_draws, 1)
-    _check_count("thin", thin, 1)
+    check_count("n_chains", n_chains, 1)
+    check_count("n_warmup", n_warmup, 0)
+    check_count("n_draws", n_draws, 1)
+    check_count("thin", thin, 1)
     if priors is None:
         priors = GibbsPriors()
     elif not isinstance(priors, GibbsPriors):
@@ -1209,17 +1214,22 @@ def fit_gibbs(
 
 
 def _warn_convergence(result: GibbsResult) -> None:
-    """Warn when R-hat of a parameter exceeds :data:`RHAT_LIMIT` (NaN: too few draws to tell)."""
-    values = [(rhat(x), parameter, name) for parameter, name, x in result._entries()]
+    """Warn when R-hat of a parameter exceeds :data:`RHAT_LIMIT`."""
+    is_checked = not (result.spec.is_mc or result.spec.is_longitudinal)
+    method = "" if not is_checked else " and label_switching()"
+    warn_high_rhat(result._entries(), f"GibbsResult.summary(){method}")
+
+
+def warn_high_rhat(entries: list[tuple[str, str, np.ndarray]], see: str) -> None:
+    """Warn when R-hat of an entry exceeds :data:`RHAT_LIMIT` (NaN: too few draws to tell)."""
+    values = [(rhat(x), parameter, name) for parameter, name, x in entries]
     high = [value for value in values if value[0] > RHAT_LIMIT]
     if high:
-        is_checked = not (result.spec.is_mc or result.spec.is_longitudinal)
-        method = "" if not is_checked else " and label_switching()"
         largest, parameter, name = max(high)
         warnings.warn(
             f"R-hat exceeds {RHAT_LIMIT} for {len(high)} of {len(values)} parameters (largest "
             f"{largest:.3f}, {parameter} of {name}): the chains have not mixed. Increase n_warmup "
-            f"and n_draws, and compare the chains; see GibbsResult.summary(){method}.",
+            f"and n_draws, and compare the chains; see {see}.",
             ConvergenceWarning,
-            stacklevel=3,
+            stacklevel=4,
         )
