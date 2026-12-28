@@ -152,11 +152,12 @@ def em_history(
     item_index, param_index = np.nonzero(design.mask)
     latent = None
     if design.latent_kind != "saturated":
-        names = list(design.latent_param_names)
-        template = pd.DataFrame({"param": names * design.n_groups})
+        labels = design.free_latent_labels
+        template = pd.DataFrame({"param": [name for _, name in labels]})
         if design.group_names:
-            template.insert(0, "group", np.repeat(design.group_names, len(names)))
-        latent = _stack(template, {"estimate": latent_params})
+            template.insert(0, "group", [group for group, _ in labels])
+        rows, columns = design.free_latent_entries
+        latent = _stack(template, {"estimate": latent_params[:, rows, columns]})
     return History(
         trace=_trace(arrays, "loglik"),
         items=_items(design, probs, cross_sectional=True),

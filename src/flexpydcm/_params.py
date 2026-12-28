@@ -17,8 +17,10 @@ log-odds of the permitted classes against a reference class :math:`r` (the large
 class), so that :math:`\pi = \operatorname{softmax}(0, \lambda)` needs no constraint. For the other
 distributions :math:`\lambda` are the parameters reported in ``FitResult.latent``. In a
 multiple-group model :math:`\lambda` holds one such block per group, in group order, and every
-group has its own reference class. With covariates (:meth:`flexpydcm.Model.with_covariates`)
-:math:`\lambda` are the free structural coefficients of
+group has its own reference class; with a common ability
+(:meth:`flexpydcm.Model.with_common_ability`) the shared intercepts and slopes, then the mean and
+the log standard deviation of the ability of every group but the reference. With covariates
+(:meth:`flexpydcm.Model.with_covariates`) :math:`\lambda` are the free structural coefficients of
 :class:`~flexpydcm._covariates.CovariateDesign`, in the rows of ``FitResult.latent``.
 """
 
@@ -153,7 +155,7 @@ class FreeParameterization:
         """Length of the free-parameter vector."""
         if self.covariates is not None:
             return self.n_item_params + self.covariates.n_free
-        return self.n_item_params + self.design.n_groups * self.design.n_latent_params
+        return self.n_item_params + self.design.n_free_latent_params
 
     def pack(self, delta: np.ndarray, latent_params: np.ndarray) -> np.ndarray:
         """Return the free-parameter vector of padded item and latent parameters.
@@ -174,7 +176,7 @@ class FreeParameterization:
                 - latent_params[rows[:, 0], self.references][:, None]
             )
         else:
-            latent = latent_params
+            latent = latent_params[self.design.free_latent_entries]
         return np.concatenate([np.asarray(delta)[self.free], np.ravel(latent)])
 
     def unpack(self, theta: Array, problem: _core.Problem) -> tuple[Array, Array]:
@@ -198,7 +200,11 @@ class FreeParameterization:
             if problem.regression is None:
                 raise ValueError("The problem has no covariates.")
             return delta, _core.covariate_log_priors(self.covariates.kind, theta[n_items:], problem)
-        latent = theta[n_items:].reshape(n_groups, -1)
+        latent = (
+            theta[n_items:].reshape(n_groups, -1)
+            if problem.latent_map is None
+            else problem.latent_map @ theta[n_items:]
+        )
         if self.saturated:
             rows = jnp.arange(n_groups)[:, None]
             log_odds = (
@@ -234,7 +240,7 @@ class FreeParameterization:
         Saturated log-odds are named ``log(<class>/<reference>)`` with the attribute patterns of
         the two classes, e.g. ``log(101/000)``. A multiple-group model has a ``group`` column
         after ``item``: the group of a latent parameter or of an item freed across groups,
-        ``None`` for a shared item.
+        ``None`` for a shared item or latent parameter.
         """
         item_index, param_index = self.free
         design = self.design
@@ -248,7 +254,7 @@ class FreeParameterization:
                 for c in others
             ]
         else:
-            latent_names = list(design.latent_param_names) * design.n_groups
+            latent_names = [name for _, name in design.free_latent_labels]
         n_latent = len(latent_names)
         columns: dict[str, Any] = {
             "block": ["item"] * len(item_index) + ["latent"] * n_latent,
@@ -257,10 +263,14 @@ class FreeParameterization:
         if design.sequential:
             columns["step"] = [int(design.item_step[j]) for j in item_index] + [None] * n_latent
         if design.group_names:
-            per_group = n_latent // design.n_groups
-            columns["group"] = [design.item_rows[j][1] for j in item_index] + [
-                name for name in design.group_names for _ in range(per_group)
-            ]
+            if self.saturated:
+                per_group = n_latent // design.n_groups
+                latent_groups: list[str | None] = [
+                    name for name in design.group_names for _ in range(per_group)
+                ]
+            else:
+                latent_groups = [group for group, _ in design.free_latent_labels]
+            columns["group"] = [design.item_rows[j][1] for j in item_index] + latent_groups
         columns["param"] = [
             design.param_names[j][p] for j, p in zip(item_index, param_index, strict=True)
         ] + latent_names

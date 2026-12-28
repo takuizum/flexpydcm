@@ -75,7 +75,10 @@ def _latent_names(result: FitResult) -> list[str]:
             )
         ]
     else:
-        blocks = [list(design.latent_param_names)] * design.n_groups
+        return [
+            f"latent.{name}" if group is None else f"{group}.latent.{name}"
+            for group, name in design.free_latent_labels
+        ]
     if design.group_names:
         return [
             f"{group}.latent.{name}"

@@ -141,6 +141,9 @@ class Problem(NamedTuple):
     ``person_weight`` (N,) holds the sampling weights :math:`w_i` of the persons, ``None`` for an
     unweighted fit. They multiply the log-likelihood of a person and its expected counts in
     :func:`em` and :func:`marginal_loglik`; the other kernels do not take them.
+
+    ``latent_map`` (n_groups, n_latent, F) gives the latent parameters of every group as a linear
+    function of free parameters that groups share, ``None`` when every group has its own.
     """
 
     X: Array
@@ -166,6 +169,7 @@ class Problem(NamedTuple):
     relevance: Array
     regression: Regression | None = None
     person_weight: Array | None = None
+    latent_map: Array | None = None
 
 
 def log_item_probs(P: Array, problem: Problem) -> tuple[Array, Array]:
@@ -393,6 +397,10 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
       :math:`\sum_k \sum_{h \le \alpha_{ck}} d_{kh}`. Since the classes are all combinations
       of the levels, the product of the normalising constants of the attributes is the sum
       over the classes.
+    - ``"common_ability_free"`` / ``"_equal"`` / ``"_fixed"``: the higher-order model of one of
+      several groups with the ability :math:`\theta \sim N(\mu, \sigma^2)`; ``params`` ends with
+      :math:`\mu` and :math:`\log\sigma`. The quadrature grid moves with the group,
+      :math:`\theta_q = \mu + \sigma u_q` for the standard normal nodes :math:`u_q`.
     - ``"tetrachoric_unstructured"`` / ``"tetrachoric_one_factor_free"`` / ``"_equal"``:
       orthant probabilities of :math:`z \sim N_K(0, R)` with :math:`\alpha_k = 1\{z_k >
       \kappa_k\}`; ``params`` holds the thresholds and the free entries of the Cholesky factor
@@ -422,11 +430,15 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
     else:
         K = problem.patterns.shape[1]
         n_steps = problem.latent_design.shape[1]
+        ability = problem.nodes
+        if kind.startswith("common_ability_"):
+            ability = params[-2] + jnp.exp(params[-1]) * ability
+            params = params[:-2]
         slopes = {"free": params[n_steps:], "equal": params[n_steps:], "fixed": jnp.ones(1)}[
-            kind.removeprefix("higher_order_")
+            kind.removeprefix("higher_order_").removeprefix("common_ability_")
         ]
         eta = (
-            problem.nodes[:, None] * (problem.patterns @ jnp.broadcast_to(slopes, (K,)))
+            ability[:, None] * (problem.patterns @ jnp.broadcast_to(slopes, (K,)))
             + problem.latent_design @ params[:n_steps]
         )  # (n_points, L)
         log_joint = eta - logsumexp(eta, axis=1, keepdims=True)
@@ -1171,6 +1183,37 @@ def _m_step_latent(
     return params
 
 
+def _m_step_shared_latent(
+    kind: str,
+    params: Array,
+    class_probs: Array,
+    group_sizes: Array,
+    problem: Problem,
+    n_newton: int,
+) -> Array:
+    r"""Latent M-step when the groups share parameters (``problem.latent_map``).
+
+    Maximises :math:`\sum_g N_g \sum_c \bar r_{gc} \log\pi_c(\lambda_g)`, divided by :math:`N`,
+    over the free parameters :math:`\phi` with :math:`\lambda_g = A_g\phi`. ``params`` and the
+    result hold the parameters :math:`\lambda_g` of every group, shape (n_groups, n_latent).
+    """
+    latent_map = problem.latent_map
+    if latent_map is None:
+        raise ValueError("The groups of the problem share no latent parameters.")
+    weights = (group_sizes / group_sizes.sum())[:, None] * class_probs
+
+    def expected_loglik(free: Array) -> Array:
+        log_probs = group_latent_log_probs(kind, latent_map @ free, problem)
+        return jnp.sum(jnp.where(problem.class_mask, weights * log_probs, 0.0))
+
+    # Every latent parameter is a free one or 0, so the mean over the copies inverts the map.
+    free = jnp.einsum("gpf,gp->f", latent_map, params) / latent_map.sum(axis=(0, 1))
+    for _ in range(n_newton):
+        free = _ascent_step(expected_loglik, free)
+    result: Array = latent_map @ free
+    return result
+
+
 def class_log_prior(log_class_probs: Array, problem: Problem, pseudo_count: Array) -> Array:
     r""":math:`(\alpha - 1)\sum_c \log\pi_c` over the permitted classes (every group)."""
     # A flat prior (alpha = 1) adds nothing, also where a proportion is 0.
@@ -1371,9 +1414,14 @@ def em(
             delta, R, N, problem, bound, n_newton, constrained, monotone, item_pseudo_counts
         )
         group_means = (membership.T @ posterior) / group_sizes[:, None]
-        latent_params_new = jax.vmap(
-            lambda params, means: _m_step_latent(latent_kind, params, means, problem, n_newton)
-        )(latent_params, group_means)
+        if problem.latent_map is not None:
+            latent_params_new = _m_step_shared_latent(
+                latent_kind, latent_params, group_means, group_sizes, problem, n_newton
+            )
+        else:
+            latent_params_new = jax.vmap(
+                lambda params, means: _m_step_latent(latent_kind, params, means, problem, n_newton)
+            )(latent_params, group_means)
         if class_pseudo_count is not None:
             # Saturated only (checked by fit): the Dirichlet mode in every group.
             counts = membership.T @ posterior + class_pseudo_count * problem.class_mask

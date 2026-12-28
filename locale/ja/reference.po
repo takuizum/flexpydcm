@@ -113,6 +113,12 @@ msgstr "属性の階層。前提の属性を習得せずに習得するパター
 msgid "Pairs (prerequisite, attribute)."
 msgstr "(前提, 属性) の組。"
 
+msgid "Put the ability of all groups of a `HigherOrder` model on one scale: shared intercepts and slopes of the attributes, and a mean and standard deviation of the ability per group. Call it after `with_groups`."
+msgstr "`HigherOrder` モデルの全群の能力を 1 つの尺度に載せます。属性の切片と傾きは共通で、能力の平均と標準偏差は群ごとです。`with_groups` の後に呼び出します。"
+
+msgid "Group whose ability has the mean 0 and the standard deviation 1 (default: the first group)."
+msgstr "能力の平均を 0、標準偏差を 1 とする群（既定は最初の群）。"
+
 msgid "Regress the attribute patterns on person covariates; pass the table to `fit(..., covariates=...)`."
 msgstr "属性パターンを受検者の共変量に回帰する。表は `fit(..., covariates=...)` に渡す。"
 
@@ -472,6 +478,9 @@ msgstr "属性の習得率: `attribute`, `prevalence`。"
 
 msgid "Parameters of the attribute distribution."
 msgstr "属性の分布のパラメタ。"
+
+msgid "Mean and standard deviation of the ability per group: `group`, `mean`, `mean_se`, `sd`, `sd_se` (only with `Model.with_common_ability`)."
+msgstr "群ごとの能力の平均と標準偏差。`group`、`mean`、`mean_se`、`sd`、`sd_se`（`Model.with_common_ability` のときだけ）。"
 
 msgid "Log-likelihood, information criteria and number of parameters."
 msgstr "対数尤度、情報量規準、パラメタ数。"

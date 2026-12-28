@@ -41,6 +41,7 @@ INFERENCE = (
 """Tests and fit statistics of the maximum likelihood estimates."""
 SINGLE_WAVE = (
     *INFERENCE,
+    "ability",
     "category_probs",
     "classification_accuracy",
     "component_membership",
@@ -79,6 +80,7 @@ def _vb(*, table: str, em: str) -> dict[str, str]:
 
 
 _SATURATED = {
+    "ability": "VB estimates the saturated distribution only, without a continuous ability",
     "latent": "VB estimates the saturated distribution only; the class proportions are in classes",
     "prior_class_probs": "VB does not support covariates; the class proportions are in classes",
 }

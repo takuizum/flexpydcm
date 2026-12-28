@@ -144,6 +144,9 @@ def random_start(
         permitted = design.class_mask.astype(bool)
         for g in range(latent.shape[0]):
             latent[g, permitted] = np.log(rng.dirichlet(np.ones(int(permitted.sum()))))
+    elif design.shared_latent is not None:
+        noise = rng.normal(0, 0.5, design.n_free_latent_params)
+        latent = latent + np.where(design.latent_entry < 0, 0.0, noise[design.latent_entry])
     else:
         latent = latent + rng.normal(0, 0.5, latent.shape)
     return delta, latent

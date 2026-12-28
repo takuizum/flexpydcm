@@ -65,10 +65,10 @@ from flexpydcm.model import Model
 
 __all__ = ["SCHEMA_VERSION", "JSONResult", "dump_result", "load_result"]
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 """Schema version written by :func:`dump_result`."""
-SUPPORTED_SCHEMA_VERSIONS = frozenset({1})
-"""Schema versions read by :func:`load_result`."""
+SUPPORTED_SCHEMA_VERSIONS = frozenset({1, 2})
+"""Schema versions read by :func:`load_result`. Version 1 lacks ``Model.ability_reference``."""
 
 _BASE_STORED = (
     "spec",
@@ -187,6 +187,7 @@ SCHEMA_FIELDS: dict[type, tuple[str, ...]] = {
         "components",
         "covariate_names",
         "cluster_classes",
+        "ability_reference",
     ),
     items.GDINA: ("monotone", "link"),
     items.SPCDM: ("monotone", "link"),
@@ -493,6 +494,8 @@ def load_result(name: str, source: str | os.PathLike[str]) -> Any:
     _keys(raw, {"format", "schema_version", "flexpydcm_version", "result"}, "the file")
     try:
         _keys(raw["result"], set(schema.stored), "the result")
+        if version == 1 and "spec" in raw["result"]:
+            raw["result"]["spec"]["fields"].setdefault("ability_reference", None)
         return schema.build({field: _decode(raw["result"][field]) for field in schema.stored})
     except SpecificationError:
         raise

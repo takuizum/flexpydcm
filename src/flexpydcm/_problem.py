@@ -67,6 +67,7 @@ def build_problem(
         relevance=jnp.asarray(design.item_relevance),
         regression=regression,
         person_weight=None if person_weight is None else jnp.asarray(person_weight),
+        latent_map=None if design.latent_map is None else jnp.asarray(design.latent_map),
     )
 
 

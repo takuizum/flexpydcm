@@ -789,6 +789,37 @@ covariance includes that two neighbouring links use the same estimates of the fo
 errors of the links add up: if the first and the last form have enough attributes in common whose
 parameters have not changed, link them directly.
 
+### One ability scale for several groups
+
+If the data of all populations are at hand, `with_common_ability()` estimates them on one scale in a
+single fit. The attributes have the same intercepts and slopes in every group; the ability has the mean 0
+and the standard deviation 1 in the reference group, and its own mean and standard deviation in the
+others:
+
+```python
+x = pd.concat(
+    [
+        simulate(ho_a, 1000, class_probs=p, seed=s).responses
+        for s, p in enumerate([probs_a, probs_b])
+    ]
+)
+year = np.repeat(["2023", "2024"], 1000)
+own = spec_a.with_groups(
+    **{"2023": HigherOrder(slopes="equal"), "2024": HigherOrder(slopes="equal")}
+)
+common = own.with_common_ability(reference="2023")
+growth = fit(common, x, group=year)
+growth.ability  # group, mean, mean_se, sd, sd_se
+growth.latent  # the shared intercepts and slopes
+
+lr_test(growth, fit(own, x, group=year))  # do the attributes work in the same way in both groups?
+```
+
+With three or more groups this replaces a chain of links, and in small samples the slopes are more stable
+than in separate fits. Use `link_abilities()` when only the earlier fits are available, when single
+attributes have changed (`attributes=[...]`), or when the groups measure partly different attributes.
+With `HigherOrder(slopes="fixed")` only the means differ between the groups.
+
 ### Equating total scores
 
 `equate_observed_scores()` gives the total score on an old form that is equivalent to each score on a

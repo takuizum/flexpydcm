@@ -91,6 +91,9 @@ class Model:
     covariate_names : tuple of str
         Person covariates that explain the attribute patterns (see :meth:`with_covariates`);
         empty when the latent distribution is shared by all persons.
+    ability_reference : str or None
+        Group whose ability is N(0, 1) when all groups share the higher-order structure (see
+        :meth:`with_common_ability`); ``None`` when every group has its own.
     """
 
     items: tuple[tuple[str, ItemModel], ...]
@@ -113,6 +116,7 @@ class Model:
     components: tuple[str, ...] = ()
     covariate_names: tuple[str, ...] = ()
     cluster_classes: tuple[str, ...] = ()
+    ability_reference: str | None = None
 
     def __post_init__(self) -> None:
         """Validate the specification."""
@@ -184,6 +188,8 @@ class Model:
         if isinstance(self.latent, BayesNet):
             self._validate_bayes_net(self.latent)
         self._validate_groups()
+        if self.ability_reference is not None:
+            self._validate_common_ability(self.ability_reference)
         if self.components:
             self._validate_mixture()
         if self.cluster_classes:
@@ -401,6 +407,34 @@ class Model:
         unknown = [name for name in self.free_items if name not in self.item_names]
         if unknown:
             raise SpecificationError(f"Unknown items: {', '.join(unknown)}.")
+
+    def _validate_common_ability(self, reference: str) -> None:
+        if self.groups is None:
+            raise SpecificationError("with_common_ability() needs groups; use with_groups() first.")
+        if not isinstance(self.latent, HigherOrder):
+            raise SpecificationError(
+                f"with_common_ability() needs the HigherOrder latent distribution in every group, "
+                f"got {type(self.latent).__name__}."
+            )
+        if self.prerequisites:
+            raise SpecificationError(
+                "with_common_ability() is not available with an attribute hierarchy yet."
+            )
+        if reference not in self.group_names:
+            raise SpecificationError(
+                f"Unknown reference group {reference!r}; the groups are "
+                f"{', '.join(self.group_names)}."
+            )
+        slopes, n_groups = self.latent.slopes, len(self.groups)
+        n_params = sum(self.levels) - self.n_attributes + n_groups - 1
+        if slopes != "fixed":
+            n_params += (self.n_attributes if slopes == "free" else 1) + n_groups - 1
+        if n_params > n_groups * (self.n_classes - 1):
+            raise SpecificationError(
+                f"with_common_ability() with slopes={slopes!r} has {n_params} structural "
+                f"parameters, more than the {n_groups * (self.n_classes - 1)} class proportions of "
+                "the groups can identify; use more attributes or slopes='fixed'."
+            )
 
     @classmethod
     def uniform(
@@ -1041,7 +1075,8 @@ class Model:
         **latents : LatentSpec
             One distribution per group, by group name, for example
             ``with_groups(grade4=Saturated(), grade5=Saturated())``. At least two groups; all
-            must currently be the same distribution.
+            must currently be the same distribution. Its parameters are separate in every group;
+            :meth:`with_common_ability` shares those of ``HigherOrder``.
 
         Returns
         -------
@@ -1051,6 +1086,57 @@ class Model:
         groups = tuple((str(name), dist) for name, dist in latents.items())
         first = groups[0][1] if groups else self.latent
         return replace(self, groups=groups, latent=first)
+
+    def with_common_ability(self, *, reference: str | None = None) -> Model:
+        r"""Return a multiple-group model that measures the ability on one scale in all groups.
+
+        For groups (:meth:`with_groups`) with the :class:`~flexpydcm.HigherOrder` distribution.
+        The intercepts and slopes of the attributes are the same in every group, and the groups
+        differ in the mean and the standard deviation of the ability,
+
+        .. math::
+
+            P(\alpha_{ik} = 1 \mid \theta_i) = \sigma(a_k\theta_i + d_k), \qquad
+            \theta_i \sim N(\mu_{g(i)}, \sigma^2_{g(i)}),
+
+        the multiple-group model of item response theory (Bock & Zimowski, 1997) applied to the
+        attributes of the higher-order model (de la Torre & Douglas, 2004). The scale is set by
+        the reference group, with :math:`\mu = 0` and :math:`\sigma = 1`. With
+        ``HigherOrder(slopes="fixed")`` the slopes of 1 set the unit already, and
+        :math:`\sigma_g = 1` in every group: only the means are estimated. Polytomous attributes
+        share the intercepts :math:`d_{km}` of all their levels.
+
+        Without this method every group has its own :math:`a_k` and :math:`d_k` and an ability
+        with mean 0 and standard deviation 1, so that the abilities of the groups are not
+        comparable until :func:`~flexpydcm.link_abilities` links them.
+        :func:`~flexpydcm.lr_test` of the two fits tests whether the attributes relate to the
+        ability in the same way in all groups. The means and standard deviations are in
+        :attr:`FitResult.ability <flexpydcm.FitResult.ability>`.
+
+        Not available with an attribute hierarchy yet.
+
+        Parameters
+        ----------
+        reference : str, optional
+            The group with the N(0, 1) ability (default: the first group).
+
+        Returns
+        -------
+        Model
+
+        References
+        ----------
+        Bock, R. D., & Zimowski, M. F. (1997). Multiple group IRT. In W. J. van der Linden &
+        R. K. Hambleton (Eds.), *Handbook of modern item response theory* (pp. 433-448).
+        Springer.
+
+        de la Torre, J., & Douglas, J. A. (2004). Higher-order latent trait models for cognitive
+        diagnosis. *Psychometrika, 69*(3), 333-353.
+        """
+        if self.groups is None:
+            raise SpecificationError("with_common_ability() needs groups; use with_groups() first.")
+        chosen = self.group_names[0] if reference is None else str(reference)
+        return replace(self, ability_reference=chosen)
 
     def with_covariates(self, names: Iterable[str]) -> Model:
         r"""Return a model whose attribute patterns are regressed on person covariates.

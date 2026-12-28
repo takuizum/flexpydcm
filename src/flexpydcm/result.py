@@ -40,7 +40,7 @@ from flexpydcm._se import SEMethod
 from flexpydcm._tables import option_posterior_frame, parameter_frame
 from flexpydcm._unsupported import VB_RESULT, ExplainsUnsupported
 from flexpydcm._wald import is_special_case
-from flexpydcm.errors import FlexpydcmWarning, SpecificationError
+from flexpydcm.errors import FlexpydcmWarning, SpecificationError, UnsupportedResultError
 from flexpydcm.items import ACDM, DINA, DINO, FAM, GDINA, LLM, RRUM, ItemModel
 from flexpydcm.method import EM
 from flexpydcm.model import Model
@@ -975,7 +975,9 @@ class FitResult(JSONResult, _BaseResult):
     ``BayesNet`` (rows ``A2|A1=1``; standard errors by the delta method), thresholds and
     correlations (``corr[A1,A2]``) or loadings for ``Tetrachoric`` (standard errors by the
     delta method; the estimated parameters are in :attr:`free_parameters`); empty for
-    ``Saturated``, whose proportions are in ``classes``. With
+    ``Saturated``, whose proportions are in ``classes``. With a common ability
+    (:meth:`Model.with_common_ability`) the intercepts and slopes that the groups share; their
+    means and standard deviations are in :attr:`ability`. With
     covariates (:meth:`Model.with_covariates`) the structural coefficients, with a
     ``covariate`` column after ``param`` (``"(intercept)"`` for the constant): for
     ``Saturated`` the log-odds ``log(<class>/000)`` against the pattern of no mastered
@@ -1002,7 +1004,9 @@ class FitResult(JSONResult, _BaseResult):
     they are the rows of :attr:`latent`, on the logit scale for ``BayesNet``; for
     ``Tetrachoric`` they are the thresholds and the entries of the Cholesky factor
     (``chol[A2,A1]``) of the unstructured model, or the intercepts and slopes of the probit
-    higher-order form of the one-factor model.
+    higher-order form of the one-factor model. With a common ability
+    (:meth:`Model.with_common_ability`) the shared parameters come first (``group`` is
+    ``None``), then ``mean`` and ``log(sd)`` of every group but the reference.
     """
     starts: pd.DataFrame | None = field(default=None, kw_only=True)
     """Every starting point of a multi-start fit (``EM(n_starts > 1)``), or ``None``.
@@ -1028,6 +1032,40 @@ class FitResult(JSONResult, _BaseResult):
             return super()._covariate_log_priors(covariates, n_persons, index)
         matrix = prepare_covariates(self.spec, covariates, n_persons, index=index, full_rank=False)
         return self._covariates.log_priors(self._latent_params, matrix, self._design.class_mask)
+
+    @property
+    def ability(self) -> pd.DataFrame:
+        r"""Mean and standard deviation of the ability in every group.
+
+        Only for a model with a common ability (:meth:`Model.with_common_ability`). Columns
+        ``group``, ``mean``, ``mean_se``, ``sd`` and ``sd_se``; a standard error is NaN where the
+        value is fixed (the reference group, and every standard deviation with
+        ``HigherOrder(slopes="fixed")``). The standard deviation is estimated as its logarithm,
+        and its standard error follows by the delta method,
+        :math:`\mathrm{SE}(\hat\sigma_g) = \hat\sigma_g\,\mathrm{SE}(\log\hat\sigma_g)`. The
+        slopes are positive on the whole, so that a higher ability means more attributes.
+        """
+        entry = self._design.shared_latent
+        if entry is None:
+            raise UnsupportedResultError(
+                "FitResult has ability only for a model with a common ability of its groups; see "
+                "Model.with_common_ability()."
+            )
+        se = np.full(entry.shape, np.nan)
+        if self.vcov is not None:
+            variance = np.diag(self.vcov)[self._parameterization.n_item_params :]
+            root = np.sqrt(np.where(variance > 0, variance, np.nan))
+            se = np.where(entry < 0, np.nan, root[entry])
+        mean, sd = self._latent_params[:, -2], np.exp(self._latent_params[:, -1])
+        return pd.DataFrame(
+            {
+                "group": self.groups,
+                "mean": mean,
+                "mean_se": se[:, -2],
+                "sd": sd,
+                "sd_se": sd * se[:, -1],
+            }
+        )
 
     def prior_class_probs(self, covariates: Any) -> pd.DataFrame:
         r"""Class proportions :math:`\pi_{ic}` of persons with given covariates.
@@ -1430,7 +1468,10 @@ class FitResult(JSONResult, _BaseResult):
           ``"latent.log(101/000)"``; the reference class, and so the name, depends on the
           estimates. In a mixture model a class is a pattern of a component,
           ``101[component]``.
-        - ``group.latent.param`` in a multiple-group model.
+        - ``group.latent.param`` in a multiple-group model. With a common ability
+          (:meth:`Model.with_common_ability`) the shared parameters have no group,
+          ``"latent.slope[A1]"``, and the groups ``"g2.latent.mean"`` and
+          ``"g2.latent.log(sd)"``.
 
         A fixed parameter has no name here, as it is not free. Equal parameters
         (:meth:`Model.equal_across_items`) are one free parameter, named by the first item that
