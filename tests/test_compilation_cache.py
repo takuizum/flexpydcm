@@ -57,6 +57,9 @@ def restore_jax_config() -> Iterator[None]:
     )
     before = {name: getattr(jax.config, name) for name in names}
     compilation_cache.reset_cache()
+    # JAX_COMPILATION_CACHE_MAX_SIZE in the environment (set by some CI workflows) turns on LRU
+    # eviction, which needs the optional `filelock` package and is not what these tests check.
+    jax.config.update("jax_compilation_cache_max_size", -1)
     yield
     for name, value in before.items():
         jax.config.update(name, value)
