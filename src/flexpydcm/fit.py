@@ -260,8 +260,8 @@ def fit(
         raise SpecificationError("VB does not support covariates yet; use EM.")
     if spec.has_covariates and method.track:
         raise SpecificationError("EM(track=True) does not support covariates yet.")
-    if isinstance(method, EM) and method.squarem:
-        _check_squarem(spec)
+    if isinstance(method, EM):
+        uses_squarem(spec, method)  # rejects EM(squarem=True) where it is not supported
     if isinstance(method, EM):
         _check_em_options(spec, method, se)
     if weights is not None:
@@ -424,8 +424,16 @@ def _check_weighted_model(spec: Model, method: EM | VB) -> None:
             raise SpecificationError(f"fit(..., weights=...) does not support {what} yet.")
 
 
-def _check_squarem(spec: Model) -> None:
-    """Reject ``EM(squarem=True)`` for the models whose EM it does not accelerate (yet)."""
+def uses_squarem(spec: Model, method: EM) -> bool:
+    """Whether EM is accelerated by SQUAREM: by default for every model that supports it.
+
+    Raises
+    ------
+    SpecificationError
+        If ``EM(squarem=True)`` asks for it and the model does not support it (yet).
+    """
+    if method.squarem is False:
+        return False
     unsupported = [
         (any(model.monotone for _, model in spec.items), "monotone items"),
         (bool(spec.components), "mixture models"),
@@ -434,8 +442,9 @@ def _check_squarem(spec: Model) -> None:
         (spec.has_covariates, "covariates"),
     ]
     for unsupported_now, what in unsupported:
-        if unsupported_now:
+        if unsupported_now and method.squarem:
             raise SpecificationError(f"EM(squarem=True) does not support {what} yet; use EM().")
+    return not any(unsupported_now for unsupported_now, _ in unsupported)
 
 
 DIVERGENCE_LIMIT = 20.0
@@ -742,6 +751,7 @@ def _fit_em(
     else:
         # The default start is not used, so it need not satisfy the constraints.
         delta0, latent0 = _initial_values(design, method.init, method.probability_bound)
+    squarem = uses_squarem(spec, method)
     pseudo_counts = _item_pseudo_counts(spec, design, method)
     class_pseudo = (
         None if method.class_prior is None else jnp.asarray(method.class_prior.concentration - 1.0)
@@ -783,7 +793,7 @@ def _fit_em(
                 jnp.asarray(latent_params),
                 latent_kind=design.latent_kind,
                 history_size=max_iter + 1 if method.track else 0,
-                squarem=method.squarem,
+                squarem=squarem,
                 **settings,
             )
         return out
@@ -835,9 +845,9 @@ def _fit_em(
         out = ordered._replace(n_iter=out.n_iter, converged=out.converged)
     history = None
     if method.track:
-        arrays = history_arrays(screen)
+        arrays = history_arrays(screen, squarem=squarem)
         if screen is not out:
-            arrays = join_history(arrays, history_arrays(out))
+            arrays = join_history(arrays, history_arrays(out, squarem=squarem))
         history = em_history(design, problem, arrays, method.probability_bound, mc=spec.is_mc)
     delta = np.asarray(out.delta)
     latent_params = _orient_ability(design, np.asarray(out.latent_params))  # (n_groups, n_latent)

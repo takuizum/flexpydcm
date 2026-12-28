@@ -465,7 +465,7 @@ Estimate a model. Returns a [`FitResult`](#fitresult) for `EM` and a [`VBFitResu
 
 ```text
 EM(tol=1e-05, max_iter=2000, m_step_newton_steps=5, probability_bound=0.0001, n_starts=1,
-    seed=0, screen_iter=100, n_refine=3, track=False, squarem=False, item_prior=None,
+    seed=0, screen_iter=100, n_refine=3, track=False, squarem=None, item_prior=None,
     class_prior=None, init=None, fixed_mastery=None)
 ```
 
@@ -479,7 +479,7 @@ Settings of marginal maximum likelihood estimation.
 | `n_starts`, `seed` | Number of starting points (the first is the default start) and the seed of the random ones. |
 | `screen_iter`, `n_refine` | Iterations of every start before the selection, and number of starts that continue. |
 | `track` | Record every iteration in `res.history`. |
-| `squarem` | Accelerate EM by SQUAREM; `max_iter` and `n_iter` then count SQUAREM iterations. |
+| `squarem` | Accelerate EM by SQUAREM. `None`: wherever it is supported (not for monotone items, mixture, multilevel and longitudinal models, or covariates). `True`: an error for those models. `False`: plain EM. `max_iter` and `n_iter` count EM steps in all cases. |
 | `item_prior` | `BetaPrior` on the success probabilities of the items (one for all, or a mapping from item names), for the posterior mode. Shapes of at least 1. |
 | `class_prior` | `DirichletPrior` on the class proportions of the saturated distribution, for the posterior mode. Concentration of at least 1. |
 | `init` | `FitResult` of an earlier EM fit of the same model, whose estimates are the starting values. |
@@ -961,12 +961,12 @@ Result of `validate_q_matrix()`.
 
 ### `History`
 
-Iterations of a fit with `track=True`. Every table starts with the column `iter`; row 0 is the starting value.
+Iterations of a fit with `track=True`. Every table starts with the column `iter`; row 0 is the starting value. EM with SQUAREM has no rows for the extrapolated points, so `iter` skips numbers; `EM(squarem=False, track=True)` records every iteration of plain EM.
 
 | Attribute or method | Description |
 |---|---|
 | `trace` | Log-likelihood (or ELBO) and largest change. |
-| `items`, `classes`, `parameters`, `latent`, `transitions` | The estimates after every iteration. |
+| `items`, `classes`, `parameters`, `latent`, `transitions` | The estimates after every iteration in `trace`. |
 
 ## Results of other models
 

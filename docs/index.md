@@ -55,8 +55,8 @@ res
 Diagnostic classification model, EM (GDINA)
   persons: 2922  items: 28  attributes: 3
   latent distribution: Saturated  permitted patterns: 8 of 8
-  iterations: 1181  converged: True
-  log-likelihood: -42738.5607  parameters: 81
+  iterations: 169  converged: True
+  log-likelihood: -42738.5606  parameters: 81
   AIC: 85639.12  BIC: 86123.50
   attribute prevalence: morphosyntactic=0.380, cohesive=0.560, lexical=0.670
 ```
@@ -77,7 +77,7 @@ res.item_probabilities.query("item == 'E1'").round(3)  # item, pattern, probabil
 0   E1                 intercept     0.698  0.017
 1   E1           morphosyntactic    -0.346  0.332
 2   E1                  cohesive     0.104  0.037
-3   E1  morphosyntactic:cohesive     0.484  0.337
+3   E1  morphosyntactic:cohesive     0.485  0.336
 
   item pattern  probability
 0   E1      00        0.698

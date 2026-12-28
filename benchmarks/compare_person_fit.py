@@ -73,10 +73,15 @@ REFERENCE_PATH = Path(__file__).parents[1] / "tests" / "reference" / "person_fit
 
 @cache
 def case(name: str) -> tuple[FitResult, pd.DataFrame]:
-    """The fit and the responses of a case."""
+    """The fit and the responses of a case.
+
+    By plain EM, whose estimates CDM took for the reference: the log-likelihoods of the persons
+    are compared to 1e-9, closer than two algorithms that stop at ``tol=1e-10`` agree.
+    """
     if name == "fraction_subtraction_dina":
-        return our_fit("fraction_subtraction", "DINA"), LOADERS["fraction_subtraction"]().responses
-    result = our_fit("ecpe", "GDINA")
+        result = our_fit("fraction_subtraction", "DINA", squarem=False)
+        return result, LOADERS["fraction_subtraction"]().responses
+    result = our_fit("ecpe", "GDINA", squarem=False)
     responses = LOADERS["ecpe"]().responses.astype(float)
     if name == "ecpe_gdina_missing":
         rng = np.random.default_rng(2026)

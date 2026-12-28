@@ -254,12 +254,13 @@ within the cluster classes is checked against R glca.
   seed=...)`): random starting points run a short EM, the best continue to convergence and
   the highest maximum is kept (`res.starts`); a longitudinal model also draws every row of
   its transition matrices
-- SQUAREM acceleration (`EM(squarem=True)`; Varadhan & Roland, 2008, scheme S3, with a
-  safeguard that keeps the log-likelihood from decreasing). Same convergence criterion;
-  `max_iter` and `n_iter` count SQUAREM iterations (three or four EM steps each). On ECPE
-  with G-DINA, 140 iterations instead of 1181, at the maximum of plain EM run to
-  `tol=1e-9`. Not for monotone items, mixture, multilevel and longitudinal models, or
-  covariates
+- SQUAREM acceleration of `EM`, on by default (Varadhan & Roland, 2008, scheme S3). It extrapolates
+  the success probabilities and the class proportions themselves, not their logits or logarithms,
+  and returns to the plain EM step when the log-likelihood falls, so the log-likelihood never
+  decreases. Same convergence criterion as plain EM, and `max_iter` and `n_iter` count EM steps in both. On ECPE with G-DINA, 169 EM steps instead
+  of 1181. Where the likelihood has several local maxima it can stop at another one than plain EM.
+  Monotone items, mixture, multilevel and longitudinal models, and covariates still use plain EM;
+  `EM(squarem=False)` uses it for every model
 - Posterior modes in `EM`: `EM(item_prior=BetaPrior(a, b))` (one prior, or a mapping from items
   to priors) and `EM(class_prior=DirichletPrior(alpha))` give the posterior mode (MAP) instead
   of the maximum likelihood, with closed-form M-steps (shapes of at least 1). `loglik` stays the
@@ -277,7 +278,7 @@ within the cluster classes is checked against R glca.
   attribute, so that fits over a grid give its profile likelihood. Single group, saturated
   distribution and binary attributes; no standard errors (`se=None`)
 - `item_prior`, `class_prior`, `init` and `fixed_mastery` can be combined with each other and with
-  `squarem=True`; not yet with covariates, multilevel or longitudinal models, and `item_prior`
+  SQUAREM; not yet with covariates, multilevel or longitudinal models, and `item_prior`
   not with the MC-DINA model
 - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
   and `DINO` (also with multiple groups), for the MC-DINA model and for longitudinal models (where

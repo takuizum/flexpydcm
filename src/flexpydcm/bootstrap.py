@@ -21,7 +21,7 @@ from flexpydcm._design import Design
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem, is_complete
 from flexpydcm.errors import ConvergenceWarning, SpecificationError
-from flexpydcm.fit import _item_pseudo_counts, _mastery_constraint
+from flexpydcm.fit import _item_pseudo_counts, _mastery_constraint, uses_squarem
 from flexpydcm.result import FitResult
 
 __all__ = ["BootstrapMethod", "BootstrapResult", "bootstrap"]
@@ -394,7 +394,7 @@ def bootstrap(
                     complete=complete,
                     constrained=design.has_constraints,
                     monotone=bool(design.monotone.any()),
-                    squarem=em_method.squarem,
+                    squarem=uses_squarem(spec, em_method),
                     item_pseudo_counts=_item_pseudo_counts(spec, design, em_method),
                     class_pseudo_count=class_pseudo_count,
                     mastery=mastery,
