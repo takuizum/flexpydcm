@@ -301,7 +301,7 @@ msgstr ""
 "縦断モデル（受検者のクラスは時点間で従属のまま）に対応する。MC-rDINA モデルでは、効用に正規事前分布を置き、\n"
 "stick-breaking と Pólya-Gamma 補助変数を使う"
 
-msgid "Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA`, `DINO` and `GDINA` (identity link) items, which may be mixed, and for `LLM` and `GDINA` (logit link) items, and for the MC-DINA model, with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015; Yamaguchi & Templin, 2022; Balamuta & Culpepper, 2022, with a known Q-matrix; Yamaguchi, 2020, for the model and priors of MC-DINA; Beta and Dirichlet priors, on the logit scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`, and the monotonicity constraint of G-DINA items with `monotone=True`, for at most 4 required attributes). Posterior means, standard deviations, intervals, R-hat and effective sample sizes, conversion to ArviZ; detection of label switching and posterior predictive checks of the proportions correct and the item pairs, for longitudinal models also across time points (neither works for multiple-choice models); moves between the modes that differ in the labels of the classes with `relabel=True` (MC-DINA, and `GDINA` with the identity link and without the constraint, at most 4 attributes; not for longitudinal models). Longitudinal models with binary items (forward filtering, backward sampling; Carter & Kohn, 1994), with unrestricted transitions or without forgetting, with attributes that change independently, and homogeneous over time. The higher-order distribution (`HigherOrder`; de la Torre & Douglas, 2004), with positive slopes drawn by slice sampling (Neal, 2003), without an attribute hierarchy. The MC-rDINA model (`Model.mc_rdina`; DeCarlo, 2025), with normal priors on the utilities, drawn by stick-breaking (Linderman, Johnson & Adams, 2015) and Pólya-Gamma augmentation. The MC-SDT model has its own function, `fit_mc_sdt_gibbs()` (see [MC-SDT model](#mc-sdt-model)). Not yet for other item models, other attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential models. Not compared with a reference implementation (see [accuracy and validation](accuracy.md))"
+msgid "Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA`, `DINO` and `GDINA` (identity link) items, which may be mixed, and for `LLM` and `GDINA` (logit link) items, and for the MC-DINA model, with the saturated distribution, optionally with an attribute hierarchy (Culpepper, 2015; Yamaguchi & Templin, 2022; Balamuta & Culpepper, 2022, with a known Q-matrix; Yamaguchi, 2020, for the model and priors of MC-DINA; Beta and Dirichlet priors, on the logit scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`, and the monotonicity constraint of G-DINA items with `monotone=True`, for at most 4 required attributes). Posterior means, standard deviations, intervals, R-hat and effective sample sizes, conversion to ArviZ; detection of label switching and posterior predictive checks of the proportions correct and the item pairs, for longitudinal models also across time points (neither works for multiple-choice models); moves between the modes that differ in the labels of the classes with `relabel=True` (MC-DINA, and `GDINA` with the identity link and without the constraint, at most 4 attributes; not for longitudinal models). Longitudinal models with binary items (forward filtering, backward sampling; Carter & Kohn, 1994), with unrestricted transitions or without forgetting, with attributes that change independently, and homogeneous over time. The higher-order distribution (`HigherOrder`; de la Torre & Douglas, 2004), with positive slopes drawn by slice sampling (Neal, 2003), without an attribute hierarchy. The MC-rDINA model (`Model.mc_rdina`; DeCarlo, 2025), with normal priors on the utilities, drawn by stick-breaking (Linderman, Johnson & Adams, 2015) and Pólya-Gamma augmentation. The MC-SDT model has its own function, `fit_mc_sdt_gibbs()` (see [MC-SDT model](#mc-sdt-model)), and so has the DINA or DINO model with an unknown Q-matrix (see [below](#estimation-gibbs-sampling)). Not yet for other item models, other attribute distributions, groups, mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential models. Not compared with a reference implementation (see [accuracy and validation](accuracy.md))"
 msgstr ""
 "ギブスサンプリング（experimental）: `flexpydcm.experimental.fit_gibbs()`。飽和分布の `DINA`・`DINO`・`GDINA`（恒等リンク）項目（混ぜてよい）と、\n"
 "`LLM`・`GDINA`（ロジットリンク）項目、MC-DINA モデルに使える。属性の階層も指定できる（Culpepper, 2015; Yamaguchi & Templin, 2022;\n"
@@ -315,6 +315,7 @@ msgstr ""
 "高次モデルの分布（`HigherOrder`。de la Torre & Douglas, 2004）にも使える。傾きは正に限り、スライスサンプリング（Neal, 2003）で引く。属性の階層とは併用できない。\n"
 "MC-rDINA モデル（`Model.mc_rdina`; DeCarlo, 2025）にも使える。効用に正規分布の事前分布を置き、stick-breaking（Linderman, Johnson & Adams, 2015）と Pólya-Gamma のデータ拡大で引く。\n"
 "MC-SDT モデルには専用の関数 `fit_mc_sdt_gibbs()` がある（[MC-SDT モデル](#mc-sdt-model)を参照）。\n"
+"Q 行列が未知の DINA・DINO モデルにも専用の関数がある（[下](#estimation-gibbs-sampling)を参照）。\n"
 "ほかの項目モデル、ほかの属性の分布、多母集団、混合モデル、共変量、固定・等値のパラメタ、多値属性、sequential\n"
 "モデルにはまだ使えない。参照実装とは照合していない（[精度と検証](accuracy.md)を参照）"
 
@@ -475,6 +476,21 @@ msgstr ""
 "`estimate_q_matrix(method=FactorLoading())`（Wang, Song & Ding, 2018）。\n"
 "四分相関、重みなし最小二乗法の因子分析、斜交 quartimin 回転のあと、負荷量を項目平均・因子平均・固定値で\n"
 "二値化する。R の cdmTools・psych・sirt と照合済み。"
+
+msgid "Estimation: Gibbs sampling"
+msgstr "推定: ギブスサンプリング"
+
+msgid "`flexpydcm.experimental.estimate_q_matrix_gibbs()` (experimental) draws the Q-matrix of a DINA or DINO model from its posterior, together with guessing, slip and the class proportions, for a given number of attributes. The model is that of Chen, Culpepper, Chen & Douglas (2018), with a uniform prior on a set of permitted Q-matrices. The sampler differs from the paper: it draws the rows with the persons' classes summed out, and exchanges rows. The paper treats the DINA model only; the DINO model is the same model for the reversed responses. The set decides what can be found:"
+msgstr "`flexpydcm.experimental.estimate_q_matrix_gibbs()`（experimental）は、属性の数を与えて、DINA・DINO モデルの Q 行列を推測・スリップ・クラスの割合と一緒に事後分布から引く。モデルは Chen, Culpepper, Chen & Douglas (2018) のもので、許容する Q 行列の集合の上の一様分布を事前分布とする。サンプラーは論文と異なり、受検者のクラスを周辺化して行を引き、行の入れ替えも行う。論文が扱うのは DINA モデルだけだが、DINO モデルは反応を反転させた同じモデルになる。どの Q 行列が見つかりうるかは集合で決まる:"
+
+msgid "`constraint=\"strict\"` (default): all Q-matrices for which the model is strictly identifiable (Gu & Xu, 2021; see [identifiability](#identifiability))."
+msgstr "`constraint=\"strict\"`（既定）: モデルが厳密に識別できるすべての Q 行列（Gu & Xu, 2021。[識別性](#identifiability)を参照）。"
+
+msgid "`constraint=\"two_identities\"`: the smaller set of the paper, with at least two items that require only the attribute, for every attribute, and at least three that require it."
+msgstr "`constraint=\"two_identities\"`: 論文の、より小さい集合。どの属性にも、その属性だけを必要とする項目が 2 つ以上、その属性を必要とする項目が 3 つ以上ある。"
+
+msgid "A Q-matrix outside of the set, for example with an attribute that no item measures alone, has the posterior probability 0 whatever the data. The result holds the posterior mode, the probability of every entry, and R-hat of quantities that do not depend on the order of the attributes. The number of attributes is not estimated. Not compared with another implementation, such as the R package edina (see [accuracy and validation](accuracy.md))."
+msgstr "集合に入らない Q 行列は、データによらず事後確率が 0 になる。たとえば、ある属性だけを測る項目が 1 つもない Q 行列がそうである。結果には、事後分布の最頻値、要素ごとの確率、属性の順序によらない量の R-hat が入る。属性の数は推定しない。R パッケージ edina など、ほかの実装とは照合していない（[精度と検証](accuracy.md)を参照）。"
 
 msgid "Number of attributes"
 msgstr "属性数"

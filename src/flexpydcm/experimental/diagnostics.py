@@ -100,7 +100,8 @@ def _rhat_split(x: _Float) -> float:
         return float("nan")
     var_between = n * np.var(x.mean(axis=1), ddof=1)
     var_within = float(np.mean(np.var(x, axis=1, ddof=1)))
-    return float(np.sqrt((var_between / var_within + n - 1) / n))
+    with np.errstate(divide="ignore"):  # chains that are constant but differ: infinite
+        return float(np.sqrt((var_between / var_within + n - 1) / n))
 
 
 def rhat_basic(draws: ArrayLike) -> float:

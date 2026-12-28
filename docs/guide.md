@@ -614,6 +614,9 @@ est.coefficients  # intercept, A1, ..., A1:A2, ... of the refit without a penalt
 est.path  # per penalty weight: non-zero coefficients, log-likelihood, BIC
 ```
 
+These methods return one Q-matrix. The posterior distribution of the Q-matrix of a DINA or DINO model is
+in [section 18](#18-gibbs-sampling-experimental) (experimental).
+
 ### Number of attributes
 
 ```python
@@ -1317,6 +1320,28 @@ The chains mix slowly, as the knowledge states and `d` are drawn in turn: start 
 about half an hour on 6 cores. `d` depends on the prior of `lambda` even with many persons, so repeat
 the analysis with another `ability_prior` (see [features](features.md#mc-sdt-model)). Every `d` is
 constrained to be positive. With `monotone=False` an item with a wrong key can show a negative `d`.
+
+When the Q-matrix is not known, `estimate_q_matrix_gibbs()` draws it together with the parameters of a
+DINA or DINO model (Chen, Culpepper, Chen & Douglas, 2018). It needs only the responses and the number of
+attributes:
+
+```python
+from flexpydcm.experimental import estimate_q_matrix_gibbs
+
+gibbs = estimate_q_matrix_gibbs(
+    df, n_attributes=3, key=jax.random.key(0), n_chains=2, n_warmup=300, n_draws=300
+)
+gibbs.q_matrix  # posterior mode
+gibbs.q_matrix_prob  # its posterior probability
+gibbs.q_probs  # P(the item requires the attribute)
+aligned, order = align_q_matrix(gibbs.q_matrix, q_matrix)
+```
+
+Compare the chains: `rhat` of `n_required` and `loglik` in `gibbs.summary()` is large when they have
+settled at different Q-matrices. A small `q_matrix_prob` means that many Q-matrices fit about equally
+well; then read `q_probs`. Only identifiable Q-matrices are considered, so every attribute has an item
+that measures nothing else (see [features](features.md#estimation-gibbs-sampling)). If your items cannot
+meet this, the result is wrong however large the sample.
 
 A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every
 row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws

@@ -38,8 +38,8 @@ msgstr "Q 行列: [`check_identifiability`](#check_identifiability)、[`estimate
 msgid "[Nonparametric classification](#nonparametric-classification), [simulation and data sets](#simulation-and-data-sets), [errors and warnings](#errors-and-warnings)"
 msgstr "[ノンパラメトリックな分類](#nonparametric-classification)、[データ生成とデータセット](#simulation-and-data-sets)、[エラーと警告](#errors-and-warnings)"
 
-msgid "[Experimental](#experimental): `fit_gibbs`, `fit_mc_sdt_gibbs`"
-msgstr "[Experimental](#experimental): `fit_gibbs`、`fit_mc_sdt_gibbs`"
+msgid "[Experimental](#experimental): `fit_gibbs`, `fit_mc_sdt_gibbs`, `estimate_q_matrix_gibbs`"
+msgstr "[Experimental](#experimental): `fit_gibbs`、`fit_mc_sdt_gibbs`、`estimate_q_matrix_gibbs`"
 
 msgid "Model"
 msgstr "モデル"
@@ -1667,3 +1667,45 @@ msgstr "項目ごとのパラメタの名前。コード `h` の錯乱肢は `in
 
 msgid "Posterior `mean` and `sd` of `lambda` per person."
 msgstr "受検者ごとの `lambda` の事後分布の `mean` と `sd`。"
+
+msgid "Draw the Q-matrix of a DINA or DINO model from its posterior by Gibbs sampling, together with the other parameters (see the [guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`QMatrixGibbsResult`](#qmatrixgibbsresult)."
+msgstr "DINA・DINO モデルの Q 行列を、ほかのパラメタと一緒にギブスサンプリングで事後分布から引く（[ガイド](guide.md#18-gibbs-sampling-experimental)を参照）。[`QMatrixGibbsResult`](#qmatrixgibbsresult) を返す。"
+
+msgid "As for [`estimate_q_matrix`](#estimate_q_matrix)."
+msgstr "[`estimate_q_matrix`](#estimate_q_matrix) と同じ。"
+
+msgid "`DINA()` (default) or `DINO()`, for all items."
+msgstr "`DINA()`（既定）か `DINO()`。全項目に共通。"
+
+msgid "The permitted Q-matrices: `\"strict\"` (default), all for which the model is strictly identifiable, or `\"two_identities\"`, the smaller set of Chen et al. (2018)."
+msgstr "許容する Q 行列。`\"strict\"`（既定）はモデルが厳密に識別できるすべての Q 行列、`\"two_identities\"` は Chen et al. (2018) の、より小さい集合。"
+
+msgid "Permitted Q-matrix at which all chains start. Default: random, different in every chain."
+msgstr "すべての連鎖の初期値にする、許容される Q 行列。既定では連鎖ごとに異なる乱数で決める。"
+
+msgid "`BetaPrior` on guessing and slip before the truncation to `guessing < 1 - slip`; default uniform."
+msgstr "推測とスリップの `BetaPrior`（`guessing < 1 - slip` に切断する前）。既定は一様分布。"
+
+msgid "`DirichletPrior` on the class proportions; default `DirichletPrior(1)`."
+msgstr "クラスの割合の `DirichletPrior`。既定は `DirichletPrior(1)`。"
+
+msgid "The order of the attributes is arbitrary. All draws have the attributes in the order that agrees best with `q_matrix`."
+msgstr "属性の順序は任意である。どの標本も、`q_matrix` と最もよく一致する順序に属性をそろえてある。"
+
+msgid "Posterior mode: the Q-matrix drawn most often, whatever the order of its columns."
+msgstr "事後分布の最頻値。列の順序を区別せずに数えて、最も多く引かれた Q 行列。"
+
+msgid "Share of the draws with this Q-matrix."
+msgstr "この Q 行列が標本に占める割合。"
+
+msgid "Probability that the item requires the attribute; items x attributes."
+msgstr "項目が属性を必要とする確率。項目 x 属性。"
+
+msgid "Probability that the person has the attribute, averaged over the draws; persons x attributes."
+msgstr "受検者が属性を習得している確率の、標本の平均。受検者 x 属性。"
+
+msgid "Draws (chains x draws x ...) of `q_matrix` (items x attributes), `guessing`, `slip` and `class_probs`."
+msgstr "`q_matrix`（項目 x 属性）、`guessing`、`slip`、`class_probs` の標本（連鎖 x 標本 x ...）。"
+
+msgid "As for [`GibbsResult`](#gibbsresult), for `guessing`, `slip`, `n_required` (number of attributes that the item requires), `loglik` and `class_probs`."
+msgstr "[`GibbsResult`](#gibbsresult) と同じ。対象は `guessing`、`slip`、`n_required`（項目が必要とする属性の数）、`loglik`、`class_probs`。"

@@ -21,6 +21,7 @@ from flexpydcm.experimental.diagnostics import (
 )
 from flexpydcm.experimental.gibbs import GibbsPriors, GibbsResult, fit_gibbs
 from flexpydcm.experimental.gibbs_mc_sdt import MCSDTGibbsResult, fit_mc_sdt_gibbs
+from flexpydcm.experimental.gibbs_q import QMatrixGibbsResult, estimate_q_matrix_gibbs
 
 __all__ = [
     "ExperimentalWarning",
@@ -30,10 +31,12 @@ __all__ = [
     "MCSDTGibbsResult",
     "MissingDependencyError",
     "PosteriorPredictiveCheck",
+    "QMatrixGibbsResult",
     "diagnostics",
     "ess_basic",
     "ess_bulk",
     "ess_tail",
+    "estimate_q_matrix_gibbs",
     "fit_gibbs",
     "fit_mc_sdt_gibbs",
     "mcse_mean",
