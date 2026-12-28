@@ -91,7 +91,7 @@ Model.mc_rdina(*, q_matrix, attribute_names=None, order="key_first",
     distractor_discrimination="free")
 ```
 
-MC-rDINA model (DeCarlo, 2025), estimated by `VB` only. Only the key's row of the Q-matrix may be non-zero.
+MC-rDINA model (DeCarlo, 2025), estimated by `VB` or, experimentally, by [`fit_gibbs`](#fit_gibbs). Only the key's row of the Q-matrix may be non-zero.
 
 | Argument | Description |
 |---|---|
@@ -1677,7 +1677,7 @@ emits an `ExperimentalWarning`.
 
 ### `fit_gibbs`
 
-Draw from the posterior of a DINA, DINO, G-DINA, LLM or MC-DINA model by Gibbs sampling (see the
+Draw from the posterior of a DINA, DINO, G-DINA, LLM, MC-DINA or MC-rDINA model by Gibbs sampling (see the
 [guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GibbsResult`](#gibbsresult).
 
 ```text
@@ -1687,8 +1687,8 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 
 | Argument | Description |
 |---|---|
-| `spec` | `Model` with `DINA`, `DINO` and `GDINA` (identity link) items, or with `LLM` and `GDINA` (logit link) items, or an MC-DINA model (`Model.mc_dina`), and the `Saturated` distribution. Models with binary items may be longitudinal, also with restricted transitions. `GDINA(monotone=True)` constrains the draws to be monotone. |
-| `data` | 0/1 responses. |
+| `spec` | `Model` with `DINA`, `DINO` and `GDINA` (identity link) items, or with `LLM` and `GDINA` (logit link) items, or an MC-DINA or MC-rDINA model (`Model.mc_dina`, `Model.mc_rdina`), and the `Saturated` or `HigherOrder` distribution. Models with binary items may be longitudinal, also with restricted transitions. `GDINA(monotone=True)` constrains the draws to be monotone. |
+| `data` | 0/1 responses, or the option codes of a multiple-choice model. |
 | `key` | JAX random key, for example `jax.random.key(0)`. |
 | `n_chains` | Number of chains, run together from random starts. |
 | `n_warmup` | Sweeps discarded at the start of every chain. |
@@ -1705,7 +1705,7 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 The priors of `fit_gibbs`: `guessing` and `slip` (`BetaPrior`, before the truncation to
 `guessing < 1 - slip`), `success` (`BetaPrior` on every success probability of the G-DINA items
 with the identity link), `intercept` and `effects` (`NormalPrior` on the coefficients of the items on
-the logit scale), `options` (`DirichletPrior` on the option probabilities in every group of an
+the logit scale, and on the utilities `b` and `d` of an MC-rDINA item), `options` (`DirichletPrior` on the option probabilities in every group of an
 MC-DINA item), `class_probs` (`DirichletPrior`; of a longitudinal model, at the first time point),
 `transitions` (`DirichletPrior` on every row of the transition matrices of a longitudinal model, over
 the classes that can be reached), `learning` and `forgetting` (`BetaPrior` on the probabilities
@@ -1718,7 +1718,7 @@ model; the slopes are truncated to positive values).
 | Attribute or method | Description |
 |---|---|
 | `summary()` | Mean, sd, 2.5%, 50% and 97.5% quantiles, Monte Carlo error, R-hat and effective sample sizes of every parameter. |
-| `draws` | Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA or LLM items, `success_probs`; `item_params`, the coefficients of the items on the logit scale; `option_probs` for an MC-DINA model; `class_probs` and `attribute_probs`. A longitudinal model has `initial_probs` and `transition_probs` (time points - 1 x classes x classes) instead of `class_probs`, and `attribute_probs` per time point; with `transitions="independent"` also `learning_probs` and `forgetting_probs` (time points - 1 x attributes). A higher-order model also has `attribute_intercepts` and, unless they are fixed, `attribute_slopes`. |
+| `draws` | Draws (chains x draws x ...) of `guessing` and `slip` or, with G-DINA or LLM items, `success_probs`; `item_params`, the coefficients of the items on the logit scale; `option_probs` for an MC-DINA model, and with the utilities as `item_params` for an MC-rDINA model; `class_probs` and `attribute_probs`. A longitudinal model has `initial_probs` and `transition_probs` (time points - 1 x classes x classes) instead of `class_probs`, and `attribute_probs` per time point; with `transitions="independent"` also `learning_probs` and `forgetting_probs` (time points - 1 x attributes). A higher-order model also has `attribute_intercepts` and, unless they are fixed, `attribute_slopes`. |
 | `group_labels` | For `success_probs`, the patterns of the required attributes of every item (`"0"` and `"1"`, the ideal response, for DINA and DINO items); for `option_probs`, the options coded for every group. |
 | `option_codes` | For `option_probs`, the response codes of the options of every item. |
 | `param_names` | For `item_params`, the names of the coefficients of every item. |
@@ -1726,6 +1726,6 @@ model; the slopes are truncated to positive values).
 | `posterior` | Posterior class probabilities, persons x classes (longitudinal: persons x time points x classes). |
 | `loglik` | Marginal log-likelihood of every draw. |
 | `classes` | Class of every person in every draw, with `store_classes=True`. |
-| `label_switching()` | Classes that change their meaning along a chain (`within`) or between chains (`between`); `chains` has a row per chain (longitudinal with `invariant=False`: per chain and time point), `permutations` the matching of every draw. Not for MC-DINA models. |
-| `posterior_predictive_check(data, *, key, n_replicates=500, item_names=None)` | Observed fit statistics against data sets drawn from the posterior: the tables `items` and `pairs`, and the `overall` p-values. For a longitudinal model the items are the data columns of all time points. Not for MC-DINA models. |
+| `label_switching()` | Classes that change their meaning along a chain (`within`) or between chains (`between`); `chains` has a row per chain (longitudinal with `invariant=False`: per chain and time point), `permutations` the matching of every draw. Not for multiple-choice models. |
+| `posterior_predictive_check(data, *, key, n_replicates=500, item_names=None)` | Observed fit statistics against data sets drawn from the posterior: the tables `items` and `pairs`, and the `overall` p-values. For a longitudinal model the items are the data columns of all time points. Not for multiple-choice models. |
 | `to_inference_data()` | Convert to ArviZ (extra `flexpydcm[arviz]`). |

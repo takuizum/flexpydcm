@@ -682,6 +682,26 @@ the other models, because CDM computes a different quantity in two ways:
   for chance. The 12 p-values together give 0.06. Five deliberate errors all give p = 0.001: no Jacobian
   in the move of a slope, or only once for a common slope, no prior of the intercepts in that move, a
   wrong scale of the prior of the slopes, and the prior of the intercepts counted twice
+- [`tests/test_experimental_gibbs_mc_rdina.py`](../tests/test_experimental_gibbs_mc_rdina.py):
+  `fit_gibbs()` for the MC-rDINA model, which no other package fits. In problems of 5 persons, 3 items
+  and 2 attributes (free effects, an equal effect for one item, options in the order of presentation)
+  the posterior means of the utilities, option probabilities and class proportions are within 5 Monte
+  Carlo standard errors (plus 0.001) of the exact ones, by enumeration of the classes of all persons and
+  quasi-Monte Carlo integration over the priors. Items with two options give the exact posterior of the
+  LLM. The step for the utilities keeps the joint distribution of the utilities and the responses
+  (40,000 draws from it, within 4 standard errors). In simulated data (3000 persons, 8 items, priors
+  N(0, 10²)) the option probabilities are within 0.4 posterior standard deviations of the EM estimates
+  of the equivalent MC-DINA model, with standard deviations within 15% of its standard errors, and the
+  utilities are within 0.4 standard deviations of the VB means. The two orders of the options agree
+  within 0.3 standard deviations under these wide priors; under the default N(0, 2²) they differed by up
+  to 0.5 standard deviations (0.007 on the probability scale), as the same prior of the utilities is
+  then another prior of the probabilities
+- The MC-rDINA model in the calibration benchmark (100 persons, 6 items with 2 to 4 options, 2
+  attributes, 1000 data sets each, `--thin 3`, chains in both directions of time): p = 0.39, 0.46 and
+  0.66 with free effects and 0.98, 0.33 and 0.64 with equal effects (seeds 0 to 2). Five deliberate
+  errors all give p = 0.001 (300 data sets, free effects): no offsets of the branches, the Pólya-Gamma
+  variables drawn at a logit of 0, branches after the chosen option counted as reached, the prior
+  counted twice, and the utilities drawn without their correlation
 - [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
   effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
   simulated chains (1e-8)

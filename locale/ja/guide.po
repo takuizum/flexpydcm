@@ -941,11 +941,11 @@ msgstr "Dirichlet 事前分布: item, group, option, mean, sd"
 msgid "MC-rDINA"
 msgstr "MC-rDINA"
 
-msgid "The MC-rDINA model (DeCarlo, 2025) puts the item parameters on the logit scale: every distractor has a utility relative to the key, `b + d * eta`, where `eta` is 1 for the persons who master the key's attributes and 0 for the others. flexpydcm writes it by stick-breaking on the differences of the utilities of consecutive options, which gives normal posteriors under Pólya-Gamma augmentation (`VB` only). This is DeCarlo's softmax model in other coordinates only when the distractors are not coded to attributes, so only such items are allowed:"
+msgid "The MC-rDINA model (DeCarlo, 2025) puts the item parameters on the logit scale: every distractor has a utility relative to the key, `b + d * eta`, where `eta` is 1 for the persons who master the key's attributes and 0 for the others. flexpydcm writes it by stick-breaking on the differences of the utilities of consecutive options, which gives normal posteriors under Pólya-Gamma augmentation (`fit()` takes `VB` only; for draws from the posterior see [section 18](#18-gibbs-sampling-experimental)). This is DeCarlo's softmax model in other coordinates only when the distractors are not coded to attributes, so only such items are allowed:"
 msgstr ""
 "MC-rDINA モデル（DeCarlo, 2025）は項目パラメタを logit 尺度で持つ。錯乱肢ごとに、正答に対する効用\n"
 "`b + d * eta`（`eta` は正答の属性を持つ受検者で 1、ほかは 0）がある。flexpydcm は、隣り合う選択肢の効用の差による stick-breaking でこのモデルを書き、\n"
-"Pólya-Gamma 拡張でパラメタの事後分布を正規分布で求める（`VB` のみ）。これが DeCarlo の softmax のモデルを座標を変えて\n"
+"Pólya-Gamma 拡張でパラメタの事後分布を正規分布で求める（`fit()` で使えるのは `VB` のみ。事後分布からの標本は [18 節](#18-gibbs-sampling-experimental)を参照）。これが DeCarlo の softmax のモデルを座標を変えて\n"
 "書いたものになるのは、錯乱肢を属性に対応づけないときだけなので、そうした項目だけを受け付ける。"
 
 msgid "only the keys are coded"
@@ -1240,6 +1240,29 @@ msgstr ""
 "すべての項目が属性を 1 つだけコードするときは、習得と未習得を入れ替えても必ず同じだけ当てはまる。`relabel=True` は単調性の制約のない\n"
 "`GDINA()` 項目にも使えるが、縦断モデルには使えない。属性は 4 つまで。"
 
+msgid "An MC-rDINA model ([section 12](#12-multiple-choice-responses)) has normal priors on the utilities of the distractors, `GibbsPriors(intercept=...)` for `b` and `GibbsPriors(effects=...)` for `d`. The draws hold the utilities and the option probabilities that follow from them:"
+msgstr ""
+"MC-rDINA モデル（[12 節](#12-multiple-choice-responses)）では、錯乱肢の効用に正規分布の事前分布を置く。`b` には `GibbsPriors(intercept=...)`、`d` には\n"
+"`GibbsPriors(effects=...)` を使う。標本には、効用と、そこから決まる選択肢の確率が入る:"
+
+msgid "e.g. q1[intercept:2] and q1[discrimination:2]"
+msgstr "例: q1[intercept:2] と q1[discrimination:2]"
+
+msgid "the key is the first option of rdina_spec.options"
+msgstr "正答は rdina_spec.options の先頭の選択肢"
+
+msgid "P(masters choose the key more often)"
+msgstr "P(習得者のほうが正答をよく選ぶ)"
+
+msgid "The means agree with `VB` here, but the standard deviations are larger (0.13 instead of 0.09 for the first intercept), as `VB` ignores the uncertainty of the persons' classes. Nothing enforces that masters prefer the key: the chains start there, and with few persons they may move to other labels of the classes. `relabel=True` does not work for this model; compare the chains."
+msgstr ""
+"ここでは平均は `VB` と一致するが、標準偏差は大きい（最初の切片で 0.09 に対して 0.13）。`VB` は受検者のクラスの不確かさを無視するからである。\n"
+"習得者が正答をより好むという制約はない。チェーンはその状態から始まるが、受検者が少ないと、クラスのラベルが違う状態へ移ることがある。\n"
+"`relabel=True` はこのモデルには使えないので、チェーンどうしを比べること。"
+
+msgid "The priors are on the utilities, and `order` decides how these give the probabilities. The same priors with another `order` are therefore another prior of the probabilities, which matters more the fewer persons there are."
+msgstr "事前分布は効用に置く。効用から確率を求める式は `order` で決まるので、同じ事前分布でも `order` を変えると、確率の事前分布は変わる。影響は受検者が少ないほど大きい。"
+
 msgid "A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws the whole path of a person at once:"
 msgstr ""
 "2 値の項目の縦断モデル（[13 節](#13-longitudinal-data)）にも同じように使える。遷移行列の各行にはディリクレ事前分布\n"
@@ -1278,11 +1301,11 @@ msgstr ""
 "この例で事前分布の標準偏差を 1・2・5 にすると、共通の傾きは 2.8・2.9・2.9 だが、自由な傾きでは `A2` の値が 3.1・3.7・4.6 になる。\n"
 "傾きを解釈する前に、別の事前分布でも分析してみること。このモデルは属性の階層と併用できない。"
 
-msgid "Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a chain or between the chains, which can happen without a monotonicity constraint. `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those of data sets drawn from the posterior. Neither supports MC-DINA models yet:"
+msgid "Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a chain or between the chains, which can happen without a monotonicity constraint. `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those of data sets drawn from the posterior. Neither supports multiple-choice models yet:"
 msgstr ""
 "結果を確かめるメソッドが 2 つある。`label_switching()` は、チェーンの途中やチェーンの間で意味が入れ替わったクラスを探す。\n"
 "単調性の制約がないと起こりうる。`posterior_predictive_check()` は、`item_fit()` と `item_pair_fit()` の統計量を、\n"
-"事後分布から生成したデータの統計量と比べる。どちらも MC-DINA モデルにはまだ使えない。"
+"事後分布から生成したデータの統計量と比べる。どちらも多肢選択式のモデルにはまだ使えない。"
 
 msgid "both False here"
 msgstr "ここではどちらも False"
