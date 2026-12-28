@@ -118,11 +118,13 @@ WLS_LINKS = {"ACDM": "identity", "LLM": "logit"}
 
 
 @cache
-def our_fit(data: str, model: str, probability_bound: float = 1e-4) -> FitResult:
+def our_fit(
+    data: str, model: str, probability_bound: float = 1e-4, *, squarem: bool | None = None
+) -> FitResult:
     """flexpydcm's fit of one case, without standard errors."""
     dataset: Dataset = LOADERS[data]()
     spec = Model.uniform(ITEM_MODELS[model], q_matrix=dataset.q_matrix)
-    method = EM(tol=1e-10, max_iter=20000, probability_bound=probability_bound)
+    method = EM(tol=1e-10, max_iter=20000, probability_bound=probability_bound, squarem=squarem)
     return fit(spec, dataset.responses, method=method, se=None)
 
 

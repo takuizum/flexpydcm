@@ -12,6 +12,8 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
 from scipy import stats
@@ -79,19 +81,21 @@ def test_minimum_distance_over_all_parameters(forms):
     def distance(z):
         d, a, A, B = z[:5], z[5:10], z[10], z[11]
         r = [
-            source._latent_params - np.concatenate([d + B * a, A * a]),
-            target._latent_params - np.concatenate([d, a]),
+            source._latent_params - jnp.concatenate([d + B * a, A * a]),
+            target._latent_params - jnp.concatenate([d, a]),
         ]
         return sum(x @ P @ x for x, P in zip(r, precision, strict=True))
 
     start = np.concatenate([target._latent_params, [1.0, 0.0]])
-    found = minimize(distance, start, method="BFGS", options={"gtol": 1e-7})
+    found = minimize(distance, start, jac=jax.grad(distance), method="BFGS", options={"gtol": 1e-7})
     assert link.x2 == pytest.approx(found.fun, abs=1e-6)
     assert np.allclose([link.A, link.B], found.x[10:], atol=1e-5)
     assert link.df == 8
     assert link.p == pytest.approx(stats.chi2.sf(link.x2, 8))
-    # Near the inverse of half the Hessian: the efficient covariance.
-    assert np.allclose(np.sqrt(np.diag(found.hess_inv) * 2)[10:], [link.A_se, link.B_se], rtol=0.1)
+    # Near the inverse of half the Hessian: the efficient covariance. The Hessian is exact, not
+    # the approximation of BFGS, which depends on the path of the minimisation.
+    covariance = 2 * np.linalg.inv(jax.hessian(distance)(found.x))
+    assert np.allclose(np.sqrt(np.diag(covariance))[10:], [link.A_se, link.B_se], rtol=0.01)
     assert np.allclose(np.sqrt(np.diag(link.vcov)), [link.A_se, link.B_se])
     assert "Invariance" in repr(link)
 

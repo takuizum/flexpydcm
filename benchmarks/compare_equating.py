@@ -24,6 +24,7 @@ import pandas as pd
 jax.config.update("jax_enable_x64", True)
 
 from flexpydcm import (  # noqa: E402
+    EM,
     GDINA,
     EquatingResult,
     FitResult,
@@ -57,7 +58,11 @@ REFERENCE_PATH = Path(__file__).parents[1] / "tests" / "reference" / "equating.j
 
 
 def fit_forms(n_persons: int = 1000) -> dict[str, FitResult]:
-    """Fit both forms, answered by populations with different class proportions."""
+    """Fit both forms, answered by populations with different class proportions.
+
+    By plain EM at the default tolerance, whose score distributions R equate took for the
+    reference.
+    """
     fits = {}
     for g, (form, rows) in enumerate(ITEMS.items()):
         names = [f"{form}{j + 1}" for j in range(len(rows))]
@@ -65,7 +70,7 @@ def fit_forms(n_persons: int = 1000) -> dict[str, FitResult]:
         data = simulate(
             spec, n_persons, guessing=GUESSING[form], class_probs=CLASS_PROBS[form], seed=50 + g
         )
-        fits[form] = fit(spec, data.responses, se=None)
+        fits[form] = fit(spec, data.responses, method=EM(squarem=False), se=None)
     return fits
 
 

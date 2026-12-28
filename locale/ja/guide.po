@@ -210,6 +210,9 @@ msgstr "アルゴリズムの設定は `EM` に、標準誤差の種類は `se` 
 msgid "\"hessian\" (default), \"opg\", \"sandwich\" or None"
 msgstr "\"hessian\"（既定）, \"opg\", \"sandwich\", None"
 
+msgid "EM is accelerated by SQUAREM wherever the model supports it (see [features](features.md#estimation-methods)). It stops by the same criterion as plain EM and reaches the same maximum in fewer EM steps. When the likelihood has several local maxima, though, the two can stop at different ones; compare several starts with `EM(n_starts=...)`. `EM(squarem=False)` gives plain EM."
+msgstr "モデルが対応していれば、EM は SQUAREM で加速される（[機能と制限](features.md#estimation-methods)を参照）。収束の判定は通常の EM と同じで、より少ない EM ステップで同じ最大値に達する。ただし尤度に極大が複数あるときは、両者が別の極大で止まることがある。`EM(n_starts=...)` で複数の初期値を比べるとよい。`EM(squarem=False)` で通常の EM になる。"
+
 msgid "`\"hessian\"` inverts the observed information, `\"opg\"` uses the outer product of the scores (the default of R GDINA for Wald tests), and `\"sandwich\"` combines both."
 msgstr ""
 "`\"hessian\"` は観測情報行列の逆行列、`\"opg\"` はスコアの外積（R の GDINA の Wald 検定の既定）、`\"sandwich\"` は両方を\n"
@@ -319,10 +322,8 @@ msgstr "`weights` は `EM` だけで使える。共変量、マルチレベル�
 msgid "Watching a fit"
 msgstr "推定の経過を見る"
 
-msgid "`fit(..., progress=True)` shows one status line on `stderr`, and `verbose=1` or `2` logs through the `flexpydcm` logger. `track=True` records every iteration (also in `VB`):"
-msgstr ""
-"`fit(..., progress=True)` は `stderr` に状態を 1 行で表示し、`verbose=1`・`2` は `flexpydcm` ロガーに記録を出す。\n"
-"`track=True` は反復ごとの値を記録する（`VB` でも使える）。"
+msgid "`fit(..., progress=True)` shows one status line on `stderr`, and `verbose=1` or `2` logs through the `flexpydcm` logger. `track=True` records the iterations (also in `VB`), without the extrapolated points of SQUAREM:"
+msgstr "`fit(..., progress=True)` は `stderr` に状態を 1 行で表示し、`verbose=1`・`2` は `flexpydcm` ロガーに記録を出す。`track=True` は反復ごとの値を記録する（`VB` でも使える）。SQUAREM が外挿した点は記録に入らない。"
 
 msgid "iter, loglik, max_change"
 msgstr "iter, loglik, max_change"
@@ -1354,24 +1355,3 @@ msgstr ""
 "予測より強いとき（0 に近い値）は、クラスがモデルの想定より変わりにくい。事前分布が原因のこともある。クラスが多く、クラスあたりの人数が\n"
 "少ないと、遷移の既定の一様な事前分布は、どのクラスからどのクラスへも移ると想定するからである。集中度を小さくする\n"
 "（`GibbsPriors(transitions=DirichletPrior(0.1))`）か、遷移を制約するとよい。"
-
-#~ msgid "If the test rejects, look for the attribute with the largest `difference / se` and link by the others with `attributes=[...]`. When the attributes are hardly related, their slopes are near 0 and there is no scale: the constants are NaN, with a warning. `method=\"haebara\"` and `method=\"stocking_lord\"` compare the curves $P(\\alpha_k = 1 \\mid \\theta)$ instead of the parameters. For a multiple-group fit give the same result twice, with `source_group=` and `target_group=`."
-#~ msgstr "検定が有意なら、`difference / se` の絶対値が最大の属性を調べ、`attributes=[...]` で残りの属性だけを使う。属性どうしの関連がほとんどないと、傾きが 0 に近く尺度が定まらない。このとき A と B は NaN になり、警告が出る。`method=\"haebara\"` と `method=\"stocking_lord\"` は、パラメタではなく曲線 $P(\\alpha_k = 1 \\mid \\theta)$ を比べる。多母集団の推定では、同じ結果を 2 回渡し、`source_group=` と `target_group=` を指定する。"
-
-#~ msgid "Compare the Q-matrices before you equate, which the function does not do. Xin and Zhang (2015) ask that they are equal, or that both contain the reachability matrix of the attribute hierarchy (without a hierarchy an item for every single attribute) and are similar: in their study the forms have the same number of items that require one, two and three attributes. Forms with very different Q-matrices, such as tests for different grades, should not be equated, even with the same attributes and hierarchy."
-#~ msgstr "等化する前に Q 行列を比べる。この関数は Q 行列を比べない。Xin and Zhang (2015) は、Q 行列が等しいか、どちらも属性の階層の到達可能性行列を含み（階層がなければ、属性ごとにそれだけを測る項目がある）、かつ似ていることを求めている。この論文の研究では、属性を 1 個、2 個、3 個必要とする項目の数が両フォームで同じである。学年の違うテストのように Q 行列が大きく違うフォームは、属性と階層が同じでも等化すべきでない。"
-
-#~ msgid "The constants depend on the few attributes alone, so they are imprecise however many items there are (see [accuracy and validation](accuracy.md)). The levels of the `GDM` are fixed numbers: it has no scale to link."
-#~ msgstr "A と B は少数の属性だけで決まるので、項目がいくら多くても精度は低い（[精度と検証](accuracy.md)を参照）。`GDM` の属性の水準は固定された数値なので、リンキングする尺度がない。"
-
-#~ msgid "`to_json()` saves a fit as plain JSON (never `pickle`), and `from_json()` of the same class (`FitResult` for EM, `VBFitResult` or `UtilityVBFitResult` for variational Bayes) loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again)."
-#~ msgstr "`to_json()` は推定結果をただの JSON（`pickle` は使わない）で保存し、同じクラスの `from_json()`（EM なら `FitResult`、変分ベイズなら `VBFitResult` か `UtilityVBFitResult`）が推定し直さずに読み込む。表は 1 ビットも変わらず、`score()` と診断も同じように使える（データを引数に取るメソッドには同じデータをもう一度渡す）。"
-
-#~ msgid "The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and the longitudinal, multilevel and MC-SDT results cannot be saved yet."
-#~ msgstr "ファイルにはスキーマのバージョンがあり、厳密に読む。未知のフィールドや欠けたフィールド、この flexpydcm が知らないバージョンはエラーになる。当てはめた受検者全員のクラス事後確率（使った場合は標本ウェイトも）が入るので、データと同じように扱うこと。`EM(init=...)` と利用者が定義した項目モデルは保存できない。縦断、マルチレベル、MC-SDT の結果はまだ保存できない。"
-
-#~ msgid "`to_json()` saves an EM fit as plain JSON (never `pickle`), and `FitResult.from_json()` loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again)."
-#~ msgstr "`to_json()` は EM の推定結果をただの JSON（`pickle` は使わない）で保存し、`FitResult.from_json()` は推定し直さずに読み込む。表は 1 ビットも変わらず、`score()` と診断も同じように使える（データを引数に取るメソッドには同じデータをもう一度渡す）。"
-
-#~ msgid "The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and only `FitResult` can be saved yet (not the variational Bayes, longitudinal, multilevel or MC-SDT results)."
-#~ msgstr "ファイルにはスキーマのバージョンがあり、厳密に読む。未知のフィールドや欠けたフィールド、この flexpydcm が知らないバージョンはエラーになる。当てはめた受検者全員のクラス事後確率（使った場合は標本ウェイトも）が入るので、データと同じように扱うこと。`EM(init=...)` と利用者が定義した項目モデルは保存できない。保存できるのは今のところ `FitResult` だけ（変分ベイズ、縦断、マルチレベル、MC-SDT の結果はまだ保存できない）。"

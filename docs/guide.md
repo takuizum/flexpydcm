@@ -178,6 +178,11 @@ fit(spec, df, method=EM(tol=1e-7, max_iter=5000))
 fit(spec, df, se="opg")  # "hessian" (default), "opg", "sandwich" or None
 ```
 
+EM is accelerated by SQUAREM wherever the model supports it (see [features](features.md#estimation-methods)). It stops by
+the same criterion as plain EM and reaches the same maximum in fewer EM steps. When the likelihood
+has several local maxima, though, the two can stop at different ones; compare several starts with
+`EM(n_starts=...)`. `EM(squarem=False)` gives plain EM.
+
 `"hessian"` inverts the observed information, `"opg"` uses the outer product of the scores (the
 default of R GDINA for Wald tests), and `"sandwich"` combines both.
 
@@ -293,7 +298,7 @@ larger standard errors than those reported here. (`cluster=` is the argument of
 ### Watching a fit
 
 `fit(..., progress=True)` shows one status line on `stderr`, and `verbose=1` or `2` logs through the
-`flexpydcm` logger. `track=True` records every iteration (also in `VB`):
+`flexpydcm` logger. `track=True` records the iterations (also in `VB`), without the extrapolated points of SQUAREM:
 
 ```python
 tracked = fit(spec, df, method=EM(track=True))

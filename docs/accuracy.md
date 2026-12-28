@@ -154,15 +154,17 @@ the other models, because CDM computes a different quantity in two ways:
   TRUE)`: the log-likelihood agrees to 6e-11, the category probabilities to 3e-8, the class
   proportions to 7e-9, the mastery probabilities to 1.4e-7 and the OPG standard errors to a
   relative 5e-10 ([`tests/test_sequential.py`](../tests/test_sequential.py))
-- [`tests/test_squarem.py`](../tests/test_squarem.py): the SQUAREM acceleration (`EM(squarem=True)`), which R GDINA and CDM do
+- [`tests/test_squarem.py`](../tests/test_squarem.py): the SQUAREM acceleration (the default of `EM`), which R GDINA and CDM do
   not offer, checked without a reference: it reaches the maximum of plain EM run to
   `tol=1e-9` (ECPE with G-DINA, constrained and additive items, a log-linear structural
-  model, an attribute hierarchy and multiple groups), and its log-likelihood never decreases
+  model, an attribute hierarchy and multiple groups), its log-likelihood never decreases, and for
+  G-DINA its accepted points have the log-likelihoods of the same algorithm written in NumPy (to
+  1e-8, after the same numbers of EM steps, with accepted and with rejected extrapolations)
 - [`tests/test_em_options.py`](../tests/test_em_options.py): the posterior modes (`EM(item_prior=..., class_prior=...)`) and the
   fixed mastery proportion (`EM(fixed_mastery=...)`), which no R package fits, checked without a
   reference against an EM written in NumPy from the M-step formulas: the estimates are a fixed
   point of it to 1e-8 with the same log-likelihood. Flat priors, and a mastery proportion fixed at
-  its estimate, give back the maximum likelihood. With `squarem=True` the fits reach the same
+  its estimate, give back the maximum likelihood. With SQUAREM the fits reach the same
   estimates, the log posterior never decreases and the mastery proportion stays fixed
 - [`tests/test_parameter_table.py`](../tests/test_parameter_table.py): fits with an edited parameter table (`fit(..., table=...)`)
   take as many iterations and give the same estimates as `Model.fix`, `Model.equal_across_items`

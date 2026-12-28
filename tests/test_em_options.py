@@ -247,7 +247,7 @@ def test_squarem_reaches_the_same_fixed_point(data, options):
     """SQUAREM accelerates the log posterior and keeps the fixed mastery proportion."""
     q, responses = data
     spec = Model.uniform(GDINA(), q_matrix=q)
-    plain = fit(spec, responses, method=EM(**options, **TIGHT), se=None)
+    plain = fit(spec, responses, method=EM(squarem=False, **options, **TIGHT), se=None)
     fast = fit(spec, responses, method=EM(squarem=True, **options, **TIGHT), se=None)
     assert plain.converged and fast.converged
     assert fast.n_iter < plain.n_iter
@@ -304,17 +304,16 @@ def test_squarem_never_decreases_the_log_posterior(data):
 
 def test_extrapolated_proportions_keep_the_fixed_mastery():
     """A SQUAREM candidate sums to 1, keeps the fixed proportion and the forbidden classes."""
-    reference = jnp.log(jnp.asarray([[0.4, 0.3, 0.2, 0.1, 0.0]]))
-    candidate = jnp.asarray([[0.3, -1.0, 0.5, -2.0, 7.0]])
+    reference = jnp.asarray([[0.4, 0.3, 0.2, 0.1, 0.0]])
+    candidate = jnp.asarray([[0.3, -1.0, 0.5, -2.0, 0.0]])
     in_set = jnp.asarray([0.0, 0.0, 1.0, 1.0, 1.0])
-    projected = _core._project_latent(
-        candidate, reference, "saturated", (in_set, jnp.asarray(0.25))
-    )
+    projected = _core._project_proportions(candidate, reference, (in_set, jnp.asarray(0.25)))
     pi = np.exp(np.asarray(projected))[0]
     assert pi.sum() == pytest.approx(1)
     assert pi[2:].sum() == pytest.approx(0.25)
     assert pi[4] == 0
-    assert np.log(pi[2] / pi[3]) == pytest.approx(2.5)
+    assert pi[2] / pi[3] == pytest.approx(0.5 / 0.01)  # 0.01: the floor of 0.1 x 0.1
+    assert pi[0] / pi[1] == pytest.approx(0.3 / 0.03)
 
 
 def test_several_starts_are_compared_by_the_log_posterior(data):

@@ -39,8 +39,8 @@ lr_test(dina, res).round(3)  # likelihood ratio test of nested models
 
 ```text
                loglik  n_params        aic        bic       x2    df    p
-restricted -42841.496        63  85808.993  86185.734      NaN   NaN  NaN
-full       -42738.561        81  85639.121  86123.503  205.871  18.0  0.0
+restricted -42841.492        63  85808.985  86185.726      NaN   NaN  NaN
+full       -42738.561        81  85639.121  86123.503  205.864  18.0  0.0
 ```
 
 AIC, BIC and the likelihood ratio test all prefer G-DINA. `compare_fits()` puts several models in
@@ -56,9 +56,9 @@ compare_fits(dina, acdm, res, names=["DINA", "ACDM", "G-DINA"]).round(3)
 
 ```text
         n_params     loglik   deviance        aic        bic       caic      sabic       x2   df      p
-DINA          63 -42841.496  85682.993  85808.993  86185.734  86248.734  85985.560      NaN  NaN    NaN
-ACDM          72 -42745.489  85490.977  85634.977  86065.539  86137.539  85836.768  192.015  9.0  0.000
-G-DINA        81 -42738.561  85477.121  85639.121  86123.503  86204.503  85866.136   13.856  9.0  0.128
+DINA          63 -42841.492  85682.985  85808.985  86185.726  86248.726  85985.552      NaN  NaN    NaN
+ACDM          72 -42745.488  85490.977  85634.977  86065.538  86137.538  85836.768  192.008  9.0  0.000
+G-DINA        81 -42738.561  85477.121  85639.121  86123.503  86204.503  85866.136   13.855  9.0  0.128
 ```
 
 The G-DINA model's limited-information fit and
@@ -71,13 +71,13 @@ res.classification_accuracy(df)  # classification accuracy and consistency
 
 ```text
         m2   df    p  rmsea  rmsea_5  rmsea_95  srmsr    tli    cfi
-0  508.943  325  0.0  0.014    0.012     0.016  0.032  0.986  0.988
+0  508.946  325  0.0  0.014    0.012     0.016  0.032  0.986  0.988
 
 Classification accuracy and consistency
       attribute  accuracy  consistency
-      (pattern)  0.755436     0.666876
-morphosyntactic  0.898479     0.832105
-       cohesive  0.856661     0.810734
+      (pattern)  0.755441     0.666876
+morphosyntactic  0.898480     0.832105
+       cohesive  0.856665     0.810735
         lexical  0.916607     0.854394
 ```
 
@@ -95,10 +95,10 @@ tests.head(5).round(3)
 
 ```text
   item model      x2  df      p  adj_p
-0   E1  DINA   9.463   2  0.009  0.238
-1   E1  DINO  19.051   2  0.000  0.002
-2   E1  ACDM   2.047   1  0.152  1.000
-3   E1   LLM   3.335   1  0.068  1.000
+0   E1  DINA   9.464   2  0.009  0.220
+1   E1  DINO  19.053   2  0.000  0.002
+2   E1  ACDM   2.048   1  0.152  1.000
+3   E1   LLM   3.334   1  0.068  1.000
 4   E1  RRUM   0.790   1  0.374  1.000
 ```
 

@@ -374,8 +374,8 @@ msgstr "選ぶ前に各初期値で回す反復の数と、続ける初期値の
 msgid "Record every iteration in `res.history`."
 msgstr "反復ごとの値を `res.history` に記録する。"
 
-msgid "Accelerate EM by SQUAREM; `max_iter` and `n_iter` then count SQUAREM iterations."
-msgstr "SQUAREM で EM を加速する。このとき `max_iter` と `n_iter` は SQUAREM の反復を数える。"
+msgid "Accelerate EM by SQUAREM. `None`: wherever it is supported (not for monotone items, mixture, multilevel and longitudinal models, or covariates). `True`: an error for those models. `False`: plain EM. `max_iter` and `n_iter` count EM steps in all cases."
+msgstr "SQUAREM で EM を加速する。`None`: 対応するモデルすべてで加速する（単調な項目、混合モデル、マルチレベルモデル、縦断モデル、共変量は未対応）。`True`: 未対応のモデルではエラー。`False`: 通常の EM。どの場合も `max_iter` と `n_iter` は EM ステップを数える。"
 
 msgid "`BetaPrior` on the success probabilities of the items (one for all, or a mapping from item names), for the posterior mode. Shapes of at least 1."
 msgstr "項目の正答確率に置く `BetaPrior`（全項目に 1 つ、または項目名からの対応）。事後モードを求める。形状母数は 1 以上。"
@@ -815,14 +815,14 @@ msgstr "項目と候補の q ベクトルごとの分散と PVAF。"
 msgid "Table of the Hull method, or `None`."
 msgstr "Hull 法の表。ほかの方法では `None`。"
 
-msgid "Iterations of a fit with `track=True`. Every table starts with the column `iter`; row 0 is the starting value."
-msgstr "`track=True` の推定の、反復ごとの記録。どの表も最初の列が `iter` で、0 は初期値。"
+msgid "Iterations of a fit with `track=True`. Every table starts with the column `iter`; row 0 is the starting value. EM with SQUAREM has no rows for the extrapolated points, so `iter` skips numbers; `EM(squarem=False, track=True)` records every iteration of plain EM."
+msgstr "`track=True` の推定の、反復ごとの記録。どの表も最初の列が `iter` で、0 は初期値。SQUAREM を使う EM では外挿した点の行がないので、`iter` は番号が飛ぶ。`EM(squarem=False, track=True)` は通常の EM のすべての反復を記録する。"
 
 msgid "Log-likelihood (or ELBO) and largest change."
 msgstr "対数尤度（または ELBO）と最大変化量。"
 
-msgid "The estimates after every iteration."
-msgstr "反復ごとの推定値。"
+msgid "The estimates after every iteration in `trace`."
+msgstr "`trace` にある反復ごとの推定値。"
 
 msgid "Results of other models"
 msgstr "そのほかのモデルの結果"
@@ -1634,9 +1634,3 @@ msgstr ""
 
 msgid "Convert to ArviZ (extra `flexpydcm[arviz]`)."
 msgstr "ArviZ の形式に変換する（extra の `flexpydcm[arviz]`）。"
-
-#~ msgid "One row per attribute and parameter: `attribute`, `target_attribute`, `param`, `source`, `linked` (on the scale of the target), `target`, `difference`, `se`."
-#~ msgstr "属性とパラメタごとに 1 行: `attribute`、`target_attribute`、`param`、`source`、`linked`（`target` の尺度に移した値）、`target`、`difference`、`se`。"
-
-#~ msgid "`VBFitResult` and `UtilityVBFitResult` have `to_json` and `from_json` with the same arguments."
-#~ msgstr "`VBFitResult` と `UtilityVBFitResult` にも同じ引数の `to_json` と `from_json` がある。"
