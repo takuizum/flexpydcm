@@ -701,7 +701,8 @@ class Model:
         The offsets :math:`c_t` make the options equally likely when all utilities are 0.
         The utilities enter the branches of stick-breaking (Linderman, Johnson & Adams, 2015)
         as differences of consecutive options, so their posterior is normal under Pólya-Gamma
-        augmentation, and the model is estimated by :class:`~flexpydcm.VB` only.
+        augmentation: :func:`~flexpydcm.fit` estimates the model by :class:`~flexpydcm.VB` only,
+        and :func:`~flexpydcm.experimental.fit_gibbs` (experimental) draws from its posterior.
 
         DeCarlo (2025) takes the option probabilities as the softmax of the utilities. The two
         forms give the same family of option probabilities in the settings allowed here, so

@@ -23,6 +23,7 @@ import scipy.special
 from flexpydcm._data import expand_responses, prepare_responses
 from flexpydcm._design import Design, compile_design, option_step_probs, pattern_labels
 from flexpydcm._longitudinal import TransitionStructure, time_arrays
+from flexpydcm._mc_rdina import UtilityDesign, utility_design
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import vb_item_priors
 from flexpydcm._progress import check_progress
@@ -61,7 +62,8 @@ class GibbsPriors:
     logit scale (LLM, and G-DINA with the logit link) have independent normal priors on the
     intercept and on the effects, truncated to the constraint for ``monotone=True``. The option
     probabilities of every group of an MC-DINA item are
-    :math:`\mathrm{Dir}(a, \dots, a)` (Yamaguchi, 2020). Every row of every transition matrix of a
+    :math:`\mathrm{Dir}(a, \dots, a)` (Yamaguchi, 2020). The option utilities of an MC-rDINA item
+    have independent normal priors. Every row of every transition matrix of a
     longitudinal model is :math:`\mathrm{Dir}(\epsilon, \dots, \epsilon)` over the classes that can
     be reached; with ``transitions="independent"`` the learning and forgetting probabilities of
     every attribute have Beta priors instead. In a higher-order model the intercepts and slopes of
@@ -81,10 +83,12 @@ class GibbsPriors:
         Prior of every success probability of the G-DINA items with the identity link, before
         truncation.
     intercept : NormalPrior
-        Prior of the intercept of every item on the logit scale.
+        Prior of the intercept of every item on the logit scale, and of the baseline utility
+        :math:`b_{jh}` of every distractor of an MC-rDINA item.
     effects : NormalPrior
         Prior of every main effect and interaction of the items on the logit scale, before
-        truncation.
+        truncation, and of the effects :math:`d_{jh}` of the key's attributes on the utilities of
+        an MC-rDINA item.
     options : DirichletPrior
         Prior of the option probabilities in every group of an MC-DINA item.
     transitions : DirichletPrior
@@ -140,7 +144,8 @@ class GibbsResult:
     (n_items) or, for a model with G-DINA items, ``success_probs`` (n_items, n_groups); for items
     on the logit scale also ``item_params`` (n_items, n_params), the intercept and the effects of
     ``param_names`` (NaN where an item has fewer); for an MC-DINA model ``option_probs`` (n_items,
-    n_groups, n_options); ``class_probs`` (n_classes) and ``attribute_probs``, the attribute
+    n_groups, n_options), for an MC-rDINA model with ``item_params``, the utilities of the
+    distractors; ``class_probs`` (n_classes) and ``attribute_probs``, the attribute
     prevalences (n_attributes). A longitudinal model has instead of ``class_probs``
     ``initial_probs`` (n_classes), the proportions at the first time point, and
     ``transition_probs`` (n_times - 1, n_classes, n_classes), from the row to the column class;
@@ -181,7 +186,9 @@ class GibbsResult:
     options coded for the group, e.g. ``"2,3"``."""
     param_names: tuple[tuple[str, ...], ...] = ()
     """For ``item_params``, the names of the coefficients of every item, e.g. ``"intercept"``,
-    ``"A1"`` and ``"A1:A2"``."""
+    ``"A1"`` and ``"A1:A2"``; for an MC-rDINA model with the codes of the distractors, e.g.
+    ``"intercept:2"`` and ``"discrimination:2"``, or ``"discrimination:2,3"`` when they share the
+    effect."""
     option_codes: tuple[tuple[int, ...], ...] = ()
     """For ``option_probs``, the response codes of the options of every item."""
 
@@ -197,7 +204,7 @@ class GibbsResult:
 
     def _entries(self) -> list[tuple[str, str, np.ndarray]]:
         """Return (parameter, name, draws) of every free scalar quantity."""
-        item_names = self.spec.measurement_model().item_names
+        item_names = self.spec.measurement_model().response_items
         classes, times = pattern_labels(self.patterns), self.spec.times
         attributes = self.spec.attribute_names
         pairs = [f"{before}->{after}" for before, after in itertools.pairwise(times)]
@@ -272,7 +279,8 @@ class GibbsResult:
             One row per (``parameter``, ``name``): ``guessing`` and ``slip`` per item or
             ``success_probs`` per item and group (e.g. ``item3[10]``) and ``item_params`` per item
             and coefficient (e.g. ``item3[A1:A2]``), or ``option_probs`` per item, group and option
-            (e.g. ``item3[2]:1``, option 1 in the group coded to option 2),
+            (e.g. ``item3[2]:1``, option 1 in the group coded to option 2; an MC-rDINA model also
+            has ``item_params``, e.g. ``item3[discrimination:1]``),
             ``class_probs`` per permitted attribute pattern and ``attribute_probs`` (prevalence)
             per attribute. For a longitudinal model ``initial_probs`` per pattern,
             ``transition_probs`` (e.g. ``pre->post: 00->10``) and ``attribute_probs`` per attribute
@@ -342,8 +350,8 @@ class GibbsResult:
         """Raise for a multiple-choice model."""
         if self.spec.is_mc:
             raise SpecificationError(
-                "label_switching() and posterior_predictive_check() do not support MC-DINA models "
-                "yet."
+                "label_switching() and posterior_predictive_check() do not support "
+                f"{self.spec.polytomous_kind} yet."
             )
 
     def _item_class_probs(self) -> np.ndarray:
@@ -386,7 +394,7 @@ class GibbsResult:
         Raises
         ------
         SpecificationError
-            For an MC-DINA model.
+            For a multiple-choice model.
         """
         permitted = np.flatnonzero(self.class_mask)
         labels = pattern_labels(self.patterns[permitted])
@@ -472,7 +480,7 @@ class GibbsResult:
         Raises
         ------
         SpecificationError
-            For an MC-DINA model, or ``data`` other than those of the fit.
+            For a multiple-choice model, or ``data`` other than those of the fit.
         """
         self._check_binary()
         check_x64()
@@ -549,7 +557,6 @@ class GibbsResult:
 def _check_supported(spec: Model) -> None:
     """Raise unless the sampler covers the items and the latent distribution of ``spec``."""
     unsupported = [
-        (spec.is_mc_rdina, "MC-rDINA models"),
         (spec.is_sequential and not spec.is_mc, "sequential models"),
         (bool(spec.group_names), "multiple-group models"),
         (bool(spec.components), "mixture models"),
@@ -712,6 +719,32 @@ def _option_prior(design: Design, priors: GibbsPriors) -> _gibbs.GroupPrior:
     )
 
 
+def _utility_prior(
+    utilities: UtilityDesign, design: Design, priors: GibbsPriors
+) -> _gibbs.UtilityPrior:
+    """Branch design and priors of MC-rDINA items for :data:`_gibbs.UTILITY_ITEMS`."""
+    kinds = utilities.kinds  # 0 intercept, 1 effect, -1 padding
+    mean = np.select([kinds == 0, kinds == 1], [priors.intercept.mean, priors.effects.mean], 0.0)
+    sd = np.select([kinds == 0, kinds == 1], [priors.intercept.sd, priors.effects.sd], 1.0)
+    return _gibbs.UtilityPrior(
+        design=jnp.asarray(np.einsum("jlg,jgp->jlp", design.H, utilities.branch_design)),
+        offsets=jnp.asarray(utilities.offsets),
+        row_item=jnp.asarray(utilities.row_item),
+        mean=jnp.asarray(mean),
+        precision=jnp.asarray(1 / sd**2),
+        is_effect=jnp.asarray(kinds == 1),
+    )
+
+
+def _pass_probs(utilities: UtilityDesign, item_params: np.ndarray) -> np.ndarray:
+    r"""Probabilities :math:`1 - \sigma(\psi_{tg})` of passing every branch, (..., J, G)."""
+    logits = utilities.offsets[:, None] + np.einsum(
+        "...jp,jgp->...jg", item_params[..., utilities.row_item, :], utilities.branch_design
+    )
+    probs: np.ndarray = scipy.special.expit(-logits)
+    return probs
+
+
 def _option_probs(design: Design, steps: np.ndarray) -> np.ndarray:
     r"""Option probabilities :math:`(1 - s_{jg,h+1})\prod_{x \le h} s_{jgx}` from the steps.
 
@@ -827,7 +860,7 @@ def fit_gibbs(
     relabel: bool = False,
     progress: bool = False,
 ) -> GibbsResult:
-    r"""Draw from the posterior of a DINA, DINO, G-DINA, LLM or MC-DINA model by Gibbs sampling.
+    r"""Draw from the posterior of a DINA, DINO, G-DINA, LLM, MC-DINA or MC-rDINA model.
 
     For DINA and DINO items (Culpepper, 2015), with the ideal response :math:`\eta_{jc}` of class
     :math:`c` to item :math:`j` (1 when the class has all, for DINO any, of the required
@@ -881,6 +914,14 @@ def fit_gibbs(
     coded options, and with many persons they do not visit the modes of the posterior in which the
     classes have other labels, unless ``relabel=True``.
 
+    An item of the MC-rDINA model (:meth:`Model.mc_rdina`; DeCarlo, 2025) has a utility
+    :math:`u_{jh} = b_{jh} + d_{jh}\xi_j` for every distractor, relative to the key, with normal
+    priors on the :math:`b_{jh}` (``intercept``) and :math:`d_{jh}` (``effects``). In
+    stick-breaking form the choice is a sequence of binary choices (Linderman, Johnson & Adams,
+    2015). Step 1 draws a Pólya-Gamma variable for each of them and then all utilities of an item
+    jointly from a normal distribution. No constraint makes masters prefer the key; the chains start
+    where they do.
+
     In a longitudinal model (:meth:`Model.longitudinal`) the classes of a person follow a Markov
     chain with the initial proportions :math:`\pi` and transition matrices :math:`\tau^{(t)}`. Step
     1 then counts the responses at all time points (with ``invariant=False``, at the time point of
@@ -920,12 +961,12 @@ def fit_gibbs(
     spec : Model
         Model with :class:`~flexpydcm.DINA`, :class:`~flexpydcm.DINO` and
         :class:`~flexpydcm.GDINA` (identity link) items, or with :class:`~flexpydcm.LLM` and
-        :class:`~flexpydcm.GDINA` (logit link) items, or an MC-DINA model
-        (:meth:`Model.mc_dina`), and the :class:`~flexpydcm.Saturated` latent distribution or
-        :class:`~flexpydcm.HigherOrder`.
+        :class:`~flexpydcm.GDINA` (logit link) items, or an MC-DINA or MC-rDINA model
+        (:meth:`Model.mc_dina`, :meth:`Model.mc_rdina`), and the :class:`~flexpydcm.Saturated`
+        latent distribution or :class:`~flexpydcm.HigherOrder`.
         Binary models may be longitudinal, also with restricted transitions.
     data : DataFrame or array-like, shape (n_persons, n_items)
-        Responses coded 0/1, or the option codes of an MC-DINA model; NaN is missing.
+        Responses coded 0/1, or the option codes of a multiple-choice model; NaN is missing.
     key : jax.Array
         PRNG key, e.g. ``jax.random.key(0)``. The draws are a deterministic function of the
         data, the settings and the key.
@@ -992,8 +1033,15 @@ def fit_gibbs(
     Culpepper, S. A. (2015). Bayesian estimation of the DINA model with Gibbs sampling. Journal
     of Educational and Behavioral Statistics, 40(5), 454-476. doi:10.3102/1076998615595403
 
+    DeCarlo, L. T. (2025). On a reparameterization of the MC-DINA model. Applied Psychological
+    Measurement. doi:10.1177/01466216251324938
+
     de la Torre, J., & Douglas, J. A. (2004). Higher-order latent trait models for cognitive
     diagnosis. Psychometrika, 69(3), 333-353. doi:10.1007/BF02295640
+
+    Linderman, S. W., Johnson, M. J., & Adams, R. P. (2015). Dependent multinomial models made
+    easy: Stick-breaking with the Pólya-gamma augmentation. Advances in Neural Information
+    Processing Systems, 28.
 
     Neal, R. M. (2003). Slice sampling. Annals of Statistics, 31(3), 705-767.
     doi:10.1214/aos/1056562461
@@ -1034,6 +1082,7 @@ def fit_gibbs(
         one_group = np.zeros(len(responses), dtype=int)
         responses, observed = expand_responses(design, responses, observed, one_group)
     has_guessing = all(type(model) in (DINA, DINO) for _, model in spec.items)
+    utilities = utility_design(spec, design) if spec.is_mc_rdina else None
     item_prior: Any
     if has_guessing:
         item_block = _gibbs.DINA_ITEMS
@@ -1043,6 +1092,9 @@ def fit_gibbs(
             slip_a=jnp.asarray(float(priors.slip.a)),
             slip_b=jnp.asarray(float(priors.slip.b)),
         )
+    elif utilities is not None:
+        item_block = _gibbs.UTILITY_ITEMS
+        item_prior = _utility_prior(utilities, design, priors)
     elif spec.is_mc:
         item_block = _gibbs.OPTION_ITEMS
         item_prior = _option_prior(design, priors)
@@ -1107,13 +1159,25 @@ def fit_gibbs(
     else:
         latent_draws["attribute_probs"] = latent_draws["class_probs"] @ design.patterns
     item_draws = {name: np.asarray(values) for name, values in out.items.items()}
-    if "item_params" in item_draws:
+    param_names: tuple[tuple[str, ...], ...] = ()
+    if utilities is not None:
+        param_names = tuple(
+            tuple(f"{kind}:{','.join(map(str, codes))}" for kind, codes in labels)
+            for labels in utilities.labels
+        )
+        item_params = item_draws["item_params"]
+        item_draws = {
+            "item_params": np.where(utilities.kinds >= 0, item_params, np.nan),
+            "option_probs": _option_probs(design, _pass_probs(utilities, item_params)),
+        }
+    elif "item_params" in item_draws:
+        param_names = tuple(design.param_names)
         logits = np.einsum("...jp,jgp->...jg", item_draws["item_params"], _group_rows(design))
         item_draws["success_probs"] = scipy.special.expit(logits)
         item_draws["item_params"] = np.where(design.mask, item_draws["item_params"], np.nan)
-    if spec.is_mc:
+    if spec.is_mc and utilities is None:
         item_draws = {"option_probs": _option_probs(design, item_draws["success_probs"])}
-    elif not has_guessing:
+    elif not spec.is_mc and not has_guessing:
         item_draws["success_probs"] = np.where(
             _has_groups(design), item_draws["success_probs"], np.nan
         )
@@ -1137,7 +1201,7 @@ def fit_gibbs(
         settings={**settings, "relabel": int(relabel)},
         classes=classes,
         group_labels=group_labels,
-        param_names=tuple(design.param_names) if "item_params" in item_draws else (),
+        param_names=param_names,
         option_codes=tuple(spec.options) if spec.is_mc else (),
     )
     _warn_convergence(result)

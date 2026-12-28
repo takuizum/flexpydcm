@@ -106,7 +106,7 @@ attributes: the key is the reference option, and every distractor has an interce
 `d` of the key's attributes (free per distractor, or equal for all, per item). The options are
 chosen by stick-breaking (key first or in presentation order) on the differences of the utilities of
 consecutive options, so that Pólya-Gamma augmentation gives closed-form updates and normal
-posteriors of the parameters (VB only). This gives the same option probabilities as DeCarlo's
+posteriors of the parameters (VB, and experimentally Gibbs sampling). This gives the same option probabilities as DeCarlo's
 softmax form in the allowed settings: free effects (any order; the likelihood of the MC-DINA model,
 with `b` and `d` in other coordinates than DeCarlo's) and equal effects with the key first (the same
 `d`). Coded distractors, groups of effects and equal effects with the key not first would make the
@@ -292,16 +292,18 @@ within the cluster classes is checked against R glca.
   constraint of G-DINA items with `monotone=True`, for at most 4 required attributes). Posterior
   means, standard deviations, intervals, R-hat and effective sample sizes, conversion to ArviZ;
   detection of label switching and posterior predictive checks of the proportions correct and the
-  item pairs, for longitudinal models also across time points (neither works for MC-DINA models);
-  moves between the modes that differ in the labels of the classes with `relabel=True` (MC-DINA, and
-  `GDINA` with the identity link and without the constraint, at most 4 attributes; not for
-  longitudinal models). Longitudinal models with binary items (forward filtering, backward sampling;
-  Carter & Kohn, 1994), with unrestricted transitions or without forgetting, with attributes that
-  change independently, and homogeneous over time. The higher-order distribution (`HigherOrder`; de
-  la Torre & Douglas, 2004), with positive slopes drawn by slice sampling (Neal, 2003), without an
-  attribute hierarchy. Not yet for other item models, other attribute distributions, groups,
-  mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential and MC-rDINA
-  models. Not compared with a reference implementation (see [accuracy and validation](accuracy.md))
+  item pairs, for longitudinal models also across time points (neither works for multiple-choice
+  models); moves between the modes that differ in the labels of the classes with `relabel=True`
+  (MC-DINA, and `GDINA` with the identity link and without the constraint, at most 4 attributes; not
+  for longitudinal models). Longitudinal models with binary items (forward filtering, backward
+  sampling; Carter & Kohn, 1994), with unrestricted transitions or without forgetting, with
+  attributes that change independently, and homogeneous over time. The higher-order distribution
+  (`HigherOrder`; de la Torre & Douglas, 2004), with positive slopes drawn by slice sampling (Neal,
+  2003), without an attribute hierarchy. The MC-rDINA model (`Model.mc_rdina`; DeCarlo, 2025), with
+  normal priors on the utilities, drawn by stick-breaking (Linderman, Johnson & Adams, 2015) and
+  Pólya-Gamma augmentation. Not yet for other item models, other attribute distributions, groups,
+  mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential models. Not
+  compared with a reference implementation (see [accuracy and validation](accuracy.md))
 - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`
   (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal,
   and `FLEXPYDCM_PROGRESS=0` silences it). `fit(..., verbose=1)` logs one record per stage

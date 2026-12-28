@@ -46,6 +46,7 @@ __all__ = [
     "MARKOV_CLASSES",
     "OPTION_ITEMS",
     "SATURATED_CLASSES",
+    "UTILITY_ITEMS",
     "AbilityPrior",
     "Data",
     "Draws",
@@ -56,6 +57,7 @@ __all__ = [
     "Relabelling",
     "TransitionPrior",
     "TwoGroupPrior",
+    "UtilityPrior",
     "ability_log_probs",
     "draw_classes",
     "draw_dirichlet",
@@ -280,6 +282,26 @@ class LogitPrior(NamedTuple):
     monotone: Array
     increases: Array
     rise: Array
+
+
+class UtilityPrior(NamedTuple):
+    r"""Branch design and normal priors of the option utilities of the MC-rDINA model.
+
+    The J rows of the data are the branches of the I items. ``design`` (J, L, P) holds
+    :math:`x_{tc}` and ``offsets`` (J,) holds :math:`c_t` of :math:`\psi_{tc} = c_t +
+    x_{tc}^\top\theta_j`, the logit of choosing the option of branch :math:`t` for the persons of
+    class :math:`c` who reach it; ``row_item`` (J,) is the item :math:`j` of the branch. ``mean``
+    and ``precision`` (I, P) are those of the independent normal priors (padded parameters have a
+    proper prior and a zero column in the design) and ``is_effect`` (I, P) marks the effects of
+    the key's attributes (for starting values).
+    """
+
+    design: Array
+    offsets: Array
+    row_item: Array
+    mean: Array
+    precision: Array
+    is_effect: Array
 
 
 def truncated_normal(key: Array, mean: Array, sd: Array, lower: Array) -> Array:
@@ -717,6 +739,22 @@ def _logits(item_params: Array, data: Data) -> Array:
     return jnp.einsum("jlp,jp->jl", data.item_prior.design, item_params)
 
 
+def _draw_normal(key: Array, precision: Array, shift: Array) -> Array:
+    r"""Draw from :math:`\mathrm{N}(P_j^{-1}h_j, P_j^{-1})` for every item.
+
+    ``precision`` holds :math:`P_j`, shape (J, P, P), and ``shift`` :math:`h_j`, (J, P).
+    """
+
+    def draw(precision: Array, shift: Array, noise: Array) -> Array:
+        factor = jnp.linalg.cholesky(precision)
+        half = jax.scipy.linalg.solve_triangular(factor, shift, lower=True)
+        return jax.scipy.linalg.solve_triangular(factor, half + noise, lower=True, trans="T")
+
+    noise = random.normal(key, shift.shape, dtype=shift.dtype)
+    drawn: Array = jax.vmap(draw)(precision, shift, noise)
+    return drawn
+
+
 def _logit_draw(
     key: Array, params: dict[str, Array], classes: Array, data: Data
 ) -> dict[str, Array]:
@@ -752,14 +790,7 @@ def _logit_draw(
     precision = precision + jax.vmap(jnp.diag)(prior.precision)
     shift = jnp.einsum("jl,jlp->jp", kappa, prior.design) + prior.precision * prior.mean
 
-    noise = random.normal(normal_key, beta.shape, dtype=beta.dtype)
-
-    def joint_draw(precision: Array, shift: Array, noise: Array) -> Array:
-        factor = jnp.linalg.cholesky(precision)
-        half = jax.scipy.linalg.solve_triangular(factor, shift, lower=True)
-        return jax.scipy.linalg.solve_triangular(factor, half + noise, lower=True, trans="T")
-
-    joint = jax.vmap(joint_draw)(precision, shift, noise)
+    joint = _draw_normal(normal_key, precision, shift)
     if prior.increases.shape[1] == 0:  # no monotone item
         return {"item_params": joint}
 
@@ -789,6 +820,73 @@ def _logit_log_probs(params: dict[str, Array], data: Data) -> tuple[Array, Array
 LOGIT_ITEMS = ItemBlock(start=_logit_start, draw=_logit_draw, log_probs=_logit_log_probs)
 """Items with a linear predictor on the logit scale: LLM items and G-DINA items with the logit
 link (the log-linear CDM)."""
+
+
+def _utility_start(key: Array, data: Data) -> dict[str, Array]:
+    """Draw intercepts from (-1, 1) and effects from (-3, -1), where masters prefer the key."""
+    uniform = random.uniform(key, data.item_prior.mean.shape, minval=-1.0, maxval=1.0)
+    return {"item_params": uniform - 2.0 * data.item_prior.is_effect}
+
+
+def _branch_logits(item_params: Array, data: Data) -> Array:
+    """Logits of choosing the option of every branch in every class, (J, L)."""
+    prior = data.item_prior
+    linear = jnp.einsum("jlp,jp->jl", prior.design, item_params[prior.row_item])
+    logits: Array = prior.offsets[:, None] + linear
+    return logits
+
+
+def _utility_draw(
+    key: Array, params: dict[str, Array], classes: Array, data: Data
+) -> dict[str, Array]:
+    r"""Draw the utilities :math:`\theta_j` of all items by Pólya-Gamma augmentation.
+
+    By stick-breaking (Linderman, Johnson & Adams, 2015) the choice of an option is a sequence of
+    binary choices, one per branch :math:`t` that the person reaches: :math:`y_{it} = 1` when the
+    person stops at option :math:`o_t`, with the logit :math:`\psi_{tc} = c_t +
+    x_{tc}^\top\theta_j` of :class:`UtilityPrior`. With :math:`\theta_{jp} \sim
+    \mathrm{N}(\mu_p, \sigma_p^2)` and :math:`r_{it} = 1` when person :math:`i` reaches the branch
+    (Polson, Scott & Windle, 2013),
+
+    .. math::
+
+        \omega_{it} \mid \cdot &\sim \mathrm{PG}(1, \psi_{tz_i}), \\
+        \theta_j \mid \omega, \cdot &\sim \mathrm{N}(V_j h_j, V_j), \qquad
+        V_j^{-1} = \sum_{t \in j}\sum_i r_{it}\,\omega_{it}\,x_{tz_i}x_{tz_i}^\top
+        + \Sigma^{-1}, \\
+        h_j &= \sum_{t \in j}\sum_i r_{it}\,\bigl(y_{it} - \tfrac12 - \omega_{it}c_t\bigr)
+        x_{tz_i} + \Sigma^{-1}\mu.
+
+    The :math:`\omega_{it}` are discarded. ``data.incorrect`` is :math:`r_{it}y_{it}` and
+    ``data.correct`` :math:`r_{it}(1 - y_{it})`: passing a branch is the success of the step.
+    """
+    prior = data.item_prior
+    n_items = prior.mean.shape[0]
+    pg_key, normal_key = random.split(key)
+    omega = polya_gamma(pg_key, _branch_logits(params["item_params"], data).T[classes])
+    members = jax.nn.one_hot(classes, prior.design.shape[1], dtype=omega.dtype)
+    weight = ((data.correct + data.incorrect) * omega).T @ members  # (J, L)
+    kappa = 0.5 * (data.incorrect - data.correct).T @ members - weight * prior.offsets[:, None]
+    by_branch = jnp.einsum("jl,jlp,jlq->jpq", weight, prior.design, prior.design)
+    precision = jax.ops.segment_sum(by_branch, prior.row_item, num_segments=n_items)
+    shift = jax.ops.segment_sum(
+        jnp.einsum("jl,jlp->jp", kappa, prior.design), prior.row_item, num_segments=n_items
+    )
+    drawn = _draw_normal(
+        normal_key,
+        precision + jax.vmap(jnp.diag)(prior.precision),
+        shift + prior.precision * prior.mean,
+    )
+    return {"item_params": drawn}
+
+
+def _utility_log_probs(params: dict[str, Array], data: Data) -> tuple[Array, Array]:
+    logits = _branch_logits(params["item_params"], data)
+    return jax.nn.log_sigmoid(-logits), jax.nn.log_sigmoid(logits)
+
+
+UTILITY_ITEMS = ItemBlock(start=_utility_start, draw=_utility_draw, log_probs=_utility_log_probs)
+"""Multiple-choice items with option utilities in stick-breaking form (MC-rDINA; DeCarlo, 2025)."""
 
 
 def _saturated_start(key: Array, data: Data) -> dict[str, Array]:

@@ -36,6 +36,7 @@ however slowly the chain mixes.
     uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina
     uv run python benchmarks/simulate_gibbs_sbc.py --model mcdina --start fit \
         --n-persons 5 --thin 40
+    uv run python benchmarks/simulate_gibbs_sbc.py --model mc-rdina --effects free
 
 ``longitudinal`` is the DINA model at three time points, with the initial class proportions and
 every row of the two transition matrices from Dir(1); its transitions can be restricted:
@@ -43,6 +44,8 @@ every row of the two transition matrices from Dir(1); its transitions can be res
 learning and forgetting probabilities), in any combination. ``higher-order`` is the DINA model with
 3 attributes and the higher-order distribution, with intercepts from N(0, 2²) and slopes from
 N(0, 2²) truncated to positive values; ``--slopes`` may be ``free``, ``equal`` or ``fixed``.
+``mc-rdina`` is the MC-rDINA model with 2 attributes and utilities from N(0, 2²); ``--effects`` may
+be ``free`` or ``equal``.
 ``gdina-free`` is the G-DINA model
 without the monotonicity constraint, whose posterior has modes with other labels of the classes,
 like that of the MC-DINA model. About a minute each (G-DINA, lcdm, llm and longitudinal: three to
@@ -67,6 +70,7 @@ jax.config.update("jax_enable_x64", True)
 from flexpydcm import DINA, DINO, GDINA, LLM, HigherOrder, Model, NormalPrior  # noqa: E402
 from flexpydcm._data import expand_responses  # noqa: E402
 from flexpydcm._design import compile_design  # noqa: E402
+from flexpydcm._mc_rdina import utility_design  # noqa: E402
 from flexpydcm.experimental import GibbsPriors, _gibbs  # noqa: E402
 from flexpydcm.experimental.gibbs import (  # noqa: E402
     _ability_prior,
@@ -74,8 +78,10 @@ from flexpydcm.experimental.gibbs import (  # noqa: E402
     _logit_prior,
     _option_prior,
     _option_probs,
+    _pass_probs,
     _relabelling,
     _transition_prior,
+    _utility_prior,
 )
 
 Q_MATRIX = np.array([[1, 0], [0, 1], [1, 0], [0, 1], [1, 1], [1, 1]])
@@ -221,6 +227,80 @@ def sample_mc_dina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.
     truth = np.concatenate([options[:, exists], class_probs], axis=1)
     samples = np.concatenate([_option_probs(design, steps)[..., exists], drawn_classes], axis=2)
     return names, truth, samples
+
+
+def sample_mc_rdina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """The same for the MC-rDINA model, with all utilities from N(0, 2²).
+
+    As for the MC-DINA model the posterior has modes with other labels of the classes. The chain is
+    reversible: given the classes, the draw of the utilities is a data augmentation step.
+    """
+    n_sets = args.n_data_sets
+    keys = [([1, 0], 4), ([0, 1], 4), ([1, 1], 3), ([1, 0], 3), ([0, 1], 2), ([1, 1], 4)]
+    index = [(j, h) for j, (_, n_options) in enumerate(keys) for h in range(n_options)]
+    rows = [key if h == 0 else [0, 0] for key, n_options in keys for h in range(n_options)]
+    q_matrix = pd.DataFrame(rows, index=pd.MultiIndex.from_tuples(index), columns=["A1", "A2"])
+    spec = Model.mc_rdina(q_matrix=q_matrix, distractor_discrimination=args.effects)
+    design = compile_design(spec)
+    utilities = utility_design(spec, design)
+    prior = _utility_prior(utilities, design, GibbsPriors())
+    exists = utilities.kinds >= 0
+    rng = np.random.default_rng(args.seed)
+    n_classes = design.H.shape[1]
+    class_probs = rng.dirichlet(np.ones(n_classes), n_sets)
+    params = np.asarray(prior.mean) + rng.standard_normal((n_sets, *exists.shape)) / np.sqrt(
+        np.asarray(prior.precision)
+    )
+    options = _option_probs(design, _pass_probs(utilities, params))
+    responses = np.zeros((n_sets, 2, N_PERSONS, len(design.item_step)))
+    for r in range(n_sets):
+        z = rng.choice(n_classes, N_PERSONS, p=class_probs[r])
+        chosen = np.zeros((N_PERSONS, len(keys)))
+        for j, (key, n_options) in enumerate(keys):
+            is_master = (design.patterns[z] >= np.array(key)).all(axis=1).astype(int)
+            probs = options[r, j, is_master, :n_options]
+            position = (rng.random((N_PERSONS, 1)) > probs.cumsum(axis=1)).sum(axis=1)
+            chosen[:, j] = np.minimum(position, n_options - 1)
+        x, observed = expand_responses(
+            design, chosen, np.ones_like(chosen), np.zeros(N_PERSONS, dtype=int)
+        )
+        responses[r] = observed * x, observed * (1 - x)
+    at_truth = args.start == "truth"
+
+    def sample(key: jax.Array, x: jax.Array, start: Any, backward: bool) -> jax.Array:
+        item_block, latent_block = _gibbs.UTILITY_ITEMS, _gibbs.SATURATED_CLASSES
+        if at_truth:
+            item_block = item_block._replace(start=lambda key, data: start[0])
+            latent_block = latent_block._replace(start=lambda key, data: start[1])
+        out = _gibbs.run_chains(
+            key,
+            _gibbs.Data(
+                correct=x[0],
+                incorrect=x[1],
+                H=jnp.asarray(design.H),
+                class_mask=jnp.asarray(design.class_mask),
+                item_prior=prior,
+                class_concentration=jnp.asarray(1.0),
+            ),
+            item_block=item_block,
+            latent_block=latent_block,
+            n_chains=1,
+            n_warmup=0 if at_truth else args.n_warmup,
+            n_draws=N_DRAWS,
+            thin=args.thin,
+            store_classes=False,
+        )
+        drawn = out.items["item_params"][0][:, exists]
+        return jnp.concatenate([drawn, jnp.exp(out.latent["log_class_probs"][0])], axis=1)
+
+    start = ({"item_params": params}, {"log_class_probs": np.log(class_probs)})
+    chain_keys = jax.random.split(jax.random.key(args.seed), n_sets)
+    samples = run_all(sample, chain_keys, jnp.asarray(responses), start, rng if at_truth else None)
+    names = [
+        *(f"utility[{j + 1},{p}]" for j, p in zip(*np.nonzero(exists), strict=True)),
+        *(f"class_probs[{c}]" for c in range(n_classes)),
+    ]
+    return names, np.concatenate([params[:, exists], class_probs], axis=1), samples
 
 
 def slip_first(
@@ -513,7 +593,7 @@ def pooled_p_value(truth: np.ndarray, samples: np.ndarray, n_replicates: int = 1
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    models = (*MODELS, "mcdina", "longitudinal", "higher-order")
+    models = (*MODELS, "mcdina", "mc-rdina", "longitudinal", "higher-order")
     parser.add_argument("--model", choices=models, default="dina")
     parser.add_argument("--n-data-sets", type=int, default=300)
     parser.add_argument("--n-warmup", type=int, default=300)
@@ -523,7 +603,7 @@ def main() -> None:
         "--start",
         choices=("fit", "truth"),
         default="truth",
-        help="mcdina, longitudinal, higher-order: start of the chains",
+        help="mcdina, mc-rdina, longitudinal, higher-order: start of the chains",
     )
     parser.add_argument(
         "--relabel", action="store_true", help="mcdina, gdina-free: redraw the labels every sweep"
@@ -532,6 +612,7 @@ def main() -> None:
     parser.add_argument(
         "--slopes", choices=("free", "equal", "fixed"), default="free", help="higher-order"
     )
+    parser.add_argument("--effects", choices=("free", "equal"), default="free", help="mc-rdina")
     restrictions = ("no_forgetting", "homogeneous", "independent")
     for name in restrictions:
         parser.add_argument(f"--{name.replace('_', '-')}", action="store_true", help="longitudinal")
@@ -550,6 +631,9 @@ def main() -> None:
     elif args.model == "higher-order":
         names, truth, samples = sample_higher_order(args)
         restricted = [args.slopes]
+    elif args.model == "mc-rdina":
+        names, truth, samples = sample_mc_rdina(args)
+        restricted = [args.effects]
     else:
         names, truth, samples = sample_binary(args)
     ranks = (samples < truth[:, None, :]).sum(axis=1)  # 0, ..., N_DRAWS
