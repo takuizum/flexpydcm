@@ -187,8 +187,3 @@ def test_invalid_input():
         GibbsPriors(options=NormalPrior())
     with pytest.raises(SpecificationError):
         fit_gibbs(SMALL, np.full((5, 3), 4.0), key=jax.random.key(0))
-    restricted = Model.mc_rdina(
-        q_matrix=options_frame({"i1": [[0, 0], [1, 0]], "i2": [[0, 0], [0, 1]]})
-    )
-    with pytest.raises(SpecificationError, match="MC-rDINA models"):
-        fit_gibbs(restricted, np.ones((5, 2)), key=jax.random.key(0))

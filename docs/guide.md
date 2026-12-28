@@ -909,7 +909,8 @@ The MC-rDINA model (DeCarlo, 2025) puts the item parameters on the logit scale: 
 a utility relative to the key, `b + d * eta`, where `eta` is 1 for the persons who master the key's
 attributes and 0 for the others. flexpydcm writes it by
 stick-breaking on the differences of the utilities of consecutive options, which gives normal
-posteriors under Pólya-Gamma augmentation (`VB` only). This is DeCarlo's softmax model in other
+posteriors under Pólya-Gamma augmentation (`fit()` takes `VB` only; for draws from the posterior see
+[section 18](#18-gibbs-sampling-experimental)). This is DeCarlo's softmax model in other
 coordinates only when the distractors are not coded to attributes, so only such items are allowed:
 
 ```python
@@ -1230,6 +1231,26 @@ data. When every item codes a single attribute, exchanging mastery and non-maste
 well. `relabel=True` also works for `GDINA()` items without the monotonicity constraint, but not for
 longitudinal models, and needs at most 4 attributes.
 
+An MC-rDINA model ([section 12](#12-multiple-choice-responses)) has normal priors on the utilities of
+the distractors, `GibbsPriors(intercept=...)` for `b` and `GibbsPriors(effects=...)` for `d`. The draws
+hold the utilities and the option probabilities that follow from them:
+
+```python
+gibbs = fit_gibbs(rdina_spec, df_mc, key=jax.random.key(0), n_warmup=500, n_draws=500)
+gibbs.summary().loc["item_params"]  # e.g. q1[intercept:2] and q1[discrimination:2]
+key_probs = gibbs.draws["option_probs"][..., 0]  # the key is the first option of rdina_spec.options
+(key_probs[..., 1] > key_probs[..., 0]).mean(axis=(0, 1))  # P(masters choose the key more often)
+```
+
+The means agree with `VB` here, but the standard deviations are larger (0.13 instead of 0.09 for the
+first intercept), as `VB` ignores the uncertainty of the persons' classes. Nothing enforces that masters
+prefer the key: the chains start there, and with few persons they may move to other labels of the
+classes. `relabel=True` does not work for this model; compare the chains.
+
+The priors are on the utilities, and `order` decides how these give the probabilities. The same priors
+with another `order` are therefore another prior of the probabilities, which matters more the fewer
+persons there are.
+
 A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every
 row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws
 the whole path of a person at once:
@@ -1273,7 +1294,7 @@ reading the slopes. An attribute hierarchy cannot be combined with this model.
 Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a
 chain or between the chains, which can happen without a monotonicity constraint.
 `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those
-of data sets drawn from the posterior. Neither supports MC-DINA models yet:
+of data sets drawn from the posterior. Neither supports multiple-choice models yet:
 
 ```python
 dina = Model.uniform(DINA(), q_matrix=q_matrix)
