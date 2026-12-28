@@ -76,16 +76,22 @@ def _default_start(design: Design) -> tuple[np.ndarray, np.ndarray]:
     return delta, np.tile(start, (design.n_groups, 1))
 
 
-def _latent_entries(design: Design) -> tuple[list[str], np.ndarray]:
-    """Names of the latent rows of one group and their positions in the latent parameters."""
+def _latent_entries(
+    design: Design,
+) -> tuple[list[tuple[str | None, str]], tuple[np.ndarray, np.ndarray]]:
+    """Group and name of the latent rows and their (group, position) in the latent parameters."""
     if design.latent_kind != "saturated":
-        return list(design.latent_param_names), np.arange(len(design.latent_param_names))
+        return design.free_latent_labels, design.free_latent_entries
     labels = pattern_labels(design.patterns)
     if design.component_names:
         components = np.repeat(design.component_names, design.n_patterns)
         labels = [f"{x}[{g}]" for x, g in zip(labels, components, strict=True)]
     permitted = np.flatnonzero(design.class_mask)
-    return [labels[c] for c in permitted], permitted
+    groups: Sequence[str | None] = design.group_names or (None,)
+    return (
+        [(group, labels[c]) for group in groups for c in permitted],
+        (np.repeat(np.arange(len(groups)), len(permitted)), np.tile(permitted, len(groups))),
+    )
 
 
 def design_table(
@@ -123,32 +129,29 @@ def design_table(
         for item in items["item"]
     ]
 
-    params, positions = _latent_entries(design)
-    values = np.asarray(latent_params, dtype=float).reshape(design.n_groups, -1)[:, positions]
+    labels, positions = _latent_entries(design)
+    values = np.asarray(latent_params, dtype=float).reshape(design.n_groups, -1)[positions]
     saturated = design.latent_kind == "saturated"
     if saturated:
         values = np.exp(values)
-    groups: Sequence[str | None] = design.group_names or (None,)
     n = values.size
     latent: dict[str, Any] = {
         "item": [LATENT_ITEM] * n,
-        "param": params * len(groups),
-        "value": values.ravel(),
+        "param": [param for _, param in labels],
+        "value": values,
         "free": np.ones(n, dtype=bool),
         "lower": np.full(n, 0.0 if saturated else -np.inf),
         "upper": np.full(n, 1.0 if saturated else np.inf),
         "free_id": design.n_free_item_params + np.arange(n),
     }
     if "group" in items.columns:
-        latent["group"] = [group for group in groups for _ in params]
+        latent["group"] = [group for group, _ in labels]
     if "component" in items.columns:
         latent["component"] = [None] * n
     if "step" in items.columns:
         latent["step"] = np.zeros(n, dtype=int)
     names += [
-        f"latent.{param}" if group is None else f"{group}.latent.{param}"
-        for group in groups
-        for param in params
+        f"latent.{param}" if group is None else f"{group}.latent.{param}" for group, param in labels
     ]
 
     table = pd.DataFrame(
@@ -401,9 +404,10 @@ def _item_priors(
 def _latent_start(table: pd.DataFrame, values: np.ndarray, design: Design) -> np.ndarray:
     """Return the latent parameters (n_groups, ...) of the values of the latent rows."""
     _, positions = _latent_entries(design)
-    values = values.reshape(design.n_groups, len(positions))
     if design.latent_kind != "saturated":
-        return values
+        entry = design.latent_entry
+        return np.where(entry < 0, 0.0, values[entry])
+    values = values.reshape(design.n_groups, -1)
     if (values <= 0).any():
         bad = table.index[len(table) - values.size :][values.ravel() <= 0]
         raise SpecificationError(
@@ -411,7 +415,7 @@ def _latent_start(table: pd.DataFrame, values: np.ndarray, design: Design) -> np
             f"{_list(list(bad))}."
         )
     latent = np.full((design.n_groups, len(design.class_mask)), -np.inf)
-    latent[:, positions] = np.log(values / values.sum(axis=1, keepdims=True))
+    latent[positions] = np.log(values / values.sum(axis=1, keepdims=True)).ravel()
     return latent
 
 

@@ -169,6 +169,10 @@ class Design:
         groups (one row per set; rows of zeros pad). A group :math:`g` is below :math:`h`
         when every required attribute has at most the level (or the indicator) in
         :math:`g` that it has in :math:`h`. ``S`` is 0 when no item is monotone.
+    shared_latent : ndarray of int, shape (n_groups, n_latent), or None
+        Free parameter behind every latent parameter of every group when the groups share some
+        (:meth:`flexpydcm.Model.with_common_ability`); -1 for a parameter fixed at 0. ``None``
+        when every group has its own.
     """
 
     patterns: np.ndarray
@@ -210,6 +214,7 @@ class Design:
     level_shares: np.ndarray
     component_names: tuple[str, ...] = ()
     relevance: np.ndarray | None = None
+    shared_latent: np.ndarray | None = None
 
     @property
     def n_components(self) -> int:
@@ -254,10 +259,60 @@ class Design:
 
     @property
     def n_latent_params(self) -> int:
-        """Number of free parameters of the latent distribution of one group."""
+        """Number of parameters of the latent distribution of one group."""
         if self.latent_kind == "saturated":
             return int(self.class_mask.sum()) - 1
         return len(self.latent_param_names)
+
+    @property
+    def n_free_latent_params(self) -> int:
+        """Number of free parameters of the latent distributions of all groups."""
+        if self.shared_latent is None:
+            return self.n_groups * self.n_latent_params
+        return int(self.shared_latent.max()) + 1
+
+    @property
+    def latent_entry(self) -> np.ndarray:
+        """Free parameter behind every latent parameter, (n_groups, n_latent); -1 if fixed at 0.
+
+        Not for the saturated distribution, whose kernel parameters are log proportions.
+        """
+        if self.shared_latent is not None:
+            return self.shared_latent
+        return np.arange(self.n_free_latent_params).reshape(self.n_groups, -1)
+
+    @property
+    def free_latent_entries(self) -> tuple[np.ndarray, np.ndarray]:
+        """Group and position of the first latent parameter with every free value."""
+        entry = self.latent_entry
+        _, first = np.unique(
+            np.where(entry < 0, entry.max(initial=0) + 1, entry), return_index=True
+        )
+        rows, columns = np.unravel_index(first[: self.n_free_latent_params], entry.shape)
+        return rows, columns
+
+    @property
+    def free_latent_labels(self) -> list[tuple[str | None, str]]:
+        """Group (``None`` if shared, or without groups) and name of every free latent parameter."""
+        entry = self.latent_entry
+        groups = self.group_names or (None,)
+        return [
+            (
+                None if (entry == entry[g, p]).sum() > 1 else groups[g],
+                self.latent_param_names[p],
+            )
+            for g, p in zip(*self.free_latent_entries, strict=True)
+        ]
+
+    @property
+    def latent_map(self) -> np.ndarray | None:
+        """Matrix from the free to all latent parameters, (n_groups, n_latent, F), if shared."""
+        if self.shared_latent is None:
+            return None
+        latent_map: np.ndarray = (
+            self.shared_latent[:, :, None] == np.arange(self.n_free_latent_params)
+        ).astype(float)
+        return latent_map
 
     def n_options(self, row: int) -> int:
         """Return the number of options of the multiple-choice item of a row (0 otherwise)."""
@@ -923,6 +978,26 @@ def _bayes_net_design(
     return np.stack(columns, axis=1).astype(float), tuple(labels)
 
 
+ABILITY_PARAMETERS = ("mean", "log(sd)")
+"""Parameters of the ability of a group (:meth:`flexpydcm.Model.with_common_ability`)."""
+
+
+def _share_structure(spec: Model, latent: HigherOrder, n_shared: int) -> np.ndarray:
+    """Free parameter of every latent parameter when the groups share the attributes' ones.
+
+    The columns are the ``n_shared`` intercepts and slopes, the mean and the log standard
+    deviation of the ability. The free parameters are the shared ones, then those of every group
+    but the reference; with fixed slopes the standard deviations are fixed at 1.
+    """
+    n_free = 1 if latent.slopes == "fixed" else 2
+    entry = np.full((len(spec.group_names), n_shared + 2), -1)
+    entry[:, :n_shared] = np.arange(n_shared)
+    others = [g for g, name in enumerate(spec.group_names) if name != spec.ability_reference]
+    for position, g in enumerate(others):
+        entry[g, n_shared : n_shared + n_free] = n_shared + n_free * position + np.arange(n_free)
+    return entry
+
+
 def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
     """Build the arrays of the latent distribution and the attribute hierarchy."""
     L, K = patterns.shape
@@ -943,6 +1018,7 @@ def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
     report_names: tuple[str, ...] = ()
     start = np.zeros(0)
     nodes, log_weights = np.zeros(1), np.zeros(1)
+    shared_latent = None
     if isinstance(latent, Independent | LogLinear):
         kind = "log_linear"
         max_order = 1 if isinstance(latent, Independent) else latent.max_order
@@ -955,7 +1031,8 @@ def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
         param_names = tuple(":".join(names[k] for k in subset) for subset in subsets)
         start = np.zeros(len(subsets))
     elif isinstance(latent, HigherOrder):
-        kind = f"higher_order_{latent.slopes}"
+        common = spec.ability_reference is not None
+        kind = f"{'common_ability' if common else 'higher_order'}_{latent.slopes}"
         # One step d_km per attribute and level m >= 1 (the intercept of a binary attribute);
         # column (k, m) of the design is 1 for the classes with alpha_k >= m.
         steps = [(k, m) for k in range(K) for m in range(1, int(patterns[:, k].max()) + 1)]
@@ -971,6 +1048,10 @@ def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
         }[latent.slopes]
         param_names = intercepts + slopes
         start = np.concatenate([np.zeros(len(steps)), np.ones(len(slopes))])
+        if common:
+            shared_latent = _share_structure(spec, latent, len(param_names))
+            param_names += ABILITY_PARAMETERS
+            start = np.append(start, [0.0, 0.0])
         nodes = np.linspace(*HIGHER_ORDER_BOUNDS, latent.n_points)
         log_density = -0.5 * nodes**2
         log_weights = log_density - np.log(np.exp(log_density).sum())
@@ -1015,6 +1096,7 @@ def _compile_latent(spec: Model, patterns: np.ndarray) -> dict[str, Any]:
         "latent_start": start,
         "nodes": nodes,
         "log_weights": log_weights,
+        "shared_latent": shared_latent,
     }
 
 

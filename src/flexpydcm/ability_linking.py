@@ -475,6 +475,10 @@ def _check_fit(result: object, role: str) -> None:
     for unsupported, what in [
         (bool(spec.components), "mixture models"),
         (spec.has_covariates, "models with covariates"),
+        (
+            spec.ability_reference is not None,
+            "with_common_ability(), whose groups are on one scale already (FitResult.ability)",
+        ),
         (not design.latent_kind.startswith("higher_order"), "distributions but HigherOrder"),
         (bool(spec.prerequisites), "attribute hierarchies"),
     ]:

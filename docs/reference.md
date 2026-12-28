@@ -125,6 +125,18 @@ polytomous attributes `"A1>=2"` names a level; a name alone means level 1 or hig
 |---|---|
 | `prerequisites` | Pairs (prerequisite, attribute). |
 
+#### `Model.with_common_ability`
+
+```text
+Model.with_common_ability(*, reference=None)
+```
+
+Put the ability of all groups of a `HigherOrder` model on one scale: shared intercepts and slopes of the attributes, and a mean and standard deviation of the ability per group. Call it after `with_groups`.
+
+| Argument | Description |
+|---|---|
+| `reference` | Group whose ability has the mean 0 and the standard deviation 1 (default: the first group). |
+
 #### `Model.with_covariates`
 
 ```text
@@ -568,6 +580,7 @@ Result of `fit` with `EM`.
 | `classes` | Class proportions: `pattern`, `proportion`. |
 | `attributes` | Attribute prevalences: `attribute`, `prevalence`. |
 | `latent` | Parameters of the attribute distribution. |
+| `ability` | Mean and standard deviation of the ability per group: `group`, `mean`, `mean_se`, `sd`, `sd_se` (only with `Model.with_common_ability`). |
 | `loglik`, `deviance`, `aic`, `bic`, `n_params` | Log-likelihood, information criteria and number of parameters. |
 | `vcov`, `free_parameters` | Covariance matrix of the free parameters, and their table in the same order. |
 | `converged`, `n_iter` | Whether the EM converged, and the number of iterations. |

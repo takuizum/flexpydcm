@@ -288,6 +288,24 @@ the other models, because CDM computes a different quantity in two ways:
   attributes of 3 levels and 1000 persons per form and 0.04 with 3000; the 95% intervals contain `A` and
   `B` in 95 to 98% of the samples, also with four attributes of 2 to 4 levels, and the 5% test of invariance
   rejects 3 to 5%
+- `Model.with_common_ability` has no reference implementation as a whole. Its structural part agrees with
+  R mirt 1.48 `multipleGroup()`, given the expected class counts of the fitted groups as weighted response
+  patterns ([`benchmarks/compare_common_ability.py`](../benchmarks/compare_common_ability.py)): for three
+  groups with free, equal and fixed slopes and for attributes of 3 levels, the log-likelihood to 2e-7 and
+  the intercepts, slopes, means and standard deviations to 2e-5. R GDINA (`anchor = "all"`) estimates
+  the ability distribution of the other groups as free weights on the quadrature points instead of a
+  normal distribution, and R CDM has separate slopes in every group. The whole model agrees with a direct
+  computation of the likelihood and its numerical derivatives, with the latent regression on group
+  indicators (`with_covariates`, fixed slopes), and with itself after a change of the reference group
+  ([`tests/test_common_ability.py`](../tests/test_common_ability.py)). In 300 simulated samples per
+  condition ([`benchmarks/simulate_common_ability.py`](../benchmarks/simulate_common_ability.py)), with an
+  ability N(0.5, 0.8²) in the second group and four items per attribute, the 95% intervals contain the
+  mean and the standard deviation in 93 to 97% of the samples, for 4 attributes with 500, 1000 and 3000
+  persons per group and for 6 attributes with 1000. The 5% likelihood ratio test against separate
+  abilities rejects 3 to 6%. The precision is about that of `link_abilities()`; with free slopes, 4
+  attributes and 500 persons per group the standard deviation of the estimated mean is 0.108 instead of
+  0.115, and with 1000 persons a slope of a separate fit diverged in 1 of the 300 samples, which made the
+  link useless (`A` = 22), but not the common ability
 - `chain_ability_links()` agrees with R equateIRT 2.5.2 `chainec()` for a chain of three forms with
   `method="haebara"` and `"stocking_lord"`: the constants, their standard errors and their covariance to
   4e-7 ([`benchmarks/compare_ability_linking.py`](../benchmarks/compare_ability_linking.py)). Minimum

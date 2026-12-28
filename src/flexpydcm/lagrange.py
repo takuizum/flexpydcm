@@ -178,7 +178,7 @@ def release_constraints(result: FitResult, spec: Model) -> ReleasedModel:
     permitted = design.class_mask
     n_items = design.n_free_item_params
     n_restricted_items = restricted.n_free_item_params
-    n_latent = design.n_groups * design.n_latent_params
+    n_latent = design.n_free_latent_params
     basis = np.zeros((n_items + n_latent, n_restricted_items + n_latent))
     basis[n_items:, n_restricted_items:] = np.eye(n_latent)
     item_map = restricted.item_map.reshape(*restricted.mask.shape, -1)

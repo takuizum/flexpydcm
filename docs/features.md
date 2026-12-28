@@ -211,6 +211,11 @@ covariates; not for `Tetrachoric(structure="one_factor")`. The levels of the `GD
 it has no scale to link. `chain_ability_links()` follows such links along three or more forms or occasions, with the
 covariance between neighbouring links.
 
+`Model.with_common_ability` estimates the groups of a `HigherOrder` model on one ability scale instead:
+the intercepts and slopes of the attributes are shared, and every group but the reference has its own
+mean and standard deviation, with standard errors. EM only, for binary and polytomous attributes; not
+with an attribute hierarchy. All attributes are shared: single ones cannot be freed.
+
 ### Total scores
 
 `score_distribution()`: the distribution of the total score that a model implies, in the population and

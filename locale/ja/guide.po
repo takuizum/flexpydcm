@@ -818,6 +818,24 @@ msgstr "chain.vcov: 2025 年の A と B、2024 年の A と B、…"
 msgid "Only neighbouring forms need common attributes, so the forms can measure partly different ones. The covariance includes that two neighbouring links use the same estimates of the form between them. The errors of the links add up: if the first and the last form have enough attributes in common whose parameters have not changed, link them directly."
 msgstr "共通の属性が必要なのは隣り合うフォームだけなので、フォームごとに測る属性が一部違っていてもよい。隣り合う 2 つのリンクは、間にあるフォームの同じ推定値を使う。共分散にはこのことも含まれる。リンクの誤差は積み重なる。最初と最後のフォームに、パラメタの変わっていない共通の属性が十分にあるなら、直接リンキングする。"
 
+msgid "One ability scale for several groups"
+msgstr "複数の群を 1 つの能力の尺度で推定する"
+
+msgid "If the data of all populations are at hand, `with_common_ability()` estimates them on one scale in a single fit. The attributes have the same intercepts and slopes in every group; the ability has the mean 0 and the standard deviation 1 in the reference group, and its own mean and standard deviation in the others:"
+msgstr "すべての母集団のデータが手元にあれば、`with_common_ability()` で 1 回の推定により同じ尺度に載せられます。属性の切片と傾きは全群で同じです。能力は、基準の群で平均 0・標準偏差 1 とし、ほかの群ではそれぞれの平均と標準偏差を推定します。"
+
+msgid "group, mean, mean_se, sd, sd_se"
+msgstr "group, mean, mean_se, sd, sd_se"
+
+msgid "the shared intercepts and slopes"
+msgstr "共通の切片と傾き"
+
+msgid "do the attributes work in the same way in both groups?"
+msgstr "属性と能力の関係は両群で同じか"
+
+msgid "With three or more groups this replaces a chain of links, and in small samples the slopes are more stable than in separate fits. Use `link_abilities()` when only the earlier fits are available, when single attributes have changed (`attributes=[...]`), or when the groups measure partly different attributes. With `HigherOrder(slopes=\"fixed\")` only the means differ between the groups."
+msgstr "3 群以上でも、リンクをつながずに済みます。小さい標本では、別々に推定するより傾きが安定します。以前の推定結果しかない場合、一部の属性が変わった場合（`attributes=[...]`）、群によって測る属性が一部違う場合は、`link_abilities()` を使います。`HigherOrder(slopes=\"fixed\")` では、群の間で違うのは平均だけです。"
+
 msgid "Equating total scores"
 msgstr "合計得点の等化"
 

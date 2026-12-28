@@ -214,6 +214,9 @@ msgstr "共通項目をもつフォームは、`Model.with_groups` で同時に�
 msgid "`link_abilities()` puts the ability of a `HigherOrder` model on the scale of another fit through the intercepts and slopes of the attributes: minimum distance with a test of their invariance, Haebara and Stocking-Lord, with standard errors. For binary and polytomous attributes without a hierarchy or covariates; not for `Tetrachoric(structure=\"one_factor\")`. The levels of the `GDM` are fixed numbers, so it has no scale to link. `chain_ability_links()` follows such links along three or more forms or occasions, with the covariance between neighbouring links."
 msgstr "`link_abilities()` は、属性の切片と傾きを使って、`HigherOrder` モデルの能力を別の推定の尺度に移す。最小距離法（属性の不変性の検定つき）、Haebara 法、Stocking-Lord 法を選べ、標準誤差も返す。二値と多値の属性で、階層と共変量がない場合に使える。`Tetrachoric(structure=\"one_factor\")` には使えない。`GDM` の属性の水準は固定された数値なので、リンキングする尺度がない。`chain_ability_links()` は、このリンクを 3 つ以上のフォームや実施回にわたってつなぐ。隣り合うリンクの間の共分散も含める。"
 
+msgid "`Model.with_common_ability` estimates the groups of a `HigherOrder` model on one ability scale instead: the intercepts and slopes of the attributes are shared, and every group but the reference has its own mean and standard deviation, with standard errors. EM only, for binary and polytomous attributes; not with an attribute hierarchy. All attributes are shared: single ones cannot be freed."
+msgstr "`Model.with_common_ability` は、`HigherOrder` モデルの各群を 1 つの能力の尺度の上で同時に推定します。属性の切片と傾きは全群で共通とし、基準以外の群ごとに能力の平均と標準偏差を標準誤差つきで推定します。EM だけで使え、二値と多値の属性に対応します。属性の階層とは併用できません。属性はすべて共通で、一部だけを群ごとに変えることはできません。"
+
 msgid "Total scores"
 msgstr "合計得点"
 

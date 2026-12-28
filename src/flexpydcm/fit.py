@@ -11,6 +11,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pandas as pd
+from scipy import stats
 
 from flexpydcm import _core, _progress, _se, _verbose
 from flexpydcm._covariates import (
@@ -406,6 +407,7 @@ def fit(
         )
     if isinstance(result, FitResult):
         _warn_identification(result, covariate_matrix.std(axis=0) if spec.has_covariates else None)
+        _warn_common_ability(result)
     return result
 
 
@@ -453,6 +455,49 @@ def _parameter_labels(table: pd.DataFrame, limit: int = 5) -> str:
         ]
     more = len(table) - limit
     return ", ".join(labels) + (f" and {more} more" if more > 0 else "")
+
+
+MIN_ABILITY_SD = 0.01
+"""Standard deviation of the ability of a group taken as 0."""
+
+
+def _warn_common_ability(result: FitResult) -> None:
+    """Warn when the data do not determine the mean and the SD of the ability of the groups.
+
+    They are identified by the slopes: with all slopes 0 the attributes do not depend on the
+    ability. A Wald test that does not reject this at the 5% level gives the warning, and so does
+    a standard deviation at 0, the boundary, where its standard error is not valid.
+    """
+    design = result._design
+    if design.shared_latent is None:
+        return
+    ability = result.ability
+    at_zero = ability["group"][ability["sd"] < MIN_ABILITY_SD]
+    if len(at_zero):
+        warnings.warn(
+            f"The standard deviation of the ability is estimated at 0 in {', '.join(at_zero)}: "
+            "the attributes of these persons are almost independent, and the standard errors of "
+            "FitResult.ability are not valid.",
+            IdentificationWarning,
+            stacklevel=4,
+        )
+    n_steps = design.latent_design.shape[1]
+    n_slopes = len(result.latent) - n_steps
+    if result.vcov is None or n_slopes == 0:
+        return
+    slopes = result.latent["estimate"].to_numpy()[n_steps:]
+    start = result._parameterization.n_item_params + n_steps
+    vcov = result.vcov[start : start + n_slopes, start : start + n_slopes]
+    if not (np.linalg.eigvalsh(vcov) > 0).all():
+        return  # reported as parameters without standard errors
+    p = float(stats.chi2.sf(slopes @ np.linalg.solve(vcov, slopes), n_slopes))
+    if p > 0.05:
+        warnings.warn(
+            f"The slopes of the attributes are not distinguishable from 0 (Wald test, p={p:.2f}): "
+            "the data hardly determine the means and standard deviations in FitResult.ability.",
+            IdentificationWarning,
+            stacklevel=4,
+        )
 
 
 def _warn_identification(result: FitResult, covariate_scales: np.ndarray | None = None) -> None:
@@ -611,6 +656,7 @@ def _initial_values(design: Design, init: Any, bound: float) -> tuple[np.ndarray
         and np.array_equal(other.patterns, design.patterns)
         and np.array_equal(other.class_mask, design.class_mask)
         and other.group_names == design.group_names
+        and np.array_equal(other.latent_entry, design.latent_entry)
         and other.component_names == design.component_names
         and init._covariates is None
     )
@@ -794,7 +840,7 @@ def _fit_em(
             arrays = join_history(arrays, history_arrays(out))
         history = em_history(design, problem, arrays, method.probability_bound, mc=spec.is_mc)
     delta = np.asarray(out.delta)
-    latent_params = np.asarray(out.latent_params)  # (n_groups, n_latent)
+    latent_params = _orient_ability(design, np.asarray(out.latent_params))  # (n_groups, n_latent)
     log_class_probs = np.asarray(out.log_class_probs)  # (n_groups, L)
     item_class_probs = np.asarray(out.item_class_probs)
     log_p, log_1mp = _core.log_item_probs(jnp.asarray(item_class_probs), problem)
@@ -858,6 +904,19 @@ def _fit_em(
         _expected_logs=(np.asarray(log_p), np.asarray(log_1mp), log_class_probs),
         _n_fixed_latent=0 if mastery is None else 1,
     )
+
+
+def _orient_ability(design: Design, latent_params: np.ndarray) -> np.ndarray:
+    """Make the slopes of a common ability positive on the whole, so that a high mean is high.
+
+    Changing the signs of the slopes and of the means of the ability gives the same model.
+    """
+    n_steps = design.latent_design.shape[1]
+    if design.shared_latent is None or latent_params[0, n_steps:-2].sum() >= 0:
+        return latent_params
+    mirrored = latent_params.copy()
+    mirrored[:, n_steps:-1] *= -1
+    return mirrored
 
 
 def covariance(
@@ -1000,6 +1059,16 @@ def _latent_frame(design: Design, latent_params: np.ndarray, latent_se: np.ndarr
         return pd.DataFrame(
             {**columns, "param": pd.Series(dtype=str), "estimate": [], "se": []}
         ).astype({"estimate": float, "se": float})
+    if design.shared_latent is not None:
+        # The mean and standard deviation of the groups are in FitResult.ability.
+        shared = [name for group, name in design.free_latent_labels if group is None]
+        return pd.DataFrame(
+            {
+                "param": shared,
+                "estimate": latent_params[0, : len(shared)],
+                "se": latent_se[0, : len(shared)],
+            }
+        )
     if design.latent_kind == "bayes_net":
         # Report the conditional probabilities; the delta method scales the logit SEs.
         latent_params = 1 / (1 + np.exp(-latent_params))
@@ -1035,11 +1104,13 @@ def _standard_errors(
     columns = design.entry_column
     delta_se = np.full(columns.shape, np.nan)  # fixed (and padded) item parameters stay NaN
     delta_se[columns >= 0] = se_values[:n_items][columns[columns >= 0]]
-    latent_se = (
-        np.full((design.n_groups, 0), np.nan)
-        if parameterization.saturated
-        else se_values[n_items:].reshape(design.n_groups, -1)
-    )
+    if parameterization.saturated:
+        latent_se = np.full((design.n_groups, 0), np.nan)
+    elif parameterization.covariates is not None:
+        latent_se = se_values[n_items:][None, :]
+    else:
+        entry = design.latent_entry
+        latent_se = np.where(entry < 0, np.nan, se_values[n_items:][entry])
     return delta_se, latent_se
 
 
