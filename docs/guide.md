@@ -1361,12 +1361,16 @@ gibbs.effect_probs  # P(the effect is not zero), with columns A1, A2 and A1:A2
 gibbs.threshold_q_matrix()  # attributes with large effects only
 ```
 
-The chains mix slowly: with all 15 items and 3 attributes the largest `rhat` is still about 1.1 to 1.2
-with the default of 4 chains, 2000 warm-up sweeps and 2000 draws, although the chains agree on the
-log-likelihood. Increase `n_draws` when that happens. An `rhat` far above that can also mean that
-`n_attributes` is wrong. An attribute counts as required in `q_matrix` even when its effect is tiny, and
-`threshold_q_matrix()` leaves out small effects, the rule of the paper. The model needs at least
-`2 * n_attributes + 1` items, two of which measure only the attribute, for every attribute.
+The chains mix slowly. With 3 attributes the largest `rhat` is often between 1.05 and 1.2 with the
+default of 4 chains, 2000 warm-up sweeps and 2000 draws, and with 4 attributes nearly always above 1.05.
+Then use `n_warmup=5000, n_draws=10000`; in our simulations this brought it to about 1.06 with 4
+attributes, and the Q-matrix was right about as often. An `rhat` far above that means that a chain has stayed
+at a wrong Q-matrix, with a much lower `loglik` (in 19 of 50 data sets with 4 attributes and 2000
+persons, see [accuracy](accuracy.md)), or that `n_attributes` is wrong: compare the chains, and
+repeat the analysis with another `key`. An attribute counts as required in `q_matrix` even when its
+effect is tiny, and `threshold_q_matrix()` leaves out small effects, the rule of the paper; with 3
+attributes it was right more often. The model needs at least `2 * n_attributes + 1` items, two of
+which measure only the attribute, for every attribute.
 
 A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every
 row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws

@@ -913,8 +913,50 @@ msgstr "同じモデルを較正の benchmark にかけた（`--model general-q`
 msgid "The formulas printed in the paper do not give the posterior. In one of the problems above (4 persons, 6 items) the exact posterior means of the inclusion probability and the number of active effects are 0.374 and 6.86. The formulas used here give 0.374 and 6.86, the printed probability of an active effect 0.403 and 7.46, the printed distribution of the inclusion probability 0.549 and 7.46, and both 0.526 and 7.95 (8 chains of 100,000 sweeps). With the first of them the result also depends on the order in which the effects are drawn, so it is not the posterior under another prior either. We have not seen the code of the authors, which may be right"
 msgstr "論文に印刷された式では、事後分布にならない。上の問題の 1 つ（4 人、6 項目）で、効果が 0 でない事前確率と有効な効果の数の厳密な事後平均は 0.374 と 6.86 である。ここで使う式では 0.374 と 6.86、印刷された「効果が有効である確率」では 0.403 と 7.46、印刷された「事前確率の分布」では 0.549 と 7.46、両方では 0.526 と 7.95 になる（10 万反復の 8 連鎖）。1 つめの式では、結果が効果を引く順序にも依存するので、別の事前分布のもとでの事後分布でもない。著者のコードは見ておらず、そちらは正しいかもしれない"
 
-msgid "How often the general model recovers the Q-matrix, and how often a chain stays at a wrong one, has not been measured yet. The test has one data set of 1500 persons, 20 items and 3 attributes: `threshold_q_matrix()` is the true Q-matrix, and more than 95% of the entries of the posterior mode are right. The chains mix slowly. With the 1000 persons, 15 items and 3 attributes of the [guide](guide.md) the largest R-hat is 1.21 and 1.14 (two keys) with the default settings, and 1.09 with 6000 draws. In one data set with 1000 persons, 20 items and 4 attributes one of 4 chains stayed at a mean log-likelihood 128 below the best, with an R-hat of 4.4"
-msgstr "一般のモデルが Q 行列をどのくらいの割合で復元するか、また連鎖がどのくらいの割合で誤った Q 行列に留まるかは、まだ測っていない。テストは 1500 人、20 項目、3 属性の 1 データセットで、`threshold_q_matrix()` が真の Q 行列に一致し、事後分布の最頻値も要素の 95% 超が正しい。連鎖の混合は遅い。[ガイド](guide.md)の 1000 人、15 項目、3 属性のデータでは、最大の R-hat が既定の設定で 1.21 と 1.14（2 つの乱数キー）、標本を 6000 個にしても 1.09 である。1000 人、20 項目、4 属性の 1 データセットでは、4 連鎖のうち 1 本が、平均の対数尤度が最良の連鎖より 128 低いところに留まり、R-hat は 4.4 だった"
+msgid "[`benchmarks/simulate_general_q_recovery.py`](../benchmarks/simulate_general_q_recovery.py): recovery of the Q-matrix by the general model in the design of Chen et al. (2020), with 20 items and success probabilities from 0.2 to 0.8 that rise with every required attribute (4 chains, 2000 warm-up sweeps and 2000 draws, 50 data sets each). The paper does not give the values of its priors, so its rates are not compared. The columns are the number of data sets in which the posterior mode and `threshold_q_matrix()` are the true Q-matrix, the share of correct entries of both, the chains whose mean log-likelihood is more than 20 below that of the best, and the runs with an R-hat above 1.05"
+msgstr "[`benchmarks/simulate_general_q_recovery.py`](../benchmarks/simulate_general_q_recovery.py): 一般のモデルによる Q 行列の復元。Chen et al. (2020) の設計で、20 項目、正答確率は必要な属性を 1 つもつごとに 0.2 から 0.8 まで上がる（4 連鎖、ウォームアップ 2000 反復、標本 2000 個、各 50 データセット）。論文は事前分布の値を示していないので、論文の割合とは比べない。列は、事後分布の最頻値と `threshold_q_matrix()` のそれぞれが真の Q 行列に一致したデータセットの数、両者の正しい要素の割合、平均の対数尤度が最良の連鎖より 20 を超えて低い連鎖の数、R-hat が 1.05 を超えた推定の数"
+
+msgid "Attributes"
+msgstr "属性"
+
+msgid "Mode"
+msgstr "最頻値"
+
+msgid "Threshold"
+msgstr "しきい値"
+
+msgid "Entries"
+msgstr "正しい要素"
+
+msgid "Chains behind"
+msgstr "遅れた連鎖"
+
+msgid "R-hat above 1.05"
+msgstr "R-hat が 1.05 超"
+
+msgid "1 of 200"
+msgstr "200 本中 1 本"
+
+msgid "0 of 200"
+msgstr "200 本中 0 本"
+
+msgid "5 of 200"
+msgstr "200 本中 5 本"
+
+msgid "3 of 200"
+msgstr "200 本中 3 本"
+
+msgid "2 of 200"
+msgstr "200 本中 2 本"
+
+msgid "21 of 200"
+msgstr "200 本中 21 本"
+
+msgid "With 3 attributes the mode misses more often, as it counts tiny effects. Every run with a chain behind (32 of 400) has an R-hat of at least 1.147, so none goes unnoticed. With 4 attributes the default number of sweeps is too small for an R-hat below 1.05. In the first 12 data sets with 4 attributes, 1000 persons and `rho` = 0, 5000 warm-up sweeps and 10,000 draws lower the median of the largest R-hat from 1.29 to 1.06 (5 of 12 at most 1.05) and take 6.6 times as long. The mode is right in the same 6 data sets, and the threshold in 8 instead of 7"
+msgstr "3 属性では、最頻値はごく小さい効果も数えるので、外れることが多い。遅れた連鎖のある推定（400 件中 32 件）は、すべて R-hat が 1.147 以上で、見逃しはない。4 属性では、既定の反復数だと R-hat は 1.05 を下回らない。4 属性、1000 人、`rho` = 0 の最初の 12 データセットで、ウォームアップを 5000 反復、標本を 10,000 個にすると、最大の R-hat の中央値は 1.29 から 1.06 に下がり（12 件中 5 件が 1.05 以下）、時間は 6.6 倍かかる。最頻値が正しいのは同じ 6 データセットで、しきい値の規則は 7 から 8 に増える"
+
+msgid "The recovery test of the general model has one data set of 1500 persons, 20 items and 3 attributes: `threshold_q_matrix()` is the true Q-matrix, and more than 95% of the entries of the posterior mode are right. With the 1000 persons, 15 items and 3 attributes of the [guide](guide.md) the largest R-hat is 1.21 and 1.14 (two keys) with the default settings, and 1.09 with 6000 draws"
+msgstr "一般のモデルの復元テストは 1500 人、20 項目、3 属性の 1 データセットで、`threshold_q_matrix()` が真の Q 行列に一致し、事後分布の最頻値も要素の 95% 超が正しい。[ガイド](guide.md)の 1000 人、15 項目、3 属性のデータでは、最大の R-hat が既定の設定で 1.21 と 1.14（2 つの乱数キー）、標本を 6000 個にすると 1.09 である"
 
 msgid "[`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat, effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of simulated chains (1e-8)"
 msgstr ""
