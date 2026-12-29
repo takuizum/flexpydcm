@@ -38,6 +38,7 @@ however slowly the chain mixes.
         --n-persons 5 --thin 40
     uv run python benchmarks/simulate_gibbs_sbc.py --model mc-rdina --effects free
     uv run python benchmarks/simulate_gibbs_sbc.py --model mc-sdt
+    uv run python benchmarks/simulate_gibbs_sbc.py --model q-matrix --constraint two_identities
 
 ``longitudinal`` is the DINA model at three time points, with the initial class proportions and
 every row of the two transition matrices from Dir(1); its transitions can be restricted:
@@ -48,6 +49,9 @@ N(0, 2²) truncated to positive values; ``--slopes`` may be ``free``, ``equal`` 
 ``mc-rdina`` is the MC-rDINA model with 2 attributes and utilities from N(0, 2²); ``--effects`` may
 be ``free`` or ``equal``. ``mc-sdt`` is the MC-SDT model with all parameters from N(0, 2²), the
 discriminations truncated to positive values unless ``--unconstrained``, and uniform abilities.
+``q-matrix`` is the DINA model with an unknown Q-matrix, uniform on the permitted set (7 items, 3
+attributes). What is ranked does not depend on the order of the attributes, and includes the
+log-likelihood; ``--constraint`` may be ``strict`` or ``two_identities``.
 ``gdina-free`` is the G-DINA model
 without the monotonicity constraint, whose posterior has modes with other labels of the classes,
 like that of the MC-DINA model. About a minute each (G-DINA, lcdm, llm and longitudinal: three to
@@ -73,7 +77,7 @@ from flexpydcm import DINA, DINO, GDINA, LLM, HigherOrder, Model, NormalPrior  #
 from flexpydcm._data import expand_responses  # noqa: E402
 from flexpydcm._design import compile_design  # noqa: E402
 from flexpydcm._mc_rdina import utility_design  # noqa: E402
-from flexpydcm.experimental import GibbsPriors, _gibbs, _gibbs_mc_sdt  # noqa: E402
+from flexpydcm.experimental import GibbsPriors, _gibbs, _gibbs_mc_sdt, _gibbs_q  # noqa: E402
 from flexpydcm.experimental.gibbs import (  # noqa: E402
     _ability_prior,
     _group_prior,
@@ -87,8 +91,9 @@ from flexpydcm.experimental.gibbs import (  # noqa: E402
 )
 from flexpydcm.experimental.gibbs_mc_sdt import _data as sdt_data  # noqa: E402
 from flexpydcm.experimental.gibbs_mc_sdt import _option_probs as sdt_option_probs  # noqa: E402
+from flexpydcm.experimental.gibbs_q import _candidates, make_data  # noqa: E402
 from flexpydcm.mc_sdt import _prepare  # noqa: E402
-from flexpydcm.priors import BetaPrior  # noqa: E402
+from flexpydcm.priors import BetaPrior, DirichletPrior  # noqa: E402
 
 Q_MATRIX = np.array([[1, 0], [0, 1], [1, 0], [0, 1], [1, 1], [1, 1]])
 Q_THREE = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [0, 1, 1], [1, 1, 1]])
@@ -392,6 +397,114 @@ def sample_mc_sdt(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.n
     return names, np.concatenate(truth, axis=1), samples
 
 
+def backward_sweep(key: jax.Array, state: _gibbs_q.QState, data: _gibbs_q.QData) -> _gibbs_q.QState:
+    """The sweep of the Q-matrix sampler in the opposite direction of time.
+
+    The exchanges, whose pairs are random, come first, then the rows in the opposite order, the
+    classes, and the parameters with the slip before the guessing probabilities (the draw of the
+    kernel with guessing and slip, right and wrong, and the ideal responses 0 and 1 exchanged).
+    """
+    exchange_key, row_key, class_key, parameter_key = jax.random.split(key, 4)
+    state = _gibbs_q.exchange_rows(exchange_key, state, data)
+    items = jnp.arange(data.correct.shape[1])[::-1]
+    state = _gibbs_q.draw_rows(row_key, state, data, items)
+    state = _gibbs_q.draw_state_classes(class_key, state)
+    mirrored = data._replace(
+        correct=data.incorrect,
+        incorrect=data.correct,
+        ideal=1 - data.ideal,
+        guessing_prior=data.slip_prior,
+        slip_prior=data.guessing_prior,
+    )
+    drawn = _gibbs_q.draw_parameters(
+        parameter_key, state._replace(guessing=state.slip, slip=state.guessing), mirrored
+    )
+    return drawn._replace(guessing=drawn.slip, slip=drawn.guessing)
+
+
+def sample_q_matrix(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """The same for the DINA model with an unknown Q-matrix (7 items, 3 attributes).
+
+    The true Q-matrix is uniform on the permitted set, by rejection. Counts get the same small
+    random number in the truth and the draws, so that ties are broken at random.
+    """
+    n_sets, n_items, n_attributes = args.n_data_sets, 7, 3
+    rng = np.random.default_rng(args.seed)
+    candidates = _candidates(n_attributes)
+    n_rows, n_classes = len(candidates), len(candidates) + 1
+
+    def compiled(y: np.ndarray) -> _gibbs_q.QData:
+        return make_data(
+            y,
+            1 - y,
+            n_attributes,
+            item_model=DINA(),
+            constraint=args.constraint,
+            guessing_prior=BetaPrior(),
+            slip_prior=BetaPrior(),
+            class_prior=DirichletPrior(),
+        )
+
+    data = compiled(np.ones((N_PERSONS, n_items)))
+    features, minimum = np.asarray(data.features), np.asarray(data.minimum)
+    kept: list[np.ndarray] = []
+    while sum(map(len, kept)) < n_sets:
+        proposed = rng.integers(n_rows, size=(200_000, n_items))
+        totals = sum(features[proposed[:, j]] for j in range(n_items))
+        kept.append(proposed[(totals >= minimum).all(axis=1)])
+    rows = np.concatenate(kept)[:n_sets]
+    success = np.stack([ordered_uniform(rng, n_sets, 2) for _ in range(n_items)], axis=1)
+    guessing, slip = success[:, :, 0], 1 - success[:, :, 1]
+    class_probs = rng.dirichlet(np.ones(n_classes), n_sets)
+    ideal = np.asarray(data.ideal)
+    responses = np.empty((n_sets, N_PERSONS, n_items))
+    for r in range(n_sets):
+        z = rng.choice(n_classes, N_PERSONS, p=class_probs[r])
+        eta = ideal[rows[r]][:, z].T
+        p = eta * (1 - slip[r]) + (1 - eta) * guessing[r]
+        responses[r] = rng.random(p.shape) < p
+    at_truth = args.start == "truth"
+    n_required = jnp.asarray(candidates.sum(axis=1))
+
+    def quantities(rows: Any, guessing: Any, slip: Any, log_probs: Any, loglik: Any) -> jax.Array:
+        """Vector of what is ranked, for one draw."""
+        extreme = jnp.exp(log_probs[jnp.array([0, -1])])
+        return jnp.concatenate([guessing, slip, n_required[rows], extreme, loglik[None]])
+
+    def sample(key: jax.Array, y: jax.Array, start: Any, backward: bool) -> jax.Array:
+        out = _gibbs_q.run_chains(
+            key,
+            data._replace(correct=y, incorrect=1 - y),
+            start[0][None],
+            start[1:] if at_truth else None,
+            n_warmup=0 if at_truth else args.n_warmup,
+            n_draws=N_DRAWS,
+            thin=args.thin,
+            sweep=backward_sweep if backward else _gibbs_q.sweep,
+        )
+        return jax.vmap(quantities)(*(values[0] for values in out))
+
+    start_rows = rows if at_truth else rows[:, rng.permutation(n_items)]
+    start = tuple(jnp.asarray(x) for x in (start_rows, guessing, slip, np.log(class_probs)))
+    keys = jax.random.split(jax.random.key(args.seed), n_sets)
+    y = jnp.asarray(responses)
+    samples = run_all(sample, keys, y, start, rng if at_truth else None)
+
+    def true_quantities(one: Any) -> jax.Array:
+        y, rows, *parameters = one
+        joint = _gibbs_q._log_joint(rows, *parameters, data._replace(correct=y, incorrect=1 - y))
+        return quantities(rows, *parameters, jax.scipy.special.logsumexp(joint, axis=1).sum())
+
+    truth_values = (y, jnp.asarray(rows), *start[1:])
+    truth = np.asarray(jax.lax.map(true_quantities, truth_values))
+    names = [f"{name}[{j + 1}]" for name in ("guessing", "slip", "n_required") for j in range(7)]
+    names += ["class_probs[0]", "class_probs[7]", "loglik"]
+    is_count = np.array([name.startswith("n_required") for name in names])
+    truth = truth + 0.5 * is_count * rng.random(truth.shape)
+    samples = samples + 0.5 * is_count * rng.random(samples.shape)
+    return names, truth, samples
+
+
 def slip_first(
     key: jax.Array, params: dict[str, jax.Array], classes: jax.Array, data: _gibbs.Data
 ) -> dict[str, jax.Array]:
@@ -682,7 +795,7 @@ def pooled_p_value(truth: np.ndarray, samples: np.ndarray, n_replicates: int = 1
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    models = (*MODELS, "mcdina", "mc-rdina", "mc-sdt", "longitudinal", "higher-order")
+    models = (*MODELS, "mcdina", "mc-rdina", "mc-sdt", "q-matrix", "longitudinal", "higher-order")
     parser.add_argument("--model", choices=models, default="dina")
     parser.add_argument("--n-data-sets", type=int, default=300)
     parser.add_argument("--n-warmup", type=int, default=300)
@@ -692,7 +805,7 @@ def main() -> None:
         "--start",
         choices=("fit", "truth"),
         default="truth",
-        help="mcdina, mc-rdina, mc-sdt, longitudinal, higher-order: start of the chains",
+        help="mcdina, mc-rdina, mc-sdt, q-matrix, longitudinal, higher-order: start of the chains",
     )
     parser.add_argument(
         "--relabel", action="store_true", help="mcdina, gdina-free: redraw the labels every sweep"
@@ -703,6 +816,9 @@ def main() -> None:
     )
     parser.add_argument("--effects", choices=("free", "equal"), default="free", help="mc-rdina")
     parser.add_argument("--unconstrained", action="store_true", help="mc-sdt: also d < 0")
+    parser.add_argument(
+        "--constraint", choices=("strict", "two_identities"), default="strict", help="q-matrix"
+    )
     restrictions = ("no_forgetting", "homogeneous", "independent")
     for name in restrictions:
         parser.add_argument(f"--{name.replace('_', '-')}", action="store_true", help="longitudinal")
@@ -727,6 +843,9 @@ def main() -> None:
     elif args.model == "mc-sdt":
         names, truth, samples = sample_mc_sdt(args)
         restricted = ["unconstrained"] * args.unconstrained
+    elif args.model == "q-matrix":
+        names, truth, samples = sample_q_matrix(args)
+        restricted = [args.constraint]
     else:
         names, truth, samples = sample_binary(args)
     ranks = (samples < truth[:, None, :]).sum(axis=1)  # 0, ..., N_DRAWS

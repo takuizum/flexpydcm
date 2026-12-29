@@ -661,6 +661,9 @@ msgstr "罰則なしで推定し直した intercept, A1, ..., A1:A2, ..."
 msgid "per penalty weight: non-zero coefficients, log-likelihood, BIC"
 msgstr "罰則の重みごとの非ゼロ係数の数・対数尤度・BIC"
 
+msgid "These methods return one Q-matrix. The posterior distribution of the Q-matrix of a DINA or DINO model is in [section 18](#18-gibbs-sampling-experimental) (experimental)."
+msgstr "これらの方法は Q 行列を 1 つ返す。DINA・DINO モデルの Q 行列の事後分布は [18 節](#18-gibbs-sampling-experimental)で扱う（experimental）。"
+
 msgid "Number of attributes"
 msgstr "属性数"
 
@@ -1305,6 +1308,21 @@ msgstr ""
 "1500 人・30 項目では、既定の設定で 6 コアを使って約 30 分かかった。\n"
 "人数が多くても `d` は `lambda` の事前分布に左右されるので、別の `ability_prior` でも分析する（[機能と制限](features.md#mc-sdt-model)を参照）。\n"
 "`d` はすべて正に制約される。`monotone=False` にすると、正答キーを誤った項目で `d` が負になりうる。"
+
+msgid "When the Q-matrix is not known, `estimate_q_matrix_gibbs()` draws it together with the parameters of a DINA or DINO model (Chen, Culpepper, Chen & Douglas, 2018). It needs only the responses and the number of attributes:"
+msgstr "Q 行列がわからないときは、`estimate_q_matrix_gibbs()` で DINA・DINO モデルのパラメタと一緒に引ける（Chen, Culpepper, Chen & Douglas, 2018）。必要なのは反応と属性の数だけである:"
+
+msgid "posterior mode"
+msgstr "事後分布の最頻値"
+
+msgid "its posterior probability"
+msgstr "その事後確率"
+
+msgid "P(the item requires the attribute)"
+msgstr "P(項目が属性を必要とする)"
+
+msgid "Compare the chains: `rhat` of `n_required` and `loglik` in `gibbs.summary()` is large when they have settled at different Q-matrices. A small `q_matrix_prob` means that many Q-matrices fit about equally well; then read `q_probs`. Only identifiable Q-matrices are considered, so every attribute has an item that measures nothing else (see [features](features.md#estimation-gibbs-sampling)). If your items cannot meet this, the result is wrong however large the sample."
+msgstr "連鎖を比べること。連鎖が別々の Q 行列に落ち着くと、`gibbs.summary()` の `n_required` と `loglik` の `rhat` が大きくなる。`q_matrix_prob` が小さいときは、同じくらい当てはまる Q 行列が多いので、`q_probs` を読む。識別できる Q 行列だけを考えるので、どの属性にも、それだけを測る項目があることになる（[機能](features.md#estimation-gibbs-sampling)を参照）。項目がこれを満たさないなら、標本がどれだけ大きくても結果は誤りになる。"
 
 msgid "A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws the whole path of a person at once:"
 msgstr ""

@@ -320,7 +320,8 @@ within the cluster classes is checked against R glca.
   2003), without an attribute hierarchy. The MC-rDINA model (`Model.mc_rdina`; DeCarlo, 2025), with
   normal priors on the utilities, drawn by stick-breaking (Linderman, Johnson & Adams, 2015) and
   Pólya-Gamma augmentation. The MC-SDT model has its own function, `fit_mc_sdt_gibbs()` (see
-  [MC-SDT model](#mc-sdt-model)). Not yet for other item models, other attribute distributions, groups,
+  [MC-SDT model](#mc-sdt-model)), and so has the DINA or DINO model with an unknown Q-matrix (see
+  [below](#estimation-gibbs-sampling)). Not yet for other item models, other attribute distributions, groups,
   mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential models. Not
   compared with a reference implementation (see [accuracy and validation](accuracy.md))
 - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`
@@ -473,6 +474,26 @@ Q-matrix estimation from factor loadings with `estimate_q_matrix(method=FactorLo
 Song & Ding, 2018): tetrachoric correlations, unweighted least squares factor analysis, oblique
 quartimin rotation, loadings dichotomised at the item mean, the factor mean or a fixed value.
 Checked against R cdmTools, psych and sirt.
+
+### Estimation: Gibbs sampling
+
+`flexpydcm.experimental.estimate_q_matrix_gibbs()` (experimental) draws the Q-matrix of a DINA or DINO
+model from its posterior, together with guessing, slip and the class proportions, for a given number of
+attributes. The model is that of Chen, Culpepper, Chen & Douglas (2018), with a uniform prior on a set
+of permitted Q-matrices. The sampler differs from the paper: it draws the rows with the persons' classes
+summed out, and exchanges rows. The paper treats the DINA model only; the DINO model is the same model
+for the reversed responses. The set decides what can be found:
+
+- `constraint="strict"` (default): all Q-matrices for which the model is strictly identifiable (Gu &
+  Xu, 2021; see [identifiability](#identifiability)).
+- `constraint="two_identities"`: the smaller set of the paper, with at least two items that require only
+  the attribute, for every attribute, and at least three that require it.
+
+A Q-matrix outside of the set, for example with an attribute that no item measures alone, has the
+posterior probability 0 whatever the data. The result holds the posterior mode, the probability of every
+entry, and R-hat of quantities that do not depend on the order of the attributes. The number of
+attributes is not estimated. Not compared with another implementation, such as the R package edina (see
+[accuracy and validation](accuracy.md)).
 
 ### Number of attributes
 

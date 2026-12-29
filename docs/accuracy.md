@@ -755,6 +755,46 @@ the other models, because CDM computes a different quantity in two ways:
   `lambda` and not from the sampler. The chains are short (500 warm-up sweeps and 500 draws) and mix
   slowly, with R-hat up to 1.54. With 2000 of each, the prior Beta(2, 2) gives -0.05 for 8 and 0.02 for
   15 items, with R-hat up to 1.12
+- [`tests/test_experimental_gibbs_q.py`](../tests/test_experimental_gibbs_q.py):
+  `estimate_q_matrix_gibbs()`, not compared with another implementation (the R package edina, for the
+  DINA model of Chen, Culpepper, Chen & Douglas, 2018, exists). In five problems of 3 to 6 persons with 5
+  items and 2 attributes or 7 items and 3 attributes (DINA and DINO, both permitted sets, one missing
+  response, five sets of priors) the posterior means of guessing, slip, the number of attributes per item
+  and the proportions of the classes with none and all attributes are within 5 Monte Carlo standard
+  errors (plus 0.001) of the exact ones, and the posterior probability of every Q-matrix up to the order
+  of the attributes within 0.01, by enumeration of all permitted Q-matrices and all classes of all
+  persons. The permitted sets agree with `check_identifiability()` and with the definition of the paper,
+  and the DINO likelihood with that of the DINA model for the reversed responses (1e-12). In simulated
+  data (1000 persons, 20 items, 4 attributes, 3% missing) the true Q-matrix is recovered for DINA and DINO
+- The DINA model with an unknown Q-matrix in the calibration benchmark (100 persons, 7 items, 3
+  attributes, the true Q-matrix uniform on the permitted set, 1000 data sets each, `--thin 3`, chains in
+  both directions of time; ranks of quantities that do not depend on the order of the attributes, with the
+  log-likelihood): p = 0.71, 0.83 and 0.73 with `constraint="strict"` and 0.91, 0.77 and 0.65 with
+  `"two_identities"` (seeds 0 to 2). Six deliberate errors all give p = 0.001 (300 data sets, `"strict"`):
+  no constraint on the Q-matrix, classes not drawn again after the Q-matrix, no truncation to `guessing <
+  1 - slip`, exchanges always accepted, the responses to the item counted twice in the draw of its row,
+  and rows drawn without the other items. The test of the exact posterior rejects all six too. It did not
+  reject the last two until we added a problem whose data determine the Q-matrix better
+- [`benchmarks/compare_q_samplers.py`](../benchmarks/compare_q_samplers.py): chains of the DINA model
+  from random starting values (18 items, 4 attributes, uniform classes, guessing = slip = 0.2, the
+  permitted set of the paper), and how many have the true Q-matrix as the one drawn most often in their
+  second half. The other two samplers draw the Q-matrix given the classes, as we read the paper: every
+  entry in turn, or 8 entries of a column by a Metropolis step. They give the exact posterior of a small
+  problem (0.002), so they are right but slower to mix. One data set gives two chains. The numbers are of
+  few chains, and not a replication of the paper, whose chains are longer (30,000 sweeps) and whose
+  guessing and slip values we do not know
+
+  | Sampler | Sweeps | 500 persons | 4000 persons |
+  |---|---:|---:|---:|
+  | Classes summed out (used here) | 1000 | 20 of 20 | 9 of 10 |
+  | Every entry given the classes | 1000 | 17 of 20 | 4 of 10 |
+  | Every entry given the classes | 10,000 | 9 of 10 | 4 of 10 |
+  | Columns given the classes | 1000 | 0 of 20 | 0 of 10 |
+  | Columns given the classes | 10,000 | 4 of 10 | 1 of 10 |
+
+  A sweep of the first sampler takes about five times as long with 4000 persons (22 instead of 4.5 ms on
+  one core). It can also stay at a wrong Q-matrix, as one chain did, so several chains and R-hat are
+  needed
 - [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
   effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
   simulated chains (1e-8)

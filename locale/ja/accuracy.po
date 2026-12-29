@@ -820,6 +820,60 @@ msgstr ""
 "事前分布 Beta(2, 2) では、誤差の平均は -0.06・0.04・0.01、二乗平均平方根は標準偏差の 0.97・1.09・0.94 倍。したがって、偏りの原因は `lambda` の事前分布で、サンプラーではない。\n"
 "チェーンは短く（ウォームアップ 500 回、標本 500 個）、混合が遅いので、R-hat は最大 1.54 になる。どちらも 2000 にすると、事前分布 Beta(2, 2) で 8 項目は -0.05、15 項目は 0.02、R-hat は最大 1.12"
 
+msgid "[`tests/test_experimental_gibbs_q.py`](../tests/test_experimental_gibbs_q.py): `estimate_q_matrix_gibbs()`, not compared with another implementation (the R package edina, for the DINA model of Chen, Culpepper, Chen & Douglas, 2018, exists). In five problems of 3 to 6 persons with 5 items and 2 attributes or 7 items and 3 attributes (DINA and DINO, both permitted sets, one missing response, five sets of priors) the posterior means of guessing, slip, the number of attributes per item and the proportions of the classes with none and all attributes are within 5 Monte Carlo standard errors (plus 0.001) of the exact ones, and the posterior probability of every Q-matrix up to the order of the attributes within 0.01, by enumeration of all permitted Q-matrices and all classes of all persons. The permitted sets agree with `check_identifiability()` and with the definition of the paper, and the DINO likelihood with that of the DINA model for the reversed responses (1e-12). In simulated data (1000 persons, 20 items, 4 attributes, 3% missing) the true Q-matrix is recovered for DINA and DINO"
+msgstr "[`tests/test_experimental_gibbs_q.py`](../tests/test_experimental_gibbs_q.py): `estimate_q_matrix_gibbs()`。ほかの実装とは照合していない（Chen, Culpepper, Chen & Douglas, 2018 の DINA モデルには R パッケージ edina がある）。受検者 3〜6 人で、5 項目・2 属性か 7 項目・3 属性の 5 つの問題（DINA と DINO、許容集合 2 種、欠測 1 つ、事前分布 5 通り）で、許容される Q 行列と全受検者のクラスをすべて列挙した厳密な値と比べた。推測、スリップ、項目ごとの属性の数、属性を 1 つも持たないクラスとすべて持つクラスの割合の事後平均は、モンテカルロ標準誤差の 5 倍（+ 0.001）以内、属性の順序を区別しない各 Q 行列の事後確率は 0.01 以内で一致する。許容集合は `check_identifiability()` および論文の定義と一致し、DINO の尤度は反応を反転させた DINA モデルの尤度と一致する（1e-12）。シミュレーションデータ（1000 人、20 項目、4 属性、欠測 3%）では、DINA でも DINO でも真の Q 行列を復元する"
+
+msgid "The DINA model with an unknown Q-matrix in the calibration benchmark (100 persons, 7 items, 3 attributes, the true Q-matrix uniform on the permitted set, 1000 data sets each, `--thin 3`, chains in both directions of time; ranks of quantities that do not depend on the order of the attributes, with the log-likelihood): p = 0.71, 0.83 and 0.73 with `constraint=\"strict\"` and 0.91, 0.77 and 0.65 with `\"two_identities\"` (seeds 0 to 2). Six deliberate errors all give p = 0.001 (300 data sets, `\"strict\"`): no constraint on the Q-matrix, classes not drawn again after the Q-matrix, no truncation to `guessing < 1 - slip`, exchanges always accepted, the responses to the item counted twice in the draw of its row, and rows drawn without the other items. The test of the exact posterior rejects all six too. It did not reject the last two until we added a problem whose data determine the Q-matrix better"
+msgstr "同じ較正のベンチマークでの、Q 行列が未知の DINA モデル（100 人、7 項目、3 属性、真の Q 行列は許容集合の上で一様、各 1000 データセット、`--thin 3`、時間の両方向の連鎖。順位は属性の順序によらない量のもので、対数尤度を含む）: `constraint=\"strict\"` で p = 0.71、0.83、0.73、`\"two_identities\"` で 0.91、0.77、0.65（シード 0〜2）。わざと入れた 6 種の誤りはすべて p = 0.001 になる（300 データセット、`\"strict\"`）。Q 行列に制約を課さない、Q 行列のあとにクラスを引き直さない、`guessing < 1 - slip` に切断しない、入れ替えを必ず受理する、行を引くときにその項目への反応を 2 回数える、ほかの項目を使わずに行を引く、の 6 種である。厳密な事後分布のテストも 6 種すべてを棄却する。最後の 2 種は、Q 行列をよりよく決めるデータの問題を加えるまで棄却できなかった"
+
+msgid "[`benchmarks/compare_q_samplers.py`](../benchmarks/compare_q_samplers.py): chains of the DINA model from random starting values (18 items, 4 attributes, uniform classes, guessing = slip = 0.2, the permitted set of the paper), and how many have the true Q-matrix as the one drawn most often in their second half. The other two samplers draw the Q-matrix given the classes, as we read the paper: every entry in turn, or 8 entries of a column by a Metropolis step. They give the exact posterior of a small problem (0.002), so they are right but slower to mix. One data set gives two chains. The numbers are of few chains, and not a replication of the paper, whose chains are longer (30,000 sweeps) and whose guessing and slip values we do not know"
+msgstr "[`benchmarks/compare_q_samplers.py`](../benchmarks/compare_q_samplers.py): 無作為な初期値から始めた DINA モデルの連鎖（18 項目、4 属性、クラスは一様、推測 = スリップ = 0.2、論文の許容集合）のうち、後半で最も多く引いた Q 行列が真のものだった本数。ほかの 2 つのサンプラーは、論文を読んだとおりに、クラスを与えて Q 行列を引く。1 つは要素を 1 つずつ、もう 1 つは列の 8 要素をメトロポリス法で更新する。どちらも小さい問題の厳密な事後分布に一致する（0.002）ので、正しいが混合が遅い。1 データセットにつき 2 本の連鎖を使う。連鎖の数は少なく、論文の再現でもない。論文の連鎖はもっと長く（3 万反復）、推測とスリップの値はわからない"
+
+msgid "Sampler"
+msgstr "サンプラー"
+
+msgid "Sweeps"
+msgstr "反復"
+
+msgid "500 persons"
+msgstr "500 人"
+
+msgid "4000 persons"
+msgstr "4000 人"
+
+msgid "Classes summed out (used here)"
+msgstr "クラスを周辺化（ここで使う方法）"
+
+msgid "20 of 20"
+msgstr "20 本中 20 本"
+
+msgid "9 of 10"
+msgstr "10 本中 9 本"
+
+msgid "Every entry given the classes"
+msgstr "クラスを与えて 1 要素ずつ"
+
+msgid "17 of 20"
+msgstr "20 本中 17 本"
+
+msgid "4 of 10"
+msgstr "10 本中 4 本"
+
+msgid "Columns given the classes"
+msgstr "クラスを与えて列ごと"
+
+msgid "0 of 20"
+msgstr "20 本中 0 本"
+
+msgid "0 of 10"
+msgstr "10 本中 0 本"
+
+msgid "1 of 10"
+msgstr "10 本中 1 本"
+
+msgid "A sweep of the first sampler takes about five times as long with 4000 persons (22 instead of 4.5 ms on one core). It can also stay at a wrong Q-matrix, as one chain did, so several chains and R-hat are needed"
+msgstr "最初のサンプラーの 1 反復は、4000 人では約 5 倍の時間がかかる（1 コアで 4.5 ミリ秒に対して 22 ミリ秒）。1 本の連鎖がそうだったように、誤った Q 行列に留まることもあるので、複数の連鎖と R-hat での確認が必要である"
+
 msgid "[`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat, effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of simulated chains (1e-8)"
 msgstr ""
 "[`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat・有効標本サイズ・\n"

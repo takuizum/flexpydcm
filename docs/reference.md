@@ -17,7 +17,7 @@ A polars DataFrame may be given wherever a DataFrame is expected (see the [user 
 - Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test), [`compare_fits`](#compare_fits)
 - Q-matrix: [`check_identifiability`](#check_identifiability), [`estimate_q_matrix`](#estimate_q_matrix), [`refine_q_matrix`](#refine_q_matrix), [number of attributes](#number-of-attributes)
 - [Nonparametric classification](#nonparametric-classification), [simulation and data sets](#simulation-and-data-sets), [errors and warnings](#errors-and-warnings)
-- [Experimental](#experimental): `fit_gibbs`, `fit_mc_sdt_gibbs`
+- [Experimental](#experimental): `fit_gibbs`, `fit_mc_sdt_gibbs`, `estimate_q_matrix_gibbs`
 
 ## Model
 
@@ -1774,5 +1774,43 @@ fit_mc_sdt_gibbs(data, *, keys, key, options=None, n_chains=4, n_warmup=1000, n_
 | `options` | Option codes in stick-breaking order. |
 | `abilities` | Posterior `mean` and `sd` of `lambda` per person. |
 | `knowledge` | Probability that a person knows the answer; persons x items. |
+| `loglik` | Marginal log-likelihood of every draw. |
+| `to_inference_data()` | Convert to ArviZ (extra `flexpydcm[arviz]`). |
+
+### `estimate_q_matrix_gibbs`
+
+Draw the Q-matrix of a DINA or DINO model from its posterior by Gibbs sampling, together with the other
+parameters (see the [guide](guide.md#18-gibbs-sampling-experimental)). Returns a
+[`QMatrixGibbsResult`](#qmatrixgibbsresult).
+
+```text
+estimate_q_matrix_gibbs(data, *, n_attributes, key, item_model=None, constraint="strict",
+    initial_q=None, n_chains=4, n_warmup=1000, n_draws=1000, thin=1, guessing_prior=None,
+    slip_prior=None, class_prior=None, item_names=None, attribute_names=None, progress=False)
+```
+
+| Argument | Description |
+|---|---|
+| `data`, `n_attributes`, `item_names`, `attribute_names` | As for [`estimate_q_matrix`](#estimate_q_matrix). |
+| `key`, `n_chains`, `n_warmup`, `n_draws`, `thin`, `progress` | As for [`fit_gibbs`](#fit_gibbs). |
+| `item_model` | `DINA()` (default) or `DINO()`, for all items. |
+| `constraint` | The permitted Q-matrices: `"strict"` (default), all for which the model is strictly identifiable, or `"two_identities"`, the smaller set of Chen et al. (2018). |
+| `initial_q` | Permitted Q-matrix at which all chains start. Default: random, different in every chain. |
+| `guessing_prior`, `slip_prior` | `BetaPrior` on guessing and slip before the truncation to `guessing < 1 - slip`; default uniform. |
+| `class_prior` | `DirichletPrior` on the class proportions; default `DirichletPrior(1)`. |
+
+### `QMatrixGibbsResult`
+
+The order of the attributes is arbitrary. All draws have the attributes in the order that agrees best with
+`q_matrix`.
+
+| Attribute or method | Description |
+|---|---|
+| `q_matrix` | Posterior mode: the Q-matrix drawn most often, whatever the order of its columns. |
+| `q_matrix_prob` | Share of the draws with this Q-matrix. |
+| `q_probs` | Probability that the item requires the attribute; items x attributes. |
+| `attribute_probs` | Probability that the person has the attribute, averaged over the draws; persons x attributes. |
+| `draws` | Draws (chains x draws x ...) of `q_matrix` (items x attributes), `guessing`, `slip` and `class_probs`. |
+| `summary()` | As for [`GibbsResult`](#gibbsresult), for `guessing`, `slip`, `n_required` (number of attributes that the item requires), `loglik` and `class_probs`. |
 | `loglik` | Marginal log-likelihood of every draw. |
 | `to_inference_data()` | Convert to ArviZ (extra `flexpydcm[arviz]`). |
