@@ -279,7 +279,9 @@ def test_flat_priors_change_nothing():
         fit(spec, data, method=EM(tol=1e-8, **prior), se=None).lagrange(data, release="fixed")
         for prior in ({}, flat)
     ]
-    assert np.isclose(tables[0].loc[0, "x2"], tables[1].loc[0, "x2"], rtol=1e-8)
+    # Rounding can stop two SQUAREM fits at different iterations, so they agree only to about
+    # ``tol``: up to 1e-7 in simulated samples. Beta(1.01, 1.01) already changes x2 by 1e-4 here.
+    assert np.isclose(tables[0].loc[0, "x2"], tables[1].loc[0, "x2"], rtol=1e-6, atol=0)
 
 
 def test_priors_and_fixed_mastery_that_cannot_be_tested():
