@@ -871,8 +871,35 @@ msgstr "10 本中 0 本"
 msgid "1 of 10"
 msgstr "10 本中 1 本"
 
-msgid "A sweep of the first sampler takes about five times as long with 4000 persons (22 instead of 4.5 ms on one core). It can also stay at a wrong Q-matrix, as one chain did, so several chains and R-hat are needed"
-msgstr "最初のサンプラーの 1 反復は、4000 人では約 5 倍の時間がかかる（1 コアで 4.5 ミリ秒に対して 22 ミリ秒）。1 本の連鎖がそうだったように、誤った Q 行列に留まることもあるので、複数の連鎖と R-hat での確認が必要である"
+msgid "A sweep of the first sampler takes about five times as long with 4000 persons (22 instead of 4.5 ms on one core). It can also stay at a wrong Q-matrix, as one chain did; the next item has the frequency"
+msgstr "最初のサンプラーの 1 反復は、4000 人では約 5 倍の時間がかかる（1 コアで 4.5 ミリ秒に対して 22 ミリ秒）。1 本の連鎖がそうだったように、誤った Q 行列に留まることもある。その頻度は次の項目に示す"
+
+msgid "[`benchmarks/simulate_q_recovery.py`](../benchmarks/simulate_q_recovery.py): how often `estimate_q_matrix_gibbs()` (4 chains with random starting values, 1000 warm-up sweeps and 1000 draws) and `StochasticVB` (default settings) return the true Q-matrix up to the order of the attributes, in the design of Chen et al. (2018): DINA, 18 items, 4 attributes with the correlation `rho` before they are cut at 0, 50 data sets per condition, the same for all methods. Guessing and slip are 0.2, as we do not know the values of the paper, so its rates are not reproduced"
+msgstr "[`benchmarks/simulate_q_recovery.py`](../benchmarks/simulate_q_recovery.py): `estimate_q_matrix_gibbs()`（無作為な初期値からの 4 連鎖、ウォームアップ 1000 反復と標本 1000 個）と `StochasticVB`（既定の設定）が、属性の順序を除いて真の Q 行列を返す割合。設計は Chen et al. (2018) のもの: DINA、18 項目、4 属性（0 で 2 値にする前の相関が `rho`）、1 条件 50 データセットで、どの方法も同じデータを使う。論文の値がわからないので推測とスリップは 0.2 とした。そのため、論文の割合の再現ではない"
+
+msgid "Persons"
+msgstr "人数"
+
+msgid "Gibbs, `\"strict\"`"
+msgstr "Gibbs、`\"strict\"`"
+
+msgid "Gibbs, `\"two_identities\"`"
+msgstr "Gibbs、`\"two_identities\"`"
+
+msgid "47 of 50"
+msgstr "50 回中 47 回"
+
+msgid "48 of 50"
+msgstr "50 回中 48 回"
+
+msgid "50 of 50"
+msgstr "50 回中 50 回"
+
+msgid "Both Gibbs settings miss the same three data sets, in one entry of 72, and `StochasticVB` misses two of them. The sampler is not the cause: chains that start at the true Q-matrix do not return it either. The Gibbs sampler took about 18 seconds per data set with 500 and 180 to 260 with 4000 persons on one core, `StochasticVB` 12 to 15"
+msgstr "Gibbs の 2 つの設定は同じ 3 つのデータセットで誤り、誤りは 72 要素のうち 1 つである。`StochasticVB` はそのうち 2 つで誤る。原因はサンプラーではない。真の Q 行列から始めた連鎖も、真の Q 行列を返さない。1 データセットあたりの時間は 1 コアで、Gibbs が 500 人で約 18 秒、4000 人で 180〜260 秒、`StochasticVB` が 12〜15 秒だった"
+
+msgid "The same runs show how often a chain stays at a wrong Q-matrix. With 4000 persons, 15 of 800 chains (2%) did, never two in one run, so the estimate of the four chains was still right. With 500 persons none did. It is more frequent in the design of the recovery test (1000 persons, 20 items, unequal classes, 24 data sets with 8 chains each): 19 of 192 chains for DINA and 19 of 192 for DINO after 1000 sweeps, and 29 of the 96 groups of four chains had at least one. More sweeps hardly help: 20 and 20 chains after 400 sweeps. Every run whose chains disagreed had an R-hat above 1.05, and the marginal log-likelihood of a chain that stayed was lower than that of the others by more than 150. In one of the 24 DINO data sets the posterior mode is another Q-matrix that fits as well as the true one"
+msgstr "同じ計算から、連鎖が誤った Q 行列に留まる頻度もわかる。4000 人では 800 本のうち 15 本（2%）が留まった。1 回の推定で 2 本以上が留まったことはなく、4 連鎖をまとめた推定値は正しかった。500 人では 1 本もなかった。復元テストの設計（1000 人、20 項目、クラスの割合が不均等、24 データセットで各 8 連鎖）ではもっと多く、1000 反復のあとで DINA は 192 本中 19 本、DINO も 192 本中 19 本だった。4 連鎖ずつに分けた 96 組のうち 29 組に、そのような連鎖が 1 本以上あった。反復を増やしてもほとんど減らない（400 反復のあとではどちらも 20 本）。連鎖が一致しなかった推定では、R-hat が必ず 1.05 を超えた。留まった連鎖の周辺対数尤度は、ほかの連鎖より 150 以上低かった。DINO の 24 データセットのうち 1 つでは、事後分布の最頻値が、真の Q 行列と同じくらい当てはまる別の Q 行列だった"
 
 msgid "[`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat, effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of simulated chains (1e-8)"
 msgstr ""

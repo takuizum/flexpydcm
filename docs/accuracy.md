@@ -793,8 +793,33 @@ the other models, because CDM computes a different quantity in two ways:
   | Columns given the classes | 10,000 | 4 of 10 | 1 of 10 |
 
   A sweep of the first sampler takes about five times as long with 4000 persons (22 instead of 4.5 ms on
-  one core). It can also stay at a wrong Q-matrix, as one chain did, so several chains and R-hat are
-  needed
+  one core). It can also stay at a wrong Q-matrix, as one chain did; the next item has the frequency
+- [`benchmarks/simulate_q_recovery.py`](../benchmarks/simulate_q_recovery.py): how often
+  `estimate_q_matrix_gibbs()` (4 chains with random starting values, 1000 warm-up sweeps and 1000 draws)
+  and `StochasticVB` (default settings) return the true Q-matrix up to the order of the attributes, in the
+  design of Chen et al. (2018): DINA, 18 items, 4 attributes with the correlation `rho` before they are cut
+  at 0, 50 data sets per condition, the same for all methods. Guessing and slip are 0.2, as we do not know
+  the values of the paper, so its rates are not reproduced
+
+  | Persons | `rho` | Gibbs, `"strict"` | Gibbs, `"two_identities"` | `StochasticVB` |
+  |---:|---:|---:|---:|---:|
+  | 500 | 0 | 47 of 50 | 47 of 50 | 48 of 50 |
+  | 500 | 0.15 | 50 of 50 | 50 of 50 | 50 of 50 |
+  | 4000 | 0 | 50 of 50 | 50 of 50 | 50 of 50 |
+  | 4000 | 0.15 | 50 of 50 | 50 of 50 | 50 of 50 |
+
+  Both Gibbs settings miss the same three data sets, in one entry of 72, and `StochasticVB` misses two of
+  them. The sampler is not the cause: chains that start at the true Q-matrix do not return it either. The
+  Gibbs sampler took about 18 seconds per data set with 500 and 180 to 260 with 4000 persons on one core,
+  `StochasticVB` 12 to 15
+- The same runs show how often a chain stays at a wrong Q-matrix. With 4000 persons, 15 of 800 chains
+  (2%) did, never two in one run, so the estimate of the four chains was still right. With 500 persons
+  none did. It is more frequent in the design of the recovery test (1000 persons, 20 items, unequal
+  classes, 24 data sets with 8 chains each): 19 of 192 chains for DINA and 19 of 192 for DINO after 1000
+  sweeps, and 29 of the 96 groups of four chains had at least one. More sweeps hardly help: 20 and 20
+  chains after 400 sweeps. Every run whose chains disagreed had an R-hat above 1.05, and the marginal
+  log-likelihood of a chain that stayed was lower than that of the others by more than 150. In one of the
+  24 DINO data sets the posterior mode is another Q-matrix that fits as well as the true one
 - [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
   effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
   simulated chains (1e-8)
