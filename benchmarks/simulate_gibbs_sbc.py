@@ -39,6 +39,9 @@ however slowly the chain mixes.
     uv run python benchmarks/simulate_gibbs_sbc.py --model mc-rdina --effects free
     uv run python benchmarks/simulate_gibbs_sbc.py --model mc-sdt
     uv run python benchmarks/simulate_gibbs_sbc.py --model q-matrix --constraint two_identities
+    uv run python benchmarks/simulate_gibbs_sbc.py --model general-q --thin 3
+    uv run python benchmarks/simulate_gibbs_sbc.py --model general-q --thin 3 \
+        --n-attributes 3
 
 ``longitudinal`` is the DINA model at three time points, with the initial class proportions and
 every row of the two transition matrices from Dir(1); its transitions can be restricted:
@@ -51,8 +54,9 @@ be ``free`` or ``equal``. ``mc-sdt`` is the MC-SDT model with all parameters fro
 discriminations truncated to positive values unless ``--unconstrained``, and uniform abilities.
 ``q-matrix`` is the DINA model with an unknown Q-matrix, uniform on the permitted set (7 items, 3
 attributes). What is ranked does not depend on the order of the attributes, and includes the
-log-likelihood; ``--constraint`` may be ``strict`` or ``two_identities``.
-``gdina-free`` is the G-DINA model
+log-likelihood; ``--constraint`` may be ``strict`` or ``two_identities``. ``general-q`` is the
+saturated probit model with an unknown Q-matrix (7 items and 2 attributes, or 8 items and 3
+attributes) and the default priors, with the log-likelihood. ``gdina-free`` is the G-DINA model
 without the monotonicity constraint, whose posterior has modes with other labels of the classes,
 like that of the MC-DINA model. About a minute each (G-DINA, lcdm, llm and longitudinal: three to
 seven; with ``--relabel`` up to ten).
@@ -61,6 +65,7 @@ seven; with ``--relabel`` up to ten).
 from __future__ import annotations
 
 import argparse
+import itertools
 import time
 from typing import Any
 
@@ -68,8 +73,8 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pandas as pd
-from scipy.special import expit
-from scipy.stats import chi2, chisquare, kstest
+from scipy.special import betaln, expit
+from scipy.stats import chi2, chisquare, kstest, norm
 
 jax.config.update("jax_enable_x64", True)
 
@@ -77,7 +82,13 @@ from flexpydcm import DINA, DINO, GDINA, LLM, HigherOrder, Model, NormalPrior  #
 from flexpydcm._data import expand_responses  # noqa: E402
 from flexpydcm._design import compile_design  # noqa: E402
 from flexpydcm._mc_rdina import utility_design  # noqa: E402
-from flexpydcm.experimental import GibbsPriors, _gibbs, _gibbs_mc_sdt, _gibbs_q  # noqa: E402
+from flexpydcm.experimental import (  # noqa: E402
+    GibbsPriors,
+    _gibbs,
+    _gibbs_general_q,
+    _gibbs_mc_sdt,
+    _gibbs_q,
+)
 from flexpydcm.experimental.gibbs import (  # noqa: E402
     _ability_prior,
     _group_prior,
@@ -89,6 +100,7 @@ from flexpydcm.experimental.gibbs import (  # noqa: E402
     _transition_prior,
     _utility_prior,
 )
+from flexpydcm.experimental.gibbs_general_q import make_data as general_data  # noqa: E402
 from flexpydcm.experimental.gibbs_mc_sdt import _data as sdt_data  # noqa: E402
 from flexpydcm.experimental.gibbs_mc_sdt import _option_probs as sdt_option_probs  # noqa: E402
 from flexpydcm.experimental.gibbs_q import _candidates, make_data  # noqa: E402
@@ -505,6 +517,184 @@ def sample_q_matrix(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np
     return names, truth, samples
 
 
+def backward_general_sweep(
+    key: jax.Array, state: _gibbs_general_q.GeneralQState, data: _gibbs_general_q.GeneralQData
+) -> _gibbs_general_q.GeneralQState:
+    """The sweep of the general sampler in the opposite direction of time.
+
+    An exchange followed by new classes is reversible. It comes first, then the inclusion
+    probability, the coefficients in the opposite order and the class proportions.
+    """
+    exchange_key, class_key, inclusion_key, item_key, prob_key = jax.random.split(key, 5)
+    state = _gibbs_general_q.exchange_items(exchange_key, state, data)
+    state = _gibbs_general_q.draw_state_classes(class_key, state)
+    state = _gibbs_general_q.draw_inclusion(inclusion_key, state, data)
+    state = _gibbs_general_q.draw_coefficients(item_key, state, data, backward=True)
+    state = _gibbs_general_q.draw_class_probs(prob_key, state, data)
+    joint = _gibbs_general_q._log_joint(state.coefficients, state.log_class_probs, data)
+    return state._replace(log_joint=joint)
+
+
+def draw_general_prior(
+    rng: np.random.Generator, n_sets: int, n_items: int, sd: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Coefficients, active ones and inclusion probabilities for two attributes, by rejection.
+
+    All are drawn without the constraints, the inclusion probability from Beta(1, 1), and kept if
+    all items are monotone and the pattern is permitted. The effects are those of attribute 2, of
+    attribute 1 and of both.
+    """
+    kept = []
+    while sum(len(k[0]) for k in kept) < n_sets:
+        inclusion = rng.random(400_000)
+        active = rng.random((len(inclusion), n_items, 3)) < inclusion[:, None, None]
+        alone = active.sum(axis=2) == 1
+        main = active[:, :, :2]
+        permitted = (main.sum(axis=1) >= 3).all(axis=1)
+        permitted &= ((main & alone[:, :, None]).sum(axis=1) >= 2).all(axis=1)
+        active, inclusion = active[permitted], inclusion[permitted]
+        effects = rng.normal(0, sd, active.shape) * active
+        second, first, _ = np.moveaxis(effects, 2, 0)
+        full = effects.sum(axis=2)
+        needs_first = active[:, :, 1] | active[:, :, 2]
+        needs_second = active[:, :, 0] | active[:, :, 2]
+        monotone = (np.minimum(np.minimum(first, second), full) >= 0).all(axis=1)
+        # The class with one attribute has fewer than required if the item needs the other.
+        monotone &= (~needs_second | (full > first)).all(axis=1)
+        monotone &= (~needs_first | (full > second)).all(axis=1)
+        # A class with all required attributes has the probability of the class with both.
+        kept.append((effects[monotone], active[monotone], inclusion[monotone]))
+    effects, active, inclusion = (np.concatenate(k)[:n_sets] for k in zip(*kept, strict=True))
+    intercept = rng.normal(0, sd, (n_sets, n_items, 1))
+    ones = np.ones((n_sets, n_items, 1), dtype=bool)
+    return np.append(intercept, effects, axis=2), np.append(ones, active, axis=2), inclusion
+
+
+def draw_general_prior_3(
+    rng: np.random.Generator, n_sets: int, sd: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The same for eight items and three attributes, where plain rejection takes too long.
+
+    Two items per attribute have its main effect only. They are placed at random, and the patterns
+    of the other two items are drawn from all pairs. A pair has the prior probability of its number
+    of active effects, with the inclusion probability integrated out, divided by the number of
+    placements that give the same patterns. Then the coefficients are drawn and kept if all items
+    are monotone, and the inclusion probability is drawn given the number of active effects.
+    """
+    classes = np.array(list(itertools.product((0, 1), repeat=3)))
+    design = (classes[:, None] >= classes[None]).all(axis=2).astype(float)[:, 1:]
+    effects = classes[1:]
+    patterns = np.array(list(itertools.product((False, True), repeat=7)))
+    mains = np.stack([patterns[:, (effects == unit).all(axis=1)][:, 0] for unit in np.eye(3)], 1)
+    single = mains & (patterns.sum(axis=1) == 1)[:, None]
+    covered = (mains[:, None] | mains[None]).all(axis=2)
+    count = patterns.sum(axis=1)[:, None] + patterns.sum(axis=1)[None] + 6
+    alone = 2 + single[:, None].astype(int) + single[None]
+    weight = np.exp(betaln(1 + count, 1 + 56 - count)) * covered
+    weight /= (alone * (alone - 1) // 2).prod(axis=2)
+    units = np.repeat([np.flatnonzero(single[:, k]) for k in range(3)], 2)
+    required = (patterns[:, :, None] * effects[None]).max(axis=1)
+    full = (classes[None] >= required[:, None]).all(axis=2)
+    others = ~full
+    others[:, 0] = False
+    kept: list[tuple[np.ndarray, np.ndarray]] = []
+    while sum(len(k[0]) for k in kept) < n_sets:
+        n = 200_000
+        pair = rng.choice(weight.size, n, p=weight.ravel() / weight.sum())
+        which = np.column_stack([np.tile(units, (n, 1)), *np.unravel_index(pair, weight.shape)])
+        which = rng.permuted(which, axis=1)
+        values = np.zeros((n, 8, 7))
+        good = np.arange(n)
+        for j in range(8):  # drop a data set at its first item that is not monotone
+            item = which[good, j]
+            values[good, j] = rng.normal(0, sd, (len(good), 7)) * patterns[item]
+            change = values[good, j] @ design.T
+            highest = np.where(others[item], change, -np.inf).max(axis=1)
+            lowest = np.where(full[item], change, np.inf).min(axis=1)
+            good = good[(change.min(axis=1) >= 0) & (highest < lowest)]
+        kept.append((values[good], patterns[which[good]]))
+    coefficients, active = (np.concatenate(k)[:n_sets] for k in zip(*kept, strict=True))
+    n_active = active.sum(axis=(1, 2))
+    inclusion = rng.beta(1 + n_active, 1 + 56 - n_active)
+    intercept = rng.normal(0, sd, (n_sets, 8, 1))
+    ones = np.ones((n_sets, 8, 1), dtype=bool)
+    return np.append(intercept, coefficients, axis=2), np.append(ones, active, axis=2), inclusion
+
+
+def sample_general_q(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """The same for the saturated probit model with an unknown Q-matrix: 7 items and 2
+    attributes, or 8 items and 3 attributes.
+
+    Counts get the same small random number in the truth and the draws, so that ties are broken at
+    random.
+    """
+    n_sets, n_attributes = args.n_data_sets, args.n_attributes
+    n_items = 7 if n_attributes == 2 else 8
+    n_classes = 2**n_attributes
+    rng = np.random.default_rng(args.seed)
+    prior = NormalPrior()
+    data = general_data(
+        np.ones((N_PERSONS, n_items)),
+        np.zeros((N_PERSONS, n_items)),
+        n_attributes,
+        effect_prior=prior,
+        inclusion_prior=BetaPrior(),
+        class_prior=DirichletPrior(),
+    )
+    if n_attributes == 2:
+        coefficients, active, inclusion = draw_general_prior(rng, n_sets, n_items, prior.sd)
+    else:
+        coefficients, active, inclusion = draw_general_prior_3(rng, n_sets, prior.sd)
+    class_probs = rng.dirichlet(np.ones(n_classes), n_sets)
+    success = norm.cdf(coefficients @ np.asarray(data.design).T)
+    responses = np.empty((n_sets, N_PERSONS, n_items))
+    for r in range(n_sets):
+        z = rng.choice(n_classes, N_PERSONS, p=class_probs[r])
+        responses[r] = rng.random((N_PERSONS, n_items)) < success[r][:, z].T
+    at_truth = args.start == "truth"
+
+    def quantities(b: Any, active: Any, inclusion: Any, log_probs: Any, loglik: Any) -> jax.Array:
+        """Vector of what is ranked, for one draw."""
+        without = active.at[:, 0].set(False)
+        n_required = _gibbs_general_q.q_rows(without, data).sum(axis=1)
+        scalars = [inclusion, without.sum(), *jnp.exp(log_probs[jnp.array([0, -1])]), loglik]
+        return jnp.concatenate([b[:, 0], b.sum(axis=1), n_required, jnp.stack(scalars)])
+
+    def sample(key: jax.Array, y: jax.Array, start: Any, backward: bool) -> jax.Array:
+        out = _gibbs_general_q.run_chains(
+            key,
+            data._replace(correct=y, incorrect=1 - y),
+            tuple(value[None] for value in start),
+            n_warmup=0 if at_truth else args.n_warmup,
+            n_draws=N_DRAWS,
+            thin=args.thin,
+            sweep=backward_general_sweep if backward else _gibbs_general_q.sweep,
+        )
+        return jax.vmap(quantities)(*(values[0] for values in out))
+
+    values = (coefficients, active, inclusion, np.log(class_probs))
+    start = tuple(jnp.asarray(x) for x in values)
+    keys = jax.random.split(jax.random.key(args.seed), n_sets)
+    y = jnp.asarray(responses)
+    order = np.arange(n_sets) if at_truth else rng.permutation(n_sets)  # another data set's values
+    samples = run_all(sample, keys, y, tuple(x[order] for x in start), rng if at_truth else None)
+
+    def true_quantities(one: Any) -> jax.Array:
+        y, b, active, inclusion, log_probs = one
+        joint = _gibbs_general_q._log_joint(b, log_probs, data._replace(correct=y, incorrect=1 - y))
+        loglik = jax.scipy.special.logsumexp(joint, axis=1).sum()
+        return quantities(b, active, inclusion, log_probs, loglik)
+
+    truth = np.asarray(jax.lax.map(true_quantities, (y, *start)))
+    groups = ("intercept", "all_effects", "n_required")
+    names = [f"{name}[{j + 1}]" for name in groups for j in range(n_items)]
+    names += ["inclusion", "n_active", "class_probs[0]", f"class_probs[{n_classes - 1}]", "loglik"]
+    is_count = np.array([name.startswith("n_") for name in names])
+    truth = truth + 0.5 * is_count * rng.random(truth.shape)
+    samples = samples + 0.5 * is_count * rng.random(samples.shape)
+    return names, truth, samples
+
+
 def slip_first(
     key: jax.Array, params: dict[str, jax.Array], classes: jax.Array, data: _gibbs.Data
 ) -> dict[str, jax.Array]:
@@ -795,7 +985,8 @@ def pooled_p_value(truth: np.ndarray, samples: np.ndarray, n_replicates: int = 1
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    models = (*MODELS, "mcdina", "mc-rdina", "mc-sdt", "q-matrix", "longitudinal", "higher-order")
+    models = (*MODELS, "mcdina", "mc-rdina", "mc-sdt", "q-matrix", "general-q")
+    models += ("longitudinal", "higher-order")
     parser.add_argument("--model", choices=models, default="dina")
     parser.add_argument("--n-data-sets", type=int, default=300)
     parser.add_argument("--n-warmup", type=int, default=300)
@@ -805,7 +996,7 @@ def main() -> None:
         "--start",
         choices=("fit", "truth"),
         default="truth",
-        help="mcdina, mc-rdina, mc-sdt, q-matrix, longitudinal, higher-order: start of the chains",
+        help="start of the chains; ignored by dina, dino, gdina, gdina-free, lcdm and llm",
     )
     parser.add_argument(
         "--relabel", action="store_true", help="mcdina, gdina-free: redraw the labels every sweep"
@@ -815,6 +1006,7 @@ def main() -> None:
         "--slopes", choices=("free", "equal", "fixed"), default="free", help="higher-order"
     )
     parser.add_argument("--effects", choices=("free", "equal"), default="free", help="mc-rdina")
+    parser.add_argument("--n-attributes", type=int, choices=(2, 3), default=2, help="general-q")
     parser.add_argument("--unconstrained", action="store_true", help="mc-sdt: also d < 0")
     parser.add_argument(
         "--constraint", choices=("strict", "two_identities"), default="strict", help="q-matrix"
@@ -846,6 +1038,8 @@ def main() -> None:
     elif args.model == "q-matrix":
         names, truth, samples = sample_q_matrix(args)
         restricted = [args.constraint]
+    elif args.model == "general-q":
+        names, truth, samples = sample_general_q(args)
     else:
         names, truth, samples = sample_binary(args)
     ranks = (samples < truth[:, None, :]).sum(axis=1)  # 0, ..., N_DRAWS

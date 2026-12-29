@@ -18,10 +18,17 @@ from flexpydcm.experimental._warnings import MissingDependencyError
 
 if TYPE_CHECKING:
     from flexpydcm.experimental.gibbs import GibbsResult
+    from flexpydcm.experimental.gibbs_general_q import GeneralQMatrixGibbsResult
     from flexpydcm.experimental.gibbs_mc_sdt import MCSDTGibbsResult
     from flexpydcm.experimental.gibbs_q import QMatrixGibbsResult
 
-__all__ = ["DIMS", "mc_sdt_to_inference_data", "q_matrix_to_inference_data", "to_inference_data"]
+__all__ = [
+    "DIMS",
+    "general_q_matrix_to_inference_data",
+    "mc_sdt_to_inference_data",
+    "q_matrix_to_inference_data",
+    "to_inference_data",
+]
 
 DIMS: dict[str, tuple[str, ...]] = {
     "guessing": ("item",),
@@ -215,14 +222,49 @@ def mc_sdt_to_inference_data(result: MCSDTGibbsResult) -> Any:
 
 def q_matrix_to_inference_data(result: QMatrixGibbsResult) -> Any:
     """Build the ArviZ groups of a ``result`` with an unknown Q-matrix."""
+    settings = {
+        "item_model": str(result.item_model),
+        "constraint": result.constraint,
+        "prior_guessing_a": float(result.guessing_prior.a),
+        "prior_guessing_b": float(result.guessing_prior.b),
+        "prior_slip_a": float(result.slip_prior.a),
+        "prior_slip_b": float(result.slip_prior.b),
+        "prior_class_concentration": float(result.class_prior.concentration),
+    }
+    return _q_matrix_container(result, {}, {}, settings)
+
+
+def general_q_matrix_to_inference_data(result: GeneralQMatrixGibbsResult) -> Any:
+    """Build the ArviZ groups of a ``result`` of the saturated probit model."""
+    settings = {
+        "prior_effect_sd": float(result.effect_prior.sd),
+        "prior_inclusion_a": float(result.inclusion_prior.a),
+        "prior_inclusion_b": float(result.inclusion_prior.b),
+        "prior_class_concentration": float(result.class_prior.concentration),
+    }
+    return _q_matrix_container(
+        result,
+        {"item_params": ("item", "effect"), "inclusion_prob": ()},
+        {"effect": ["intercept", *result.effect_probs.columns]},
+        settings,
+    )
+
+
+def _q_matrix_container(
+    result: QMatrixGibbsResult | GeneralQMatrixGibbsResult,
+    dims: dict[str, tuple[str, ...]],
+    coords: dict[str, list[str]],
+    settings: dict[str, Any],
+) -> Any:
+    """Build the groups, with further ``dims`` and ``coords`` of the draws."""
     arviz = _import_arviz()
     import xarray as xr
 
     from flexpydcm import __version__
 
-    dims = {**DIMS, "q_matrix": ("item", "attribute")}
+    dims = {**DIMS, "q_matrix": ("item", "attribute"), **dims}
     patterns = attribute_patterns(result.q_matrix.shape[1])
-    coords: dict[str, Any] = {
+    items: dict[str, Any] = {
         "item": list(result.q_matrix.index),
         "attribute": list(result.q_matrix.columns),
     }
@@ -235,13 +277,7 @@ def q_matrix_to_inference_data(result: QMatrixGibbsResult) -> Any:
         "inference_library": "flexpydcm",
         "inference_library_version": __version__,
         **result.settings,
-        "item_model": str(result.item_model),
-        "constraint": result.constraint,
-        "prior_guessing_a": float(result.guessing_prior.a),
-        "prior_guessing_b": float(result.guessing_prior.b),
-        "prior_slip_a": float(result.slip_prior.a),
-        "prior_slip_b": float(result.slip_prior.b),
-        "prior_class_concentration": float(result.class_prior.concentration),
+        **settings,
     }
     posterior = {
         name: (("chain", "draw", *dims[name]), values) for name, values in result.draws.items()
@@ -251,7 +287,7 @@ def q_matrix_to_inference_data(result: QMatrixGibbsResult) -> Any:
         {
             "posterior": xr.Dataset(
                 posterior,
-                coords={**draws, **coords, "class": pattern_labels(patterns)},
+                coords={**draws, **items, **coords, "class": pattern_labels(patterns)},
                 attrs=dict(attrs),
             ),
             "sample_stats": xr.Dataset(
@@ -259,7 +295,7 @@ def q_matrix_to_inference_data(result: QMatrixGibbsResult) -> Any:
             ),
             "constant_data": xr.Dataset(
                 {"q_matrix": (("item", "attribute"), result.q_matrix.to_numpy())},
-                coords=coords,
+                coords=items,
                 attrs=dict(attrs),
             ),
         },

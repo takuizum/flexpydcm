@@ -17,7 +17,7 @@ A polars DataFrame may be given wherever a DataFrame is expected (see the [user 
 - Results: [`FitResult`](#fitresult), [`VBFitResult`](#vbfitresult), [other results](#results-of-other-models), [`lr_test`](#lr_test), [`compare_fits`](#compare_fits)
 - Q-matrix: [`check_identifiability`](#check_identifiability), [`estimate_q_matrix`](#estimate_q_matrix), [`refine_q_matrix`](#refine_q_matrix), [number of attributes](#number-of-attributes)
 - [Nonparametric classification](#nonparametric-classification), [simulation and data sets](#simulation-and-data-sets), [errors and warnings](#errors-and-warnings)
-- [Experimental](#experimental): `fit_gibbs`, `fit_mc_sdt_gibbs`, `estimate_q_matrix_gibbs`
+- [Experimental](#experimental): `fit_gibbs`, `fit_mc_sdt_gibbs`, `estimate_q_matrix_gibbs`, `estimate_general_q_matrix_gibbs`
 
 ## Model
 
@@ -1814,3 +1814,36 @@ The order of the attributes is arbitrary. All draws have the attributes in the o
 | `summary()` | As for [`GibbsResult`](#gibbsresult), for `guessing`, `slip`, `n_required` (number of attributes that the item requires), `loglik` and `class_probs`. |
 | `loglik` | Marginal log-likelihood of every draw. |
 | `to_inference_data()` | Convert to ArviZ (extra `flexpydcm[arviz]`). |
+
+### `estimate_general_q_matrix_gibbs`
+
+Draw the Q-matrix of a saturated probit model from its posterior by Gibbs sampling, together with the
+other parameters (see the [guide](guide.md#18-gibbs-sampling-experimental)). Returns a
+[`GeneralQMatrixGibbsResult`](#generalqmatrixgibbsresult).
+
+```text
+estimate_general_q_matrix_gibbs(data, *, n_attributes, key, n_chains=4, n_warmup=2000,
+    n_draws=2000, thin=1, effect_prior=None, inclusion_prior=None, class_prior=None, item_names=None,
+    attribute_names=None, progress=False)
+```
+
+| Argument | Description |
+|---|---|
+| `data`, `n_attributes`, `item_names`, `attribute_names` | As for [`estimate_q_matrix`](#estimate_q_matrix). |
+| `key`, `n_chains`, `n_warmup`, `n_draws`, `thin`, `progress` | As for [`fit_gibbs`](#fit_gibbs). |
+| `effect_prior` | `NormalPrior` with mean 0 on the intercepts and the active effects, on the probit scale; default `NormalPrior(0, 2)`. |
+| `inclusion_prior` | `BetaPrior` on the probability that an effect is active; default uniform. |
+| `class_prior` | `DirichletPrior` on the class proportions; default `DirichletPrior(1)`. |
+
+### `GeneralQMatrixGibbsResult`
+
+The order of the attributes is arbitrary, as in [`QMatrixGibbsResult`](#qmatrixgibbsresult), whose
+`q_matrix_prob`, `q_probs`, `attribute_probs`, `loglik` and `to_inference_data()` this result has too.
+
+| Attribute or method | Description |
+|---|---|
+| `q_matrix` | Posterior mode. An item requires the attributes in its active effects. |
+| `effect_probs` | Probability that the effect is active; items x sets of attributes. |
+| `threshold_q_matrix(cutoff=0.5)` | Q-matrix from the size of the effects: for every item the attributes whose effects, summed over the posterior means, exceed `cutoff` times the largest sum. |
+| `draws` | Draws (chains x draws x ...) of `q_matrix`, `item_params` (intercept and effects), `inclusion_prob` and `class_probs`. |
+| `summary()` | As for [`GibbsResult`](#gibbsresult), for `prob_none` and `prob_all` (success probability with no and with all attributes), `n_required`, `inclusion_prob`, `loglik`, `class_probs` and `item_params`. |
