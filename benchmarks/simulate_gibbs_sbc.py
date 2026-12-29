@@ -8,6 +8,8 @@ have modes with exchanged classes; :math:`\pi \sim \mathrm{Dir}(1)`), responses 
 6 items with 2 attributes (3 except for DINA and DINO, with items that require one, two and three
 of them) from the model, and the posterior is sampled with one chain. If the sampler is right, the
 rank of the true value among the 99 kept draws is uniform on 0, ..., 99 for every parameter.
+The same holds for the marginal log-likelihood, which is ranked too: it depends on all parameters
+and the responses, and shows whether the sampler uses all of the data (Modrak et al., 2023).
 Prints a chi-square test of uniformity (20 bins) per parameter; the smallest p-value should not be
 far below 1 / the number of parameters, and the test pooled over the parameters should not reject.
 
@@ -115,6 +117,29 @@ N_PERSONS, N_DRAWS, N_BINS = 100, 99, 20
 N_TIMES = 3
 
 
+def true_logliks(
+    make: Any, truths: Any, item_block: _gibbs.ItemBlock, latent_block: _gibbs.LatentBlock
+) -> np.ndarray:
+    """Marginal log-likelihoods at the true parameters, (sets, 1), as the kernel computes them.
+
+    The log-likelihood is a quantity of all parameters and the responses together. Without it the
+    ranks do not detect a sampler that draws every parameter from the posterior given a part of the
+    data only (Modrak et al., 2023).
+
+    ``make(responses)`` is the kernel's data of one data set, and ``truths`` holds the responses,
+    the item and the structural parameters of all of them.
+    """
+
+    def loglik(one: Any) -> jax.Array:
+        responses, items, latent = one
+        data = make(responses)
+        log_p, log_1mp = item_block.log_probs(items, data)
+        by_class = data.correct @ log_p + data.incorrect @ log_1mp
+        return latent_block.draw_classes(jax.random.key(0), latent, by_class)[2]
+
+    return np.asarray(jax.lax.map(loglik, jax.tree.map(jnp.asarray, truths)))[:, None]
+
+
 def ordered_uniform(rng: np.random.Generator, n: int, n_groups: int) -> np.ndarray:
     """Uniform draws under the monotonicity constraint of one item, by rejection."""
     groups = np.arange(n_groups)
@@ -189,9 +214,20 @@ def sample_mc_dina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.
         true_steps[:, row, :n_groups] = tail[..., step:].sum(-1) / tail[..., step - 1 :].sum(-1)
     at_truth = args.start == "truth"
 
+    def make(x: tuple[jax.Array, jax.Array]) -> _gibbs.Data:
+        return _gibbs.Data(
+            correct=x[0],
+            incorrect=x[1],
+            H=jnp.asarray(design.H),
+            class_mask=jnp.asarray(design.class_mask),
+            item_prior=prior,
+            class_concentration=jnp.asarray(1.0),
+            relabelling=relabelling,
+        )
+
     def sample(
         key: jax.Array, x: tuple[jax.Array, jax.Array], steps: jax.Array, classes: jax.Array
-    ) -> tuple[Any, Any]:
+    ) -> tuple[Any, Any, Any]:
         item_block, latent_block = _gibbs.OPTION_ITEMS, _gibbs.SATURATED_CLASSES
         if at_truth:
             item_block = item_block._replace(start=lambda key, data: {"success_probs": steps})
@@ -200,15 +236,7 @@ def sample_mc_dina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.
             )
         out = _gibbs.run_chains(
             key,
-            _gibbs.Data(
-                correct=x[0],
-                incorrect=x[1],
-                H=jnp.asarray(design.H),
-                class_mask=jnp.asarray(design.class_mask),
-                item_prior=prior,
-                class_concentration=jnp.asarray(1.0),
-                relabelling=relabelling,
-            ),
+            make(x),
             item_block=item_block,
             latent_block=latent_block,
             n_chains=2 if at_truth else 1,
@@ -217,26 +245,34 @@ def sample_mc_dina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.
             thin=args.thin,
             store_classes=False,
         )
-        return out.items["success_probs"], jnp.exp(out.latent["log_class_probs"])
+        return out.items["success_probs"], jnp.exp(out.latent["log_class_probs"]), out.loglik
 
     keys = jax.random.split(jax.random.key(args.seed), n_sets)
-    steps, drawn_classes = jax.device_get(
+    steps, drawn_classes, logliks = jax.device_get(
         jax.jit(jax.vmap(sample))(keys, (correct, incorrect), true_steps, class_probs)
     )
     if at_truth:  # the truth at a random position of a chain running in both directions
         at = random_position(rng, n_sets)
-        steps, drawn_classes = steps[at], drawn_classes[at]
+        steps, drawn_classes, logliks = steps[at], drawn_classes[at], logliks[at]
     else:
-        steps, drawn_classes = steps[:, 0], drawn_classes[:, 0]
+        steps, drawn_classes, logliks = steps[:, 0], drawn_classes[:, 0], logliks[:, 0]
     exists = np.isfinite(options[0])
     for j, row in enumerate(first):  # 1 minus the others: it would count twice in the pooled test
         exists[j, :, design.n_options(row) - 1] = False
     names = [
         *(f"option[{j + 1},{g},{h}]" for j, g, h in zip(*np.nonzero(exists), strict=True)),
         *(f"class_probs[{c}]" for c in range(n_classes)),
+        "loglik",
     ]
-    truth = np.concatenate([options[:, exists], class_probs], axis=1)
-    samples = np.concatenate([_option_probs(design, steps)[..., exists], drawn_classes], axis=2)
+    truths = (
+        (correct, incorrect),
+        {"success_probs": true_steps},
+        {"log_class_probs": np.log(class_probs)},
+    )
+    true_loglik = true_logliks(make, truths, _gibbs.OPTION_ITEMS, _gibbs.SATURATED_CLASSES)
+    truth = np.concatenate([options[:, exists], class_probs, true_loglik], axis=1)
+    drawn = _option_probs(design, steps)[..., exists]
+    samples = np.concatenate([drawn, drawn_classes, logliks[..., None]], axis=2)
     return names, truth, samples
 
 
@@ -278,6 +314,16 @@ def sample_mc_rdina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np
         responses[r] = observed * x, observed * (1 - x)
     at_truth = args.start == "truth"
 
+    def make(x: jax.Array) -> _gibbs.Data:
+        return _gibbs.Data(
+            correct=x[0],
+            incorrect=x[1],
+            H=jnp.asarray(design.H),
+            class_mask=jnp.asarray(design.class_mask),
+            item_prior=prior,
+            class_concentration=jnp.asarray(1.0),
+        )
+
     def sample(key: jax.Array, x: jax.Array, start: Any, backward: bool) -> jax.Array:
         item_block, latent_block = _gibbs.UTILITY_ITEMS, _gibbs.SATURATED_CLASSES
         if at_truth:
@@ -285,14 +331,7 @@ def sample_mc_rdina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np
             latent_block = latent_block._replace(start=lambda key, data: start[1])
         out = _gibbs.run_chains(
             key,
-            _gibbs.Data(
-                correct=x[0],
-                incorrect=x[1],
-                H=jnp.asarray(design.H),
-                class_mask=jnp.asarray(design.class_mask),
-                item_prior=prior,
-                class_concentration=jnp.asarray(1.0),
-            ),
+            make(x),
             item_block=item_block,
             latent_block=latent_block,
             n_chains=1,
@@ -302,7 +341,8 @@ def sample_mc_rdina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np
             store_classes=False,
         )
         drawn = out.items["item_params"][0][:, exists]
-        return jnp.concatenate([drawn, jnp.exp(out.latent["log_class_probs"][0])], axis=1)
+        classes, loglik = jnp.exp(out.latent["log_class_probs"][0]), out.loglik[0][:, None]
+        return jnp.concatenate([drawn, classes, loglik], axis=1)
 
     start = ({"item_params": params}, {"log_class_probs": np.log(class_probs)})
     chain_keys = jax.random.split(jax.random.key(args.seed), n_sets)
@@ -310,8 +350,11 @@ def sample_mc_rdina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np
     names = [
         *(f"utility[{j + 1},{p}]" for j, p in zip(*np.nonzero(exists), strict=True)),
         *(f"class_probs[{c}]" for c in range(n_classes)),
+        "loglik",
     ]
-    return names, np.concatenate([params[:, exists], class_probs], axis=1), samples
+    truths = (responses, *start)
+    true_loglik = true_logliks(make, truths, _gibbs.UTILITY_ITEMS, _gibbs.SATURATED_CLASSES)
+    return names, np.concatenate([params[:, exists], class_probs, true_loglik], axis=1), samples
 
 
 def sample_mc_sdt(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.ndarray]:
@@ -581,6 +624,17 @@ def sample_higher_order(args: argparse.Namespace) -> tuple[list[str], np.ndarray
     at_truth = args.start == "truth"
     n_slopes = {"free": n_attributes, "equal": 1, "fixed": 0}[args.slopes]
 
+    def make(x: jax.Array) -> _gibbs.Data:
+        return _gibbs.Data(
+            correct=x,
+            incorrect=1 - x,
+            H=jnp.asarray(design.H),
+            class_mask=jnp.asarray(design.class_mask),
+            item_prior=_gibbs.TwoGroupPrior(one, one, one, one),
+            class_concentration=one,
+            ability=prior,
+        )
+
     def sample(key: jax.Array, x: jax.Array, start: Any, backward: bool) -> jax.Array:
         item_block, latent_block = _gibbs.DINA_ITEMS, _gibbs.HIGHER_ORDER_CLASSES[args.slopes]
         if at_truth:
@@ -590,15 +644,7 @@ def sample_higher_order(args: argparse.Namespace) -> tuple[list[str], np.ndarray
             item_block = item_block._replace(draw=slip_first)
         out = _gibbs.run_chains(
             key,
-            _gibbs.Data(
-                correct=x,
-                incorrect=1 - x,
-                H=jnp.asarray(design.H),
-                class_mask=jnp.asarray(design.class_mask),
-                item_prior=_gibbs.TwoGroupPrior(one, one, one, one),
-                class_concentration=one,
-                ability=prior,
-            ),
+            make(x),
             item_block=item_block,
             latent_block=latent_block,
             n_chains=1,
@@ -612,6 +658,7 @@ def sample_higher_order(args: argparse.Namespace) -> tuple[list[str], np.ndarray
             1 - out.items["slip"][0],
             out.latent["attribute_intercepts"][0],
             out.latent["attribute_slopes"][0, :, :n_slopes],
+            out.loglik[0][:, None],
         )
         return jnp.concatenate(parts, axis=1)
 
@@ -627,8 +674,11 @@ def sample_higher_order(args: argparse.Namespace) -> tuple[list[str], np.ndarray
         *(f"item[{j + 1},{g}]" for g in range(2) for j in range(n_items)),
         *(f"intercept[{k}]" for k in range(n_attributes)),
         *(f"slope[{k}]" for k in range(n_slopes)),
+        "loglik",
     ]
-    truth = [success[:, :, 0], success[:, :, 1], intercepts, slopes[:, :n_slopes]]
+    truths, latent_block = (responses, *start), _gibbs.HIGHER_ORDER_CLASSES[args.slopes]
+    true_loglik = true_logliks(make, truths, _gibbs.DINA_ITEMS, latent_block)
+    truth = [success[:, :, 0], success[:, :, 1], intercepts, slopes[:, :n_slopes], true_loglik]
     return names, np.concatenate(truth, axis=1), samples
 
 
@@ -686,6 +736,17 @@ def sample_longitudinal(args: argparse.Namespace) -> tuple[list[str], np.ndarray
             latent_truth["log_forgetting_probs"] = np.log(forget[:, block])
     start = ({"guessing": success[:, :, 0], "slip": 1 - success[:, :, 1]}, latent_truth)
 
+    def make(x: jax.Array) -> _gibbs.Data:
+        return _gibbs.Data(
+            correct=x,
+            incorrect=1 - x,
+            H=jnp.asarray(design.H),
+            class_mask=jnp.asarray(design.class_mask),
+            item_prior=_gibbs.TwoGroupPrior(one, one, one, one),
+            class_concentration=one,
+            transitions=prior,
+        )
+
     def sample(key: jax.Array, x: jax.Array, start: Any, backward: bool) -> jax.Array:
         item_block, latent_block = _gibbs.DINA_ITEMS, usual_block
         if at_truth:
@@ -695,15 +756,7 @@ def sample_longitudinal(args: argparse.Namespace) -> tuple[list[str], np.ndarray
             item_block = item_block._replace(draw=slip_first)
         out = _gibbs.run_chains(
             key,
-            _gibbs.Data(
-                correct=x,
-                incorrect=1 - x,
-                H=jnp.asarray(design.H),
-                class_mask=jnp.asarray(design.class_mask),
-                item_prior=_gibbs.TwoGroupPrior(one, one, one, one),
-                class_concentration=one,
-                transitions=prior,
-            ),
+            make(x),
             item_block=item_block,
             latent_block=latent_block,
             n_chains=1,
@@ -722,6 +775,7 @@ def sample_longitudinal(args: argparse.Namespace) -> tuple[list[str], np.ndarray
             1 - out.items["slip"][0],
             latent["log_initial_probs"],
             *(part[:, :n_blocks].reshape(N_DRAWS, -1) for part in moves),
+            out.loglik[0][:, None],
         )
         return jnp.concatenate(parts, axis=1)
 
@@ -735,6 +789,7 @@ def sample_longitudinal(args: argparse.Namespace) -> tuple[list[str], np.ndarray
             success[:, :, 1],
             initial,
             *(part.reshape(n_sets, -1) for part in moves),
+            true_logliks(make, (rows, *start), _gibbs.DINA_ITEMS, usual_block),
         ],
         axis=1,
     )
@@ -745,13 +800,13 @@ def sample_longitudinal(args: argparse.Namespace) -> tuple[list[str], np.ndarray
     if args.independent:
         names += [f"learn[{t},{k}]" for t, k in np.ndindex(n_blocks, len(can_forget))]
         names += [f"forget[{t},{k}]" for t in range(n_blocks) for k in np.flatnonzero(can_forget)]
-        return names, truth, samples
+        return [*names, "loglik"], truth, samples
     names += [
         f"transition[{t},{c},{d}]"
         for t, c, d in np.ndindex(n_blocks, n_classes, n_classes)
         if allowed[c, d]
     ]
-    return names, truth, samples
+    return [*names, "loglik"], truth, samples
 
 
 def pooled_p_value(truth: np.ndarray, samples: np.ndarray, n_replicates: int = 1000) -> float:
@@ -906,8 +961,8 @@ def sample_binary(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.n
         success = by_class[r][:, z].T
         responses[r] = rng.random(success.shape) < success
 
-    def sample(key: jax.Array, x: jax.Array) -> tuple[jax.Array, jax.Array]:
-        data = _gibbs.Data(
+    def make(x: jax.Array) -> _gibbs.Data:
+        return _gibbs.Data(
             correct=x,
             incorrect=1 - x,
             H=jnp.asarray(design.H),
@@ -916,9 +971,11 @@ def sample_binary(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.n
             class_concentration=one,
             relabelling=relabelling,
         )
+
+    def sample(key: jax.Array, x: jax.Array) -> tuple[jax.Array, ...]:
         out = _gibbs.run_chains(
             key,
-            data,
+            make(x),
             item_block=item_block,
             latent_block=_gibbs.SATURATED_CLASSES,
             n_chains=1,
@@ -934,15 +991,25 @@ def sample_binary(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.n
             values = items["success_probs"][0]
         else:
             values = jnp.stack([items["guessing"][0], 1 - items["slip"][0]], axis=-1)
-        return values[:, exists], jnp.exp(out.latent["log_class_probs"][0])
+        classes, loglik = jnp.exp(out.latent["log_class_probs"][0]), out.loglik[0][:, None]
+        return values[:, exists], classes, loglik
 
     keys = jax.random.split(jax.random.key(args.seed), n_sets)
     draws = jax.device_get(jax.jit(jax.vmap(sample))(keys, jnp.asarray(responses)))
     names = [
         *(f"item[{j + 1},{g}]" for j, g in zip(*np.nonzero(exists), strict=True)),
         *(f"class_probs[{c}]" for c in range(n_classes)),
+        "loglik",
     ]
-    truth = np.concatenate([item_truth[:, exists], class_probs], axis=1)
+    if is_logit:
+        true_items = {"item_params": item_truth}
+    elif is_gdina:  # the probabilities of groups that do not exist have no effect
+        true_items = {"success_probs": np.where(exists, item_truth, 0.5)}
+    else:
+        true_items = {"guessing": item_truth[:, :, 0], "slip": 1 - item_truth[:, :, 1]}
+    truths = (responses, true_items, {"log_class_probs": np.log(class_probs)})
+    true_loglik = true_logliks(make, truths, item_block, _gibbs.SATURATED_CLASSES)
+    truth = np.concatenate([item_truth[:, exists], class_probs, true_loglik], axis=1)
     samples = np.concatenate(draws, axis=2)
     return names, truth, samples
 
