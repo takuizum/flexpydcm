@@ -1338,7 +1338,9 @@ aligned, order = align_q_matrix(gibbs.q_matrix, q_matrix)
 ```
 
 Compare the chains: `rhat` of `n_required` and `loglik` in `gibbs.summary()` is large when they have
-settled at different Q-matrices. A small `q_matrix_prob` means that many Q-matrices fit about equally
+settled at different Q-matrices. In our simulations up to 10% of the chains stayed at a wrong one, with a
+much lower `loglik` than the others ([accuracy](accuracy.md)), so use at least the default of 4 chains.
+The results pool all chains; if one has stayed behind, repeat the analysis with another `key`. A small `q_matrix_prob` means that many Q-matrices fit about equally
 well; then read `q_probs`. Only identifiable Q-matrices are considered, so every attribute has an item
 that measures nothing else (see [features](features.md#estimation-gibbs-sampling)). If your items cannot
 meet this, the result is wrong however large the sample.

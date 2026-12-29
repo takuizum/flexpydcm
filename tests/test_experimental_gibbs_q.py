@@ -313,11 +313,12 @@ def simulate(n_persons, model, seed):
 
 
 @pytest.mark.slow
+@pytest.mark.filterwarnings("error::flexpydcm.errors.ConvergenceWarning")
 @pytest.mark.parametrize("model", [DINA(), DINO()])
 def test_recovery(model):
     data, q, alpha, probs, guessing, slip = simulate(1000, model, seed=3)
     result = estimate_q_matrix_gibbs(
-        data, n_attributes=4, key=jax.random.key(0), item_model=model, n_warmup=400, n_draws=400
+        data, n_attributes=4, key=jax.random.key(0), item_model=model, n_warmup=1000, n_draws=1000
     )
     aligned, order = align_q_matrix(result.q_matrix.to_numpy(), q)
     np.testing.assert_array_equal(aligned, q)
