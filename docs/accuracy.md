@@ -858,13 +858,36 @@ the other models, because CDM computes a different quantity in two ways:
   of 100,000 sweeps). With the first of them the result also depends on the order in which the effects are
   drawn, so it is not the posterior under another prior either. We have not seen the code of the authors,
   which may be right
-- How often the general model recovers the Q-matrix, and how often a chain stays at a wrong one, has not
-  been measured yet. The test has one data set of 1500 persons, 20 items and 3 attributes:
-  `threshold_q_matrix()` is the true Q-matrix, and more than 95% of the entries of the posterior mode are
-  right. The chains mix slowly. With the 1000 persons, 15 items and 3 attributes of the [guide](guide.md)
-  the largest R-hat is 1.21 and 1.14 (two keys) with the default settings, and 1.09 with 6000 draws. In one
-  data set with 1000 persons, 20 items and 4 attributes one of 4 chains stayed at a mean log-likelihood 128
-  below the best, with an R-hat of 4.4
+- [`benchmarks/simulate_general_q_recovery.py`](../benchmarks/simulate_general_q_recovery.py):
+  recovery of the Q-matrix by the general model in the design of Chen et al. (2020), with 20 items and
+  success probabilities from 0.2 to 0.8 that rise with every required attribute (4 chains, 2000
+  warm-up sweeps and 2000 draws, 50 data sets each). The paper does not give the values of its priors,
+  so its rates are not compared. The columns are the number of data sets in which the posterior mode
+  and `threshold_q_matrix()` are the true Q-matrix, the share of correct entries of both, the chains
+  whose mean log-likelihood is more than 20 below that of the best, and the runs with an R-hat above
+  1.05
+
+  | Attributes | Persons | `rho` | Mode | Threshold | Entries | Chains behind | R-hat above 1.05 |
+  |---|---|---|---|---|---|---|---|
+  | 3 | 500 | 0 | 19 | 21 | 0.972, 0.984 | 1 of 200 | 29 |
+  | 3 | 1000 | 0 | 34 | 41 | 0.990, 0.997 | 0 of 200 | 15 |
+  | 3 | 1000 | 0.15 | 39 | 48 | 0.993, 0.999 | 1 of 200 | 12 |
+  | 3 | 2000 | 0 | 35 | 50 | 0.993, 1.000 | 5 of 200 | 20 |
+  | 4 | 500 | 0 | 4 | 0 | 0.967, 0.961 | 1 of 200 | 50 |
+  | 4 | 1000 | 0 | 23 | 27 | 0.988, 0.992 | 3 of 200 | 49 |
+  | 4 | 1000 | 0.15 | 27 | 26 | 0.992, 0.991 | 2 of 200 | 50 |
+  | 4 | 2000 | 0 | 37 | 40 | 0.996, 0.997 | 21 of 200 | 46 |
+
+  With 3 attributes the mode misses more often, as it counts tiny effects. Every run with a chain
+  behind (32 of 400) has an R-hat of at least 1.147, so none goes unnoticed. With 4 attributes the
+  default number of sweeps is too small for an R-hat below 1.05. In the first 12 data sets with 4
+  attributes, 1000 persons and `rho` = 0, 5000 warm-up sweeps and 10,000 draws lower the median of the
+  largest R-hat from 1.29 to 1.06 (5 of 12 at most 1.05) and take 6.6 times as long. The mode is right
+  in the same 6 data sets, and the threshold in 8 instead of 7
+- The recovery test of the general model has one data set of 1500 persons, 20 items and 3 attributes:
+  `threshold_q_matrix()` is the true Q-matrix, and more than 95% of the entries of the posterior mode
+  are right. With the 1000 persons, 15 items and 3 attributes of the [guide](guide.md) the largest
+  R-hat is 1.21 and 1.14 (two keys) with the default settings, and 1.09 with 6000 draws
 - [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
   effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
   simulated chains (1e-8)
