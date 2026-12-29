@@ -495,6 +495,17 @@ entry, and R-hat of quantities that do not depend on the order of the attributes
 attributes is not estimated. Not compared with another implementation, such as the R package edina (see
 [accuracy and validation](accuracy.md)).
 
+`flexpydcm.experimental.estimate_general_q_matrix_gibbs()` (experimental) does the same for a general
+model, that of Chen, Culpepper & Liang (2020): the saturated model with a probit link, where every main
+effect and interaction of an item is zero or not (spike and slab prior), and the required attributes are
+those in its effects. The items are monotone, and the patterns of effects are restricted to those for
+which the paper shows strict identifiability: for every attribute two items with only its main effect, and a
+third item with its main effect. The generic identifiability conditions of the paper are not implemented.
+The sampler differs from the printed one: the probability that an effect is active and the distribution of
+the inclusion probability are derived again, as the printed formulas do not give the posterior of the model
+(see [accuracy and validation](accuracy.md)), and Metropolis steps are added, as the chains would mix slowly
+without them. Not compared with another implementation.
+
 ### Number of attributes
 
 `parallel_analysis()` (Horn, 1965; eigenvalues of the Pearson or tetrachoric correlations against

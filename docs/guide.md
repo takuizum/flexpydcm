@@ -1345,6 +1345,29 @@ well; then read `q_probs`. Only identifiable Q-matrices are considered, so every
 that measures nothing else (see [features](features.md#estimation-gibbs-sampling)). If your items cannot
 meet this, the result is wrong however large the sample.
 
+If the items may follow other models than DINA or DINO, `estimate_general_q_matrix_gibbs()` draws the
+Q-matrix of a general model (Chen, Culpepper & Liang, 2020): a G-DINA model with a probit link in which
+every main effect and interaction can be zero:
+
+```python
+from flexpydcm.experimental import estimate_general_q_matrix_gibbs
+
+items = q_matrix.index[q_matrix["A3"] == 0]  # 8 items on 2 attributes, to save time
+gibbs = estimate_general_q_matrix_gibbs(
+    df[items], n_attributes=2, key=jax.random.key(0), n_chains=2, n_warmup=1000, n_draws=2000
+)
+gibbs.q_matrix  # posterior mode
+gibbs.effect_probs  # P(the effect is not zero), with columns A1, A2 and A1:A2
+gibbs.threshold_q_matrix()  # attributes with large effects only
+```
+
+The chains mix slowly: with all 15 items and 3 attributes the largest `rhat` is still about 1.1 to 1.2
+with the default of 4 chains, 2000 warm-up sweeps and 2000 draws, although the chains agree on the
+log-likelihood. Increase `n_draws` when that happens. An `rhat` far above that can also mean that
+`n_attributes` is wrong. An attribute counts as required in `q_matrix` even when its effect is tiny, and
+`threshold_q_matrix()` leaves out small effects, the rule of the paper. The model needs at least
+`2 * n_attributes + 1` items, two of which measure only the attribute, for every attribute.
+
 A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every
 row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws
 the whole path of a person at once:

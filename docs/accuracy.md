@@ -835,6 +835,36 @@ the other models, because CDM computes a different quantity in two ways:
   chains after 400 sweeps. Every run whose chains disagreed had an R-hat above 1.05, and the marginal
   log-likelihood of a chain that stayed was lower than that of the others by more than 150. In one of the
   24 DINO data sets the posterior mode is another Q-matrix that fits as well as the true one
+- [`tests/test_experimental_gibbs_general_q.py`](../tests/test_experimental_gibbs_general_q.py):
+  `estimate_general_q_matrix_gibbs()`, not compared with another implementation. In three problems of 3 and 4
+  persons with 5 and 6 items and 2 attributes (two sets of priors, one missing response) the posterior means
+  of the inclusion probability and of the success probability of every class, and the probability of every
+  pattern of active effects of every item, are within 5 Monte Carlo standard errors (plus 0.0005) of the exact
+  ones, by summation over all classes of all persons and all patterns and quadrature over the coefficients.
+  The bound that keeps the items monotone and the permitted patterns agree with their definitions
+- The same model in the calibration benchmark (`--model general-q`: 100 persons, the default priors
+  restricted to monotone items and permitted patterns, 1000 data sets each, `--thin 3`, chains in both
+  directions of time, with the log-likelihood): p = 0.27, 0.59 and 0.59 with 7 items and 2 attributes, and
+  0.63, 0.93 and 0.93 with 8 items and 3 attributes (`--n-attributes 3`; seeds 0 to 2). Of seven deliberate
+  errors (300 data sets), six give p = 0.001 in both designs: both formulas printed in the paper (next
+  item), no constraint on the patterns, exchanges always accepted, classes not drawn again after them, and
+  replacements that ignore the constraints. The seventh, a lower bound of 0 for all effects, is not found: p
+  = 0.58 with 2 attributes, 0.57 even with 1000 data sets, and 0.38 with 3 attributes. The test of the exact
+  posterior, which has 2 attributes, rejects all seven
+- The formulas printed in the paper do not give the posterior. In one of the problems above (4 persons, 6
+  items) the exact posterior means of the inclusion probability and the number of active effects are 0.374 and
+  6.86. The formulas used here give 0.374 and 6.86, the printed probability of an active effect 0.403 and
+  7.46, the printed distribution of the inclusion probability 0.549 and 7.46, and both 0.526 and 7.95 (8 chains
+  of 100,000 sweeps). With the first of them the result also depends on the order in which the effects are
+  drawn, so it is not the posterior under another prior either. We have not seen the code of the authors,
+  which may be right
+- How often the general model recovers the Q-matrix, and how often a chain stays at a wrong one, has not
+  been measured yet. The test has one data set of 1500 persons, 20 items and 3 attributes:
+  `threshold_q_matrix()` is the true Q-matrix, and more than 95% of the entries of the posterior mode are
+  right. The chains mix slowly. With the 1000 persons, 15 items and 3 attributes of the [guide](guide.md)
+  the largest R-hat is 1.21 and 1.14 (two keys) with the default settings, and 1.09 with 6000 draws. In one
+  data set with 1000 persons, 20 items and 4 attributes one of 4 chains stayed at a mean log-likelihood 128
+  below the best, with an R-hat of 4.4
 - [`benchmarks/compare_gibbs_diagnostics.py`](../benchmarks/compare_gibbs_diagnostics.py): R-hat,
   effective sample sizes and Monte Carlo standard errors against R posterior 1.8.1 on 6 sets of
   simulated chains (1e-8)

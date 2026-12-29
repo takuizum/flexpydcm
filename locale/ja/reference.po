@@ -38,8 +38,8 @@ msgstr "Q 行列: [`check_identifiability`](#check_identifiability)、[`estimate
 msgid "[Nonparametric classification](#nonparametric-classification), [simulation and data sets](#simulation-and-data-sets), [errors and warnings](#errors-and-warnings)"
 msgstr "[ノンパラメトリックな分類](#nonparametric-classification)、[データ生成とデータセット](#simulation-and-data-sets)、[エラーと警告](#errors-and-warnings)"
 
-msgid "[Experimental](#experimental): `fit_gibbs`, `fit_mc_sdt_gibbs`, `estimate_q_matrix_gibbs`"
-msgstr "[Experimental](#experimental): `fit_gibbs`、`fit_mc_sdt_gibbs`、`estimate_q_matrix_gibbs`"
+msgid "[Experimental](#experimental): `fit_gibbs`, `fit_mc_sdt_gibbs`, `estimate_q_matrix_gibbs`, `estimate_general_q_matrix_gibbs`"
+msgstr "[Experimental](#experimental): `fit_gibbs`、`fit_mc_sdt_gibbs`、`estimate_q_matrix_gibbs`、`estimate_general_q_matrix_gibbs`"
 
 msgid "Model"
 msgstr "モデル"
@@ -1709,3 +1709,30 @@ msgstr "`q_matrix`（項目 x 属性）、`guessing`、`slip`、`class_probs` �
 
 msgid "As for [`GibbsResult`](#gibbsresult), for `guessing`, `slip`, `n_required` (number of attributes that the item requires), `loglik` and `class_probs`."
 msgstr "[`GibbsResult`](#gibbsresult) と同じ。対象は `guessing`、`slip`、`n_required`（項目が必要とする属性の数）、`loglik`、`class_probs`。"
+
+msgid "Draw the Q-matrix of a saturated probit model from its posterior by Gibbs sampling, together with the other parameters (see the [guide](guide.md#18-gibbs-sampling-experimental)). Returns a [`GeneralQMatrixGibbsResult`](#generalqmatrixgibbsresult)."
+msgstr "飽和プロビットモデルの Q 行列を、ほかのパラメタと一緒に、ギブスサンプリングで事後分布から引く（[ガイド](guide.md#18-gibbs-sampling-experimental)を参照）。[`GeneralQMatrixGibbsResult`](#generalqmatrixgibbsresult) を返す。"
+
+msgid "`NormalPrior` with mean 0 on the intercepts and the active effects, on the probit scale; default `NormalPrior(0, 2)`."
+msgstr "切片と有効な効果の、平均 0 の `NormalPrior`（プロビットの尺度）。既定は `NormalPrior(0, 2)`。"
+
+msgid "`BetaPrior` on the probability that an effect is active; default uniform."
+msgstr "効果が有効である確率の `BetaPrior`。既定は一様。"
+
+msgid "The order of the attributes is arbitrary, as in [`QMatrixGibbsResult`](#qmatrixgibbsresult), whose `q_matrix_prob`, `q_probs`, `attribute_probs`, `loglik` and `to_inference_data()` this result has too."
+msgstr "属性の順序は、[`QMatrixGibbsResult`](#qmatrixgibbsresult) と同じく任意である。`q_matrix_prob`、`q_probs`、`attribute_probs`、`loglik`、`to_inference_data()` も同じものがある。"
+
+msgid "Posterior mode. An item requires the attributes in its active effects."
+msgstr "事後分布の最頻値。項目は、有効な効果に含まれる属性を必要とする。"
+
+msgid "Probability that the effect is active; items x sets of attributes."
+msgstr "効果が有効である確率。項目 × 属性の組。"
+
+msgid "Q-matrix from the size of the effects: for every item the attributes whose effects, summed over the posterior means, exceed `cutoff` times the largest sum."
+msgstr "効果の大きさから決めた Q 行列。属性ごとに、それを含む効果の事後平均を合計し、項目の中で最大の合計の `cutoff` 倍を超える属性を必要とする。"
+
+msgid "Draws (chains x draws x ...) of `q_matrix`, `item_params` (intercept and effects), `inclusion_prob` and `class_probs`."
+msgstr "`q_matrix`、`item_params`（切片と効果）、`inclusion_prob`、`class_probs` の標本（連鎖 × 標本 × …）。"
+
+msgid "As for [`GibbsResult`](#gibbsresult), for `prob_none` and `prob_all` (success probability with no and with all attributes), `n_required`, `inclusion_prob`, `loglik`, `class_probs` and `item_params`."
+msgstr "[`GibbsResult`](#gibbsresult) と同じ。対象は `prob_none` と `prob_all`（属性を 1 つももたないときと、すべてもつときの正答確率）、`n_required`、`inclusion_prob`、`loglik`、`class_probs`、`item_params`。"

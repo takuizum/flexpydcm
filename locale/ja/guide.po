@@ -1324,6 +1324,21 @@ msgstr "P(項目が属性を必要とする)"
 msgid "Compare the chains: `rhat` of `n_required` and `loglik` in `gibbs.summary()` is large when they have settled at different Q-matrices. In our simulations up to 10% of the chains stayed at a wrong one, with a much lower `loglik` than the others ([accuracy](accuracy.md)), so use at least the default of 4 chains. The results pool all chains; if one has stayed behind, repeat the analysis with another `key`. A small `q_matrix_prob` means that many Q-matrices fit about equally well; then read `q_probs`. Only identifiable Q-matrices are considered, so every attribute has an item that measures nothing else (see [features](features.md#estimation-gibbs-sampling)). If your items cannot meet this, the result is wrong however large the sample."
 msgstr "連鎖を比べること。連鎖が別々の Q 行列に落ち着くと、`gibbs.summary()` の `n_required` と `loglik` の `rhat` が大きくなる。シミュレーションでは、最大で 10% の連鎖が誤った Q 行列に留まり、その `loglik` はほかの連鎖よりずっと低かった（[精度と検証](accuracy.md)）。そのため、連鎖は既定の 4 本以上にする。結果はすべての連鎖をまとめたものなので、取り残された連鎖があるときは、別の `key` で推定し直す。`q_matrix_prob` が小さいときは、同じくらい当てはまる Q 行列が多いので、`q_probs` を読む。識別できる Q 行列だけを考えるので、どの属性にも、それだけを測る項目があることになる（[機能](features.md#estimation-gibbs-sampling)を参照）。項目がこれを満たさないなら、標本がどれだけ大きくても結果は誤りになる。"
 
+msgid "If the items may follow other models than DINA or DINO, `estimate_general_q_matrix_gibbs()` draws the Q-matrix of a general model (Chen, Culpepper & Liang, 2020): a G-DINA model with a probit link in which every main effect and interaction can be zero:"
+msgstr "項目が DINA・DINO 以外のモデルに従うかもしれないときは、`estimate_general_q_matrix_gibbs()` で一般のモデルの Q 行列を引く（Chen, Culpepper & Liang, 2020）。リンクがプロビットの G-DINA モデルで、主効果と交互作用のそれぞれが 0 になりうる:"
+
+msgid "8 items on 2 attributes, to save time"
+msgstr "時間を省くため、2 属性の 8 項目だけを使う"
+
+msgid "P(the effect is not zero), with columns A1, A2 and A1:A2"
+msgstr "P(効果が 0 でない)。列は A1、A2、A1:A2"
+
+msgid "attributes with large effects only"
+msgstr "効果の大きい属性だけ"
+
+msgid "The chains mix slowly: with all 15 items and 3 attributes the largest `rhat` is still about 1.1 to 1.2 with the default of 4 chains, 2000 warm-up sweeps and 2000 draws, although the chains agree on the log-likelihood. Increase `n_draws` when that happens. An `rhat` far above that can also mean that `n_attributes` is wrong. An attribute counts as required in `q_matrix` even when its effect is tiny, and `threshold_q_matrix()` leaves out small effects, the rule of the paper. The model needs at least `2 * n_attributes + 1` items, two of which measure only the attribute, for every attribute."
+msgstr "連鎖の混合は遅い。15 項目すべてと 3 属性では、既定の 4 連鎖、ウォームアップ 2000 反復、標本 2000 個でも、連鎖どうしの対数尤度は揃うが、`rhat` の最大は 1.1〜1.2 ほどになる。そのときは `n_draws` を増やす。`rhat` がそれよりずっと大きいときは、`n_attributes` が間違っている可能性もある。`q_matrix` では、効果がごく小さくても、その属性は必要と数える。`threshold_q_matrix()` は論文の規則で、小さい効果を除く。このモデルには `2 * n_attributes + 1` 個以上の項目が必要で、どの属性にも、それだけを測る項目が 2 つ要る。"
+
 msgid "A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws the whole path of a person at once:"
 msgstr ""
 "2 値の項目の縦断モデル（[13 節](#13-longitudinal-data)）にも同じように使える。遷移行列の各行にはディリクレ事前分布\n"
