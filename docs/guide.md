@@ -460,6 +460,13 @@ res.classification_accuracy(df)  # accuracy and consistency of the classificatio
 res.discrimination()  # GDI, P(1) - P(0) and CDI of the items, attributes and test
 ```
 
+The likelihood ratio tests of `person_fit()` flag too many regular persons. A small `p_high` says little
+about a person who masters all attributes, and a small `p_low` little about one who masters none: in
+simulations with 24 items and no misfit, 48% to 99% of the persons who master all attributes had
+`p_high < 0.05`, and 19% to 78% of those who master none had `p_low < 0.05`. For the persons in
+between it was 3% to 7%. See
+[Accuracy](accuracy.md#model-item-and-person-fit).
+
 ## 7. Comparing models
 
 `lr_test()` compares nested models fitted to the same data, and `item_model_tests()` tests item by

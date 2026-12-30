@@ -711,6 +711,19 @@ class _BaseResult:
         is R CDM's ``personfit.appropriateness()``; CDM maximizes by finite-difference Newton
         steps on :math:`[2h, 1 - 2h]` and evaluates the null at :math:`\rho = h / 2`.
 
+        .. warning::
+
+            The tests reject too often under the true model: with 24 items ``p_high`` is below
+            0.05 for 9% to 18% of regular persons and ``p_low`` for 7% to 13%. Nearly all of them
+            belong to one class: persons who master every attribute for ``p_high`` (48% to 99% of
+            them), persons who master none for ``p_low`` (19% to 78%). The reference distribution
+            holds when the class is known. Here the class is summed out, and at a large
+            :math:`\rho` other classes explain the same responses, which raises :math:`T` by up
+            to about :math:`2\log(1 / \pi_c)` for a person of class :math:`c`. Do not read a
+            small ``p_high`` of a person classified as master of all attributes, or a small
+            ``p_low`` of one classified as master of none, as misfit. The excess shrinks only
+            slowly with the number of items.
+
         **lz** (Drasgow, Levine & Williams, 1985; Cui & Li, 2015). With :math:`P_{ij}` the
         success probability of item :math:`j` in the class the person is classified into
         (``method``):

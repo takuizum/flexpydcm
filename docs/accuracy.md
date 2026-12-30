@@ -1014,6 +1014,33 @@ the other models, because CDM computes a different quantity in two ways:
   finite differences). For 1.5% to 6.5% of persons CDM stops at a lower stationary point
   of the person likelihood, which can have several local maxima; flexpydcm searches a grid
   first and is never below CDM ([`tests/test_person_fit.py`](../tests/test_person_fit.py))
+- **The appropriateness tests reject too often under the true model**
+  ([`benchmarks/simulate_appropriateness.py`](../benchmarks/simulate_appropriateness.py)). Share of 8,000 regular persons with
+  p < 0.05 at the estimates (1,000 persons per data set, guessing and slip 0.2; "all" and "none": the
+  persons who master all attributes or none; "others": the remaining classes):
+
+  | Model | Items | Attributes | high: overall | all | others | low: overall | none | others |
+  |---|---|---|---|---|---|---|---|---|
+  | DINA | 12 | 3 | 0.152 | 0.896 | 0.049 | 0.063 | 0.331 | 0.030 |
+  | DINA | 24 | 3 | 0.158 | 0.861 | 0.063 | 0.084 | 0.416 | 0.043 |
+  | DINA | 48 | 3 | 0.133 | 0.681 | 0.057 | 0.094 | 0.388 | 0.055 |
+  | DINA | 96 | 3 | 0.103 | 0.484 | 0.046 | 0.076 | 0.271 | 0.047 |
+  | DINA | 240 | 3 | 0.073 | 0.248 | 0.049 | 0.064 | 0.156 | 0.050 |
+  | DINA | 24 | 2 | 0.157 | 0.476 | 0.059 | 0.080 | 0.217 | 0.035 |
+  | DINA | 24 | 5 | 0.091 | 0.987 | 0.065 | 0.079 | 0.671 | 0.063 |
+  | G-DINA | 24 | 3 | 0.128 | 0.698 | 0.052 | 0.126 | 0.760 | 0.046 |
+  | G-DINA | 96 | 3 | 0.101 | 0.407 | 0.056 | 0.102 | 0.433 | 0.056 |
+
+  "others" leaves out both extreme classes. The generating values give similar rates, and so do 250 or
+  4,000 persons per data set. R CDM gives the same decision for every person (4,000 persons, 24 items)
+- The cause is not the mixture of chi-square distributions: when the test is given the true class, it
+  rejects 4% to 5% already with 12 items. The class is unknown, however, and the marginal likelihood
+  sums over all classes. At a large rho the other classes explain the responses of a person who masters
+  everything too (with guessing and slip 0.2, a person who masters nothing and has rho = 0.75 answers
+  like one), so the likelihood ratio gains the prior probability of these classes. When only the
+  proportion pi of the true class changes, the median statistic of "high" follows
+  2 log(1 / pi): 7.79 against 7.82 for pi = 0.02 and 4.04 against 4.16 for pi = 0.125. For "low" it
+  is smaller (4.20 and 2.32)
 - Item, item-pair and person fit of sequential models are not compared with R. The `itemfit()` of R
   GDINA for sequential models is experimental and far off even for fitting models. The extension of
   the item and pair statistics to polytomous scores is flexpydcm's own: we found no paper that

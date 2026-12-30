@@ -680,7 +680,7 @@ For a sequential model the correlation is that of the scores. The log odds ratio
 FitResult.person_fit(data, *, item_names=None, method="MAP")
 ```
 
-Per person: likelihood ratio tests of spuriously high and low responding (Liu, Douglas & Henson, 2009) and `lz`. For a sequential model only `lz` and `p_lz`.
+Per person: likelihood ratio tests of spuriously high and low responding (Liu, Douglas & Henson, 2009) and `lz`. For a sequential model only `lz` and `p_lz`. The tests reject too often for persons who master all attributes (`p_high`) or none (`p_low`); see [Accuracy](accuracy.md#model-item-and-person-fit).
 
 | Argument | Description |
 |---|---|

@@ -430,7 +430,8 @@ average over the trait. They are checked by hand calculation only, not against R
 `person_fit()` with likelihood ratio tests of spuriously high and low responding (appropriateness;
 Liu, Douglas & Henson, 2009) and the `lz` statistic (Drasgow, Levine & Williams, 1985; Cui & Li,
 2015). `lz` has no reference in R GDINA or CDM and is checked only against its formula. For a
-sequential model only `lz` is available, in its polytomous form.
+sequential model only `lz` is available, in its polytomous form. The likelihood ratio tests reject too
+often under the true model, mostly for persons who master all attributes (`high`) or none (`low`).
 
 ### Discrimination indices
 

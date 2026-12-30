@@ -489,6 +489,9 @@ msgstr "分類の精度と一貫性"
 msgid "GDI, P(1) - P(0) and CDI of the items, attributes and test"
 msgstr "項目・属性・テストの GDI、P(1) - P(0)、CDI"
 
+msgid "The likelihood ratio tests of `person_fit()` flag too many regular persons. A small `p_high` says little about a person who masters all attributes, and a small `p_low` little about one who masters none: in simulations with 24 items and no misfit, 48% to 99% of the persons who master all attributes had `p_high < 0.05`, and 19% to 78% of those who master none had `p_low < 0.05`. For the persons in between it was 3% to 7%. See [Accuracy](accuracy.md#model-item-and-person-fit)."
+msgstr "`person_fit()` の尤度比検定は、問題のない受検者を検出しすぎる。全属性の習得者で `p_high` が小さいことや、どの属性も習得していない人で `p_low` が小さいことには、ほとんど意味がない。当てはまりに問題のない 24 項目のシミュレーションで、全属性の習得者の 48〜99% が `p_high < 0.05`、どの属性も習得していない人の 19〜78% が `p_low < 0.05` になった。その中間の人では 3〜7% だった。[精度](accuracy.md#model-item-and-person-fit)を参照。"
+
 msgid "7. Comparing models"
 msgstr "7. モデルの比較"
 
