@@ -1,7 +1,8 @@
 """Keep the documentation honest, in both languages.
 
 - Every ``python`` block of README, docs/guide and docs/examples runs, top to bottom, in one
-  namespace per file. The English files run; the Japanese ones and docs/index have the same code.
+  namespace per file and one test per ``## `` section. The English files run; the Japanese ones
+  and docs/index have the same code.
 - README and CONTRIBUTING have a Japanese counterpart (``X.ja.md``); the Japanese page of every
   ``docs/X.md`` is built from ``locale/ja/X.po`` (scripts/docs_i18n.py).
 - docs/reference documents every public name, with the arguments of the implementation.
@@ -31,6 +32,7 @@ SIGNATURE = re.compile(r"^#+ `([\w.]+)`\n\n```text\n(.*?)\n```", re.M | re.S)
 DOCS_SITE = "https://takuizum.github.io/flexpydcm/"
 PAGES = sorted({p.name.split(".")[0] for p in (ROOT / "docs").glob("*.md")})
 STEMS = ["README", "CONTRIBUTING", *(f"docs/{page}" for page in PAGES)]
+RUN_DOCS = ["README.md", "docs/examples.md", "docs/guide.md"]
 REFERENCES = ["docs/reference.md", "docs/reference.ja.md"]
 
 
@@ -65,17 +67,62 @@ def _code_only(name: str) -> list[list[str]]:
     return blocks
 
 
+def _sections(name: str) -> dict[str, list[str]]:
+    """Return the ``python`` blocks of a document by the ``## `` heading above them."""
+    sections: dict[str, list[str]] = {}
+    text = _read(name)
+    for match in BLOCK.finditer(text):
+        headings = re.findall(r"^## (.+)$", text[: match.start()], re.M)
+        sections.setdefault(headings[-1] if headings else "", []).append(match[1])
+    return sections
+
+
+class _Runner:
+    """Run the blocks of a document in order, in one namespace, up to a given section."""
+
+    def __init__(self, doc: str) -> None:
+        self.doc = doc
+        self.namespace: dict[str, object] = {"__name__": f"docs:{doc}"}
+        self.todo = [(s, code) for s, blocks in _sections(doc).items() for code in blocks]
+        self.n_blocks = len(self.todo)
+        self.failed = False
+
+    def run_through(self, section: str) -> None:
+        if self.failed:
+            pytest.skip("an earlier block of the document failed")
+        while any(s == section for s, _ in self.todo):
+            i = self.n_blocks - len(self.todo)
+            _, code = self.todo.pop(0)
+            try:
+                exec(
+                    compile(code, f"{self.doc}[block {i}]", "exec", dont_inherit=True),
+                    self.namespace,
+                )
+            except Exception as e:
+                self.failed = True
+                raise AssertionError(f"{self.doc} block {i} failed:\n{code}") from e
+
+
+@pytest.fixture(scope="module")
+def runners() -> dict[str, _Runner]:
+    return {doc: _Runner(doc) for doc in RUN_DOCS}
+
+
 @pytest.mark.slow
-@pytest.mark.parametrize("doc", ["README.md", "docs/examples.md", "docs/guide.md"])
-def test_code_blocks_run(doc: str, capsys: pytest.CaptureFixture[str]) -> None:
-    namespace: dict[str, object] = {"__name__": f"docs:{doc}"}
+@pytest.mark.parametrize(
+    ("doc", "section"), [(doc, section) for doc in RUN_DOCS for section in _sections(doc)]
+)
+def test_code_blocks_run(
+    doc: str, section: str, runners: dict[str, _Runner], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Run the blocks of one section, after those of the sections before it that did not run yet.
+
+    A section is a test of its own because CI stops a test, and with it the pytest worker, after
+    ``TEST_TIMEOUT`` (.github/workflows/ci.yml): the whole guide took longer than that (#234).
+    """
     with warnings.catch_warnings():
         warnings.simplefilter("error", errors.ConvergenceWarning)
-        for i, code in enumerate(BLOCK.findall(_read(doc))):
-            try:
-                exec(compile(code, f"{doc}[block {i}]", "exec", dont_inherit=True), namespace)
-            except Exception as e:
-                raise AssertionError(f"{doc} block {i} failed:\n{code}") from e
+        runners[doc].run_through(section)
     capsys.readouterr()
 
 
