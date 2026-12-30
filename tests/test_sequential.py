@@ -119,7 +119,7 @@ def test_item_models_per_item(small):
 
 
 def test_errors(small):
-    spec, _, responses, result = small
+    spec, _, responses, _ = small
     with pytest.raises(SpecificationError, match="indexed by"):
         Model.sequential(GDINA(), q_matrix=Q_MATRIX.reset_index(drop=True))
     bad = Q_MATRIX.rename(index={3: 4}, level="step")
@@ -137,9 +137,3 @@ def test_errors(small):
                 spec.fix(item="a", intercept=0.2)
             else:
                 spec.equal_across_items(items=["a", "b"], params=["intercept"])
-    for call in (
-        result.item_fit,
-        result.person_fit,
-    ):
-        with pytest.raises(SpecificationError, match="sequential"):
-            call(responses)

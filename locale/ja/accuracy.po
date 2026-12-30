@@ -200,6 +200,12 @@ msgstr "参照なし（小さい問題の厳密な事後分布、simulation-base
 msgid "M2, RMSEA2, SRMSR, item fit"
 msgstr "M2・RMSEA2・SRMSR、項目適合度"
 
+msgid "Sequential models: item fit, person fit"
+msgstr "sequential モデル: 項目適合度、受検者適合度"
+
+msgid "no reference (binary special case, independent calculation, simulation)"
+msgstr "参照なし（2 値の特殊型、独立な計算、シミュレーション）"
+
 msgid "Person fit"
 msgstr "個人適合度"
 
@@ -1073,6 +1079,18 @@ msgstr ""
 "5e-12 で一致し、両者が同じ最大値に達した受検者では rho が 2e-6、統計量が 1e-4 で一致する（CDM は有限差分）。\n"
 "1.5〜6.5% の受検者では、受検者の尤度に複数の極大があり CDM はより低い停留点で止まる。flexpydcm は先に格子を\n"
 "探索し、CDM を下回らない（[`tests/test_person_fit.py`](../tests/test_person_fit.py)）"
+
+msgid "Item, item-pair and person fit of sequential models are not compared with R. The `itemfit()` of R GDINA for sequential models is experimental and far off even for fitting models. The extension of the item and pair statistics to polytomous scores is flexpydcm's own: we found no paper that defines it. With one step per item all statistics equal the binary ones (relative 1e-7), and they agree with a separate calculation by loops over the probabilities of all pairs of scores (1e-8) ([`tests/test_sequential_item_person_fit.py`](../tests/test_sequential_item_person_fit.py))"
+msgstr "sequential モデルの項目・項目対・受検者の適合度は、R と比較していない。R GDINA の sequential モデル用の `itemfit()` は実験的な機能で、当てはまっているモデルでも大きくずれる。項目と項目対の統計量を多値の得点へ広げる方法は flexpydcm 独自のもので、定義した論文は見つからなかった。段階が 1 つなら、どの統計量も 2 値のものと一致する（相対 1e-7）。また、得点のすべての組の確率をループで足し合わせる別の計算とも一致する（1e-8）（[`tests/test_sequential_item_person_fit.py`](../tests/test_sequential_item_person_fit.py)）"
+
+msgid "[`benchmarks/simulate_sequential_fit.py`](../benchmarks/simulate_sequential_fit.py): rejection rates and power of these statistics at the 5% level (DINA, 12 items with 1 to 3 steps, 1,000 persons, 240 data sets). At the generating values the proportions reject in 5.5%, the correlations in 7.5% (the standard error 1 / sqrt(N - 3) is an approximation) and the log odds ratios in 4.8% of the cases, and `lz` has mean -0.003 and variance 1.002. **At the estimates the tests are conservative**: 0% for the proportions, which the fit reproduces, 2.8% for the correlations, 1.5% for the log odds ratios (also because of the Bonferroni correction over the steps) and 3.8% for `lz`"
+msgstr "[`benchmarks/simulate_sequential_fit.py`](../benchmarks/simulate_sequential_fit.py): これらの統計量の、5% 水準での棄却率と検出力（DINA、1〜3 段階の 12 項目、1000 人、240 データセット）。データを生成した値を使うと、棄却率は割合が 5.5%、相関が 7.5%（標準誤差 1 / sqrt(N - 3) は近似）、対数オッズ比が 4.8% で、`lz` の平均は -0.003、分散は 1.002。**推定値を使うと、検定は控えめになる**。棄却率は、推定で再現される割合が 0%、相関が 2.8%、対数オッズ比が 1.5%（段階についての Bonferroni 補正のためでもある）、`lz` が 3.8%"
+
+msgid "Power in the same script: when 5%, 10% or 15% of the persons repeat their score of one item on another, the pair is found after the Holm correction over all pairs in 2%, 28% and 87% of the data sets by the correlation and in 1%, 18% and 80% by the log odds ratio. A test of every pair of steps finds the pair equally often. A wrong q-vector of one step was found in every data set. `lz` flags 37% of the persons who answer half of the 12 items at random"
+msgstr "同じスクリプトでの検出力。受検者の 5%、10%、15% が、ある項目の得点を別の項目でも繰り返すとき、全項目対での Holm の補正後にその対が見つかるのは、相関では 2%、28%、87%、対数オッズ比では 1%、18%、80% のデータセットだった。段階の組み合わせをすべて別々に検定しても、見つかる頻度は同じ。1 つの段階の q ベクトルの誤りは、すべてのデータセットで見つかった。12 項目の半分に無作為に答える受検者のうち、`lz` が検出するのは 37%"
+
+msgid "The appropriateness tests are not reported for sequential models. With the attempted steps as binary items, the test of high responding rejects 16% of regular persons at the 5% level, at the generating values. For 12 binary items it rejects as many (16%)"
+msgstr "sequential モデルでは、appropriateness の検定を返さない。取り組んだ段階を 2 値の項目とみなすと、異常に高い反応の検定は、データを生成した値を使っても、5% 水準で通常の受検者の 16% を棄却する。2 値の 12 項目でも同じ割合（16%）を棄却する"
 
 msgid "Discrimination indices"
 msgstr "識別力の指標"

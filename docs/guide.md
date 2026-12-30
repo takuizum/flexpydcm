@@ -918,9 +918,15 @@ seq.parameters  # item, step, param, estimate, se
 seq.category_probs  # P(X_j = h | class), index (item, category)
 seq.item_model_tests()  # per step: item, step, model, x2, df, p, adj_p
 seq.validate_q_matrix(df_poly, method="stepwise_wald").q_matrix  # one row per (item, step)
+seq.item_fit(df_poly)  # per item and step: proportion with a score of at least `step`, worst pair
+seq.item_pair_fit(df_poly)  # correlation of the scores, log odds ratio at step_1 and step_2
+seq.person_fit(df_poly)  # lz
 ```
 
 The steps of an item may require different attributes, and items may have different numbers of steps.
+Item and pair fit extend the statistics for binary responses to polytomous scores in flexpydcm's own
+way. The tests are conservative: a true model is rejected less often than the nominal level
+(see [Accuracy](accuracy.md#model-item-and-person-fit)).
 
 ## 12. Multiple-choice responses
 

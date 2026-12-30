@@ -358,7 +358,7 @@ def plot_item_pair_fit(
     if not hasattr(res, "item_pair_fit"):
         raise SpecificationError("plot_item_pair_fit() needs a result with item_pair_fit().")
     table = res.item_pair_fit(data, item_names=item_names)
-    names = list(res.spec.item_names)
+    names = list(res.spec.response_items)
     position = {name: j for j, name in enumerate(names)}
     z = np.full((len(names), len(names)), np.nan)
     first = [position[name] for name in table["item_1"]]

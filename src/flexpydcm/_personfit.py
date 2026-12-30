@@ -13,7 +13,7 @@ import numpy as np
 from jax.scipy.special import logsumexp
 from scipy import stats
 
-__all__ = ["appropriateness", "lz_statistic"]
+__all__ = ["appropriateness", "lz_sequential", "lz_statistic"]
 
 EPS = 1e-10
 """Item probabilities are clipped to :math:`[\\epsilon, 1 - \\epsilon]`."""
@@ -60,6 +60,67 @@ def lz_statistic(
     l0 = (observed * (responses * log_p + (1 - responses) * log_q)).sum(axis=1)
     expected = (observed * (p * log_p + (1 - p) * log_q)).sum(axis=1)
     variance = (observed * p * (1 - p) * (log_p - log_q) ** 2).sum(axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        lz = np.where(variance > 0, (l0 - expected) / np.sqrt(variance), np.nan)
+    return lz, np.asarray(stats.norm.cdf(lz), dtype=float)
+
+
+def lz_sequential(
+    step_probs: np.ndarray,
+    item_source: np.ndarray,
+    item_step: np.ndarray,
+    classes: np.ndarray,
+    responses: np.ndarray,
+    observed: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    r""":math:`l_z` of the scores :math:`0, \dots, H_j` of a sequential model.
+
+    With :math:`P_{ijh} = P(X_j = h \mid \alpha_c)` for the class :math:`c` person :math:`i`
+    is classified into (Ma & de la Torre, 2016) and the sums over the items the person answered:
+
+    .. math::
+
+        l_0 = \sum_j \log P_{ij x_{ij}}, \qquad
+        E[l_0] = \sum_j \sum_{h=0}^{H_j} P_{ijh} \log P_{ijh},
+
+        \mathrm{Var}[l_0] = \sum_j \Bigl[\sum_h P_{ijh} (\log P_{ijh})^2
+        - \Bigl(\sum_h P_{ijh} \log P_{ijh}\Bigr)^2\Bigr], \qquad
+        l_z = \frac{l_0 - E[l_0]}{\sqrt{\mathrm{Var}[l_0]}},
+
+    the mean and variance of :math:`l_0` under the model (the polytomous :math:`l_z`; Drasgow,
+    Levine & Williams, 1985). With one step per item it is :func:`lz_statistic`.
+
+    Parameters
+    ----------
+    step_probs : ndarray, shape (R, L)
+        Step probabilities, one row per step.
+    item_source, item_step : ndarray of int, shape (R,)
+        Item (column of the data) and step (from 1) of every row.
+    classes : ndarray of int, shape (N,)
+        Class of every person.
+    responses, observed : ndarray, shape (N, J)
+
+    Returns
+    -------
+    lz, p : ndarray, shape (N,)
+        As :func:`lz_statistic`.
+    """
+    l0 = np.zeros(len(responses))
+    expected = np.zeros(len(responses))
+    variance = np.zeros(len(responses))
+    for j in range(responses.shape[1]):
+        rows = np.flatnonzero(item_source == j)
+        steps = step_probs[rows[np.argsort(item_step[rows])]]
+        ones = np.ones((1, steps.shape[1]))
+        probs = np.vstack([ones, np.cumprod(steps, axis=0)]) * np.vstack([1 - steps, ones])
+        probs = np.clip(probs, EPS, 1 - EPS)  # (H_j + 1, L)
+        log_p = np.log(probs)
+        mean = (probs * log_p).sum(axis=0)
+        spread = (probs * (log_p - mean) ** 2).sum(axis=0)
+        w = observed[:, j]
+        l0 += w * log_p[responses[:, j].astype(int), classes]
+        expected += w * mean[classes]
+        variance += w * spread[classes]
     with np.errstate(divide="ignore", invalid="ignore"):
         lz = np.where(variance > 0, (l0 - expected) / np.sqrt(variance), np.nan)
     return lz, np.asarray(stats.norm.cdf(lz), dtype=float)
