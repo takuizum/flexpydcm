@@ -1805,7 +1805,7 @@ class FitResult(JSONResult, _BaseResult):
             Reduced models (default: DINA, DINO, ACDM, LLM and RRUM for G-DINA items; G-DINA
             and FAM with the three links for sp-CDM items that require a polytomous
             attribute). A model is tested for the items of which it is a special case with
-            fewer parameters.
+            fewer parameters. Not with ``monotone=True`` (see Notes).
         p_adjust : {"holm", "BH", "none"}
             Adjustment of the p-values for multiple tests, over all rows (as R GDINA).
         item_names : sequence of str, optional
@@ -1832,8 +1832,31 @@ class FitResult(JSONResult, _BaseResult):
         SpecificationError
             If no item can be tested, a requested item is not a G-DINA item with at least two
             attributes (or an sp-CDM item) of which a model is a special case, a model is not
-            a special case of any tested item, ``test="wald"`` without :attr:`vcov`
-            or ``test="lr"`` without ``data`` (or ``group``, for a multiple-group fit).
+            a special case of any tested item or has ``monotone=True``, ``test="wald"``
+            without :attr:`vcov` or ``test="lr"`` without ``data`` (or ``group``, for a
+            multiple-group fit).
+
+        Notes
+        -----
+        A reduced model with ``monotone=True`` adds inequalities to the equations
+        :math:`R\,h(p_j) = 0`. The Wald statistic measures the equations only. The likelihood
+        ratio statistic is that of the model without the constraint as long as its estimates
+        are in order; otherwise it also contains the violation of the order, and where the
+        inequalities hold with equality its distribution is a mixture of chi-square
+        distributions (Self & Liang, 1987). So test the model without the constraint, and look
+        at the order of the success probabilities of its fit.
+
+        If the tested item itself was fitted with ``monotone=True``, the chi-square distribution
+        holds only when the true success probabilities are strictly ordered. Under the DINA and
+        the DINO model some are equal, so the p-values tend to be too large; a reduced model that
+        reverses the order can even fit better, which makes the likelihood ratio statistic
+        negative. Fit the item without the constraint for these tests.
+
+        References
+        ----------
+        Self, S. G., & Liang, K.-Y. (1987). Asymptotic properties of maximum likelihood
+        estimators and likelihood ratio tests under nonstandard conditions. *Journal of the
+        American Statistical Association*, 82(398), 605-610.
         """
         check_x64()
         self._unconstrained("item_model_tests()")
@@ -1845,10 +1868,6 @@ class FitResult(JSONResult, _BaseResult):
         check_p_adjust(p_adjust)
         if test not in get_args(ItemModelTest):
             raise SpecificationError(f"Unknown test={test!r}; use 'wald' or 'lr'.")
-        if any(model.monotone and model.structure == "additive" for model in models or ()):
-            raise SpecificationError(
-                "item_model_tests() does not support LLM(monotone=True); use LLM()."
-            )
         design = self._design
         names = self.spec.item_names  # one per Q-matrix row: an item, or a step of an item
         if items is not None:
@@ -1927,6 +1946,14 @@ class FitResult(JSONResult, _BaseResult):
             if model.structure == "saturated" and (model.uses_levels or not has_levels):
                 raise SpecificationError(
                     f"models must be reduced item models such as DINA(), got {model!r}."
+                )
+            if model.monotone:
+                name = type(model).__name__
+                raise SpecificationError(
+                    f"item_model_tests() does not support {name}(monotone=True): with an order "
+                    "constraint the statistic does not always have the chi-square distribution. "
+                    f"Use {name}(), and check the order in the item_probabilities of a fit "
+                    f"with {name}()."
                 )
         return tests
 

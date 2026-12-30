@@ -494,6 +494,9 @@ msgstr "Wald 検定: item, model, x2, df, p, adj_p"
 msgid "likelihood ratio tests, refitting the item"
 msgstr "推定し直す尤度比検定"
 
+msgid "Use item models without `monotone=True` here, both in the fit and in `models=`. The tests assume that no order constraint is active; a constrained reduced model raises an error."
+msgstr "この検定では、推定するモデルにも `models=` にも、`monotone=True` を付けない項目モデルを使う。検定は、順序の制約が効いていないことを前提にしている。`models=` に `monotone=True` の縮約モデルを渡すとエラーになる。"
+
 msgid "`compare_fits()` puts any number of models in one table: the information criteria (AIC, BIC, CAIC, SABIC) and the likelihood ratio test of each model against the one before it. Give nested models from the most restricted to the least restricted. The test is left out (NaN) when a model does not have more parameters than the one before it. As in `lr_test()`, nothing else about the nesting is checked, so read the test only for models that are nested:"
 msgstr ""
 "`compare_fits()` はモデルをいくつでも 1 つの表に並べる。情報量規準（AIC・BIC・CAIC・SABIC）と、1 つ前のモデルに対する\n"

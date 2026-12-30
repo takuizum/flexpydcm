@@ -445,6 +445,9 @@ opg.item_model_tests()  # Wald tests: item, model, x2, df, p, adj_p
 opg.item_model_tests(df, test="lr", items=["q4"])  # likelihood ratio tests, refitting the item
 ```
 
+Use item models without `monotone=True` here, both in the fit and in `models=`. The tests assume that
+no order constraint is active; a constrained reduced model raises an error.
+
 `compare_fits()` puts any number of models in one table: the information criteria (AIC, BIC, CAIC,
 SABIC) and the likelihood ratio test of each model against the one before it. Give nested models
 from the most restricted to the least restricted. The test is left out (NaN) when a model does not

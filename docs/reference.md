@@ -738,7 +738,7 @@ In a multiple-group fit an item is tested once, whether it is shared or free acr
 | `group` | Group of every person; needed for `test="lr"` of a multiple-group fit only. |
 | `test` | `"wald"`, or `"lr"`, which refits the model for every test. |
 | `items` | Items to test (default: every item with a reduced model). |
-| `models` | Reduced models (default: `DINA`, `DINO`, `ACDM`, `LLM` and `RRUM` for `GDINA` items; `GDINA` and `FAM` with the three links for `SPCDM` items with a polytomous attribute). A model is tested for the items of which it is a special case. |
+| `models` | Reduced models (default: `DINA`, `DINO`, `ACDM`, `LLM` and `RRUM` for `GDINA` items; `GDINA` and `FAM` with the three links for `SPCDM` items with a polytomous attribute). A model is tested for the items of which it is a special case. With `monotone=True` an error: use the model without it. |
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
 
 #### `FitResult.parameter_table`

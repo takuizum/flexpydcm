@@ -25,6 +25,7 @@ from flexpydcm import (
     GDINA,
     GDM,
     LLM,
+    SPCDM,
     VB,
     Model,
     Saturated,
@@ -205,10 +206,27 @@ def test_no_fit_drops_the_constraint_of_a_monotone_llm():
         fit_longitudinal_vb(longitudinal, wide, method=VB(), **common)
 
 
-@pytest.mark.parametrize("test", ["wald", "lr"])
-def test_item_model_tests_reject_a_monotone_llm(test):
+def test_item_model_tests_reject_monotone_reduced_models():
+    """The Wald test would ignore the constraint; no statistic is chi-square where it is active."""
     q_matrix = np.array([[1, 0], [0, 1], [1, 1]] * 2)
     data = simulate(Model.uniform(GDINA(), q_matrix=q_matrix), 200, seed=1).responses
-    result = fit(Model.uniform(GDINA(), q_matrix=q_matrix), data)
-    with pytest.raises(SpecificationError, match=r"does not support LLM\(monotone=True\)"):
-        result.item_model_tests(data, test=test, models=[LLM(monotone=True)])
+    result = fit(Model.uniform(GDINA(), q_matrix=q_matrix), data, se="opg")
+    for test in ("wald", "lr"):
+        for model in (DINA, DINO, LLM):
+            message = rf"does not support {model.__name__}\(monotone=True\)"
+            with pytest.raises(SpecificationError, match=message):
+                result.item_model_tests(data, test=test, models=[model(), model(monotone=True)])
+        with pytest.raises(SpecificationError, match="must be reduced item models"):
+            result.item_model_tests(data, test=test, models=[GDINA(monotone=True)])
+    with pytest.raises(SpecificationError, match="must be reduced item models"):
+        result.item_model_tests(models=["DINA"])
+
+
+def test_item_model_tests_reject_a_monotone_gdina_for_spcdm_items():
+    q_matrix = np.array([[2, 0], [0, 2], [1, 1], [1, 0], [0, 1], [1, 2]])
+    spec = Model.uniform(SPCDM(), q_matrix=q_matrix, attribute_levels=3)
+    data = simulate(spec, 400, seed=1).responses
+    result = fit(spec, data, method=EM(max_iter=20), se=None)
+    for test in ("wald", "lr"):
+        with pytest.raises(SpecificationError, match=r"does not support GDINA\(monotone=True\)"):
+            result.item_model_tests(data, test=test, models=[GDINA(monotone=True)])

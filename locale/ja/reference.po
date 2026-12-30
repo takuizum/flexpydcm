@@ -602,8 +602,8 @@ msgstr "`\"wald\"` か、検定ごとに推定し直す `\"lr\"`。"
 msgid "Items to test (default: every item with a reduced model)."
 msgstr "検定する項目（既定: 縮約モデルのあるすべての項目）。"
 
-msgid "Reduced models (default: `DINA`, `DINO`, `ACDM`, `LLM` and `RRUM` for `GDINA` items; `GDINA` and `FAM` with the three links for `SPCDM` items with a polytomous attribute). A model is tested for the items of which it is a special case."
-msgstr "縮約モデル（既定: `GDINA` の項目は `DINA`・`DINO`・`ACDM`・`LLM`・`RRUM`、多値属性を求める `SPCDM` の項目は `GDINA` と 3 つのリンクの `FAM`）。モデルは、それが特殊型になる項目についてだけ検定する。"
+msgid "Reduced models (default: `DINA`, `DINO`, `ACDM`, `LLM` and `RRUM` for `GDINA` items; `GDINA` and `FAM` with the three links for `SPCDM` items with a polytomous attribute). A model is tested for the items of which it is a special case. With `monotone=True` an error: use the model without it."
+msgstr "縮約モデル（既定: `GDINA` の項目は `DINA`・`DINO`・`ACDM`・`LLM`・`RRUM`、多値属性を求める `SPCDM` の項目は `GDINA` と 3 つのリンクの `FAM`）。モデルは、それが特殊型になる項目についてだけ検定する。`monotone=True` のモデルはエラーになる（付けないモデルを使う）。"
 
 msgid "The [parameter table](#modelparameter_table) of the fitted model with the estimates as `value`."
 msgstr "当てはめたモデルの[パラメタ表](#modelparameter_table)。`value` に推定値が入る。"
@@ -1739,3 +1739,6 @@ msgstr "`q_matrix`、`item_params`（切片と効果）、`inclusion_prob`、`cl
 
 msgid "As for [`GibbsResult`](#gibbsresult), for `prob_none` and `prob_all` (success probability with no and with all attributes), `n_required`, `inclusion_prob`, `loglik`, `class_probs` and `item_params`."
 msgstr "[`GibbsResult`](#gibbsresult) と同じ。対象は `prob_none` と `prob_all`（属性を 1 つももたないときと、すべてもつときの正答確率）、`n_required`、`inclusion_prob`、`loglik`、`class_probs`、`item_params`。"
+
+#~ msgid "Reduced models (default: `DINA`, `DINO`, `ACDM`, `LLM` and `RRUM` for `GDINA` items; `GDINA` and `FAM` with the three links for `SPCDM` items with a polytomous attribute). A model is tested for the items of which it is a special case."
+#~ msgstr "縮約モデル（既定: `GDINA` の項目は `DINA`・`DINO`・`ACDM`・`LLM`・`RRUM`、多値属性を求める `SPCDM` の項目は `GDINA` と 3 つのリンクの `FAM`）。モデルは、それが特殊型になる項目についてだけ検定する。"
