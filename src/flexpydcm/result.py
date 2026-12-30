@@ -1845,6 +1845,10 @@ class FitResult(JSONResult, _BaseResult):
         check_p_adjust(p_adjust)
         if test not in get_args(ItemModelTest):
             raise SpecificationError(f"Unknown test={test!r}; use 'wald' or 'lr'.")
+        if any(model.monotone and model.structure == "additive" for model in models or ()):
+            raise SpecificationError(
+                "item_model_tests() does not support LLM(monotone=True); use LLM()."
+            )
         design = self._design
         names = self.spec.item_names  # one per Q-matrix row: an item, or a step of an item
         if items is not None:
