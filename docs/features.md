@@ -47,6 +47,7 @@ G-DINA items with at most 4 required attributes. With polytomous attributes the 
 indicators of the required levels (pG-DINA) or of the levels (`SPCDM`; for example two required
 attributes with up to 5 levels, not three with 3 levels). The standard errors ignore the order restrictions
 (as for unconstrained items). The constrained likelihood can have several local maxima.
+`LLM(monotone=True)`, whose main effects are not negative, works with Gibbs sampling only.
 
 ### Polytomous attributes
 
@@ -307,7 +308,7 @@ within the cluster classes is checked against R glca.
   (Culpepper, 2015; Yamaguchi & Templin, 2022; Balamuta & Culpepper, 2022, with a known Q-matrix;
   Yamaguchi, 2020, for the model and priors of MC-DINA; Beta and Dirichlet priors, on the logit
   scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`, and the monotonicity
-  constraint of G-DINA items with `monotone=True`, for at most 4 required attributes). Posterior
+  constraint of G-DINA and LLM items with `monotone=True`, for G-DINA at most 4 required attributes). Posterior
   means, standard deviations, intervals, R-hat and effective sample sizes, conversion to ArviZ;
   detection of label switching and posterior predictive checks of the proportions correct and the
   item pairs, for longitudinal models also across time points (neither works for multiple-choice

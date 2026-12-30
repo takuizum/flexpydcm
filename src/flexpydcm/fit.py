@@ -256,6 +256,11 @@ def fit(
 
     if isinstance(method, VB) and any(model.monotone for _, model in spec.items):
         raise SpecificationError("VB does not support monotone=True yet; use EM.")
+    if any(model.monotone and model.structure == "additive" for _, model in spec.items):
+        raise SpecificationError(
+            "EM does not support LLM(monotone=True) yet; use experimental.fit_gibbs(), or "
+            "GDINA(monotone=True)."
+        )
     if spec.has_covariates and isinstance(method, VB):
         raise SpecificationError("VB does not support covariates yet; use EM.")
     if spec.has_covariates and method.track:

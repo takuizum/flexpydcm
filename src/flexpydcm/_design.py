@@ -847,6 +847,8 @@ def _compile_monotone(
             raise SpecificationError(
                 f"Item {name!r} cannot be monotone and have fixed or equal parameters yet."
             )
+        if structures[j] == "additive":  # no EM: fit_gibbs bounds the coefficients themselves
+            continue
         if structures[j] == "saturated":
             sets[j] = _lower_sets(radices[j])
             if sets[j] is None:

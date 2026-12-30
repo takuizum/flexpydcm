@@ -8,6 +8,7 @@ the M-step is checked against a general constrained optimizer.
 
 import json
 import sys
+from functools import partial
 from pathlib import Path
 
 import jax.numpy as jnp
@@ -15,7 +16,7 @@ import numpy as np
 import pytest
 from scipy.optimize import minimize
 
-from flexpydcm import ACDM, DINA, DINO, EM, GDINA, VB, Model, fit, simulate
+from flexpydcm import ACDM, DINA, DINO, EM, FAM, GDINA, GDM, LLM, VB, Model, fit, simulate
 from flexpydcm._core import isotonic_regression
 from flexpydcm._design import _lower_sets, compile_design
 from flexpydcm.errors import SpecificationError
@@ -135,6 +136,11 @@ def test_dino_and_mixed_design():
 def test_errors():
     with pytest.raises(SpecificationError, match="not available for ACDM"):
         ACDM(monotone=True)
+    for polytomous in (GDM, partial(FAM, link="logit")):  # Gibbs sampling: binary attributes only
+        with pytest.raises(SpecificationError, match="not available for"):
+            polytomous(monotone=True)
+    with pytest.raises(SpecificationError, match=r"EM does not support LLM\(monotone=True\)"):
+        fit(Model.uniform(LLM(monotone=True), q_matrix=np.eye(3, dtype=int)), np.zeros((9, 3)))
     with pytest.raises(SpecificationError, match="True or False"):
         GDINA(monotone=1)
     q_matrix = np.array([[1, 1, 1, 1, 1], [1, 0, 0, 0, 0]])

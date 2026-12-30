@@ -907,9 +907,10 @@ def fit_gibbs(
 
     Step 1 draws a Pólya-Gamma variable for every response, which makes the likelihood normal in
     the coefficients, and then the coefficients: jointly from a normal distribution, or with
-    ``GDINA(link="logit", monotone=True)`` one at a time from normal distributions truncated to
-    the monotonicity constraint. The LLM has no constraint; if a class changes its meaning along a
-    chain, :math:`\hat R` shows it, and a prior on the effects with a positive mean helps.
+    ``monotone=True`` one at a time from normal distributions truncated to the monotonicity
+    constraint, for the LLM :math:`\beta_{jk} \ge 0`. Without the constraint a class may change its
+    meaning along a chain; :math:`\hat R` shows it, and a prior on the effects with a positive mean
+    helps.
 
     A multiple-choice item of :meth:`Model.mc_dina` has option probabilities :math:`p_{jgh}` in
     every group :math:`g` of the classes, with the prior :math:`\mathrm{Dir}(a, \dots, a)` of

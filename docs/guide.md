@@ -1239,8 +1239,10 @@ gibbs = fit_gibbs(
 gibbs.summary().loc["item_params"]  # one row per coefficient, e.g. q4[intercept] and q4[A1]
 ```
 
-`LLM` has no monotonicity constraint. If the meaning of a class changes along a chain, `rhat` is
-large; a prior on the effects with a positive mean, as here, makes that less likely.
+If the meaning of a class changes along a chain, `rhat` is large. A prior on the effects with a
+positive mean, as here, makes that less likely; `LLM(monotone=True)` and
+`GDINA(link="logit", monotone=True)` do not allow the success probability to fall when an attribute is
+added, for the `LLM` by keeping every effect at 0 or above. `EM` does not fit `LLM(monotone=True)`.
 
 An MC-DINA model ([section 12](#12-multiple-choice-responses)) has option probabilities in every
 group of an item, each with the Dirichlet prior `GibbsPriors(options=...)`:

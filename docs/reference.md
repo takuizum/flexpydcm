@@ -263,7 +263,7 @@ Hidden Markov model of this model at several time points. The data have the colu
 
 All item models take `monotone=False`. With `monotone=True` (`GDINA`, `SPCDM`, `DINA`, `DINO` and
 your own models with their structures) the success probability never decreases when an attribute is
-added or its level rises.
+added or its level rises. `LLM(monotone=True)` works with `experimental.fit_gibbs()` only.
 
 ### `GDINA`
 
@@ -307,7 +307,7 @@ Additive CDM: main effects on the probability scale (de la Torre, 2011).
 LLM(*, monotone=False)
 ```
 
-Linear logistic model: main effects on the logit scale (Maris, 1999).
+Linear logistic model: main effects on the logit scale (Maris, 1999). With `monotone=True` no main effect is negative; only `experimental.fit_gibbs()` estimates it.
 
 ### `RRUM`
 
@@ -1700,7 +1700,7 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 
 | Argument | Description |
 |---|---|
-| `spec` | `Model` with `DINA`, `DINO` and `GDINA` (identity link) items, or with `LLM` and `GDINA` (logit link) items, or an MC-DINA or MC-rDINA model (`Model.mc_dina`, `Model.mc_rdina`), and the `Saturated` or `HigherOrder` distribution. Models with binary items may be longitudinal, also with restricted transitions. `GDINA(monotone=True)` constrains the draws to be monotone. |
+| `spec` | `Model` with `DINA`, `DINO` and `GDINA` (identity link) items, or with `LLM` and `GDINA` (logit link) items, or an MC-DINA or MC-rDINA model (`Model.mc_dina`, `Model.mc_rdina`), and the `Saturated` or `HigherOrder` distribution. Models with binary items may be longitudinal, also with restricted transitions. `GDINA(monotone=True)` and `LLM(monotone=True)` constrain the draws to be monotone. |
 | `data` | 0/1 responses, or the option codes of a multiple-choice model. |
 | `key` | JAX random key, for example `jax.random.key(0)`. |
 | `n_chains` | Number of chains, run together from random starts. |

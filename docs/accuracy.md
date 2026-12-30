@@ -594,14 +594,15 @@ the other models, because CDM computes a different quantity in two ways:
 - [`tests/test_experimental_gibbs.py`](../tests/test_experimental_gibbs.py): `fit_gibbs()`, without
   a reference implementation of the sampler. In a problem of 6 persons and 3 items (missing
   responses, uniform and informative priors, an attribute hierarchy, a G-DINA item with and without
-  the monotonicity constraint, the LLM, the log-linear CDM with the constraint) the posterior means
+  the monotonicity constraint, the LLM with and without it, the log-linear CDM with it) the posterior means
   of the item parameters, for DINA and DINO also of the class proportions, are within 5 Monte Carlo
   standard errors of the exact ones, computed by enumerating every assignment of the persons to the
   classes (the integrals over the coefficients on the logit scale are averages over draws from the
   prior, for which the tolerance is 0.01 wider). In simulated data the posterior means are within
   0.25 (DINA and DINO, 3000 persons), 0.35 (unconstrained G-DINA, 5000 persons) and 0.45 (LLM, 2000
-  persons) of a standard error of the EM estimates, and the posterior standard deviations within
-  12%, 15% and 20% of the EM standard errors. The means are within 0.003 (DINA and DINO) and a
+  persons; the monotone LLM, which EM does not fit, against the EM estimates of the unconstrained LLM,
+  far from the constraint) of a standard error of the EM estimates, and the posterior standard
+  deviations within 12%, 15% and 20% of the EM standard errors. The means are within 0.003 (DINA and DINO) and a
   quarter of a standard error (G-DINA) of those of VB. When every item requires one attribute, the
   monotone G-DINA model has the posterior of the DINA model. The Pólya-Gamma draws have the
   theoretical mean, variance and Laplace transform
@@ -636,7 +637,8 @@ the other models, because CDM computes a different quantity in two ways:
   to 0.42
 - Results of this test for two seeds each: p = 0.66 and 0.30 (DINA), 0.35 and 0.92 (DINO) and 0.80 and
   0.39 (monotone G-DINA) from 300 data sets, and 0.87 and 0.45 (monotone log-linear CDM) and 0.54 and
-  0.37 (LLM with a prior of positive effects) from 200 data sets
+  0.37 (LLM with a prior of positive effects) from 200 data sets. The monotone LLM gives 0.60 and 0.64
+  (200 data sets), and 0.001 when the sampler ignores the constraint or lets the effects fall to -0.2
 - MC-DINA in the same benchmark (5 items of 2 to 4 options, 2 attributes, 300 data sets each). With 5
   persons and the usual starting values p = 0.92 and 0.94. With 100 persons p = 0.41 and 0.75 when the
   chain passes through the true values (Besag & Clifford, 1989), but p = 0.001 for both seeds from the

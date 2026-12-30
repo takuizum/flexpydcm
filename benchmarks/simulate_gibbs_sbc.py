@@ -3,8 +3,9 @@ r"""Simulation-based calibration of the Gibbs samplers (Talts et al., 2018).
 Parameters are drawn from the priors (the success probabilities of the groups of an item uniform
 under the monotonicity constraint, for DINA and DINO :math:`g < 1 - s`; the coefficients of the
 items on the logit scale normal, truncated to the constraint for the G-DINA model with the logit
-link (``lcdm``) and with positive effects a priori for the LLM, whose posterior would otherwise
-have modes with exchanged classes; :math:`\pi \sim \mathrm{Dir}(1)`), responses of 100 persons to
+link (``lcdm``) and the monotone LLM (``llm-monotone``), and with positive effects a priori for the
+LLM without the constraint (``llm``), whose posterior would otherwise have modes with exchanged
+classes; :math:`\pi \sim \mathrm{Dir}(1)`), responses of 100 persons to
 6 items with 2 attributes (3 except for DINA and DINO, with items that require one, two and three
 of them) from the model, and the posterior is sampled with one chain. If the sampler is right, the
 rank of the true value among the 99 kept draws is uniform on 0, ..., 99 for every parameter.
@@ -27,6 +28,7 @@ however slowly the chain mixes.
     uv run python benchmarks/simulate_gibbs_sbc.py --model gdina
     uv run python benchmarks/simulate_gibbs_sbc.py --model lcdm --n-data-sets 200
     uv run python benchmarks/simulate_gibbs_sbc.py --model llm --n-data-sets 200
+    uv run python benchmarks/simulate_gibbs_sbc.py --model llm-monotone --n-data-sets 200
     uv run python benchmarks/simulate_gibbs_sbc.py --model longitudinal
     uv run python benchmarks/simulate_gibbs_sbc.py --model longitudinal --no-forgetting
     uv run python benchmarks/simulate_gibbs_sbc.py --model longitudinal --homogeneous
@@ -114,6 +116,7 @@ Q_THREE = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [0, 1, 1], [1, 1
 MODELS = {"dina": DINA(), "dino": DINO(), "gdina": GDINA(monotone=True)}
 MODELS |= {"gdina-free": GDINA()}
 MODELS |= {"lcdm": GDINA(link="logit", monotone=True), "llm": LLM()}
+MODELS |= {"llm-monotone": LLM(monotone=True)}
 OPTION_VECTORS = {  # q-vectors of the options; the last is the key
     "i1": [[0, 0], [1, 0]],
     "i2": [[0, 0], [0, 0], [0, 1]],
@@ -124,6 +127,7 @@ OPTION_VECTORS = {  # q-vectors of the options; the last is the key
 PRIORS = {
     "lcdm": GibbsPriors(intercept=NormalPrior(-1, 1), effects=NormalPrior(0.5, 1)),
     "llm": GibbsPriors(intercept=NormalPrior(-1, 1), effects=NormalPrior(2, 0.5)),
+    "llm-monotone": GibbsPriors(intercept=NormalPrior(-1, 1), effects=NormalPrior(0.5, 1)),
 }
 N_PERSONS, N_DRAWS, N_BINS = 100, 99, 20
 N_TIMES = 3
