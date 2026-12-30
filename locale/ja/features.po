@@ -378,6 +378,9 @@ msgstr ""
 "Ma, Iaconangelo & de la Torre, 2016; Sorrel et al., 2017）、`lr_test()` による入れ子のモデルの尤度比検定、\n"
 "`compare_fits()` による AIC・BIC・CAIC・SABIC と隣り合うモデルの尤度比検定の表。"
 
+msgid "`item_model_tests()` refuses reduced models with `monotone=True`: with order constraints the statistics do not always have the chi-square distribution. For the same reason fit the tested items without `monotone=True`; for items fitted with it the tests run, but their p-values are not reliable where the constraint is active, which includes the null hypothesis of the DINA and DINO models."
+msgstr "`item_model_tests()` は、`monotone=True` の縮約モデルをエラーにする。順序の制約があると、統計量がカイ二乗分布に従うとは限らないためである。同じ理由から、検定する項目も `monotone=True` を付けずに推定する。`monotone=True` で推定した項目でも検定は計算されるが、制約が効いているところでは p 値を信頼できない。DINA モデルと DINO モデルの帰無仮説はこれにあたる。"
+
 msgid "`FitResult.wald()` tests a linear or nonlinear hypothesis about the free parameters (Wald, 1943) with the covariance chosen by `se=`. It returns NaN with a warning when the hypothesis involves an estimate at the boundary, where the test is not valid."
 msgstr "`FitResult.wald()` は、自由パラメタについての線形・非線形の仮説を、`se=` で選んだ共分散で検定する（Wald, 1943）。仮説が境界上の推定値を含むときは検定が正しくないので、警告を出して NaN を返す。"
 
