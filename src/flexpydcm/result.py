@@ -1821,11 +1821,13 @@ class FitResult(JSONResult, _BaseResult):
             an item with a success probability at the bound of the EM (``probability_bound``),
             where the derivatives of the logit and log links diverge, or a covariance of its
             parameters that is not finite and positive semidefinite; use ``test="lr"`` for it.
+            With ``test="lr"`` they are NaN, with a warning, when the reduced model reverses the
+            order of an item fitted with ``monotone=True`` and fits better (see Notes).
 
         Warns
         -----
         FlexpydcmWarning
-            If a Wald statistic is NaN for this reason, or a tested item was fitted with
+            If a statistic is NaN for one of these reasons, or a tested item was fitted with
             ``monotone=True`` (see Notes).
 
         Raises
@@ -1849,10 +1851,11 @@ class FitResult(JSONResult, _BaseResult):
 
         If the tested item itself was fitted with ``monotone=True``, the chi-square distribution
         holds only when the true success probabilities are strictly ordered. Under the DINA and
-        the DINO model some are equal, so the p-values tend to be too large; a reduced model that
-        reverses the order can even fit better, which makes the likelihood ratio statistic
-        negative. A warning names these items; the statistics are returned as they are. Fit the
-        items without the constraint for these tests.
+        the DINO model some are equal, so the p-values tend to be too large. A reduced model that
+        reverses the order can even fit better: the models are not nested, the likelihood ratio
+        statistic would be negative, and ``x2`` and ``p`` are NaN. (A negative statistic of a
+        reduced model in order only comes from the convergence criterion and is returned.) A
+        warning names these items. Fit the items without the constraint for these tests.
 
         References
         ----------
@@ -1904,11 +1907,24 @@ class FitResult(JSONResult, _BaseResult):
             rows = self._lr_rows(tests, data, group, item_names)
         ordered = [j for j in tests if self.spec.items[j][1].monotone]
         if ordered:
+            better = [
+                f"{label} ({model})"
+                for j, label in zip(ordered, self._test_labels(ordered), strict=True)
+                for row, model, x2, _, _ in rows
+                if test == "lr" and row == j and np.isnan(x2)
+            ]
+            not_nested = (
+                " x2 and p are NaN where the reduced model reverses the order and fits better: "
+                f"{', '.join(better)}."
+                if better
+                else ""
+            )
             warnings.warn(
                 f"The p-values may be too large for {', '.join(self._test_labels(ordered))}: "
                 "with monotone=True the statistics have the chi-square distribution only if the "
                 "true success probabilities are strictly ordered, which they are not under the "
-                "DINA and DINO models. Fit the model without monotone=True for these tests.",
+                f"DINA and DINO models.{not_nested} Fit the model without monotone=True for "
+                "these tests.",
                 FlexpydcmWarning,
                 stacklevel=2,
             )
@@ -2047,6 +2063,7 @@ class FitResult(JSONResult, _BaseResult):
     ) -> list[tuple[Any, ...]]:
         rows = []
         for j, pairs in tests.items():
+            monotone = self.spec.items[j][1].monotone
             for model, _ in pairs:
                 items = tuple(
                     (name, model if row == j else item_model)
@@ -2061,9 +2078,28 @@ class FitResult(JSONResult, _BaseResult):
                     se=None,
                 )
                 x2 = 2 * (self.loglik - reduced.loglik)
+                if monotone and x2 < 0 and self._reverses_order(j, reduced):
+                    x2 = np.nan
                 df = len(self.parameters) - len(reduced.parameters)
                 rows.append((j, _model_label(model), x2, df, float(stats.chi2.sf(x2, df))))
         return rows
+
+    def _reverses_order(self, j: int, reduced: FitResult) -> bool:
+        """Whether ``reduced`` breaks the order of the monotone item in row ``j``.
+
+        If it does not, it is a special case of this fit, whose maximum is at least as high.
+        """
+        design = self._design
+        for row in self._design_rows(j):
+            lower = design.lower_sets[row].astype(bool)
+            # Pattern g comes before h if every lower set that has h has g.
+            before = (lower[:, :, None] | ~lower[:, None, :]).all(axis=0)
+            patterns = design.reduced[row][design.class_mask]
+            probs = reduced.item_class_probs[row][design.class_mask]
+            falls = probs[:, None] > probs[None, :] + 1e-6
+            if (falls & before[np.ix_(patterns, patterns)]).any():
+                return True
+        return False
 
     def dif(
         self,

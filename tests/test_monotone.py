@@ -9,6 +9,7 @@ the M-step is checked against a general constrained optimizer.
 import json
 import sys
 import warnings
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
@@ -38,6 +39,7 @@ from flexpydcm._core import isotonic_regression
 from flexpydcm._design import _lower_sets, compile_design
 from flexpydcm._longitudinal import fit_longitudinal, fit_longitudinal_vb
 from flexpydcm._multilevel import fit_multilevel
+from flexpydcm._padjust import adjust_p
 from flexpydcm.errors import FlexpydcmWarning, SpecificationError
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "benchmarks"))
@@ -247,6 +249,79 @@ def test_item_model_tests_warn_about_items_fitted_with_the_constraint():
             )
         expected = table.loc[table["item"].isin(["item4", "item8"]), "x2"]
         assert np.allclose(others["x2"], expected, rtol=1e-10)
+
+
+def test_item_model_tests_of_a_reversed_monotone_item():
+    """DINA without the constraint fits better: NaN, left out of the adjustment."""
+    q_matrix = np.array([[1, 0], [0, 1], [1, 1], [1, 1]] * 2)
+    rng = np.random.default_rng(3)
+    mastery = rng.random((800, 2)) < 0.5
+    probs = np.where((mastery[:, None] >= q_matrix[None]).all(axis=2), 0.85, 0.2)
+    probs[:, 2] = np.where(mastery.all(axis=1), 0.3, 0.6)
+    data = (rng.random(probs.shape) < probs).astype(int)
+    spec = Model.from_items(
+        {f"item{j}": GDINA(monotone=j in (3, 4)) for j in range(1, 9)}, q_matrix=q_matrix
+    )
+    result = fit(spec, data, se=None)
+    message = (
+        r"the reduced model reverses the order and fits better: item3 \(DINA\)\. Fit the model"
+    )
+    with pytest.warns(FlexpydcmWarning, match=message) as w:
+        table = result.item_model_tests(
+            data, test="lr", models=[DINA()], items=["item3", "item4", "item7"]
+        )
+    assert len(w) == 1
+    reversed_item, others = table.iloc[0], table.iloc[1:]
+    assert reversed_item["item"] == "item3"
+    assert reversed_item[["x2", "p", "adj_p"]].isna().all()
+    assert reversed_item["df"] == 2
+    assert others["x2"].notna().all()
+    assert np.allclose(others["adj_p"], adjust_p(others["p"].to_numpy(), "holm"))
+    changed = Model.from_items(dict(spec.items) | {"item3": DINA()}, q_matrix=q_matrix)
+    assert fit(changed, data, se=None).loglik > result.loglik + 1
+
+
+def test_negative_statistic_of_an_ordered_reduced_model_is_kept():
+    """A weakly identified model stops early at the default ``tol``: not a reversed order."""
+    q_matrix = np.array([[1, 0], [0, 1], [1, 1], [1, 0], [0, 1]])
+    rng = np.random.default_rng([3, 59, 9])
+    mastery = rng.random((1000, 2)) < 0.5
+    probs = np.where((mastery[:, None] >= q_matrix[None]).all(axis=2), 0.7, 0.3)
+    data = (rng.random(probs.shape) < probs).astype(int)
+    spec = Model.from_items(
+        {f"item{j}": GDINA(monotone=j == 3) for j in range(1, 6)}, q_matrix=q_matrix
+    )
+    with pytest.warns(FlexpydcmWarning, match=r"DINO models\. Fit the model"):
+        table = fit(spec, data, se=None).item_model_tests(data, test="lr", models=[DINA()])
+    assert -0.01 < table.loc[0, "x2"] < -1e-4
+    assert table.loc[0, "p"] == 1
+
+
+def test_reversed_order_is_found_for_every_pair():
+    """The order derived from the lower sets is that of the patterns."""
+    q_matrix = np.array([[1, 1, 1], [1, 0, 0], [0, 1, 0], [0, 0, 1]])
+    spec = Model.from_items(
+        {"a": GDINA(monotone=True), "b": DINA(), "c": DINA(), "d": DINA()}, q_matrix=q_matrix
+    )
+    data = simulate(spec, 200, seed=1).responses
+    result = fit(spec, data, method=EM(max_iter=2), se=None)
+    patterns = result._design.patterns
+    n_classes = len(patterns)
+    flat = np.full_like(result.item_class_probs, 0.5)
+    assert not result._reverses_order(0, replace(result, item_class_probs=flat))
+    for c in range(n_classes):
+        for d in range(n_classes):
+            probs = flat.copy()
+            # Every pattern gets a value in order, except that c is raised just above d.
+            probs[0] = 0.1 + 0.1 * patterns.sum(axis=1)
+            probs[0, c] = max(probs[0, c], probs[0, d] + 0.01)
+            expected = any(
+                (patterns[x] <= patterns[y]).all() and probs[0, x] > probs[0, y]
+                for x in range(n_classes)
+                for y in range(n_classes)
+            )
+            changed = replace(result, item_class_probs=probs)
+            assert result._reverses_order(0, changed) == expected
 
 
 def test_item_model_tests_name_the_steps_with_the_constraint():

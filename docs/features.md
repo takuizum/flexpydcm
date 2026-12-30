@@ -385,6 +385,7 @@ adjacent models with `compare_fits()`.
 not always have the chi-square distribution. For the same reason fit the tested items without
 `monotone=True`; for items fitted with it the tests run with a warning, because their p-values can be too
 large where the constraint is active, which includes the null hypothesis of the DINA and DINO models.
+A likelihood ratio statistic is NaN when the reduced model reverses the order and fits better.
 
 `FitResult.wald()` tests a linear or nonlinear hypothesis about the free parameters (Wald, 1943) with
 the covariance chosen by `se=`. It returns NaN with a warning when the hypothesis involves an
