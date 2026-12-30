@@ -1278,7 +1278,7 @@ the distractors, `GibbsPriors(intercept=...)` for `b` and `GibbsPriors(effects=.
 hold the utilities and the option probabilities that follow from them:
 
 ```python
-gibbs = fit_gibbs(rdina_spec, df_mc, key=jax.random.key(0), n_warmup=500, n_draws=500)
+gibbs = fit_gibbs(rdina_spec, df_mc, key=jax.random.key(0), n_chains=2, n_warmup=300, n_draws=500)
 gibbs.summary().loc["item_params"]  # e.g. q1[intercept:2] and q1[discrimination:2]
 key_probs = gibbs.draws["option_probs"][..., 0]  # the key is the first option of rdina_spec.options
 (key_probs[..., 1] > key_probs[..., 0]).mean(axis=(0, 1))  # P(masters choose the key more often)
