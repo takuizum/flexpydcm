@@ -453,6 +453,18 @@ msgstr "item, param, mean, sd"
 msgid "item, pattern, probability, sd"
 msgstr "item, pattern, probability, sd"
 
+msgid "`LLM` items get normal priors on the intercept and on the main effects, and normal posteriors on the logit scale (Pólya-Gamma augmentation; Polson, Scott & Windle, 2013). The defaults are those of [Gibbs sampling](#18-gibbs-sampling-experimental):"
+msgstr "`LLM` 項目では、切片と主効果に正規事前分布を置き、ロジット尺度の正規事後分布を求めます（Pólya-Gamma 補助変数。Polson, Scott & Windle, 2013）。既定の事前分布は[ギブスサンプリング](#18-gibbs-sampling-experimental)と同じです。"
+
+msgid "item, param, mean, sd on the logit scale"
+msgstr "item, param, mean, sd（ロジット尺度）"
+
+msgid "The saturated log-linear CDM, `GDINA(link=\"logit\")`, keeps the Beta prior on the success probabilities by default, which gives the fit of `GDINA()`: its updates are closed form without augmentation, but the parameters on the logit scale have no posterior in closed form. `logit_prior=\"normal\"` gives it the normal priors instead, and `parameters` their posterior:"
+msgstr "飽和の対数線形 CDM である `GDINA(link=\"logit\")` は、既定では成功確率に Beta 事前分布を置き、`GDINA()` と同じ結果になります。補助変数なしで更新が閉形式になりますが、ロジット尺度のパラメタの事後分布は閉形式では求まりません。`logit_prior=\"normal\"` を指定すると代わりに正規事前分布を置き、`parameters` でその事後分布が得られます。"
+
+msgid "The standard deviations of `VB` are too small, because the approximation treats the item parameters and the persons' classes as independent: with 24 items they are typically 0.7 to 0.85 of those of [Gibbs sampling](#18-gibbs-sampling-experimental), and about 85% of the 95% intervals contain the true value. Use `EM` or Gibbs sampling for standard errors and intervals. With normal priors all items of the model must have the logit link, with binary attributes and a single group. An `LLM` in which every item requires one attribute only is the saturated model, and `logit_prior` applies to it."
+msgstr "`VB` の標準偏差は小さすぎます。項目パラメタと受検者のクラスを独立とみなす近似だからです。24 項目では[ギブスサンプリング](#18-gibbs-sampling-experimental)の 0.7〜0.85 倍が普通で、95% 区間が真値を含む割合は約 85% です。標準誤差や区間には `EM` かギブスサンプリングを使ってください。正規事前分布を使うには、モデルの全項目がロジットリンクで、属性が 2 値、母集団が 1 つである必要があります。どの項目にも属性が 1 つしか要らない `LLM` は飽和モデルと同じなので、`logit_prior` に従います。"
+
 msgid "6. Fit and classification accuracy"
 msgstr "6. 適合度と分類精度"
 
@@ -1189,8 +1201,8 @@ msgstr "`max_iter` に達した。値を増やすか、モデルが識別され�
 msgid "Some standard errors cannot be computed, or structural parameters diverge"
 msgstr "標準誤差を計算できないパラメタがあるか、構造モデルのパラメタが発散している"
 
-msgid "`UnsupportedResultError` is raised when a method or attribute of `FitResult` is used on the result of another method or model: `VBFitResult`, `UtilityVBFitResult`, and the longitudinal and multilevel results. For example, `m2()` needs maximum likelihood estimates, so a `VB` fit does not have it. The error is also a `SpecificationError` and an `AttributeError`, so `hasattr(result, \"m2\")` is `False`."
-msgstr "`FitResult` のメソッドや属性を、ほかの推定法やモデルの結果（`VBFitResult`、`UtilityVBFitResult`、縦断モデルとマルチレベルモデルの結果）で使うと、`UnsupportedResultError` になります。たとえば `m2()` には最尤推定値が必要なので、`VB` の結果にはありません。このエラーは `SpecificationError` でも `AttributeError` でもあるので、`hasattr(result, \"m2\")` は `False` を返します。"
+msgid "`UnsupportedResultError` is raised when a method or attribute of `FitResult` is used on the result of another method or model: `VBFitResult`, `UtilityVBFitResult`, `LogitVBFitResult`, and the longitudinal and multilevel results. For example, `m2()` needs maximum likelihood estimates, so a `VB` fit does not have it. The error is also a `SpecificationError` and an `AttributeError`, so `hasattr(result, \"m2\")` is `False`."
+msgstr "`FitResult` のメソッドや属性を、ほかの推定法やモデルの結果（`VBFitResult`、`UtilityVBFitResult`、`LogitVBFitResult`、縦断モデルとマルチレベルモデルの結果）で使うと、`UnsupportedResultError` になります。たとえば `m2()` には最尤推定値が必要なので、`VB` の結果にはありません。このエラーは `SpecificationError` でも `AttributeError` でもあるので、`hasattr(result, \"m2\")` は `False` を返します。"
 
 msgid "17. Figures"
 msgstr "17. 図"

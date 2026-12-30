@@ -2558,8 +2558,13 @@ class VBFitResult(ExplainsUnsupported, JSONResult, _BaseResult):
         if self.spec.is_mc:
             return option_posterior_frame(self.spec, design, self.beta_a, self.beta_b)
         if any(link != "identity" for link in design.links):
+            hint = (
+                ", or fit GDINA(link='logit') with VB(logit_prior='normal')"
+                if "logit" in design.links
+                else ""
+            )
             raise SpecificationError(
-                "parameters is only available for the identity link; use item_probabilities."
+                f"parameters is only available for the identity link; use item_probabilities{hint}."
             )
         weights = np.einsum("jpl,jlg->jpg", design.M_pinv, design.H)  # delta_j = weights_j @ p_j
         group_mean, group_variance = self._group_moments()

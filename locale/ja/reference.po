@@ -404,8 +404,14 @@ msgstr "選択肢の確率の事前分布（MC-DINA）。"
 msgid "Prior on the rows of the transition matrices (longitudinal)."
 msgstr "遷移行列の各行の事前分布（縦断モデル）。"
 
-msgid "Priors on `b` and `d` (MC-rDINA, MC-SDT)."
-msgstr "`b` と `d` の事前分布（MC-rDINA・MC-SDT）。"
+msgid "Priors on `b` and `d` (MC-rDINA, MC-SDT); `intercept_prior` also on the intercepts of items with normal priors on the logit scale."
+msgstr "`b` と `d` の事前分布（MC-rDINA・MC-SDT）。`intercept_prior` は、ロジット尺度に正規事前分布を置く項目の切片にも使う。"
+
+msgid "Prior on the main effects and interactions of items with normal priors on the logit scale."
+msgstr "ロジット尺度に正規事前分布を置く項目の、主効果と交互作用の事前分布。"
+
+msgid "Priors of the saturated items with the logit link, `GDINA(link=\"logit\")`: `\"beta\"` (default), `item_prior` on the success probabilities; `\"normal\"`, `intercept_prior` and `effect_prior` on the parameters on the logit scale. An `LLM` with an item that requires several attributes always has the normal priors; without one it is the saturated model."
+msgstr "ロジットリンクの飽和項目 `GDINA(link=\"logit\")` の事前分布。`\"beta\"`（既定）は成功確率に `item_prior`、`\"normal\"` はロジット尺度のパラメタに `intercept_prior` と `effect_prior` を置く。複数の属性が要る項目を含む `LLM` は常に正規事前分布になる。そういう項目がなければ飽和モデルと同じ。"
 
 msgid "Write JAX's compiled programs to `path` and read them back in later processes; returns the directory in use. It changes JAX's global configuration, and nothing is changed on import."
 msgstr "JAX のコンパイル結果を `path` に書き、後のプロセスで読み戻す。使うディレクトリを返す。JAX のグローバル設定を変える。import しただけでは何も変えない。"
@@ -509,8 +515,8 @@ msgstr "結果を厳密なバージョン付き JSON で保存する。テキス
 msgid "Load a result from a file written by `to_json`, or from the JSON text itself, without fitting again."
 msgstr "`to_json` が書いたファイルか JSON のテキストから、推定し直さずに結果を読み込む。"
 
-msgid "`VBFitResult`, `UtilityVBFitResult`, `LongitudinalFitResult`, `LongitudinalVBFitResult`, `MultilevelFitResult` and `MCSDTResult` have `to_json` and `from_json` with the same arguments."
-msgstr "`VBFitResult`、`UtilityVBFitResult`、`LongitudinalFitResult`、`LongitudinalVBFitResult`、`MultilevelFitResult`、`MCSDTResult` にも同じ引数の `to_json` と `from_json` がある。"
+msgid "`VBFitResult`, `UtilityVBFitResult`, `LogitVBFitResult`, `LongitudinalFitResult`, `LongitudinalVBFitResult`, `MultilevelFitResult` and `MCSDTResult` have `to_json` and `from_json` with the same arguments."
+msgstr "`VBFitResult`、`UtilityVBFitResult`、`LogitVBFitResult`、`LongitudinalFitResult`、`LongitudinalVBFitResult`、`MultilevelFitResult`、`MCSDTResult` にも同じ引数の `to_json` と `from_json` がある。"
 
 msgid "Attribute profile of every person, for the fitted or for new persons."
 msgstr "受検者ごとの属性の習得状態。推定に使った受検者にも新しい受検者にも使える。"
@@ -868,6 +874,15 @@ msgstr "MC-rDINA モデルの結果。[`VBFitResult`](#vbfitresult) と同じで
 
 msgid "Whether masters of the key's attributes choose the key more often."
 msgstr "正答の属性を持つ人のほうが正答を選ぶか。"
+
+msgid "`LLM` items fitted with `VB`, and `GDINA(link=\"logit\")` with `VB(logit_prior=\"normal\")`. As [`VBFitResult`](#vbfitresult), with normal posteriors of the item parameters instead of Beta posteriors:"
+msgstr "`VB` で推定した `LLM` 項目と、`VB(logit_prior=\"normal\")` で推定した `GDINA(link=\"logit\")` の結果。[`VBFitResult`](#vbfitresult) と同じだが、項目パラメタの事後分布は Beta 分布ではなく正規分布になる。"
+
+msgid "`item`, `param`, `mean`, `sd` on the logit scale."
+msgstr "`item`、`param`、`mean`、`sd`（ロジット尺度）。"
+
+msgid "Posterior mean and covariance matrix of the parameters of every item."
+msgstr "各項目のパラメタの、事後平均と共分散行列。"
 
 msgid "Result of `fit_mc_sdt`. Also has `elbo`, `converged` and `n_iter`."
 msgstr "`fit_mc_sdt` の結果。`elbo`, `converged`, `n_iter` もある。"

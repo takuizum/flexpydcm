@@ -49,7 +49,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | MC-SDT | the author's Julia code |
 | Longitudinal models | R CDM as called by TDCM (EM), R variationalDCM (VB) |
 | Restricted transitions | R CDM; likelihood maximised directly in R |
-| Variational Bayes | R variationalDCM |
+| Variational Bayes | R variationalDCM; with normal priors on the logit scale no reference (lower bound integrated numerically and maximised by a general optimiser, exact evidence of a tiny problem, EM and Gibbs sampling) |
 | Gibbs sampling (experimental) | no reference (exact posterior of small problems, simulation-based calibration, EM and VB estimates; for the DINA model the draws of R dina); R posterior (R-hat, effective sample sizes) |
 | M2, RMSEA2, SRMSR, item fit | R GDINA |
 | Sequential models: item fit, person fit | no reference (binary special case, independent calculation, simulation) |
@@ -589,6 +589,26 @@ the other models, because CDM computes a different quantity in two ways:
   converged fit is a fixed point of its update. The bound never decreases and is below the exact
   log evidence of a tiny problem (all memberships enumerated), and simulated class proportions and
   item probabilities are recovered
+
+- [`tests/test_vb_logit.py`](../tests/test_vb_logit.py): VB with normal priors on the logit scale, for the
+  LLM and for the log-linear CDM (`logit_prior="normal"`). It is not compared with R: variationalDCM
+  has Beta priors only, and the R code that supplements Wang, Zhang & Lu (2025), for the saturated model
+  with other priors, was not used. For 60 persons and 4 items with missing responses and informative priors, the
+  lower bound equals its definition with the Pólya-Gamma variables integrated numerically (1e-5), and
+  a general optimiser (BFGS over the means, covariances and Dirichlet parameters, from another
+  start) finds the same maximum (1e-5) and the same posteriors (0.005). The bound never decreases and is
+  below the exact log evidence of a tiny problem (all memberships enumerated, the coefficients
+  integrated by quadrature). With 20000 persons and 16 items the means are within 0.06 of a standard
+  error of the EM estimates and the success probabilities within 0.012 of the true ones
+- [`benchmarks/compare_vb_llm.py`](../benchmarks/compare_vb_llm.py): the same models against `fit_gibbs()`
+  with the same priors (3 attributes, 24 items, guessing and slip 0.1 or 0.2, 5 data sets each of 500
+  (LLM only), 1000 and 4000 persons; largest R-hat 1.005). The means of the item parameters are within 0.13
+  posterior standard deviations of those of Gibbs sampling, and the persons' mastery probabilities differ
+  by 0.006 or less on average (root mean square). The standard deviations are too small, and do not
+  improve with more persons: the median ratio to Gibbs sampling is 0.68 to 0.75 for items that require
+  one attribute, 0.77 to 0.81 for two and 0.75 to 0.86 for three (0.58 at the lowest), and for the class
+  proportions 0.97 to 0.98 with guessing and slip 0.1 and 0.80 to 0.82 with 0.2. The central 95% intervals of the item
+  parameters contain the true value in 82% to 90% of the cases, those of Gibbs sampling in 94% to 96%
 
 ### Gibbs sampling
 

@@ -843,6 +843,10 @@ def fit_longitudinal_vb(
     check_x64()
     if spec.no_forgetting or spec.transition_kind != "unrestricted" or spec.homogeneous:
         raise SpecificationError("VB does not support restricted transitions yet; use EM.")
+    if method.logit_prior == "normal" and any(model.link == "logit" for _, model in spec.items):
+        raise SpecificationError(
+            "VB(logit_prior='normal') does not support longitudinal models yet; use 'beta'."
+        )
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
     design = compile_design(spec.measurement_model())
     check_conjugate(spec.measurement_model().items, design, "GDINA, DINA and DINO items")

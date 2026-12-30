@@ -591,6 +591,19 @@ def _build_utility(values: dict[str, Any]) -> Any:
     return UtilityVBFitResult(**values, _design=design, _utilities=utilities)
 
 
+def _build_logit_vb(values: dict[str, Any]) -> Any:
+    from flexpydcm._logit_vb import LogitVBFitResult
+
+    design = _base_design("LogitVBFitResult", values)
+    shape = design.mask.shape
+    _check_shapes(
+        "LogitVBFitResult",
+        values,
+        {"mean": shape, "cov": (*shape, shape[1]), "dirichlet": (len(design.class_mask),)},
+    )
+    return LogitVBFitResult(**values, _design=design)
+
+
 def _build_longitudinal_tables(name: str, values: dict[str, Any]) -> Design:
     """Compile the measurement model and check the fields of both longitudinal results."""
     spec = values["spec"]
@@ -703,6 +716,7 @@ RESULTS = {
     ),
     "VBFitResult": _Result(_VB_STORED, ("_design",), _build_vb),
     "UtilityVBFitResult": _Result(_UTILITY_STORED, ("_design", "_utilities"), _build_utility),
+    "LogitVBFitResult": _Result(_UTILITY_STORED, ("_design",), _build_logit_vb),
     "LongitudinalFitResult": _Result(_LONGITUDINAL_STORED, ("_design",), _build_longitudinal),
     "LongitudinalVBFitResult": _Result(
         _LONGITUDINAL_VB_STORED, ("_design",), _build_longitudinal_vb
