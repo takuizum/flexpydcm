@@ -4,6 +4,7 @@
   "test_constraints_equal": 41.7,
   "test_datasets": 82.2,
   "test_dif": 112.2,
+  "test_docs": 508.4,
   "test_em": 40.2,
   "test_fast_paths": 28.1,
   "test_item_fit": 17.6,
