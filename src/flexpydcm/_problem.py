@@ -39,7 +39,19 @@ def build_problem(
     rows (see :func:`flexpydcm._data.expand_responses`). ``group_index`` is every person's
     group (default: all in one population) and ``person_weight`` its sampling weight (default:
     none, an unweighted likelihood).
+
+    Raises
+    ------
+    SpecificationError
+        For a monotone additive item: the M-step keeps the order by the item's order sets, which
+        only the other structures have. Every fit by EM or VB passes here, so none drops the
+        constraint.
     """
+    if (design.monotone & ~design.lower_sets.any(axis=(1, 2))).any():
+        raise SpecificationError(
+            "EM does not support LLM(monotone=True) yet; use experimental.fit_gibbs(), or "
+            "GDINA(monotone=True)."
+        )
     if group_index is None:
         group_index = np.zeros(responses.shape[0], dtype=int)
     responses, observed = expand_responses(design, responses, observed, group_index)

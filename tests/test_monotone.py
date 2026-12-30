@@ -8,6 +8,7 @@ the M-step is checked against a general constrained optimizer.
 
 import json
 import sys
+from functools import partial
 from pathlib import Path
 
 import jax.numpy as jnp
@@ -15,9 +16,25 @@ import numpy as np
 import pytest
 from scipy.optimize import minimize
 
-from flexpydcm import ACDM, DINA, DINO, EM, GDINA, VB, Model, fit, simulate
+from flexpydcm import (
+    ACDM,
+    DINA,
+    DINO,
+    EM,
+    FAM,
+    GDINA,
+    GDM,
+    LLM,
+    VB,
+    Model,
+    Saturated,
+    fit,
+    simulate,
+)
 from flexpydcm._core import isotonic_regression
 from flexpydcm._design import _lower_sets, compile_design
+from flexpydcm._longitudinal import fit_longitudinal, fit_longitudinal_vb
+from flexpydcm._multilevel import fit_multilevel
 from flexpydcm.errors import SpecificationError
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "benchmarks"))
@@ -135,6 +152,9 @@ def test_dino_and_mixed_design():
 def test_errors():
     with pytest.raises(SpecificationError, match="not available for ACDM"):
         ACDM(monotone=True)
+    for polytomous in (GDM, partial(FAM, link="logit")):  # Gibbs sampling: binary attributes only
+        with pytest.raises(SpecificationError, match="not available for"):
+            polytomous(monotone=True)
     with pytest.raises(SpecificationError, match="True or False"):
         GDINA(monotone=1)
     q_matrix = np.array([[1, 1, 1, 1, 1], [1, 0, 0, 0, 0]])
@@ -146,3 +166,49 @@ def test_errors():
     data = np.random.default_rng(0).integers(0, 2, (50, 3))
     with pytest.raises(SpecificationError, match="VB"):
         fit(spec, data, method=VB())
+
+
+NO_EM = r"EM does not support LLM\(monotone=True\)"
+
+
+def test_no_fit_drops_the_constraint_of_a_monotone_llm():
+    """Every kind of EM raises, also behind ``fit()``; only ``fit_gibbs()`` keeps the constraint."""
+    q_matrix = np.array([[1, 0], [0, 1], [1, 1]] * 2)
+    spec = Model.uniform(LLM(monotone=True), q_matrix=q_matrix)
+    data = np.random.default_rng(0).integers(0, 2, (40, 6))
+    wide = np.concatenate([data, data], axis=1)
+    halves, clusters = np.repeat(["a", "b"], 20), np.repeat(np.arange(10), 4)
+    grouped = spec.with_groups(a=Saturated(), b=Saturated())
+    longitudinal, multilevel = spec.longitudinal(times=2), spec.with_clusters(2)
+    mixed = Model.from_items(
+        {f"i{j}": LLM(monotone=True) if j == 5 else GDINA(monotone=True) for j in range(6)},
+        q_matrix=q_matrix,
+    )
+    common = {"item_names": None, "progress": False}
+    fits = [
+        lambda: fit(spec, data),
+        lambda: fit(mixed, data),
+        lambda: fit(spec, data, table=spec.parameter_table()),
+        lambda: fit(grouped, data, group=halves),
+        lambda: fit(longitudinal, wide),
+        lambda: fit(multilevel, data, cluster=clusters),
+        lambda: fit_longitudinal(longitudinal, wide, method=EM(), se=None, **common),
+        lambda: fit_multilevel(multilevel, data, cluster=clusters, method=EM(), se=None, **common),
+    ]
+    for run in fits:
+        with pytest.raises(SpecificationError, match=NO_EM):
+            run()
+    for model, responses in ((spec, data), (longitudinal, wide)):
+        with pytest.raises(SpecificationError, match="VB does not support monotone=True"):
+            fit(model, responses, method=VB())
+    with pytest.raises(SpecificationError, match="VB supports"):
+        fit_longitudinal_vb(longitudinal, wide, method=VB(), **common)
+
+
+@pytest.mark.parametrize("test", ["wald", "lr"])
+def test_item_model_tests_reject_a_monotone_llm(test):
+    q_matrix = np.array([[1, 0], [0, 1], [1, 1]] * 2)
+    data = simulate(Model.uniform(GDINA(), q_matrix=q_matrix), 200, seed=1).responses
+    result = fit(Model.uniform(GDINA(), q_matrix=q_matrix), data)
+    with pytest.raises(SpecificationError, match=r"does not support LLM\(monotone=True\)"):
+        result.item_model_tests(data, test=test, models=[LLM(monotone=True)])

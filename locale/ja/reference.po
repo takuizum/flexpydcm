@@ -221,8 +221,8 @@ msgstr "どの時点の間でも同じ遷移行列にする。"
 msgid "Item models"
 msgstr "項目モデル"
 
-msgid "All item models take `monotone=False`. With `monotone=True` (`GDINA`, `SPCDM`, `DINA`, `DINO` and your own models with their structures) the success probability never decreases when an attribute is added or its level rises."
-msgstr "すべての項目モデルは `monotone=False` を引数に持ちます。`monotone=True`（`GDINA`、`SPCDM`、`DINA`、`DINO` と、これらと同じ構造を持つ独自のモデルのみ）では、習得した属性が増えても、水準が上がっても、正答確率が下がりません。"
+msgid "All item models take `monotone=False`. With `monotone=True` (`GDINA`, `SPCDM`, `DINA`, `DINO` and your own models with their structures) the success probability never decreases when an attribute is added or its level rises. `LLM(monotone=True)` works with `experimental.fit_gibbs()` only."
+msgstr "すべての項目モデルは `monotone=False` を引数に持ちます。`monotone=True`（`GDINA`、`SPCDM`、`DINA`、`DINO` と、これらと同じ構造を持つ独自のモデルのみ）では、習得した属性が増えても、水準が上がっても、正答確率が下がりません。`LLM(monotone=True)` は `experimental.fit_gibbs()` だけで使えます。"
 
 msgid "Saturated G-DINA model with all main effects and interactions (de la Torre, 2011). The links give the same fit and differ only in the scale of the parameters."
 msgstr "主効果と交互作用をすべて含む飽和 G-DINA モデル（de la Torre, 2011）。リンク関数を変えても当てはまりは同じで、パラメタの尺度だけが変わる。"
@@ -239,8 +239,8 @@ msgstr "必要な属性のどれか 1 つで足りる（Templin & Henson, 2006�
 msgid "Additive CDM: main effects on the probability scale (de la Torre, 2011)."
 msgstr "加法モデル。確率の尺度での主効果（de la Torre, 2011）。"
 
-msgid "Linear logistic model: main effects on the logit scale (Maris, 1999)."
-msgstr "線形ロジスティックモデル。logit 尺度での主効果（Maris, 1999）。"
+msgid "Linear logistic model: main effects on the logit scale (Maris, 1999). With `monotone=True` no main effect is negative; only `experimental.fit_gibbs()` estimates it."
+msgstr "線形ロジスティックモデル。logit 尺度での主効果（Maris, 1999）。`monotone=True` では主効果が負になりません。推定できるのは `experimental.fit_gibbs()` だけです。"
 
 msgid "Reduced RUM: main effects on the log scale (Hartz, 2002)."
 msgstr "縮約 RUM。log 尺度での主効果（Hartz, 2002）。"
@@ -1546,10 +1546,10 @@ msgstr ""
 "ギブスサンプリングで DINA・DINO・G-DINA・LLM・MC-DINA・MC-rDINA モデルの事後分布から標本を引く（[ガイド](guide.md#18-gibbs-sampling-experimental)を参照）。\n"
 "[`GibbsResult`](#gibbsresult) を返す。"
 
-msgid "`Model` with `DINA`, `DINO` and `GDINA` (identity link) items, or with `LLM` and `GDINA` (logit link) items, or an MC-DINA or MC-rDINA model (`Model.mc_dina`, `Model.mc_rdina`), and the `Saturated` or `HigherOrder` distribution. Models with binary items may be longitudinal, also with restricted transitions. `GDINA(monotone=True)` constrains the draws to be monotone."
+msgid "`Model` with `DINA`, `DINO` and `GDINA` (identity link) items, or with `LLM` and `GDINA` (logit link) items, or an MC-DINA or MC-rDINA model (`Model.mc_dina`, `Model.mc_rdina`), and the `Saturated` or `HigherOrder` distribution. Models with binary items may be longitudinal, also with restricted transitions. `GDINA(monotone=True)` and `LLM(monotone=True)` constrain the draws to be monotone."
 msgstr ""
 "`DINA`・`DINO`・`GDINA`（恒等リンク）項目、または `LLM`・`GDINA`（ロジットリンク）項目、または MC-DINA・MC-rDINA モデル（`Model.mc_dina`・`Model.mc_rdina`）と、`Saturated` か `HigherOrder` の分布の `Model`。\n"
-"2 値の項目のモデルは、縦断モデルでもよく、遷移に制約を置ける。`GDINA(monotone=True)` は標本を単調に制約する。"
+"2 値の項目のモデルは、縦断モデルでもよく、遷移に制約を置ける。`GDINA(monotone=True)` と `LLM(monotone=True)` は標本を単調に制約する。"
 
 msgid "0/1 responses, or the option codes of a multiple-choice model."
 msgstr "0/1 の反応。多肢選択式のモデルでは選択肢のコード。"

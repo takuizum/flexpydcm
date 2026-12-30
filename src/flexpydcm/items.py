@@ -63,17 +63,19 @@ class ItemModel:
     levels, so that the probability does not decrease when a level rises. Available for
     :class:`GDINA` and :class:`SPCDM` (items with at most four required binary attributes, or
     for example two attributes with up to five levels), :class:`DINA`, :class:`DINO` and
-    subclasses with their structures, estimated by :class:`~flexpydcm.EM`."""
+    subclasses with their structures, estimated by :class:`~flexpydcm.EM`, and for :class:`LLM`
+    (every main effect is at least 0), only by :func:`~flexpydcm.experimental.fit_gibbs`."""
 
     def __post_init__(self) -> None:
         """Validate the class variables and the monotonicity flag."""
         check_item_model(self)
         if not isinstance(self.monotone, bool):
             raise SpecificationError(f"monotone must be True or False, got {self.monotone!r}.")
-        if self.monotone and self.structure == "additive":
+        additive_logit = self.link == "logit" and not self.uses_levels
+        if self.monotone and self.structure == "additive" and not additive_logit:
             raise SpecificationError(
                 f"monotone=True is not available for {type(self).__name__} yet; use GDINA, "
-                "SPCDM, DINA or DINO."
+                "SPCDM, DINA or DINO, or LLM with experimental.fit_gibbs()."
             )
 
 
@@ -273,7 +275,11 @@ class ACDM(ItemModel):
 
 @dataclass(frozen=True)
 class LLM(ItemModel):
-    """Linear logistic model: main effects on the logit scale (Maris, 1999)."""
+    """Linear logistic model: main effects on the logit scale (Maris, 1999).
+
+    With ``monotone=True`` no main effect is negative; only
+    :func:`~flexpydcm.experimental.fit_gibbs` estimates it.
+    """
 
     structure: ClassVar[Structure] = "additive"
     link: ClassVar[Link] = "logit"

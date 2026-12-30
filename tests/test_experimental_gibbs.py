@@ -248,7 +248,9 @@ def test_gdina_draws_match_the_exact_posterior(monotone):
 LOGIT_PRIORS = GibbsPriors(intercept=NormalPrior(-0.5, 1.0), effects=NormalPrior(1.0, 1.0))
 
 
-@pytest.mark.parametrize("item_model", [LLM(), GDINA(link="logit", monotone=True)], ids=str)
+@pytest.mark.parametrize(
+    "item_model", [LLM(), LLM(monotone=True), GDINA(link="logit", monotone=True)], ids=str
+)
 def test_logit_draws_match_the_exact_posterior(item_model):
     """Items on the logit scale against enumeration of the classes.
 
@@ -270,7 +272,7 @@ def test_logit_draws_match_the_exact_posterior(item_model):
     for design in designs:
         draws = rng.normal(1.0, 1.0, (600_000, design.shape[1]))
         draws[:, 0] -= 1.5
-        if not is_llm:
+        if item_model.monotone:
             logits = draws @ design.T
             pairs = [(0, 1)] if len(design) == 2 else [(0, 1), (0, 2), (1, 3), (2, 3)]
             draws = draws[np.all([logits[:, a] <= logits[:, b] for a, b in pairs], axis=0)]
@@ -312,6 +314,27 @@ def test_logit_draws_match_the_exact_posterior(item_model):
         error = diagnostics.mcse_mean(draws)
         assert error < 0.02
         assert abs(draws.mean() - expected) < 4.5 * error + 0.01
+
+
+@pytest.mark.filterwarnings("ignore::flexpydcm.errors.ConvergenceWarning")  # short chains
+def test_monotone_llm_draws_satisfy_the_constraint():
+    """No main effect is negative, although the data of the last item ask for negative ones."""
+    q_matrix = np.array([[1, 0], [0, 1]] * 3 + [[1, 1]])
+    data = simulate(Model.uniform(DINA(), q_matrix=q_matrix), 200, seed=4).responses
+    data.iloc[:, 6] = 1 - data.iloc[:, 6]
+    settings = {"key": jax.random.key(0), "n_chains": 2, "n_warmup": 100, "n_draws": 100}
+    drawn = {
+        monotone: fit_gibbs(
+            Model.uniform(LLM(monotone=monotone), q_matrix=q_matrix), data, **settings
+        ).draws
+        for monotone in (True, False)
+    }
+    effects = drawn[True]["item_params"][..., 1:]
+    assert (effects[~np.isnan(effects)] >= 0).all()
+    success = drawn[True]["success_probs"][:, :, 6]  # groups 00, 01, 10, 11
+    assert (np.diff(success[..., [0, 1, 3]]) >= 0).all()
+    assert (np.diff(success[..., [0, 2, 3]]) >= 0).all()
+    assert (drawn[False]["item_params"][:, :, 6, 1:].mean(axis=(0, 1)) < 0).any()
 
 
 # --- large samples: EM and VB ---------------------------------------------------------------
@@ -448,9 +471,14 @@ def test_large_sample_gdina_monotone(large_gdina):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("item_model", [LLM(), GDINA(link="logit", monotone=True)], ids=str)
+@pytest.mark.parametrize(
+    "item_model", [LLM(), LLM(monotone=True), GDINA(link="logit", monotone=True)], ids=str
+)
 def test_large_sample_logit_items_agree_with_em(item_model):
-    """Coefficients against the ML estimates and standard errors, with a wide prior."""
+    """Coefficients against the ML estimates and standard errors, with a wide prior.
+
+    EM does not fit the monotone LLM; the ML estimates of the LLM are far from its constraint.
+    """
     q_matrix = Q_MATRIX[Q_MATRIX.sum(axis=1) < 3]
     spec = Model.uniform(item_model, q_matrix=q_matrix)
     sim = simulate(spec, 2000, guessing=0.15, slip=0.15, seed=3)
@@ -464,7 +492,8 @@ def test_large_sample_logit_items_agree_with_em(item_model):
         n_draws=600,
         priors=GibbsPriors(intercept=wide, effects=wide),
     )
-    em = fit(spec, sim.responses, method=EM(tol=1e-8))
+    em_spec = Model.uniform(LLM(), q_matrix=q_matrix) if isinstance(item_model, LLM) else spec
+    em = fit(em_spec, sim.responses, method=EM(tol=1e-8))
     rows = result.summary().loc["item_params"]
     estimates = em.parameters
     assert list(rows.index) == list(estimates["item"] + "[" + estimates["param"] + "]")
