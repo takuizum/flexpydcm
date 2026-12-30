@@ -304,7 +304,7 @@ def test_user_item_models_cannot_be_saved() -> None:
 
 
 def vb_variants() -> dict[str, tuple[fd.Model, Any, dict[str, Any]]]:
-    """Models that give a VBFitResult or a UtilityVBFitResult."""
+    """Models that give a VBFitResult, a UtilityVBFitResult or a LogitVBFitResult."""
     mc = pd.DataFrame(RNG.integers(1, 4, size=(150, 2)), columns=["x", "y"])
     options = pd.DataFrame(
         [[1, 0], [0, 0], [0, 0], [0, 0], [0, 1], [0, 0]], index=OPTIONS.index, columns=["a", "b"]
@@ -326,6 +326,12 @@ def vb_variants() -> dict[str, tuple[fd.Model, Any, dict[str, Any]]]:
         ),
         "mc_dina": (fd.Model.mc_dina(q_matrix=OPTIONS), mc, {}),
         "mc_rdina": (fd.Model.mc_rdina(q_matrix=options), mc, {}),
+        "llm": (fd.Model.uniform(fd.LLM(), q_matrix=Q), DATA, {}),
+        "lcdm": (
+            fd.Model.uniform(fd.GDINA(link="logit"), q_matrix=Q),
+            DATA,
+            {"method": fd.VB(max_iter=20, logit_prior="normal")},
+        ),
     }
 
 
@@ -335,7 +341,9 @@ def test_round_trip_of_variational_bayes(name: str) -> None:
     options = {"method": fd.VB(max_iter=20), **options}
     result: Any = fd.fit(spec, data, **options)
     cls = type(result)
-    assert cls is (fd.UtilityVBFitResult if name == "mc_rdina" else fd.VBFitResult)
+    others = {"mc_rdina": fd.UtilityVBFitResult, "llm": fd.LogitVBFitResult}
+    others["lcdm"] = fd.LogitVBFitResult
+    assert cls is others.get(name, fd.VBFitResult)
     text = result.to_json()
     loaded = cls.from_json(text)
     assert loaded.to_json() == text

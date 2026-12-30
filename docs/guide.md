@@ -417,6 +417,37 @@ vb.parameters  # item, param, mean, sd
 vb.item_probabilities  # item, pattern, probability, sd
 ```
 
+`LLM` items get normal priors on the intercept and on the main effects, and normal posteriors on the
+logit scale (Pólya-Gamma augmentation; Polson, Scott & Windle, 2013). The defaults are those of
+[Gibbs sampling](#18-gibbs-sampling-experimental):
+
+```python
+from flexpydcm import LLM, NormalPrior
+
+llm_vb = fit(
+    Model.uniform(LLM(), q_matrix=q_matrix),
+    df,
+    method=VB(intercept_prior=NormalPrior(0, 2), effect_prior=NormalPrior(0, 2)),
+)
+llm_vb.parameters  # item, param, mean, sd on the logit scale
+```
+
+The saturated log-linear CDM, `GDINA(link="logit")`, keeps the Beta prior on the success probabilities
+by default, which gives the fit of `GDINA()`: its updates are closed form without augmentation, but the
+parameters on the logit scale have no posterior in closed form. `logit_prior="normal"` gives it the normal
+priors instead, and `parameters` their posterior:
+
+```python
+lcdm = Model.uniform(GDINA(link="logit"), q_matrix=q_matrix)
+fit(lcdm, df, method=VB(logit_prior="normal")).parameters
+```
+
+The standard deviations of `VB` are too small, because the approximation treats the item parameters
+and the persons' classes as independent: with 24 items they are typically 0.7 to 0.85 of those of
+[Gibbs sampling](#18-gibbs-sampling-experimental), and about 85% of the 95% intervals contain the true value. Use `EM` or Gibbs sampling for standard errors and intervals. With
+normal priors all items of the model must have the logit link, with binary attributes and a single group. An
+`LLM` in which every item requires one attribute only is the saturated model, and `logit_prior` applies to it.
+
 ## 6. Fit and classification accuracy
 
 ```python
@@ -1143,7 +1174,7 @@ All errors derive from `flexpydcm.errors.FlexpydcmError` and all warnings from
 | `IdentificationWarning` | Some standard errors cannot be computed, or structural parameters diverge |
 
 `UnsupportedResultError` is raised when a method or attribute of `FitResult` is used on the result of
-another method or model: `VBFitResult`, `UtilityVBFitResult`, and the longitudinal and multilevel
+another method or model: `VBFitResult`, `UtilityVBFitResult`, `LogitVBFitResult`, and the longitudinal and multilevel
 results. For example, `m2()` needs maximum likelihood estimates, so a `VB` fit does not have it. The
 error is also a `SpecificationError` and an `AttributeError`, so `hasattr(result, "m2")` is `False`.
 

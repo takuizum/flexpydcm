@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from flexpydcm.errors import SpecificationError
 from flexpydcm.priors import BetaPrior, DirichletPrior, NormalPrior
@@ -13,6 +13,8 @@ if TYPE_CHECKING:
     from flexpydcm.result import FitResult
 
 __all__ = ["EM", "VB"]
+
+LogitPriorKind = Literal["beta", "normal"]
 
 
 def _check_iteration_settings(tol: float, max_iter: int) -> None:
@@ -190,13 +192,17 @@ class VB:
     Pólya-Gamma augmentation (see :func:`flexpydcm._core.utility_cavi`). For a longitudinal model
     (:meth:`Model.longitudinal`) the class memberships of a person at the time points stay
     dependent in :math:`q(Z)` and the rows of the transition matrices get Dirichlet posteriors
-    (Yamaguchi & Martinez, 2024).
+    (Yamaguchi & Martinez, 2024). :class:`LLM` items, and with ``logit_prior="normal"`` also
+    ``GDINA(link="logit")``, get normal posteriors by Pólya-Gamma augmentation (Polson, Scott &
+    Windle, 2013), in a single-group model with binary attributes in which every item has the
+    logit link; the result is a :class:`LogitVBFitResult`.
 
     Parameters
     ----------
     tol : float
         Convergence when the maximum absolute change of the posterior means of the item
-        success probabilities and class proportions is below ``tol``.
+        success probabilities (for normal posteriors, of the parameters) and class proportions
+        is below ``tol``.
     max_iter : int
         Maximum number of iterations.
     item_prior : BetaPrior
@@ -216,10 +222,22 @@ class VB:
         of the variational parameters, so keep ``max_iter`` moderate for large models.
     intercept_prior : NormalPrior
         Prior on the baseline utility :math:`b_{jh}` of every distractor of an MC-rDINA model
-        (:meth:`Model.mc_rdina`); not used by other models.
+        (:meth:`Model.mc_rdina`) and on the intercept of every item with
+        a normal prior on the logit scale (see ``logit_prior``); not used by other models.
     discrimination_prior : NormalPrior
         Prior on the effects :math:`d_{jh}` of the key's attributes on the utilities of
         the distractors of an MC-rDINA model; not used by other models.
+    effect_prior : NormalPrior
+        Prior on every main effect and interaction of the items with a normal prior on the logit
+        scale (see ``logit_prior``); not used by other models.
+    logit_prior : {"beta", "normal"}
+        Prior of the saturated items with the logit link, ``GDINA(link="logit")``. ``"beta"``
+        (default) puts ``item_prior`` on the success probabilities, as for the identity link,
+        whose fit it gives; the updates need no augmentation. ``"normal"`` puts
+        ``intercept_prior`` and ``effect_prior`` on the parameters on the logit scale, as
+        :func:`~flexpydcm.experimental.fit_gibbs` does, and reports their posterior. An
+        :class:`LLM` with an item that requires several attributes always has the normal priors;
+        without one it is the saturated model, and ``logit_prior`` applies.
     """
 
     tol: float = 1e-5
@@ -231,13 +249,19 @@ class VB:
     track: bool = False
     intercept_prior: NormalPrior = field(default_factory=NormalPrior)
     discrimination_prior: NormalPrior = field(default_factory=NormalPrior)
+    effect_prior: NormalPrior = field(default_factory=NormalPrior)
+    logit_prior: LogitPriorKind = field(default="beta", kw_only=True)
 
     def __post_init__(self) -> None:
         """Validate settings."""
         _check_iteration_settings(self.tol, self.max_iter)
-        for name in ("intercept_prior", "discrimination_prior"):
+        for name in ("intercept_prior", "discrimination_prior", "effect_prior"):
             if not isinstance(getattr(self, name), NormalPrior):
                 raise SpecificationError(f"{name} must be a NormalPrior.")
+        if self.logit_prior not in get_args(LogitPriorKind):
+            raise SpecificationError(
+                f"Unknown logit_prior {self.logit_prior!r}; use 'beta' or 'normal'."
+            )
         if not isinstance(self.item_prior, BetaPrior):
             raise SpecificationError("item_prior must be a BetaPrior.")
         if not isinstance(self.class_prior, DirichletPrior):

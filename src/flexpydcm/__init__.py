@@ -22,6 +22,7 @@ from flexpyctt.item_analysis import (
 from flexpydcm import datasets, errors
 from flexpydcm._history import History
 from flexpydcm._identifiability import QMatrixIdentifiability, check_identifiability
+from flexpydcm._logit_vb import LogitVBFitResult
 from flexpydcm._longitudinal import LongitudinalFitResult, LongitudinalVBFitResult
 from flexpydcm._mc_rdina import UtilityVBFitResult
 from flexpydcm._multilevel import MultilevelFitResult
@@ -140,6 +141,7 @@ __all__ = [
     "LatentSpec",
     "LinkedFitResult",
     "LogLinear",
+    "LogitVBFitResult",
     "LongitudinalFitResult",
     "LongitudinalVBFitResult",
     "MCNPCResult",

@@ -55,7 +55,8 @@ class NormalPrior:
     r"""Normal prior :math:`\mathcal{N}(\mu_0, \sigma_0^2)` on a parameter on the logit scale.
 
     Used for the option utilities of the MC-rDINA model (see :meth:`flexpydcm.Model.mc_rdina`
-    and :class:`flexpydcm.VB`); the parameters are independent a priori.
+    and :class:`flexpydcm.VB`) and for the parameters of items on the
+    logit scale; the parameters are independent a priori.
 
     Parameters
     ----------

@@ -301,7 +301,11 @@ within the cluster classes is checked against R glca.
 - `VB`: mean-field variational Bayes (conjugate Beta / Dirichlet priors), for `GDINA`, `DINA`
   and `DINO` (also with multiple groups), for the MC-DINA model and for longitudinal models (where
   the class memberships of a person stay dependent across the time points); for the MC-rDINA model
-  normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation
+  normal priors on the utilities with stick-breaking and Pólya-Gamma augmentation. `LLM` items, and with
+  `VB(logit_prior="normal")` also `GDINA(link="logit")`, get normal priors on the logit scale, also by
+  Pólya-Gamma augmentation (every item of the model with the logit link, binary attributes, a single
+  group); not with `monotone=True`, fixed or equal parameters, longitudinal models or `track=True`.
+  `ACDM` and `RRUM` are not available with VB
 - Gibbs sampling (experimental): `flexpydcm.experimental.fit_gibbs()` for `DINA`, `DINO` and `GDINA`
   (identity link) items, which may be mixed, and for `LLM` and `GDINA` (logit link) items, and for
   the MC-DINA model, with the saturated distribution, optionally with an attribute hierarchy

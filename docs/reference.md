@@ -493,7 +493,8 @@ VB(tol=1e-05, max_iter=2000, item_prior=BetaPrior(a=1.0, b=1.0),
     option_prior=DirichletPrior(concentration=1.0),
     transition_prior=DirichletPrior(concentration=1.0), track=False,
     intercept_prior=NormalPrior(mean=0.0, sd=2.0),
-    discrimination_prior=NormalPrior(mean=0.0, sd=2.0))
+    discrimination_prior=NormalPrior(mean=0.0, sd=2.0),
+    effect_prior=NormalPrior(mean=0.0, sd=2.0), *, logit_prior="beta")
 ```
 
 Settings of mean-field variational Bayes by coordinate ascent.
@@ -506,7 +507,9 @@ Settings of mean-field variational Bayes by coordinate ascent.
 | `option_prior` | Prior on the option probabilities (MC-DINA). |
 | `transition_prior` | Prior on the rows of the transition matrices (longitudinal). |
 | `track` | Record every iteration in `res.history`. |
-| `intercept_prior`, `discrimination_prior` | Priors on `b` and `d` (MC-rDINA, MC-SDT). |
+| `intercept_prior`, `discrimination_prior` | Priors on `b` and `d` (MC-rDINA, MC-SDT); `intercept_prior` also on the intercepts of items with normal priors on the logit scale. |
+| `effect_prior` | Prior on the main effects and interactions of items with normal priors on the logit scale. |
+| `logit_prior` | Priors of the saturated items with the logit link, `GDINA(link="logit")`: `"beta"` (default), `item_prior` on the success probabilities; `"normal"`, `intercept_prior` and `effect_prior` on the parameters on the logit scale. An `LLM` with an item that requires several attributes always has the normal priors; without one it is the saturated model. |
 
 ### `enable_compilation_cache`
 
@@ -605,7 +608,7 @@ FitResult.from_json(source)
 
 Load a result from a file written by `to_json`, or from the JSON text itself, without fitting again.
 
-`VBFitResult`, `UtilityVBFitResult`, `LongitudinalFitResult`, `LongitudinalVBFitResult`, `MultilevelFitResult` and `MCSDTResult` have `to_json` and `from_json` with the same arguments.
+`VBFitResult`, `UtilityVBFitResult`, `LogitVBFitResult`, `LongitudinalFitResult`, `LongitudinalVBFitResult`, `MultilevelFitResult` and `MCSDTResult` have `to_json` and `from_json` with the same arguments.
 
 #### `FitResult.score`
 
@@ -1005,6 +1008,15 @@ MC-rDINA model. As [`VBFitResult`](#vbfitresult), with:
 |---|---|
 | `parameters` | `item`, `param` (`intercept`, `discrimination`), `option`, `mean`, `sd`. |
 | `monotonicity` | Whether masters of the key's attributes choose the key more often. |
+
+### `LogitVBFitResult`
+
+`LLM` items fitted with `VB`, and `GDINA(link="logit")` with `VB(logit_prior="normal")`. As [`VBFitResult`](#vbfitresult), with normal posteriors of the item parameters instead of Beta posteriors:
+
+| Attribute or method | Description |
+|---|---|
+| `parameters` | `item`, `param`, `mean`, `sd` on the logit scale. |
+| `mean`, `cov` | Posterior mean and covariance matrix of the parameters of every item. |
 
 ### `MCSDTResult`
 

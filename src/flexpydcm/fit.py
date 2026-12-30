@@ -24,6 +24,7 @@ from flexpydcm._covariates import (
 from flexpydcm._data import prepare_groups, prepare_responses, prepare_weights
 from flexpydcm._design import Design, compile_design, starting_delta
 from flexpydcm._history import History, em_history, history_arrays, join_history, vb_history
+from flexpydcm._logit_vb import fit_logit_items, needs_logit_vb
 from flexpydcm._longitudinal import (
     LongitudinalFitResult,
     LongitudinalVBFitResult,
@@ -215,7 +216,8 @@ def fit(
         :class:`LongitudinalFitResult` or :class:`LongitudinalVBFitResult` for a longitudinal
         model (:meth:`Model.longitudinal`); a :class:`MultilevelFitResult` for a multilevel
         model (:meth:`Model.with_clusters`); a :class:`UtilityVBFitResult` for an MC-rDINA
-        model (:meth:`Model.mc_rdina`).
+        model (:meth:`Model.mc_rdina`); a :class:`LogitVBFitResult` for :class:`VB` with
+        normal priors on the logit scale (:class:`LLM` items, or ``logit_prior="normal"``).
 
     Raises
     ------
@@ -255,7 +257,9 @@ def fit(
         spec, method = apply_table(spec, table, method)
 
     if isinstance(method, VB) and any(model.monotone for _, model in spec.items):
-        raise SpecificationError("VB does not support monotone=True yet; use EM.")
+        raise SpecificationError(
+            "VB does not support monotone=True yet; use EM, or experimental.fit_gibbs() for LLM."
+        )
     if spec.has_covariates and isinstance(method, VB):
         raise SpecificationError("VB does not support covariates yet; use EM.")
     if spec.has_covariates and method.track:
@@ -1144,7 +1148,9 @@ def with_covariance(result: FitResult, vcov: np.ndarray) -> FitResult:
 def _fit_vb(
     spec: Model, design: Design, problem: _core.Problem, method: VB, *, progress: bool = False
 ) -> VBFitResult:
-    check_conjugate(spec.items, design, "GDINA, DINA and DINO items and MC-DINA models")
+    if needs_logit_vb(design, method):
+        return fit_logit_items(spec, design, problem, method, progress=progress)  # type: ignore[return-value]
+    check_conjugate(spec.items, design, "GDINA, DINA, DINO and LLM items and MC-DINA models")
     if not isinstance(spec.latent, Saturated):
         raise SpecificationError(
             f"VB supports the Saturated latent distribution only, got {type(spec.latent).__name__}."
