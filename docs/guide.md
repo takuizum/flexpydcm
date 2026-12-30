@@ -446,7 +446,8 @@ opg.item_model_tests(df, test="lr", items=["q4"])  # likelihood ratio tests, ref
 ```
 
 Use item models without `monotone=True` here, both in the fit and in `models=`. The tests assume that
-no order constraint is active; a constrained reduced model raises an error.
+no order constraint is active; a constrained reduced model raises an error, and an item fitted with
+`monotone=True` gives a warning, because its p-values can be too large.
 
 `compare_fits()` puts any number of models in one table: the information criteria (AIC, BIC, CAIC,
 SABIC) and the likelihood ratio test of each model against the one before it. Give nested models

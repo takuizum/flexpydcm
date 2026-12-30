@@ -1825,7 +1825,8 @@ class FitResult(JSONResult, _BaseResult):
         Warns
         -----
         FlexpydcmWarning
-            If a Wald statistic is NaN for this reason.
+            If a Wald statistic is NaN for this reason, or a tested item was fitted with
+            ``monotone=True`` (see Notes).
 
         Raises
         ------
@@ -1850,7 +1851,8 @@ class FitResult(JSONResult, _BaseResult):
         holds only when the true success probabilities are strictly ordered. Under the DINA and
         the DINO model some are equal, so the p-values tend to be too large; a reduced model that
         reverses the order can even fit better, which makes the likelihood ratio statistic
-        negative. Fit the item without the constraint for these tests.
+        negative. A warning names these items; the statistics are returned as they are. Fit the
+        items without the constraint for these tests.
 
         References
         ----------
@@ -1900,6 +1902,16 @@ class FitResult(JSONResult, _BaseResult):
             if data is None:
                 raise SpecificationError("test='lr' fits the model again and needs data.")
             rows = self._lr_rows(tests, data, group, item_names)
+        ordered = [j for j in tests if self.spec.items[j][1].monotone]
+        if ordered:
+            warnings.warn(
+                f"The p-values may be too large for {', '.join(self._test_labels(ordered))}: "
+                "with monotone=True the statistics have the chi-square distribution only if the "
+                "true success probabilities are strictly ordered, which they are not under the "
+                "DINA and DINO models. Fit the model without monotone=True for these tests.",
+                FlexpydcmWarning,
+                stacklevel=2,
+            )
         table = pd.DataFrame(rows, columns=["row", "model", "x2", "df", "p"])
         table["adj_p"] = adjust_p(table["p"].to_numpy(dtype=float), p_adjust)
         tested = table.pop("row").to_numpy()
@@ -1964,6 +1976,13 @@ class FitResult(JSONResult, _BaseResult):
         step = spec.steps[j] if spec.steps else 1
         return np.flatnonzero((design.item_source == column) & (design.item_step == step))
 
+    def _test_labels(self, rows: Sequence[int]) -> list[str]:
+        """Names of rows of the Q-matrix in a message: the item, with its step if sequential."""
+        names, design = self.spec.item_names, self._design
+        if not design.sequential:
+            return [names[j] for j in rows]
+        return [f"{names[j]} (step {design.item_step[self._design_rows(j)[0]]})" for j in rows]
+
     def _wald_rows(
         self, tests: dict[int, list[tuple[ItemModel, np.ndarray]]]
     ) -> list[tuple[Any, ...]]:
@@ -2008,15 +2027,9 @@ class FitResult(JSONResult, _BaseResult):
             for model, (x2, df, p) in zip(models, results, strict=True):
                 rows.append((j, _model_label(model), x2, df, p))
         if invalid:
-            names = self.spec.item_names
-            labels = [
-                f"{names[j]} (step {self._design.item_step[self._design_rows(j)[0]]})"
-                if self._design.sequential
-                else names[j]
-                for j in invalid
-            ]
             warnings.warn(
-                f"The Wald statistics are not valid for {', '.join(labels)}: a success "
+                f"The Wald statistics are not valid for "
+                f"{', '.join(self._test_labels(invalid))}: a success "
                 "probability is at the bound of the EM or the covariance of the item's "
                 "parameters is not positive semidefinite; x2 and p are NaN. Use test='lr' for "
                 "these items.",
