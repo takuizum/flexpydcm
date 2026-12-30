@@ -35,10 +35,12 @@ from jax import Array, lax, random
 from jax.scipy.special import betainc, betaln, logit, logsumexp, ndtr, ndtri
 
 from flexpydcm import _core
-from flexpydcm._polya_gamma import polya_gamma_sum
+from flexpydcm._polya_gamma import polya_gamma, polya_gamma_sum
 
 __all__ = [
     "DINA_ITEMS",
+    "EXACT_LOGIT_ITEMS",
+    "EXACT_UTILITY_ITEMS",
     "GROUP_ITEMS",
     "HIGHER_ORDER_CLASSES",
     "INDEPENDENT_ATTRIBUTES",
@@ -755,8 +757,24 @@ def _draw_normal(key: Array, precision: Array, shift: Array) -> Array:
     return drawn
 
 
+def _class_weights(
+    key: Array, logits: Array, classes: Array, members: Array, data: Data, *, exact: bool
+) -> Array:
+    r"""Draw :math:`\omega_{jc} \sim \mathrm{PG}(n_{jc}, \psi_{jc})`, shape (J, L).
+
+    :math:`n_{jc}` is the number of observed responses to the row :math:`j` in class :math:`c`;
+    ``logits`` (J, L) are the :math:`\psi_{jc}` and ``members`` (N, L) the indicators of the
+    classes. With ``exact`` (static) it is the sum of one exact draw per response, else
+    :func:`~flexpydcm._polya_gamma.polya_gamma_sum`.
+    """
+    observed = data.correct + data.incorrect
+    if exact:
+        return (observed * polya_gamma(key, logits.T[classes])).T @ members
+    return polya_gamma_sum(key, observed.T @ members, logits)
+
+
 def _logit_draw(
-    key: Array, params: dict[str, Array], classes: Array, data: Data
+    key: Array, params: dict[str, Array], classes: Array, data: Data, *, exact: bool = False
 ) -> dict[str, Array]:
     r"""Draw the coefficients :math:`\beta_j` of all items by Pólya-Gamma augmentation.
 
@@ -783,8 +801,7 @@ def _logit_draw(
     beta = params["item_params"]
     pg_key, normal_key, ordered_key = random.split(key, 3)
     members = jax.nn.one_hot(classes, prior.design.shape[1], dtype=beta.dtype)
-    n_responses = (data.correct + data.incorrect).T @ members
-    weight = polya_gamma_sum(pg_key, n_responses, _logits(beta, data))
+    weight = _class_weights(pg_key, _logits(beta, data), classes, members, data, exact=exact)
     kappa = 0.5 * (data.correct - data.incorrect).T @ members
     precision = jnp.einsum("jl,jlp,jlq->jpq", weight, prior.design, prior.design)
     precision = precision + jax.vmap(jnp.diag)(prior.precision)
@@ -818,6 +835,7 @@ def _logit_log_probs(params: dict[str, Array], data: Data) -> tuple[Array, Array
 
 
 LOGIT_ITEMS = ItemBlock(start=_logit_start, draw=_logit_draw, log_probs=_logit_log_probs)
+EXACT_LOGIT_ITEMS = LOGIT_ITEMS._replace(draw=partial(_logit_draw, exact=True))
 """Items with a linear predictor on the logit scale: LLM items and G-DINA items with the logit
 link (the log-linear CDM)."""
 
@@ -837,7 +855,7 @@ def _branch_logits(item_params: Array, data: Data) -> Array:
 
 
 def _utility_draw(
-    key: Array, params: dict[str, Array], classes: Array, data: Data
+    key: Array, params: dict[str, Array], classes: Array, data: Data, *, exact: bool = False
 ) -> dict[str, Array]:
     r"""Draw the utilities :math:`\theta_j` of all items by Pólya-Gamma augmentation.
 
@@ -865,8 +883,7 @@ def _utility_draw(
     pg_key, normal_key = random.split(key)
     logits = _branch_logits(params["item_params"], data)
     members = jax.nn.one_hot(classes, prior.design.shape[1], dtype=logits.dtype)
-    n_reached = (data.correct + data.incorrect).T @ members
-    weight = polya_gamma_sum(pg_key, n_reached, logits)  # (J, L)
+    weight = _class_weights(pg_key, logits, classes, members, data, exact=exact)
     kappa = 0.5 * (data.incorrect - data.correct).T @ members - weight * prior.offsets[:, None]
     by_branch = jnp.einsum("jl,jlp,jlq->jpq", weight, prior.design, prior.design)
     precision = jax.ops.segment_sum(by_branch, prior.row_item, num_segments=n_items)
@@ -887,6 +904,7 @@ def _utility_log_probs(params: dict[str, Array], data: Data) -> tuple[Array, Arr
 
 
 UTILITY_ITEMS = ItemBlock(start=_utility_start, draw=_utility_draw, log_probs=_utility_log_probs)
+EXACT_UTILITY_ITEMS = UTILITY_ITEMS._replace(draw=partial(_utility_draw, exact=True))
 """Multiple-choice items with option utilities in stick-breaking form (MC-rDINA; DeCarlo, 2025)."""
 
 

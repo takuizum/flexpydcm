@@ -639,19 +639,26 @@ the other models, because CDM computes a different quantity in two ways:
   0.39 (monotone G-DINA) from 300 data sets, and 0.90 and 0.73 (monotone log-linear CDM), 0.40 and
   0.22 (LLM with a prior of positive effects) and 0.78 and 0.93 (monotone LLM) from 200 data sets. The
   monotone LLM gives 0.001 when the sampler ignores the constraint or lets the effects fall to -0.2
-- The Gibbs samplers of the LLM, the log-linear CDM, the MC-rDINA and the MC-SDT model draw the sum of the
-  Pólya-Gamma variables of a class at once, where they first drew one variable per response. The sum is
-  a series of which 32 terms are drawn and the rest is approximated by a gamma variate, with an error
-  of the skewness below 1e-7 for logits up to 10. In samples of 400,000 it is not told apart from sums of
-  the exact single draws (Kolmogorov-Smirnov tests for 1, 3 and 20 variables and four logits, smallest of
-  12 p-values 0.025). The posterior means of the LLM, the MC-rDINA and the MC-SDT model in data of
-  1000 (MC-SDT: 300) persons differ from those of the first version by less than one Monte Carlo standard
-  error of the difference. We repeated the
-  calibration of these models: their p-values here are those of the present version, but the deliberate
-  errors named here were tested with the first one. In the present one, Pólya-Gamma variables drawn at a
-  logit of 0, or 15% too many of them, give 0.001 in the log-linear CDM, MC-rDINA and MC-SDT models. With
-  1000 persons, 15 items, 4 chains and 1300 sweeps on 6 cores the LLM took 7 instead of 66 seconds and the
-  MC-rDINA model 10 instead of 128, and the MC-SDT model with 300 persons 12 instead of 50
+- The Gibbs samplers of the LLM, the log-linear CDM, the MC-rDINA and the MC-SDT model draw the
+  Pólya-Gamma variables in two ways. `polya_gamma="approximate"`, the default, draws their sum over the
+  persons of a class at once: 32 terms of its series and a gamma variate for the rest, with an error of
+  the skewness below 1e-7 for logits up to 10. In samples of 400,000 it is not told apart from sums of
+  exact draws (Kolmogorov-Smirnov tests for 1, 3 and 20 variables and four logits, smallest of 12
+  p-values 0.025). `polya_gamma="exact"` draws one variable per response without approximation. Both agree
+  with the exact posteriors of small problems of all these models, and in data of 1000 (MC-SDT: 300)
+  persons their posterior means of the LLM, the MC-rDINA and the MC-SDT model differ by less than one
+  Monte Carlo standard error of the difference. With 1000 persons, 15 items, 4 chains and 1300 sweeps on 6
+  cores the LLM took 7 seconds with the default and 66 with the exact draws, the MC-rDINA model 10 and
+  128, and the MC-SDT model with 300 persons 12 and 50
+- The p-values of the calibration of these models are, unless noted, those of the default. The exact
+  draws were the only ones when we first ran it. After we added the default we repeated only
+  one of these runs (LLM, first seed; the same p-value), because `polya_gamma="exact"` gives the same draws bit for bit as that version (10 settings of these
+  models). Their p-values, for the same seeds: 0.87 and 0.45 (monotone log-linear CDM), 0.54 and 0.37
+  (LLM), 0.60 and 0.64 (monotone LLM), 0.40, 0.52 and 0.70 (MC-rDINA, free effects), 0.95, 0.29 and 0.53
+  (equal effects), 0.94, 0.35 and 0.50 (MC-SDT with `d > 0`), and 0.099, 0.72 and 0.61 (without). The
+  deliberate errors named for these models, and the posterior means of `d` of the MC-SDT model compared
+  with the true values below, are also of the exact draws. With the default, Pólya-Gamma variables drawn
+  at a logit of 0, or 15% too many of them, give 0.001 in the log-linear CDM, MC-rDINA and MC-SDT models
 - MC-DINA in the same benchmark (5 items of 2 to 4 options, 2 attributes, 300 data sets each). With 5
   persons and the usual starting values p = 0.92 and 0.94. With 100 persons p = 0.41 and 0.75 when the
   chain passes through the true values (Besag & Clifford, 1989), but p = 0.001 for both seeds from the

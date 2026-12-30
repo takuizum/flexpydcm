@@ -307,7 +307,8 @@ within the cluster classes is checked against R glca.
   the MC-DINA model, with the saturated distribution, optionally with an attribute hierarchy
   (Culpepper, 2015; Yamaguchi & Templin, 2022; Balamuta & Culpepper, 2022, with a known Q-matrix;
   Yamaguchi, 2020, for the model and priors of MC-DINA; Beta and Dirichlet priors, on the logit
-  scale normal priors with Pólya-Gamma augmentation; `guessing < 1 - slip`, and the monotonicity
+  scale normal priors with Pólya-Gamma augmentation, with an approximate draw whose time hardly depends
+  on the number of persons (the default) or a slower exact one, `polya_gamma="exact"`; `guessing < 1 - slip`, and the monotonicity
   constraint of G-DINA and LLM items with `monotone=True`, for G-DINA at most 4 required attributes). Posterior
   means, standard deviations, intervals, R-hat and effective sample sizes, conversion to ArviZ;
   detection of label switching and posterior predictive checks of the proportions correct and the

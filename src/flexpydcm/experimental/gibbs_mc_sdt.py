@@ -24,7 +24,13 @@ from flexpydcm._report import stage
 from flexpydcm.errors import SpecificationError
 from flexpydcm.experimental import _arviz, _gibbs_mc_sdt
 from flexpydcm.experimental._warnings import ExperimentalWarning
-from flexpydcm.experimental.gibbs import check_count, summarize, warn_high_rhat
+from flexpydcm.experimental.gibbs import (
+    PolyaGammaMethod,
+    check_count,
+    check_polya_gamma,
+    summarize,
+    warn_high_rhat,
+)
 from flexpydcm.mc_sdt import _Design, _prepare
 from flexpydcm.priors import BetaPrior, NormalPrior
 
@@ -60,7 +66,8 @@ class MCSDTGibbsResult:
     discrimination_prior: NormalPrior
     ability_prior: BetaPrior
     settings: dict[str, int]
-    """``n_chains``, ``n_warmup``, ``n_draws``, ``thin`` and ``monotone`` (0 or 1)."""
+    """``n_chains``, ``n_warmup``, ``n_draws``, ``thin``, ``monotone`` and
+    ``exact_polya_gamma`` (0 or 1)."""
 
     @property
     def n_chains(self) -> int:
@@ -191,6 +198,7 @@ def fit_mc_sdt_gibbs(
     ability_prior: BetaPrior | None = None,
     monotone: bool = True,
     store_abilities: bool = False,
+    polya_gamma: PolyaGammaMethod = "approximate",
     progress: bool = False,
 ) -> MCSDTGibbsResult:
     r"""Draw from the posterior of the multiple-choice signal detection model.
@@ -258,6 +266,14 @@ def fit_mc_sdt_gibbs(
     store_abilities : bool
         Keep every draw of the persons' abilities; otherwise only their means and standard
         deviations.
+    polya_gamma : {"approximate", "exact"}
+        How step 1 draws the Pólya-Gamma variables. Only their sum over the persons in the same
+        knowledge state matters. ``"approximate"`` draws the sum at once, so that the time of this
+        step hardly depends on the number of persons: 32 terms of its series, and the rest as one
+        gamma variate. The mean and the variance are exact, and the error of the skewness is below
+        1e-7 for logits within 10 of 0. ``"exact"`` draws one variable per response without
+        approximation, in a time proportional to the number of persons. The two give different draws
+        for the same ``key``.
     progress : bool
         Show a status line on ``sys.stderr``.
 
@@ -305,6 +321,7 @@ def fit_mc_sdt_gibbs(
     check_count("n_warmup", n_warmup, 0)
     check_count("n_draws", n_draws, 1)
     check_count("thin", thin, 1)
+    exact = check_polya_gamma(polya_gamma)
     intercept_prior = NormalPrior(0, 2) if intercept_prior is None else intercept_prior
     discrimination_prior = (
         NormalPrior(0, 2) if discrimination_prior is None else discrimination_prior
@@ -334,6 +351,7 @@ def fit_mc_sdt_gibbs(
                     ability_prior,
                 ),
                 monotone=bool(monotone),
+                exact=exact,
                 store_abilities=bool(store_abilities),
                 **settings,
             )
@@ -366,7 +384,7 @@ def fit_mc_sdt_gibbs(
         intercept_prior=intercept_prior,
         discrimination_prior=discrimination_prior,
         ability_prior=ability_prior,
-        settings={**settings, "monotone": int(monotone)},
+        settings={**settings, "monotone": int(monotone), "exact_polya_gamma": int(exact)},
     )
     warn_high_rhat(result._entries(), "MCSDTGibbsResult.summary()")
     return result

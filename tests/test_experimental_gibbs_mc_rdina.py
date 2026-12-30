@@ -107,16 +107,29 @@ def exact_posterior(spec, keys, x, priors, equal):
 
 
 @pytest.mark.parametrize(
-    ("order", "equal"), [("key_first", ()), ("key_first", ("i1",)), ("presentation", ())]
+    ("order", "equal", "method"),
+    [
+        ("key_first", (), "approximate"),
+        ("key_first", ("i1",), "approximate"),
+        ("presentation", (), "approximate"),
+        ("key_first", ("i1",), "exact"),
+    ],
 )
-def test_draws_match_the_exact_posterior(order, equal):
+def test_draws_match_the_exact_posterior(order, equal, method):
     spec = Model.mc_rdina(
         q_matrix=key_frame(SMALL_KEYS),
         order=order,
         distractor_discrimination=dict.fromkeys(equal, "equal"),
     )
     result = fit_gibbs(
-        spec, SMALL_X, key=jax.random.key(3), n_chains=8, n_warmup=500, n_draws=6000, priors=PRIORS
+        spec,
+        SMALL_X,
+        key=jax.random.key(3),
+        n_chains=8,
+        n_warmup=500,
+        n_draws=6000,
+        priors=PRIORS,
+        polya_gamma=method,
     )
     table = result.summary()
     for name, exact in exact_posterior(spec, SMALL_KEYS, SMALL_X, PRIORS, equal).items():
@@ -154,8 +167,16 @@ def test_two_option_items_are_llm_items_of_one_attribute():
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("setting", ["free", "equal"])
-def test_one_draw_keeps_the_joint_distribution(setting):
+@pytest.mark.parametrize(
+    ("setting", "block"),
+    [
+        ("free", _gibbs.UTILITY_ITEMS),
+        ("equal", _gibbs.UTILITY_ITEMS),
+        ("equal", _gibbs.EXACT_UTILITY_ITEMS),
+    ],
+    ids=["free", "equal", "equal-exact"],
+)
+def test_one_draw_keeps_the_joint_distribution(setting, block):
     """Utilities from the prior and responses given them: a draw may not change the moments."""
     keys = [([1, 1], 1, 4), ([1, 0], 1, 3), ([0, 1], 1, 2)]
     spec = Model.mc_rdina(q_matrix=key_frame(keys), distractor_discrimination=setting)
@@ -180,7 +201,7 @@ def test_one_draw_keeps_the_joint_distribution(setting):
             incorrect=(reached & stops).astype(float),
             item_prior=prior,
         )
-        new = _gibbs.UTILITY_ITEMS.draw(keys[3], {"item_params": theta}, z, data)["item_params"]
+        new = block.draw(keys[3], {"item_params": theta}, z, data)["item_params"]
         chosen = jax.ops.segment_max(data.incorrect.mean(axis=0), prior.row_item, num_segments=3)
 
         def statistics(theta):

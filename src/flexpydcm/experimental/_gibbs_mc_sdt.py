@@ -16,7 +16,7 @@ import jax.numpy as jnp
 from jax import Array, lax, random
 from jax.scipy.special import betaln, logsumexp
 
-from flexpydcm._polya_gamma import polya_gamma_sum
+from flexpydcm._polya_gamma import polya_gamma, polya_gamma_sum
 from flexpydcm.experimental._gibbs import truncated_normal
 
 __all__ = ["SDTData", "SDTDraws", "draw_knowledge", "draw_parameters", "run_chains"]
@@ -74,7 +74,7 @@ def branch_logits(params: Array, data: SDTData) -> Array:
 
 
 def draw_parameters(
-    key: Array, params: Array, states: Array, data: SDTData, *, monotone: bool
+    key: Array, params: Array, states: Array, data: SDTData, *, monotone: bool, exact: bool = False
 ) -> Array:
     r"""Draw the parameters :math:`\theta_j = (b_j, d_j)` of all items by Pólya-Gamma augmentation.
 
@@ -91,6 +91,9 @@ def draw_parameters(
         h_j &= \sum_{it} r_{ijt}\,\bigl(z_{ijt} - \tfrac12\bigr) x_{jts}
         - \sum_{ts} \omega_{jts}c_{jt}\,x_{jts} + \Sigma^{-1}\mu.
 
+    With ``exact`` (static) the :math:`\omega_{jts}` are sums of one exact draw per response, else
+    :func:`~flexpydcm._polya_gamma.polya_gamma_sum`.
+
     With ``monotone`` (static) the distribution is truncated to :math:`d_j > 0`. With the Cholesky
     factor :math:`V_j^{-1} = LL^\top` a draw is :math:`L^{-\top}(L^{-1}h_j + \varepsilon)`. As
     :math:`d_j` is the last parameter of its item, it is :math:`(L^{-1}h_j + \varepsilon)_d /
@@ -99,8 +102,14 @@ def draw_parameters(
     pg_key, normal_key, truncated_key = random.split(key, 3)
     known = states.astype(params.dtype)
     by_state = jnp.stack([1 - known, known], axis=-1)  # (N, J, 2)
-    n_reached = jnp.einsum("ijt,ijs->jts", data.reached.astype(params.dtype), by_state)
-    weight = polya_gamma_sum(pg_key, n_reached, branch_logits(params, data))
+    logits = branch_logits(params, data)
+    if exact:
+        by_response = jnp.einsum("jts,ijs->ijt", logits, by_state)
+        omega = data.reached * polya_gamma(pg_key, by_response)
+        weight = jnp.einsum("ijt,ijs->jts", omega, by_state)
+    else:
+        n_reached = jnp.einsum("ijt,ijs->jts", data.reached.astype(params.dtype), by_state)
+        weight = polya_gamma_sum(pg_key, n_reached, logits)
     kappa = jnp.einsum("ijt,ijs->jts", data.chosen - 0.5 * data.reached, by_state)
     x = data.branch_design
     precision = jnp.einsum("jts,jtsp,jtsq->jpq", weight, x, x)
@@ -192,7 +201,15 @@ def start_parameters(key: Array, data: SDTData) -> Array:
 
 @partial(
     jax.jit,
-    static_argnames=("monotone", "n_chains", "n_warmup", "n_draws", "thin", "store_abilities"),
+    static_argnames=(
+        "monotone",
+        "exact",
+        "n_chains",
+        "n_warmup",
+        "n_draws",
+        "thin",
+        "store_abilities",
+    ),
 )
 def run_chains(
     key: Array,
@@ -200,6 +217,7 @@ def run_chains(
     start: Array | None = None,
     *,
     monotone: bool,
+    exact: bool = False,
     n_chains: int,
     n_warmup: int,
     n_draws: int,
@@ -216,7 +234,9 @@ def run_chains(
     def sweep(state: tuple[Array, Knowledge], key: Array) -> tuple[Array, Knowledge]:
         params, knowledge = state
         item_key, person_key = random.split(key)
-        params = draw_parameters(item_key, params, knowledge.states, data, monotone=monotone)
+        params = draw_parameters(
+            item_key, params, knowledge.states, data, monotone=monotone, exact=exact
+        )
         return params, draw_knowledge(person_key, params, data)
 
     def sweeps(state: tuple[Array, Knowledge], key: Array, n: int) -> tuple[Array, Knowledge]:

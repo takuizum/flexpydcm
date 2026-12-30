@@ -38,9 +38,10 @@ from flexpydcm.method import VB
 from flexpydcm.model import Model
 from flexpydcm.priors import BetaPrior, DirichletPrior, NormalPrior
 
-__all__ = ["GibbsPriors", "GibbsResult", "ProfileMethod", "fit_gibbs"]
+__all__ = ["GibbsPriors", "GibbsResult", "PolyaGammaMethod", "ProfileMethod", "fit_gibbs"]
 
 ProfileMethod = Literal["EAP", "MAP"]
+PolyaGammaMethod = Literal["approximate", "exact"]
 
 MAX_RELABEL_ATTRIBUTES = 4
 """Largest number of attributes for ``relabel=True`` (384 permutations)."""
@@ -197,7 +198,8 @@ class GibbsResult:
     priors: GibbsPriors
     """The priors used."""
     settings: dict[str, int]
-    """``n_chains``, ``n_warmup``, ``n_draws``, ``thin`` and ``relabel`` (0 or 1)."""
+    """``n_chains``, ``n_warmup``, ``n_draws``, ``thin``, ``relabel`` (0 or 1) and, for items on
+    the logit scale and MC-rDINA models, ``exact_polya_gamma`` (0 or 1)."""
     classes: np.ndarray | None = None
     """Draws of the persons' class (row of ``patterns``), shape (n_chains, n_draws, n_persons),
     for a longitudinal model (n_chains, n_draws, n_persons, n_times), with
@@ -850,6 +852,13 @@ def check_count(name: str, value: object, minimum: int) -> None:
         raise SpecificationError(f"{name} must be an integer >= {minimum}, got {value!r}.")
 
 
+def check_polya_gamma(value: object) -> bool:
+    """Check the option ``polya_gamma`` and return whether the draws are exact."""
+    if value not in get_args(PolyaGammaMethod):
+        raise SpecificationError(f"polya_gamma must be 'approximate' or 'exact', got {value!r}.")
+    return value == "exact"
+
+
 def fit_gibbs(
     spec: Model,
     data: Any,
@@ -863,6 +872,7 @@ def fit_gibbs(
     item_names: Sequence[str] | None = None,
     store_classes: bool = False,
     relabel: bool = False,
+    polya_gamma: PolyaGammaMethod = "approximate",
     progress: bool = False,
 ) -> GibbsResult:
     r"""Draw from the posterior of a DINA, DINO, G-DINA, LLM, MC-DINA or MC-rDINA model.
@@ -998,6 +1008,15 @@ def fit_gibbs(
         models. Use it to see whether the data
         determine the labels: if they do, the results do not change; if not, averages over the
         draws mix classes with different meanings.
+    polya_gamma : {"approximate", "exact"}
+        How step 1 draws the Pólya-Gamma variables of items on the logit scale and of MC-rDINA
+        models. Only their sum over the persons in the same class matters. ``"approximate"`` draws
+        the sum at once, so that the time of this step hardly depends on the number of persons: 32
+        terms of its series, and the rest as one gamma variate. The mean and the variance are exact,
+        and the error of the skewness is below 1e-7 for logits within 10 of 0. ``"exact"`` draws one
+        variable per response without approximation, in a time proportional to the number of
+        persons. The two give different draws for the same ``key``. It has no effect on the other
+        models, which have no such variables.
     progress : bool
         Show a status line on ``sys.stderr``.
 
@@ -1070,6 +1089,7 @@ def fit_gibbs(
     check_count("n_warmup", n_warmup, 0)
     check_count("n_draws", n_draws, 1)
     check_count("thin", thin, 1)
+    exact = check_polya_gamma(polya_gamma)
     if priors is None:
         priors = GibbsPriors()
     elif not isinstance(priors, GibbsPriors):
@@ -1099,13 +1119,13 @@ def fit_gibbs(
             slip_b=jnp.asarray(float(priors.slip.b)),
         )
     elif utilities is not None:
-        item_block = _gibbs.UTILITY_ITEMS
+        item_block = _gibbs.EXACT_UTILITY_ITEMS if exact else _gibbs.UTILITY_ITEMS
         item_prior = _utility_prior(utilities, design, priors)
     elif spec.is_mc:
         item_block = _gibbs.OPTION_ITEMS
         item_prior = _option_prior(design, priors)
     elif all(_is_logit(spec)):
-        item_block = _gibbs.LOGIT_ITEMS
+        item_block = _gibbs.EXACT_LOGIT_ITEMS if exact else _gibbs.LOGIT_ITEMS
         item_prior = _logit_prior(design, priors)
     else:
         item_block = _gibbs.GROUP_ITEMS
@@ -1195,6 +1215,9 @@ def fit_gibbs(
         )
     elif not has_guessing:
         group_labels = _group_labels(items_spec, design)
+    options = {"relabel": int(relabel)}
+    if "item_params" in item_draws:
+        options["exact_polya_gamma"] = int(exact)
     result = GibbsResult(
         spec=spec,
         draws={**item_draws, **latent_draws},
@@ -1204,7 +1227,7 @@ def fit_gibbs(
         class_mask=np.asarray(design.class_mask, dtype=bool),
         person_index=index,
         priors=priors,
-        settings={**settings, "relabel": int(relabel)},
+        settings={**settings, **options},
         classes=classes,
         group_labels=group_labels,
         param_names=param_names,
