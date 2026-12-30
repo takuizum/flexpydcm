@@ -323,8 +323,9 @@ within the cluster classes is checked against R glca.
   Pólya-Gamma augmentation. The MC-SDT model has its own function, `fit_mc_sdt_gibbs()` (see
   [MC-SDT model](#mc-sdt-model)), and so has the DINA or DINO model with an unknown Q-matrix (see
   [below](#estimation-gibbs-sampling)). Not yet for other item models, other attribute distributions, groups,
-  mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential models. Not
-  compared with a reference implementation (see [accuracy and validation](accuracy.md))
+  mixtures, covariates, fixed or equal parameters, polytomous attributes, or sequential models. The
+  draws for the DINA model agree with those of R dina; the others are not compared with another
+  implementation (see [accuracy and validation](accuracy.md))
 - Monitoring a long fit: `fit(..., progress=True)` rewrites one status line on `stderr`
   (iteration, log-likelihood or ELBO, largest change; only the summary lines off a terminal,
   and `FLEXPYDCM_PROGRESS=0` silences it). `fit(..., verbose=1)` logs one record per stage

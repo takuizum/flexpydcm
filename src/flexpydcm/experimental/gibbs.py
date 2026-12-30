@@ -905,12 +905,12 @@ def fit_gibbs(
             + \sum_k \beta_{jk}\alpha_{ck} + \sum_{k<k'} \beta_{jkk'}\alpha_{ck}\alpha_{ck'}
             + \dots
 
-    Step 1 draws a Pólya-Gamma variable for every response, which makes the likelihood normal in
-    the coefficients, and then the coefficients: jointly from a normal distribution, or with
-    ``monotone=True`` one at a time from normal distributions truncated to the monotonicity
-    constraint, for the LLM :math:`\beta_{jk} \ge 0`. Without the constraint a class may change its
-    meaning along a chain; :math:`\hat R` shows it, and a prior on the effects with a positive mean
-    helps.
+    Step 1 draws the sum of the Pólya-Gamma variables of the persons in each class, given which the
+    likelihood is normal in the coefficients, and then the coefficients: jointly from a normal
+    distribution, or with ``monotone=True`` one at a time from normal distributions truncated to the
+    monotonicity constraint, for the LLM :math:`\beta_{jk} \ge 0`. Without the constraint a class
+    may change its meaning along a chain; :math:`\hat R` shows it, and a prior on the effects with a
+    positive mean helps.
 
     A multiple-choice item of :meth:`Model.mc_dina` has option probabilities :math:`p_{jgh}` in
     every group :math:`g` of the classes, with the prior :math:`\mathrm{Dir}(a, \dots, a)` of
@@ -924,9 +924,9 @@ def fit_gibbs(
     :math:`u_{jh} = b_{jh} + d_{jh}\xi_j` for every distractor, relative to the key, with normal
     priors on the :math:`b_{jh}` (``intercept``) and :math:`d_{jh}` (``effects``). In
     stick-breaking form the choice is a sequence of binary choices (Linderman, Johnson & Adams,
-    2015). Step 1 draws a Pólya-Gamma variable for each of them and then all utilities of an item
-    jointly from a normal distribution. No constraint makes masters prefer the key; the chains start
-    where they do.
+    2015). Step 1 draws the sums of their Pólya-Gamma variables per class and then all utilities of
+    an item jointly from a normal distribution. No constraint makes masters prefer the key; the
+    chains start where they do.
 
     In a longitudinal model (:meth:`Model.longitudinal`) the classes of a person follow a Markov
     chain with the initial proportions :math:`\pi` and transition matrices :math:`\tau^{(t)}`. Step

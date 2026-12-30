@@ -202,7 +202,7 @@ def fit_mc_sdt_gibbs(
     posterior is approximated; here it is not. A sweep draws
 
     1. the parameters :math:`(b_j, d_j)` of every item given the knowledge states, jointly from a
-       normal distribution given a Pólya-Gamma variable for every binary choice of the
+       normal distribution given the sums of the Pólya-Gamma variables of the binary choices of the
        stick-breaking form (Polson, Scott & Windle, 2013; Linderman, Johnson & Adams, 2015);
     2. the ability and all knowledge states of every person together given the item parameters.
        With :math:`\ell_{ijs} = P(y_{ij} \mid S_{ij} = s)`, :math:`n_i` observed responses and
