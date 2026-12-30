@@ -52,6 +52,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Variational Bayes | R variationalDCM |
 | Gibbs sampling (experimental) | no reference (exact posterior of small problems, simulation-based calibration, EM and VB estimates; for the DINA model the draws of R dina); R posterior (R-hat, effective sample sizes) |
 | M2, RMSEA2, SRMSR, item fit | R GDINA |
+| Sequential models: item fit, person fit | no reference (binary special case, independent calculation, simulation) |
 | Person fit | R CDM (appropriateness); `lz` only against its formula |
 | Classification accuracy | R CDM, GDINA |
 | Item-level model tests, DIF | R GDINA, CDM |
@@ -993,6 +994,27 @@ the other models, because CDM computes a different quantity in two ways:
   finite differences). For 1.5% to 6.5% of persons CDM stops at a lower stationary point
   of the person likelihood, which can have several local maxima; flexpydcm searches a grid
   first and is never below CDM ([`tests/test_person_fit.py`](../tests/test_person_fit.py))
+- Item, item-pair and person fit of sequential models are not compared with R. The `itemfit()` of R
+  GDINA for sequential models is experimental and far off even for fitting models. The extension of
+  the item and pair statistics to polytomous scores is flexpydcm's own: we found no paper that
+  defines it. With one step per item all statistics equal the binary ones (relative 1e-7), and they
+  agree with a separate calculation by loops over the probabilities of all pairs of scores (1e-8)
+  ([`tests/test_sequential_item_person_fit.py`](../tests/test_sequential_item_person_fit.py))
+- [`benchmarks/simulate_sequential_fit.py`](../benchmarks/simulate_sequential_fit.py): rejection rates and power of these
+  statistics at the 5% level (DINA, 12 items with 1 to 3 steps, 1,000 persons, 240 data sets).
+  At the generating values the proportions reject in 5.5%, the correlations in 7.5% (the standard
+  error 1 / sqrt(N - 3) is an approximation) and the log odds ratios in 4.8% of the cases, and
+  `lz` has mean -0.003 and variance 1.002. **At the estimates the tests are conservative**: 0% for
+  the proportions, which the fit reproduces, 2.8% for the correlations, 1.5% for the log odds ratios
+  (also because of the Bonferroni correction over the steps) and 3.8% for `lz`
+- Power in the same script: when 5%, 10% or 15% of the persons repeat their score of one item on
+  another, the pair is found after the Holm correction over all pairs in 2%, 28% and 87% of the data
+  sets by the correlation and in 1%, 18% and 80% by the log odds ratio. A test of every pair of steps
+  finds the pair equally often. A wrong q-vector of one step was found in every data set. `lz` flags
+  37% of the persons who answer half of the 12 items at random
+- The appropriateness tests are not reported for sequential models. With the attempted steps as
+  binary items, the test of high responding rejects 16% of regular persons at the 5% level, at the
+  generating values. For 12 binary items it rejects as many (16%)
 
 ### Discrimination indices
 

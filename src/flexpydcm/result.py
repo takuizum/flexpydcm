@@ -25,12 +25,12 @@ from flexpydcm._discrimination import (
     probability_difference,
 )
 from flexpydcm._history import History
-from flexpydcm._itemfit import ItemFitTables, item_fit_tables
+from flexpydcm._itemfit import ItemFitTables, item_fit_tables, sequential_item_fit_tables
 from flexpydcm._json import JSONResult
 from flexpydcm._mixture import component_sums, pattern_sums
 from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
 from flexpydcm._params import FreeParameterization
-from flexpydcm._personfit import appropriateness, lz_statistic
+from flexpydcm._personfit import appropriateness, lz_sequential, lz_statistic
 from flexpydcm._polars import frame_to_pandas
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem
@@ -214,6 +214,11 @@ class _BaseResult:
             raise SpecificationError(
                 f"{feature} is not available for {self.spec.polytomous_kind} yet."
             )
+
+    def _scored_responses(self, feature: str) -> None:
+        """Raise for a multiple-choice model, whose options are not ordered scores."""
+        if self.spec.is_mc:
+            self._binary_responses(feature)
 
     def _binary_attributes(self, feature: str) -> None:
         if self.spec.has_polytomous_attributes:
@@ -724,10 +729,25 @@ class _BaseResult:
         :math:`[10^{-10}, 1 - 10^{-10}]`. For :class:`VBFitResult` the posterior means are
         used.
 
+        **Sequential models.** Only :math:`l_z`, in its polytomous form (Drasgow, Levine &
+        Williams, 1985), with the probabilities :math:`P_{ijh} = P(X_j = h \mid \alpha)` of the
+        scores :math:`h = 0, \dots, H_j` in the person's class:
+
+        .. math::
+
+            l_0 = \sum_j \log P_{ij x_{ij}}, \quad
+            E[l_0] = \sum_j \sum_h P_{ijh} \log P_{ijh}, \quad
+            \mathrm{Var}[l_0] = \sum_j \Bigl[\sum_h P_{ijh} (\log P_{ijh})^2
+            - \Bigl(\sum_h P_{ijh} \log P_{ijh}\Bigr)^2\Bigr]
+
+        With one step per item it is the :math:`l_z` above. The appropriateness tests are
+        defined for binary responses and are not reported.
+
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
-            Responses coded 0/1; NaN is missing.
+            Responses coded 0/1, or :math:`0, \dots, H_j` for a sequential model; NaN is
+            missing.
         item_names : sequence of str, optional
             Column names when ``data`` is an array.
         method : {"MAP", "MLE"}
@@ -737,7 +757,8 @@ class _BaseResult:
         -------
         DataFrame
             One row per person (index of ``data``): ``lz`` and ``p_lz`` (lower-tail normal
-            p-value), then for ``high`` and ``low``: ``rho_<type>``, ``se_rho_<type>``
+            p-value), then, except for a sequential model, for ``high`` and ``low``:
+            ``rho_<type>``, ``se_rho_<type>``
             (from the curvature at :math:`\hat\rho`; NaN where it is not negative),
             ``x2_<type>`` and ``p_<type>``.
 
@@ -754,15 +775,26 @@ class _BaseResult:
         diagnosis. *Applied Psychological Measurement*, 33(8), 579-598.
         """
         check_x64()
-        self._binary("person_fit()")
+        self._scored_responses("person_fit()")
+        self._binary_attributes("person_fit()")
         self._single_group("person_fit()")
         if method not in ("MAP", "MLE"):
             raise SpecificationError(f"Unknown method={method!r}; use 'MAP' or 'MLE'.")
         responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
         posterior = self._posterior(responses, observed, uniform_prior=method == "MLE")
-        lz, p_lz = lz_statistic(
-            self.item_class_probs[:, posterior.argmax(axis=1)].T, responses, observed
-        )
+        classes = posterior.argmax(axis=1)
+        if self.spec.is_sequential:
+            design = self._design
+            lz, p_lz = lz_sequential(
+                self.item_class_probs,
+                design.item_source,
+                design.item_step,
+                classes,
+                responses,
+                observed,
+            )
+            return pd.DataFrame({"lz": lz, "p_lz": p_lz}, index=index)
+        lz, p_lz = lz_statistic(self.item_class_probs[:, classes].T, responses, observed)
         columns: dict[str, np.ndarray] = {"lz": lz, "p_lz": p_lz}
         for name, target in (("high", 1.0), ("low", 0.0)):
             test = appropriateness(
@@ -1338,12 +1370,22 @@ class FitResult(JSONResult, _BaseResult):
     ) -> ItemFitTables:
         check_x64()
         self._unweighted("Item fit")
-        self._binary_responses("Item fit")
+        self._scored_responses("Item fit")
         self._single_group("Item fit")
         check_p_adjust(p_adjust)
         if self.spec.n_items < 2:
             raise SpecificationError("Item fit needs at least two items.")
         responses, observed, _ = prepare_responses(self.spec, data, item_names=item_names)
+        if self.spec.is_sequential:
+            return sequential_item_fit_tables(
+                self.item_class_probs,
+                self.class_probs,
+                self._design.item_source,
+                self._design.item_step,
+                responses,
+                observed,
+                p_adjust=p_adjust,
+            )
         return item_fit_tables(
             self.item_class_probs, self.class_probs, responses, observed, p_adjust=p_adjust
         )
@@ -1375,10 +1417,23 @@ class FitResult(JSONResult, _BaseResult):
         The statistics compare the responses with the probabilities of the latent classes, so
         they are the same for binary and polytomous attributes.
 
+        **Sequential models.** The same statistics for the indicators
+        :math:`1\{X_j \ge h\}` of the steps and for the scores :math:`X_j = 0, \dots, H_j`:
+        the proportion is that of :math:`X_j \ge h` for every step :math:`h`, over all persons
+        who answered the item; the correlation of a pair is that of the scores; the log odds
+        ratio of a pair is that of :math:`1\{X_j \ge h\}` and :math:`1\{X_k \ge h'\}` for the
+        steps :math:`h, h'` with the largest :math:`|z|`, and its p-value is multiplied by the
+        number of pairs of steps, :math:`H_j H_k` (Bonferroni; without those with an empty
+        cell). With one step per item these are the statistics above. Chen, de la Torre & Zhang
+        (2013) treat binary responses only: this extension is flexpydcm's own, not defined in
+        the literature, and it is not checked against a reference implementation. R GDINA's
+        ``itemfit()`` for sequential models is experimental and differs.
+
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
-            The responses the model was fitted to (0/1, NaN missing).
+            The responses the model was fitted to (0/1, or :math:`0, \dots, H_j` for a
+            sequential model; NaN missing).
         item_names : sequence of str, optional
             Column names when ``data`` is an array.
         p_adjust : {"holm", "BH", "none"}
@@ -1388,13 +1443,19 @@ class FitResult(JSONResult, _BaseResult):
         Returns
         -------
         DataFrame
-            One row per item: ``item``, ``proportion``, ``expected_proportion``,
+            One row per item (per item and ``step`` for a sequential model, with the values of
+            the pairs repeated on the steps of an item): ``item``, ``proportion``,
+            ``expected_proportion``,
             ``z_proportion``, ``p_proportion``, then for ``correlation`` and
             ``log_odds_ratio``: ``max_z_<statistic>`` (the largest :math:`|z|` over the item's
             pairs), ``p_max_z_<statistic>`` and ``adj_p_max_z_<statistic>`` (its p-value,
             unadjusted and adjusted). A pair with an empty cell has no log odds ratio (NaN).
         """
         tables = self._item_fit_tables(data, item_names, p_adjust)
+        if self.spec.is_sequential:
+            names = np.asarray(self.spec.response_items, dtype=object)
+            steps = {"step": self._design.item_step}
+            return pd.DataFrame({"item": names[self._design.item_source], **steps, **tables.items})
         return pd.DataFrame({"item": list(self.spec.item_names), **tables.items})
 
     def item_pair_fit(
@@ -1404,7 +1465,7 @@ class FitResult(JSONResult, _BaseResult):
         item_names: Sequence[str] | None = None,
         p_adjust: PAdjust = "holm",
     ) -> pd.DataFrame:
-        """Fit of every item pair: correlation and log odds ratio residuals.
+        r"""Fit of every item pair: correlation and log odds ratio residuals.
 
         The statistics of :meth:`item_fit` for each pair, with signed :math:`z`
         (observed minus expected).
@@ -1412,7 +1473,8 @@ class FitResult(JSONResult, _BaseResult):
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
-            The responses the model was fitted to (0/1, NaN missing).
+            The responses the model was fitted to (0/1, or :math:`0, \dots, H_j` for a
+            sequential model; NaN missing).
         item_names : sequence of str, optional
             Column names when ``data`` is an array.
         p_adjust : {"holm", "BH", "none"}
@@ -1424,17 +1486,21 @@ class FitResult(JSONResult, _BaseResult):
             One row per pair: ``item_1``, ``item_2``, ``n`` (persons who answered both),
             ``correlation``, ``expected_correlation``, ``z_correlation``, ``p_correlation``,
             ``adj_p_correlation``, ``log_odds_ratio``, ``expected_log_odds_ratio``,
-            ``z_log_odds_ratio``, ``p_log_odds_ratio``, ``adj_p_log_odds_ratio``.
+            ``z_log_odds_ratio``, ``p_log_odds_ratio``, ``adj_p_log_odds_ratio``. A sequential
+            model has ``step_1`` and ``step_2`` before ``log_odds_ratio``: the steps it is for.
         """
         tables = self._item_fit_tables(data, item_names, p_adjust)
-        names = np.asarray(self.spec.item_names, dtype=object)
-        return pd.DataFrame(
+        names = np.asarray(self.spec.response_items, dtype=object)
+        table = pd.DataFrame(
             {
                 "item_1": names[tables.first_item],
                 "item_2": names[tables.second_item],
                 **tables.pairs,
             }
         )
+        if self.spec.is_sequential:
+            table = table.astype({"step_1": "Int64", "step_2": "Int64"})
+        return table
 
     def parameter_table(self) -> pd.DataFrame:
         """Return :meth:`Model.parameter_table` of the fitted model with the estimates as values.

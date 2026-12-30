@@ -931,8 +931,17 @@ msgstr "段階ごと: item, step, model, x2, df, p, adj_p"
 msgid "one row per (item, step)"
 msgstr "1 行が (item, step)"
 
-msgid "The steps of an item may require different attributes, and items may have different numbers of steps."
-msgstr "1 つの項目の中で段階ごとに必要な属性が違ってもよく、段階の数も項目ごとに違ってよい。"
+msgid "per item and step: proportion with a score of at least `step`, worst pair"
+msgstr "項目と段階ごと: 得点が `step` 以上の割合、最も合わない項目対"
+
+msgid "correlation of the scores, log odds ratio at step_1 and step_2"
+msgstr "得点の相関、step_1 と step_2 での対数オッズ比"
+
+msgid "lz"
+msgstr "lz"
+
+msgid "The steps of an item may require different attributes, and items may have different numbers of steps. Item and pair fit extend the statistics for binary responses to polytomous scores in flexpydcm's own way. The tests are conservative: a true model is rejected less often than the nominal level (see [Accuracy](accuracy.md#model-item-and-person-fit))."
+msgstr "1 つの項目の中で、段階ごとに必要な属性が違ってもよく、項目ごとに段階の数が違ってもよい。項目と項目対の適合度は、2 値の反応の統計量を、多値の得点へ flexpydcm が独自に広げたもの。検定は控えめで、正しいモデルを棄却する割合は名目の水準より低い（[精度](accuracy.md#model-item-and-person-fit)を参照）。"
 
 msgid "12. Multiple-choice responses"
 msgstr "12. 多肢選択の反応"
@@ -1423,9 +1432,3 @@ msgstr ""
 "予測より強いとき（0 に近い値）は、クラスがモデルの想定より変わりにくい。事前分布が原因のこともある。クラスが多く、クラスあたりの人数が\n"
 "少ないと、遷移の既定の一様な事前分布は、どのクラスからどのクラスへも移ると想定するからである。集中度を小さくする\n"
 "（`GibbsPriors(transitions=DirichletPrior(0.1))`）か、遷移を制約するとよい。"
-
-#~ msgid "Use item models without `monotone=True` here, both in the fit and in `models=`. The tests assume that no order constraint is active; a constrained reduced model raises an error, and an item fitted with `monotone=True` gives a warning, because its p-values can be too large."
-#~ msgstr "この検定では、推定するモデルにも `models=` にも、`monotone=True` を付けない項目モデルを使う。検定は、順序の制約が効いていないことを前提にしている。`models=` に `monotone=True` の縮約モデルを渡すとエラーになる。`monotone=True` で推定した項目を検定すると、p 値が大きくなりすぎることがあるので警告が出る。"
-
-#~ msgid "Use item models without `monotone=True` here, both in the fit and in `models=`. The tests assume that no order constraint is active; a constrained reduced model raises an error."
-#~ msgstr "この検定では、推定するモデルにも `models=` にも、`monotone=True` を付けない項目モデルを使う。検定は、順序の制約が効いていないことを前提にしている。`models=` に `monotone=True` の縮約モデルを渡すとエラーになる。"

@@ -643,6 +643,8 @@ FitResult.item_fit(data, *, item_names=None, p_adjust="holm")
 
 Per item: residual of the proportion correct, and the largest standardised residual of the correlation and the log odds ratio with another item (Chen, de la Torre & Zhang, 2013).
 
+For a sequential model there is one row per item and `step`: the proportion is that of a score of at least `step`, and the values of the pairs (see [`item_pair_fit`](#fitresultitem_pair_fit)) are repeated on the steps of an item.
+
 | Argument | Description |
 |---|---|
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
@@ -663,6 +665,8 @@ FitResult.item_pair_fit(data, *, item_names=None, p_adjust="holm")
 
 The same residuals for every pair of items.
 
+For a sequential model the correlation is that of the scores. The log odds ratio is that of a score of at least `step_1` on the first item and at least `step_2` on the second, for the steps with the largest |z|; its p-value is multiplied by the number of pairs of steps (Bonferroni). This extension is flexpydcm's own.
+
 | Argument | Description |
 |---|---|
 | `p_adjust` | `"holm"`, `"BH"` or `"none"`. |
@@ -673,7 +677,7 @@ The same residuals for every pair of items.
 FitResult.person_fit(data, *, item_names=None, method="MAP")
 ```
 
-Per person: likelihood ratio tests of spuriously high and low responding (Liu, Douglas & Henson, 2009) and `lz`.
+Per person: likelihood ratio tests of spuriously high and low responding (Liu, Douglas & Henson, 2009) and `lz`. For a sequential model only `lz` and `p_lz`.
 
 | Argument | Description |
 |---|---|

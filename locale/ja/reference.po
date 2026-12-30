@@ -536,6 +536,9 @@ msgstr "RMSEA2 の信頼区間の水準。"
 msgid "Per item: residual of the proportion correct, and the largest standardised residual of the correlation and the log odds ratio with another item (Chen, de la Torre & Zhang, 2013)."
 msgstr "項目ごとの正答率の残差と、ほかの項目との相関・対数オッズ比の標準化残差の最大値（Chen, de la Torre & Zhang, 2013）。"
 
+msgid "For a sequential model there is one row per item and `step`: the proportion is that of a score of at least `step`, and the values of the pairs (see [`item_pair_fit`](#fitresultitem_pair_fit)) are repeated on the steps of an item."
+msgstr "sequential モデルでは、項目と `step` ごとに 1 行になる。割合は得点が `step` 以上の人の割合で、項目対の値（[`item_pair_fit`](#fitresultitem_pair_fit) を参照）は同じ項目の各段階に繰り返して入る。"
+
 msgid "`\"holm\"`, `\"BH\"` or `\"none\"`."
 msgstr "`\"holm\"`・`\"BH\"`・`\"none\"`。"
 
@@ -545,8 +548,11 @@ msgstr "項目ごとの識別力。最後の行 `\"(test)\"` はテスト全体�
 msgid "The same residuals for every pair of items."
 msgstr "項目の対ごとの同じ残差。"
 
-msgid "Per person: likelihood ratio tests of spuriously high and low responding (Liu, Douglas & Henson, 2009) and `lz`."
-msgstr "受検者ごとの、異常に高い・低い反応の尤度比検定（Liu, Douglas & Henson, 2009）と `lz`。"
+msgid "For a sequential model the correlation is that of the scores. The log odds ratio is that of a score of at least `step_1` on the first item and at least `step_2` on the second, for the steps with the largest |z|; its p-value is multiplied by the number of pairs of steps (Bonferroni). This extension is flexpydcm's own."
+msgstr "sequential モデルでは、相関は得点どうしの相関。対数オッズ比は、1 つ目の項目の得点が `step_1` 以上であることと、2 つ目の項目の得点が `step_2` 以上であることの対数オッズ比で、|z| が最大になる段階の組み合わせについて示す。その p 値は、段階の組み合わせの数を掛けて補正する（Bonferroni）。この拡張は flexpydcm 独自のもの。"
+
+msgid "Per person: likelihood ratio tests of spuriously high and low responding (Liu, Douglas & Henson, 2009) and `lz`. For a sequential model only `lz` and `p_lz`."
+msgstr "受検者ごとの、異常に高い・低い反応の尤度比検定（Liu, Douglas & Henson, 2009）と `lz`。sequential モデルでは `lz` と `p_lz` だけ。"
 
 msgid "Classification that `lz` uses."
 msgstr "`lz` で使う分類の方法。"
@@ -1739,6 +1745,3 @@ msgstr "`q_matrix`、`item_params`（切片と効果）、`inclusion_prob`、`cl
 
 msgid "As for [`GibbsResult`](#gibbsresult), for `prob_none` and `prob_all` (success probability with no and with all attributes), `n_required`, `inclusion_prob`, `loglik`, `class_probs` and `item_params`."
 msgstr "[`GibbsResult`](#gibbsresult) と同じ。対象は `prob_none` と `prob_all`（属性を 1 つももたないときと、すべてもつときの正答確率）、`n_required`、`inclusion_prob`、`loglik`、`class_probs`、`item_params`。"
-
-#~ msgid "Reduced models (default: `DINA`, `DINO`, `ACDM`, `LLM` and `RRUM` for `GDINA` items; `GDINA` and `FAM` with the three links for `SPCDM` items with a polytomous attribute). A model is tested for the items of which it is a special case."
-#~ msgstr "縮約モデル（既定: `GDINA` の項目は `DINA`・`DINO`・`ACDM`・`LLM`・`RRUM`、多値属性を求める `SPCDM` の項目は `GDINA` と 3 つのリンクの `FAM`）。モデルは、それが特殊型になる項目についてだけ検定する。"

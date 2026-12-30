@@ -85,9 +85,11 @@ model (G-DINA, DINA, ACDM, ...) answered by those who passed the previous step. 
 validates the q-vector of every step (PVAF and stepwise Wald) and `m2()` reports the
 limited-information fit of the item scores. In a multiple-group model an item can be freed across
 groups with all its steps (`free_across_groups`), and `dif()` tests an item once over its steps.
+`item_fit()`, `item_pair_fit()` and `person_fit()` work for a single population without covariates;
+missing responses are allowed. `person_fit()` reports `lz` only, not the appropriateness tests.
+Item fit does not take sampling weights.
 
-Not yet available with fixed or equal parameters, or the other binary-response diagnostics
-(`item_fit`, `person_fit`).
+Not yet available with fixed or equal parameters.
 
 ### MC-DINA model
 
@@ -372,7 +374,8 @@ M2, RMSEA2 and SRMSR with `FitResult.m2()` (Maydeu-Olivares & Joe, 2005; Hansen 
 sequential model from the means and cross-products of the item scores (Maydeu-Olivares & Joe, 2014);
 TLI and CFI against the model of mutually independent items, for binary responses only (NaN for a
 sequential model with an item of more than two categories);
-item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013).
+item fit with `item_fit()` / `item_pair_fit()` (Chen, de la Torre & Zhang, 2013), for a sequential
+model with flexpydcm's own extension to polytomous scores, which is not defined in the literature.
 
 ### Model comparison
 
@@ -422,7 +425,8 @@ average over the trait. They are checked by hand calculation only, not against R
 
 `person_fit()` with likelihood ratio tests of spuriously high and low responding (appropriateness;
 Liu, Douglas & Henson, 2009) and the `lz` statistic (Drasgow, Levine & Williams, 1985; Cui & Li,
-2015). `lz` has no reference in R GDINA or CDM and is checked only against its formula.
+2015). `lz` has no reference in R GDINA or CDM and is checked only against its formula. For a
+sequential model only `lz` is available, in its polytomous form.
 
 ### Discrimination indices
 
