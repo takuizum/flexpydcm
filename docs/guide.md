@@ -1219,9 +1219,15 @@ gibbs.draws["success_probs"]  # chains x draws x items x patterns, NaN where an 
 
 Items on the logit scale, `LLM` and `GDINA(link="logit")` (the log-linear CDM), have normal priors on
 their intercept and effects and are drawn by Pólya-Gamma augmentation (Balamuta & Culpepper, 2022).
-They cannot be mixed with the item models above. The draws also hold the coefficients. One random
-number per response makes a sweep slower than for the other models, and the chains need more draws
-for the same effective sample size.
+They cannot be mixed with the item models above. The draws also hold the coefficients. The
+chains need more draws than those of the other models for the same effective sample size.
+
+The Pólya-Gamma variables of these items, of the MC-rDINA model and of the MC-SDT model below are drawn
+in one of two ways. The default, `polya_gamma="approximate"`, draws their sum over the persons of a class
+at once: the time hardly depends on the number of persons, and the approximation is far below the
+Monte Carlo error (see [accuracy](accuracy.md)). `polya_gamma="exact"` draws one variable per response
+without approximation, in a time proportional to the number of persons: with 1000 persons and 15
+items it took about ten times as long. The two give different draws for the same `key`.
 
 ```python
 from flexpydcm import LLM, NormalPrior
@@ -1319,7 +1325,7 @@ gibbs.knowledge  # P(knows the answer) per person and item
 
 The chains mix slowly, as the knowledge states and `d` are drawn in turn: start with the default of
 1000 warm-up sweeps and 1000 draws and check `rhat`. With 1500 persons and 30 items the default took
-about half an hour on 6 cores. `d` depends on the prior of `lambda` even with many persons, so repeat
+about a minute on 6 cores, and about 20 with `polya_gamma="exact"`. `d` depends on the prior of `lambda` even with many persons, so repeat
 the analysis with another `ability_prior` (see [features](features.md#mc-sdt-model)). Every `d` is
 constrained to be positive. With `monotone=False` an item with a wrong key can show a negative `d`.
 

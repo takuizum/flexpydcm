@@ -35,7 +35,7 @@ from flexpydcm import (
     fit,
     simulate,
 )
-from flexpydcm._polya_gamma import polya_gamma, polya_gamma_mean
+from flexpydcm._polya_gamma import polya_gamma, polya_gamma_mean, polya_gamma_sum
 from flexpydcm.errors import ConvergenceWarning, PrecisionError, SpecificationError
 from flexpydcm.experimental import (
     ExperimentalWarning,
@@ -251,7 +251,8 @@ LOGIT_PRIORS = GibbsPriors(intercept=NormalPrior(-0.5, 1.0), effects=NormalPrior
 @pytest.mark.parametrize(
     "item_model", [LLM(), LLM(monotone=True), GDINA(link="logit", monotone=True)], ids=str
 )
-def test_logit_draws_match_the_exact_posterior(item_model):
+@pytest.mark.parametrize("method", ["approximate", "exact"])
+def test_logit_draws_match_the_exact_posterior(item_model, method):
     """Items on the logit scale against enumeration of the classes.
 
     The integrals over the coefficients are averages over 200,000 draws from the prior (truncated
@@ -259,8 +260,15 @@ def test_logit_draws_match_the_exact_posterior(item_model):
     """
     spec = Model.uniform(item_model, q_matrix=SMALL_Q)
     result = fit_gibbs(
-        spec, SMALL_X, key=jax.random.key(3), n_warmup=500, n_draws=6000, priors=LOGIT_PRIORS
+        spec,
+        SMALL_X,
+        key=jax.random.key(3),
+        n_warmup=500,
+        n_draws=6000,
+        priors=LOGIT_PRIORS,
+        polya_gamma=method,
     )
+    assert result.settings["exact_polya_gamma"] == (method == "exact")
     is_llm = isinstance(item_model, LLM)
     main = ("intercept", "A1", "A2")
     assert result.param_names[2] == (main if is_llm else (*main, "A1:A2"))
@@ -604,25 +612,52 @@ def test_truncated_beta_stays_finite_when_the_mass_underflows():
     assert np.isfinite(x).all() and (x > 0).all() and (x <= 0.3).all() and x.mean() > 0.29
 
 
-draw_polya_gamma = jax.jit(polya_gamma)
+draw_polya_gamma = {
+    "approximate": jax.jit(polya_gamma_sum),
+    "exact": jax.jit(lambda key, n, c: polya_gamma(key, c)),
+}
 
 
-@pytest.mark.parametrize("c", [0.0, 0.3, -1.0, 2.5, 8.0, 40.0])
-def test_polya_gamma_moments(c):
-    r"""Mean and variance, and the Laplace transform cosh(c/2) / cosh(sqrt(c^2/4 + s/2))."""
-    n = 100_000
-    x = np.asarray(draw_polya_gamma(jax.random.key(5), jnp.full(n, c)))
+@pytest.mark.parametrize(
+    ("method", "n"), [*(("approximate", n) for n in (1, 2, 7, 300)), ("exact", 1)]
+)
+@pytest.mark.parametrize("c", [0.0, 0.03, -1.0, 2.5, 8.0, 40.0])
+def test_polya_gamma_sums(c, method, n):
+    r"""Mean and variance, and the Laplace transform (cosh(c/2) / cosh(sqrt(c^2/4 + s/2)))^n."""
+    n_draws = 100_000
+    counts, tilts = jnp.full(n_draws, n), jnp.full(n_draws, c)
+    x = np.asarray(draw_polya_gamma[method](jax.random.key(5), counts, tilts))
     assert (x > 0).all()
     mean = np.tanh(c / 2) / (2 * c) if c else 1 / 4
     variance = (np.sinh(c) - c) / (4 * c**3 * np.cosh(c / 2) ** 2) if c else 1 / 24
     assert float(polya_gamma_mean(jnp.asarray(c))) == pytest.approx(mean, rel=1e-12)
-    assert abs(x.mean() - mean) < 4.5 * np.sqrt(variance / n)
+    assert abs(x.mean() - n * mean) < 4.5 * np.sqrt(n * variance / n_draws)
     fourth = ((x - x.mean()) ** 4).mean()
-    assert abs(x.var() - variance) < 4.5 * np.sqrt((fourth - variance**2) / n)
-    for s in (0.5, 4.0, 30.0):
+    assert abs(x.var() - n * variance) < 4.5 * np.sqrt((fourth - (n * variance) ** 2) / n_draws)
+    for s in np.array([0.5, 4.0, 30.0]) / n:
         transform = np.exp(-s * x)
-        expected = np.cosh(c / 2) / np.cosh(np.sqrt(c**2 / 4 + s / 2))
-        assert abs(transform.mean() - expected) < 4.5 * transform.std() / np.sqrt(n)
+        expected = (np.cosh(c / 2) / np.cosh(np.sqrt(c**2 / 4 + s / 2))) ** n
+        assert abs(transform.mean() - expected) < 4.5 * transform.std() / np.sqrt(n_draws)
+
+
+def test_polya_gamma_sum_of_nothing_is_zero():
+    x = polya_gamma_sum(jax.random.key(0), jnp.array([0, 3, 0]), jnp.array([0.0, 1.0, 5.0]))
+    assert (np.asarray(x) > 0).tolist() == [False, True, False]
+
+
+@pytest.mark.filterwarnings("ignore::flexpydcm.errors.ConvergenceWarning")
+def test_polya_gamma_option():
+    """Unknown values raise; models without Pólya-Gamma variables do not depend on the option."""
+    settings = {"key": jax.random.key(0), "n_chains": 1, "n_warmup": 2, "n_draws": 4}
+    for model in (LLM(), DINA()):
+        spec = Model.uniform(model, q_matrix=SMALL_Q)
+        with pytest.raises(SpecificationError, match="'approximate' or 'exact'"):
+            fit_gibbs(spec, SMALL_X, **settings, polya_gamma="fast")
+        draws = [
+            fit_gibbs(spec, SMALL_X, **settings, polya_gamma=method).draws["class_probs"]
+            for method in ("approximate", "exact")
+        ]
+        assert np.array_equal(*draws) == isinstance(model, DINA)
 
 
 def test_truncated_normal():

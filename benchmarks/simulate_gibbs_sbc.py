@@ -341,7 +341,8 @@ def sample_mc_rdina(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np
         )
 
     def sample(key: jax.Array, x: jax.Array, start: Any, backward: bool) -> jax.Array:
-        item_block, latent_block = _gibbs.UTILITY_ITEMS, _gibbs.SATURATED_CLASSES
+        item_block = _gibbs.EXACT_UTILITY_ITEMS if args.exact else _gibbs.UTILITY_ITEMS
+        latent_block = _gibbs.SATURATED_CLASSES
         if at_truth:
             item_block = item_block._replace(start=lambda key, data: start[0])
             latent_block = latent_block._replace(start=lambda key, data: start[1])
@@ -422,6 +423,7 @@ def sample_mc_sdt(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.n
             one,
             start if at_truth else None,
             monotone=not args.unconstrained,
+            exact=args.exact,
             n_chains=1,
             n_warmup=0 if at_truth else args.n_warmup,
             n_draws=N_DRAWS,
@@ -1068,6 +1070,9 @@ def main() -> None:
     parser.add_argument("--n-attributes", type=int, choices=(2, 3), default=2, help="general-q")
     parser.add_argument("--unconstrained", action="store_true", help="mc-sdt: also d < 0")
     parser.add_argument(
+        "--exact", action="store_true", help='logit scale, mc-rdina, mc-sdt: polya_gamma="exact"'
+    )
+    parser.add_argument(
         "--constraint", choices=("strict", "two_identities"), default="strict", help="q-matrix"
     )
     restrictions = ("no_forgetting", "homogeneous", "independent")
@@ -1079,6 +1084,8 @@ def main() -> None:
         parser.error("restrictions of the transitions need --model longitudinal")
     if args.relabel and args.model not in ("mcdina", "gdina-free"):
         parser.error("--relabel needs --model mcdina or gdina-free")
+    if args.exact and args.model not in (*PRIORS, "mc-rdina", "mc-sdt"):
+        parser.error("--exact needs a model with Pólya-Gamma variables")
     begin = time.perf_counter()
     n_sets = args.n_data_sets
     if args.model == "mcdina":
@@ -1109,7 +1116,8 @@ def main() -> None:
         print(f"{name:16s} mean rank {ranks[:, i].mean():5.1f} (49.5)  p {p_values[-1]:.3f}")
     fisher = chi2.sf(-2 * np.log(p_values).sum(), 2 * len(p_values))
     print(
-        f"{' '.join([args.model, *restricted])}{' relabelled' * args.relabel}, "
+        f"{' '.join([args.model, *restricted])}{' relabelled' * args.relabel}"
+        f"{' exact' * args.exact}, "
         f"seed {args.seed}: {n_sets} data sets, "
         f"smallest p {min(p_values):.3f} of {len(p_values)}, "
         f"Fisher's combined p {fisher:.3f} (allowing for dependence "
@@ -1130,7 +1138,8 @@ def sample_binary(args: argparse.Namespace) -> tuple[list[str], np.ndarray, np.n
     exists = design.H.any(axis=1)
     one = jnp.asarray(1.0)
     if is_logit:
-        item_block, item_prior = _gibbs.LOGIT_ITEMS, _logit_prior(design, PRIORS[args.model])
+        item_block = _gibbs.EXACT_LOGIT_ITEMS if args.exact else _gibbs.LOGIT_ITEMS
+        item_prior = _logit_prior(design, PRIORS[args.model])
         exists = np.asarray(design.mask, dtype=bool)
         item_truth = np.stack(
             [normal_coefficients(rng, n_sets, item_prior, j) for j in range(n_items)], axis=1

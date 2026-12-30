@@ -604,8 +604,8 @@ the other models, because CDM computes a different quantity in two ways:
   far from the constraint) of a standard error of the EM estimates, and the posterior standard
   deviations within 12%, 15% and 20% of the EM standard errors. The means are within 0.003 (DINA and DINO) and a
   quarter of a standard error (G-DINA) of those of VB. When every item requires one attribute, the
-  monotone G-DINA model has the posterior of the DINA model. The Pólya-Gamma draws have the
-  theoretical mean, variance and Laplace transform
+  monotone G-DINA model has the posterior of the DINA model. The sums of 1, 2, 7
+  and 300 Pólya-Gamma variables have the theoretical mean, variance and Laplace transform
 - [`tests/test_experimental_gibbs_mc.py`](../tests/test_experimental_gibbs_mc.py): `fit_gibbs()` for
   the MC-DINA model. In a problem of 6 persons and 3 items the posterior means of the option
   probabilities and class proportions are within 5 Monte Carlo standard errors of the exact ones, by
@@ -628,7 +628,7 @@ the other models, because CDM computes a different quantity in two ways:
   the data only. For the models before MC-SDT we added it afterwards and repeated all runs with the
   same seeds; the p-values below are the new ones. All 16 deliberate errors in the higher-order,
   MC-rDINA and longitudinal models still give p = 0.001. For the log-likelihood alone, in the runs
-  whose ranks do not depend on mixing, Fisher's method gives p = 0.39 (12 higher-order runs) and 0.29
+  whose ranks do not depend on mixing, Fisher's method gives p = 0.39 (12 higher-order runs) and 0.64
   (6 of MC-rDINA), but 0.0055 for the 15 longitudinal runs, four of which are below 0.05 (0.002,
   0.019, 0.020 and 0.036). The recorded log-likelihoods equal a separate forward recursion (1e-12). We
   then ran 30 more (seeds 3 to 8 for each of the five kinds of transitions), having decided beforehand
@@ -636,9 +636,29 @@ the other models, because CDM computes a different quantity in two ways:
   we take the first result for chance. The p-values of all parameters together in the 30 runs combine
   to 0.42
 - Results of this test for two seeds each: p = 0.66 and 0.30 (DINA), 0.35 and 0.92 (DINO) and 0.80 and
-  0.39 (monotone G-DINA) from 300 data sets, and 0.87 and 0.45 (monotone log-linear CDM) and 0.54 and
-  0.37 (LLM with a prior of positive effects) from 200 data sets. The monotone LLM gives 0.60 and 0.64
-  (200 data sets), and 0.001 when the sampler ignores the constraint or lets the effects fall to -0.2
+  0.39 (monotone G-DINA) from 300 data sets, and 0.90 and 0.73 (monotone log-linear CDM), 0.40 and
+  0.22 (LLM with a prior of positive effects) and 0.78 and 0.93 (monotone LLM) from 200 data sets. The
+  monotone LLM gives 0.001 when the sampler ignores the constraint or lets the effects fall to -0.2
+- The Gibbs samplers of the LLM, the log-linear CDM, the MC-rDINA and the MC-SDT model draw the
+  Pólya-Gamma variables in two ways. `polya_gamma="approximate"`, the default, draws their sum over the
+  persons of a class at once: 32 terms of its series and a gamma variate for the rest, with an error of
+  the skewness below 1e-7 for logits up to 10. In samples of 400,000 it is not told apart from sums of
+  exact draws (Kolmogorov-Smirnov tests for 1, 3 and 20 variables and four logits, smallest of 12
+  p-values 0.025). `polya_gamma="exact"` draws one variable per response without approximation. Both agree
+  with the exact posteriors of small problems of all these models, and in data of 1000 (MC-SDT: 300)
+  persons their posterior means of the LLM, the MC-rDINA and the MC-SDT model differ by less than one
+  Monte Carlo standard error of the difference. With 1000 persons, 15 items, 4 chains and 1300 sweeps on 6
+  cores the LLM took 7 seconds with the default and 66 with the exact draws, the MC-rDINA model 10 and
+  128, and the MC-SDT model with 300 persons 12 and 50
+- The p-values of the calibration of these models are, unless noted, those of the default. The exact
+  draws were the only ones when we first ran it. After we added the default we repeated only
+  one of these runs (LLM, first seed; the same p-value), because `polya_gamma="exact"` gives the same draws bit for bit as that version (10 settings of these
+  models). Their p-values, for the same seeds: 0.87 and 0.45 (monotone log-linear CDM), 0.54 and 0.37
+  (LLM), 0.60 and 0.64 (monotone LLM), 0.40, 0.52 and 0.70 (MC-rDINA, free effects), 0.95, 0.29 and 0.53
+  (equal effects), 0.94, 0.35 and 0.50 (MC-SDT with `d > 0`), and 0.099, 0.72 and 0.61 (without). The
+  deliberate errors named for these models, and the posterior means of `d` of the MC-SDT model compared
+  with the true values below, are also of the exact draws. With the default, Pólya-Gamma variables drawn
+  at a logit of 0, or 15% too many of them, give 0.001 in the log-linear CDM, MC-rDINA and MC-SDT models
 - MC-DINA in the same benchmark (5 items of 2 to 4 options, 2 attributes, 300 data sets each). With 5
   persons and the usual starting values p = 0.92 and 0.94. With 100 persons p = 0.41 and 0.75 when the
   chain passes through the true values (Besag & Clifford, 1989), but p = 0.001 for both seeds from the
@@ -734,8 +754,8 @@ the other models, because CDM computes a different quantity in two ways:
   to 0.5 standard deviations (0.007 on the probability scale), as the same prior of the utilities is
   then another prior of the probabilities
 - The MC-rDINA model in the calibration benchmark (100 persons, 6 items with 2 to 4 options, 2
-  attributes, 1000 data sets each, `--thin 3`, chains in both directions of time): p = 0.40, 0.52 and
-  0.70 with free effects and 0.95, 0.29 and 0.53 with equal effects (seeds 0 to 2). Five deliberate
+  attributes, 1000 data sets each, `--thin 3`, chains in both directions of time): p = 0.45, 0.90 and
+  0.84 with free effects and 0.74, 0.83 and 0.34 with equal effects (seeds 0 to 2). Five deliberate
   errors all give p = 0.001 (300 data sets, free effects): no offsets of the branches, the Pólya-Gamma
   variables drawn at a logit of 0, branches after the chosen option counted as reached, the prior
   counted twice, and the utilities drawn without their correlation
@@ -752,8 +772,8 @@ the other models, because CDM computes a different quantity in two ways:
   average below 0.5 posterior standard deviations, with a root mean square of 0.7 to 1.3 standard
   deviations (0.9 to 1.1 for `lambda`)
 - The MC-SDT model in the calibration benchmark (100 persons, 6 items with 2 to 4 options, 1000 data
-  sets each, `--thin 3`, chains in both directions of time): p = 0.94, 0.35 and 0.50 with `d > 0` and
-  0.099, 0.72 and 0.61 without the constraint (seeds 0 to 2). The ranks include that of the
+  sets each, `--thin 3`, chains in both directions of time): p = 0.78, 0.58 and 0.23 with `d > 0` and
+  0.85, 0.80 and 0.45 without the constraint (seeds 0 to 2). The ranks include that of the
   log-likelihood. We added it after a first round without it (p = 0.079 to 0.91 for the same six runs),
   because that round did not detect a sampler that ignores `lambda` when it draws the knowledge states
   (p = 1.00): this one draws every item from its posterior given the responses to that item alone, which

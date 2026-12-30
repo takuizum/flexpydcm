@@ -1695,7 +1695,8 @@ Draw from the posterior of a DINA, DINO, G-DINA, LLM, MC-DINA or MC-rDINA model 
 
 ```text
 fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
-    priors=None, item_names=None, store_classes=False, relabel=False, progress=False)
+    priors=None, item_names=None, store_classes=False, relabel=False,
+    polya_gamma="approximate", progress=False)
 ```
 
 | Argument | Description |
@@ -1711,6 +1712,7 @@ fit_gibbs(spec, data, *, key, n_chains=4, n_warmup=1000, n_draws=1000, thin=1,
 | `item_names` | Column names of an array. |
 | `store_classes` | Keep the draws of the class of every person. |
 | `relabel` | Redraw the labels of the classes in every sweep, so that the chains travel between modes with other labels. For MC-DINA models and for `GDINA` items with the identity link and `monotone=False`; at most 4 attributes; not for longitudinal and higher-order models. |
+| `polya_gamma` | How the Pólya-Gamma variables of items on the logit scale and MC-rDINA models are drawn: `"approximate"` (default), their sum over the persons of a class at once, in a time that hardly depends on the number of persons, or `"exact"`, one per response without approximation. No effect on other models. |
 | `progress` | Show a status line. |
 
 ### `GibbsPriors`
@@ -1752,13 +1754,13 @@ Draw from the posterior of the MC-SDT model by Gibbs sampling, with the priors o
 ```text
 fit_mc_sdt_gibbs(data, *, keys, key, options=None, n_chains=4, n_warmup=1000, n_draws=1000,
     thin=1, intercept_prior=None, discrimination_prior=None, ability_prior=None, monotone=True,
-    store_abilities=False, progress=False)
+    store_abilities=False, polya_gamma="approximate", progress=False)
 ```
 
 | Argument | Description |
 |---|---|
 | `data`, `keys`, `options` | As for [`fit_mc_sdt`](#fit_mc_sdt). |
-| `key`, `n_chains`, `n_warmup`, `n_draws`, `thin`, `progress` | As for [`fit_gibbs`](#fit_gibbs). |
+| `key`, `n_chains`, `n_warmup`, `n_draws`, `thin`, `polya_gamma`, `progress` | As for [`fit_gibbs`](#fit_gibbs). |
 | `intercept_prior`, `discrimination_prior` | `NormalPrior` on `b` and `d`; default `NormalPrior(0, 2)`. |
 | `ability_prior` | `BetaPrior` on `lambda`; default `BetaPrior(1, 1)`. The estimates of `d` depend on it, whatever the number of persons. |
 | `monotone` | Truncate the prior of every `d` to positive values. Without it, exchanging "knows" and "does not know" for all items fits equally well. |
@@ -1792,7 +1794,7 @@ estimate_q_matrix_gibbs(data, *, n_attributes, key, item_model=None, constraint=
 | Argument | Description |
 |---|---|
 | `data`, `n_attributes`, `item_names`, `attribute_names` | As for [`estimate_q_matrix`](#estimate_q_matrix). |
-| `key`, `n_chains`, `n_warmup`, `n_draws`, `thin`, `progress` | As for [`fit_gibbs`](#fit_gibbs). |
+| `key`, `n_chains`, `n_warmup`, `n_draws`, `thin`, `polya_gamma`, `progress` | As for [`fit_gibbs`](#fit_gibbs). |
 | `item_model` | `DINA()` (default) or `DINO()`, for all items. |
 | `constraint` | The permitted Q-matrices: `"strict"` (default), all for which the model is strictly identifiable, or `"two_identities"`, the smaller set of Chen et al. (2018). |
 | `initial_q` | Permitted Q-matrix at which all chains start. Default: random, different in every chain. |
@@ -1830,7 +1832,7 @@ estimate_general_q_matrix_gibbs(data, *, n_attributes, key, n_chains=4, n_warmup
 | Argument | Description |
 |---|---|
 | `data`, `n_attributes`, `item_names`, `attribute_names` | As for [`estimate_q_matrix`](#estimate_q_matrix). |
-| `key`, `n_chains`, `n_warmup`, `n_draws`, `thin`, `progress` | As for [`fit_gibbs`](#fit_gibbs). |
+| `key`, `n_chains`, `n_warmup`, `n_draws`, `thin`, `polya_gamma`, `progress` | As for [`fit_gibbs`](#fit_gibbs). |
 | `effect_prior` | `NormalPrior` with mean 0 on the intercepts and the active effects, on the probit scale; default `NormalPrior(0, 2)`. |
 | `inclusion_prior` | `BetaPrior` on the probability that an effect is active; default uniform. |
 | `class_prior` | `DirichletPrior` on the class proportions; default `DirichletPrior(1)`. |

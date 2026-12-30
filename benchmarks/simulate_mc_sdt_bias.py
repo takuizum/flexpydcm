@@ -7,7 +7,7 @@ length, and fitted with the default priors. Prints the mean of estimate minus tr
 its range over the data sets.
 
 Run with ``uv run python benchmarks/simulate_mc_sdt_bias.py`` (about a minute). With ``--gibbs``
-it does the same for the posterior means of ``fit_mc_sdt_gibbs`` with up to 30 items (hours), with
+it does the same for the posterior means of ``fit_mc_sdt_gibbs`` with up to 30 items, with
 the default uniform prior of the abilities and with the distribution they are drawn from,
 Beta(2, 2). ``--n-sweeps``, ``--n-items`` and ``--matching-prior`` run a part of it with longer
 chains.

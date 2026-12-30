@@ -117,10 +117,15 @@ def exact_posterior(monotone, ability, priors):
 
 
 @pytest.mark.parametrize(
-    ("monotone", "ability", "priors"),
-    [(True, (1, 1), ((0, 2), (0, 2))), (False, (2, 1.5), ((0.5, 1), (1, 1.5)))],
+    ("monotone", "ability", "priors", "method"),
+    [
+        (True, (1, 1), ((0, 2), (0, 2)), "approximate"),
+        (False, (2, 1.5), ((0.5, 1), (1, 1.5)), "approximate"),
+        (True, (1, 1), ((0, 2), (0, 2)), "exact"),
+        (False, (2, 1.5), ((0.5, 1), (1, 1.5)), "exact"),
+    ],
 )
-def test_draws_match_the_exact_posterior(monotone, ability, priors):
+def test_draws_match_the_exact_posterior(monotone, ability, priors, method):
     params, options, mean, sd, states = exact_posterior(monotone, ability, priors)
     result = fit_mc_sdt_gibbs(
         SMALL,
@@ -134,7 +139,9 @@ def test_draws_match_the_exact_posterior(monotone, ability, priors):
         ability_prior=BetaPrior(*ability),
         monotone=monotone,
         store_abilities=True,
+        polya_gamma=method,
     )
+    assert result.settings["exact_polya_gamma"] == (method == "exact")
     table = result.summary()
     for name, exact in (("item_params", params), ("option_probs", options)):
         part = table.loc[name]
@@ -193,8 +200,8 @@ def test_loglik_and_conditional_moments():
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("monotone", [True, False])
-def test_one_draw_keeps_the_joint_distribution(monotone):
+@pytest.mark.parametrize(("monotone", "exact"), [(True, False), (False, False), (True, True)])
+def test_one_draw_keeps_the_joint_distribution(monotone, exact):
     """Parameters from the prior, states and responses given them: a draw keeps the moments."""
     frame = pd.DataFrame({"x": [1, 2, 3, 4], "y": [1, 2, 3, 1], "z": [1, 2, 1, 2]})
     template, design = kernel_data(frame, dict.fromkeys(frame, 1))
@@ -218,7 +225,9 @@ def test_one_draw_keeps_the_joint_distribution(monotone):
             chosen=reached * stops,
             observed=jnp.ones((n_persons, 3), dtype=bool),
         )
-        new = _gibbs_mc_sdt.draw_parameters(keys[3], theta, states, data, monotone=monotone)
+        new = _gibbs_mc_sdt.draw_parameters(
+            keys[3], theta, states, data, monotone=monotone, exact=exact
+        )
         new = jnp.where(exists, new, 0.0)
         chosen = data.chosen.mean(axis=0)[:, 0]
 
@@ -309,6 +318,8 @@ def test_errors_and_warnings():
         fit_mc_sdt_gibbs(SMALL, **settings)
     with pytest.raises(SpecificationError, match="n_draws"):
         fit_mc_sdt_gibbs(SMALL, **{**settings, "n_draws": 0})
+    with pytest.raises(SpecificationError, match="polya_gamma"):
+        fit_mc_sdt_gibbs(SMALL, **settings, polya_gamma="fast")
     with pytest.raises(SpecificationError, match="intercept_prior"):
         fit_mc_sdt_gibbs(SMALL, **settings, intercept_prior=BetaPrior(1, 1))
     with pytest.raises(SpecificationError, match="ability_prior"):
