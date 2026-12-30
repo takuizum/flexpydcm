@@ -16,7 +16,7 @@ import jax.numpy as jnp
 from jax import Array, lax, random
 from jax.scipy.special import betaln, logsumexp
 
-from flexpydcm._polya_gamma import polya_gamma
+from flexpydcm._polya_gamma import polya_gamma_sum
 from flexpydcm.experimental._gibbs import truncated_normal
 
 __all__ = ["SDTData", "SDTDraws", "draw_knowledge", "draw_parameters", "run_chains"]
@@ -79,16 +79,17 @@ def draw_parameters(
     r"""Draw the parameters :math:`\theta_j = (b_j, d_j)` of all items by Pólya-Gamma augmentation.
 
     With :math:`r_{ijt} = 1` when the response reaches branch :math:`t`, :math:`z_{ijt} = 1` when it
-    stops there, and :math:`s = S_{ij}` (Polson, Scott & Windle, 2013; Linderman, Johnson & Adams,
+    stops there, :math:`s = S_{ij}`, and :math:`n_{jts}` the number of responses in state :math:`s`
+    that reach the branch (Polson, Scott & Windle, 2013; Linderman, Johnson & Adams,
     2015),
 
     .. math::
 
-        \omega_{ijt} \mid \cdot &\sim \mathrm{PG}(1, \psi_{jt}(s)), \\
+        \omega_{jts} \mid \cdot &\sim \mathrm{PG}(n_{jts}, \psi_{jt}(s)), \\
         \theta_j \mid \omega, \cdot &\sim \mathrm{N}(V_j h_j, V_j), \qquad
-        V_j^{-1} = \sum_{it} r_{ijt}\,\omega_{ijt}\,x_{jts}x_{jts}^\top + \Sigma^{-1}, \\
-        h_j &= \sum_{it} r_{ijt}\,\bigl(z_{ijt} - \tfrac12 - \omega_{ijt}c_{jt}\bigr) x_{jts}
-        + \Sigma^{-1}\mu.
+        V_j^{-1} = \sum_{ts} \omega_{jts}\,x_{jts}x_{jts}^\top + \Sigma^{-1}, \\
+        h_j &= \sum_{it} r_{ijt}\,\bigl(z_{ijt} - \tfrac12\bigr) x_{jts}
+        - \sum_{ts} \omega_{jts}c_{jt}\,x_{jts} + \Sigma^{-1}\mu.
 
     With ``monotone`` (static) the distribution is truncated to :math:`d_j > 0`. With the Cholesky
     factor :math:`V_j^{-1} = LL^\top` a draw is :math:`L^{-\top}(L^{-1}h_j + \varepsilon)`. As
@@ -98,9 +99,8 @@ def draw_parameters(
     pg_key, normal_key, truncated_key = random.split(key, 3)
     known = states.astype(params.dtype)
     by_state = jnp.stack([1 - known, known], axis=-1)  # (N, J, 2)
-    logits = jnp.einsum("jts,ijs->ijt", branch_logits(params, data), by_state)
-    omega = data.reached * polya_gamma(pg_key, logits)
-    weight = jnp.einsum("ijt,ijs->jts", omega, by_state)
+    n_reached = jnp.einsum("ijt,ijs->jts", data.reached.astype(params.dtype), by_state)
+    weight = polya_gamma_sum(pg_key, n_reached, branch_logits(params, data))
     kappa = jnp.einsum("ijt,ijs->jts", data.chosen - 0.5 * data.reached, by_state)
     x = data.branch_design
     precision = jnp.einsum("jts,jtsp,jtsq->jpq", weight, x, x)
