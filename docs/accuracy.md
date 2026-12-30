@@ -50,7 +50,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Longitudinal models | R CDM as called by TDCM (EM), R variationalDCM (VB) |
 | Restricted transitions | R CDM; likelihood maximised directly in R |
 | Variational Bayes | R variationalDCM |
-| Gibbs sampling (experimental) | no reference (exact posterior of small problems, simulation-based calibration, EM and VB estimates); R posterior (R-hat, effective sample sizes) |
+| Gibbs sampling (experimental) | no reference (exact posterior of small problems, simulation-based calibration, EM and VB estimates; for the DINA model the draws of R dina); R posterior (R-hat, effective sample sizes) |
 | M2, RMSEA2, SRMSR, item fit | R GDINA |
 | Person fit | R CDM (appropriateness); `lz` only against its formula |
 | Classification accuracy | R CDM, GDINA |
@@ -913,9 +913,20 @@ the other models, because CDM computes a different quantity in two ways:
   unrestricted transitions and their default prior, Dir(1), the overall p-value is below 0.05 in 59%
   although the Q-matrix is right: the prior makes the classes less stable over time than they are. With
   Dir(0.1) it is in none
+- [`benchmarks/compare_gibbs_dina.py`](../benchmarks/compare_gibbs_dina.py): `fit_gibbs()` for the
+  DINA model against the draws of R dina 2.0.3, which has the same uniform priors, in simulated data of
+  40 and 500 persons (3 attributes) and the ECPE data. Both ran 8 chains of 10,000 draws after 1000
+  warm-up sweeps. If both sample the same posterior, the 16 chains are exchangeable. A permutation test
+  of the chain means of all item parameters and class proportions gives p = 0.75, 0.56 and 0.85, and of
+  the chain standard deviations 0.10, 0.67 and 0.44. The posterior means differ by at most 0.031
+  posterior standard deviations and the standard deviations by at most 2.7%. With the prior Beta(1, 2)
+  instead of Beta(1, 1) for the slip parameters in `fit_gibbs()` only, the test of the means gives 0.0006
+  or less in all three. In a first round with 4 chains of 20,000 draws we compared each mean with its
+  Monte Carlo standard error. The root mean square of these ratios was 1.36 in the ECPE data, instead of
+  about 1. That does not say whether the samplers differ, as the parameters depend on each other, so we
+  replaced it by the test above. The draws are not used as reference values in the tests
 - The article of Culpepper (2015) was not available; the full conditionals of the DINA model
-  were checked against the source of its R package dina, whose draws are not compared. Those of the
-  G-DINA model and of the items on the logit scale were checked against the accepted manuscripts of
+  were checked against the source of its R package dina. Those of the G-DINA model and of the items on the logit scale were checked against the accepted manuscripts of
   Yamaguchi & Templin (2022) and Balamuta & Culpepper (2022)
 
 ### Model, item and person fit
