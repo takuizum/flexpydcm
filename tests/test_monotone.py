@@ -8,11 +8,13 @@ the M-step is checked against a general constrained optimizer.
 
 import json
 import sys
+import warnings
 from functools import partial
 from pathlib import Path
 
 import jax.numpy as jnp
 import numpy as np
+import pandas as pd
 import pytest
 from scipy.optimize import minimize
 
@@ -36,7 +38,7 @@ from flexpydcm._core import isotonic_regression
 from flexpydcm._design import _lower_sets, compile_design
 from flexpydcm._longitudinal import fit_longitudinal, fit_longitudinal_vb
 from flexpydcm._multilevel import fit_multilevel
-from flexpydcm.errors import SpecificationError
+from flexpydcm.errors import FlexpydcmWarning, SpecificationError
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "benchmarks"))
 from compare_monotone import CASES, case, differences, our_fit
@@ -220,6 +222,45 @@ def test_item_model_tests_reject_monotone_reduced_models():
             result.item_model_tests(data, test=test, models=[GDINA(monotone=True)])
     with pytest.raises(SpecificationError, match="must be reduced item models"):
         result.item_model_tests(models=["DINA"])
+
+
+def test_item_model_tests_warn_about_items_fitted_with_the_constraint():
+    """One warning names the monotone items among the tested ones; the statistics stay."""
+    q_matrix = np.array([[1, 0], [0, 1], [1, 1], [1, 1]] * 2)
+    truth = Model.uniform(GDINA(), q_matrix=q_matrix)
+    data = simulate(truth, 300, seed=1).responses
+    spec = Model.from_items(
+        {f"item{j}": GDINA(monotone=j in (1, 3, 7)) for j in range(1, 9)}, q_matrix=q_matrix
+    )
+    result = fit(spec, data, se="opg")
+    for test in ("wald", "lr"):
+        message = "too large for item3, item7: .*without monotone"
+        with pytest.warns(FlexpydcmWarning, match=message) as w:
+            table = result.item_model_tests(data, test=test, models=[DINA()])
+        assert len(w) == 1
+        assert w[0].filename == __file__
+        assert table["x2"].notna().all()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            others = result.item_model_tests(
+                data, test=test, models=[DINA()], items=["item4", "item8"]
+            )
+        expected = table.loc[table["item"].isin(["item4", "item8"]), "x2"]
+        assert np.allclose(others["x2"], expected, rtol=1e-10)
+
+
+def test_item_model_tests_name_the_steps_with_the_constraint():
+    steps = [("i1", 1), ("i2", 1), ("i3", 1), ("i3", 2), ("i4", 1), ("i5", 1), ("i6", 1)]
+    q_matrix = pd.DataFrame(
+        [[1, 0], [0, 1], [1, 0], [1, 1], [1, 1], [1, 0], [0, 1]],
+        index=pd.MultiIndex.from_tuples(steps),
+        columns=["A1", "A2"],
+    )
+    items = {f"i{j}": GDINA(monotone=j == 3) for j in range(1, 7)}
+    spec = Model.sequential(items, q_matrix=q_matrix)
+    result = fit(spec, simulate(spec, 400, seed=2).responses, se="opg")
+    with pytest.warns(FlexpydcmWarning, match=r"too large for i3 \(step 2\): "):
+        result.item_model_tests(models=[LLM()])
 
 
 def test_item_model_tests_reject_a_monotone_gdina_for_spcdm_items():

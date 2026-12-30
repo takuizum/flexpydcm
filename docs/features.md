@@ -383,8 +383,8 @@ adjacent models with `compare_fits()`.
 
 `item_model_tests()` refuses reduced models with `monotone=True`: with order constraints the statistics do
 not always have the chi-square distribution. For the same reason fit the tested items without
-`monotone=True`; for items fitted with it the tests run, but their p-values are not reliable where the
-constraint is active, which includes the null hypothesis of the DINA and DINO models.
+`monotone=True`; for items fitted with it the tests run with a warning, because their p-values can be too
+large where the constraint is active, which includes the null hypothesis of the DINA and DINO models.
 
 `FitResult.wald()` tests a linear or nonlinear hypothesis about the free parameters (Wald, 1943) with
 the covariance chosen by `se=`. It returns NaN with a warning when the hypothesis involves an
