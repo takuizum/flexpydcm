@@ -100,8 +100,8 @@ msgstr "受検者 × 項目"
 msgid "the true attribute patterns"
 msgstr "真の属性パターン"
 
-msgid "`simulate()` also generates data for sequential, MC-DINA and longitudinal models."
-msgstr "`simulate()` は sequential モデル、MC-DINA モデル、縦断モデルのデータも作れる。"
+msgid "`simulate()` also generates data for sequential, MC-DINA and longitudinal models. It refuses models with groups, mixture components or clusters: simulate each group, component or cluster from the model without them, with its own `class_probs`, and concatenate the responses."
+msgstr "`simulate()` は sequential モデル、MC-DINA モデル、縦断モデルのデータも作れる。集団、混合の成分、クラスタのあるモデルはエラーになる。その場合は、それらを外したモデルから、集団・成分・クラスタごとに固有の `class_probs` で反応を生成し、連結する。"
 
 msgid "polars DataFrames"
 msgstr "polars の DataFrame"

@@ -1451,6 +1451,9 @@ msgstr "データ生成とデータセット"
 msgid "Simulate responses. Persons without the required attributes succeed with probability `guessing`, those with all of them with `1 - slip`, and partial mastery lies between."
 msgstr "反応データを生成する。必要な属性がない人は `guessing`、すべてある人は `1 - slip` の確率で正答し、一部だけある人はその間になる。"
 
+msgid "Model. Multiple-group, mixture, multilevel and MC-rDINA models are refused."
+msgstr "モデル。多母集団、混合、マルチレベル、MC-rDINA のモデルはエラーになる。"
+
 msgid "Number of persons."
 msgstr "人数。"
 

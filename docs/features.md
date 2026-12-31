@@ -382,7 +382,8 @@ an active order constraint) the intervals are only a rough guide (Andrews, 2000)
 Missing data (NaN), AIC / BIC, EAP / MAP / MLE scoring, plausible values (`score(method="PV")`,
 [pooled by Rubin's rules](guide.md#plausible-values); not for multilevel models), data generation with `simulate` (also for
 sequential, MC-DINA and longitudinal models; a longitudinal model takes the initial class
-proportions and the transition matrices).
+proportions and the transition matrices). `simulate` refuses multiple-group, mixture, multilevel and
+MC-rDINA models.
 
 ### Saving results
 

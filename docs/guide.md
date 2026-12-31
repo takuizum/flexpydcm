@@ -65,7 +65,7 @@ df = data.responses  # persons x items
 data.attributes  # the true attribute patterns
 ```
 
-`simulate()` also generates data for sequential, MC-DINA and longitudinal models.
+`simulate()` also generates data for sequential, MC-DINA and longitudinal models. It refuses models with groups, mixture components or clusters: simulate each group, component or cluster from the model without them, with its own `class_probs`, and concatenate the responses.
 
 ### polars DataFrames
 

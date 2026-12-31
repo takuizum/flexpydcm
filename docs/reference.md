@@ -1625,6 +1625,7 @@ Simulate responses. Persons without the required attributes succeed with probabi
 
 | Argument | Description |
 |---|---|
+| `spec` | Model. Multiple-group, mixture, multilevel and MC-rDINA models are refused. |
 | `n_persons` | Number of persons. |
 | `guessing`, `slip` | One value, or one per row of the Q-matrix. |
 | `class_probs` | Class proportions, or one row per person; default: uniform. The attribute distribution of `spec` is not used. |
