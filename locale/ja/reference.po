@@ -1547,8 +1547,8 @@ msgstr "[`FitResult`](#fitresult) にあり、ほかの推定法やモデルの�
 msgid "`jax_enable_x64` is off (also a `RuntimeError`)."
 msgstr "`jax_enable_x64` が無効（`RuntimeError` でもある）。"
 
-msgid "An optional dependency is not installed: matplotlib for the figures (also an `ImportError`). `to_inference_data()` raises a separate class of the same name, [`flexpydcm.experimental.MissingDependencyError`](#experimental), when ArviZ is missing."
-msgstr "省略可能な依存パッケージが入っていません（図に使う matplotlib）。`ImportError` でもあります。ArviZ がないときに `to_inference_data()` が投げるのは、同じ名前の別のクラス [`flexpydcm.experimental.MissingDependencyError`](#experimental) です。"
+msgid "An optional dependency is not installed: matplotlib for the figures, ArviZ for `to_inference_data()` (also an `ImportError`). [`flexpydcm.experimental`](#experimental) exports the same class."
+msgstr "省略可能な依存パッケージ（図に使う matplotlib、`to_inference_data()` に使う ArviZ）が入っていない（`ImportError` でもある）。[`flexpydcm.experimental`](#experimental) からも同じクラスを import できる。"
 
 msgid "Base class of the warnings."
 msgstr "警告の基底クラス。"
