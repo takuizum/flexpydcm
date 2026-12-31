@@ -9,16 +9,18 @@
 [![License](https://img.shields.io/pypi/l/flexpydcm)](https://github.com/takuizum/flexpydcm/blob/main/LICENSE)
 
 Python + JAX による診断分類モデル（DCM / 認知診断モデル, CDM）のライブラリ。G-DINA 族の項目モデルを
-周辺最尤法（EM）または変分ベイズで推定し、属性の習得状態の推定、適合度、モデル比較、Q 行列の検証、DIF まで
-扱う。
+周辺最尤法（EM）または変分ベイズで推定し、属性の習得状態の推定、適合度、モデル比較、Q 行列の検証と推定、DIF、
+テストのリンキングまで扱う。
 
-- **R と数値照合済み**: R にある機能は R の GDINA・CDM・variationalDCM などと数値で照合している。R に参照実装がない機能は
+- **数値で検証**: R にある機能は R の GDINA・CDM・variationalDCM などと数値で照合している。R に参照実装がない機能は
   論文の式から実装し、何で確かめたかを[精度と検証](https://takuizum.github.io/flexpydcm/ja/accuracy/)に書いている。
 - **自動微分による標準誤差**: 情報行列・スコアは JAX の自動微分で厳密に求める。推定は JAX でコンパイルされ、
   GPU でも動く。
 - **DataFrame で入出力**: 応答と Q 行列は pandas の DataFrame で渡し、推定値も DataFrame で返る。
 
 > 開発中（0.x）。1.0.0 までは公開 API が変わりうる。
+
+**ドキュメント: <https://takuizum.github.io/flexpydcm/ja/>**
 
 ## インストール
 
@@ -27,6 +29,9 @@ Python 3.12 以上。
 ```bash
 pip install flexpydcm  # または: uv add flexpydcm
 ```
+
+追加の依存: `pip install "flexpydcm[plot]"` は[図](https://takuizum.github.io/flexpydcm/ja/guide/#17-図)のための matplotlib、`flexpydcm[polars]` は
+polars の入力、`flexpydcm[arviz]` はギブスサンプリングの標本の ArviZ への変換に使う。
 
 GPU で使う場合は、先に CUDA 版の `jax` を入れる（[JAX のインストールガイド](https://docs.jax.dev/en/latest/installation.html)）。
 
@@ -112,25 +117,27 @@ morphosyntactic  cohesive  lexical
 置き換える。多母集団・多値反応・縦断データなどは[ユーザーガイド](https://takuizum.github.io/flexpydcm/ja/guide/)、
 適合度やモデル比較まで行う実データの例は[分析例](https://takuizum.github.io/flexpydcm/ja/examples/)を参照。
 
-## 機能
+## できること
 
-| 分野 | できること |
-|---|---|
-| 項目モデル | G-DINA, DINA, DINO, ACDM, LLM, RRUM。単調な項目、パラメタの固定・等値 |
-| 反応の種類 | 2 値、多値（sequential モデル）、多肢選択（MC-DINA, MC-rDINA, MC-SDT）、縦断データ（隠れマルコフ DCM）。欠測も可 |
-| 多値属性 | pG-DINA, sp-CDM, fA-M, GDM |
-| 属性の分布 | 飽和、独立、対数線形、高次、四分相関、ベイジアンネットワーク。属性階層、共変量 |
-| 母集団 | 多母集団、混合モデル、マルチレベルモデル |
-| 推定 | EM による周辺最尤法（標準誤差、多重初期値）、変分ベイズ |
-| スコアリングと分類 | EAP, MAP, MLE、分類の精度と一貫性。ノンパラメトリックな分類（NPC, GNPC, MC-NPC） |
-| 適合度と検定 | M2・RMSEA2・SRMSR、項目適合度、個人適合度、項目ごとのモデル比較、DIF |
-| Q 行列 | 検証（PVAF、stepwise Wald、Hull 法）、識別性、反応データからの推定、属性数 |
+| 分野 | できること | ガイド |
+|---|---|---|
+| **項目モデル** | G-DINA、対数線形 CDM、DINA、DINO、ACDM、LLM、RRUM、独自の項目モデル。1 つのテストに混ぜてよい。単調な項目、パラメタの固定・等値 | [項目モデル](https://takuizum.github.io/flexpydcm/ja/guide/#2-モデルの指定) |
+| **反応の種類** | 2 値、多値（sequential モデル）、多肢選択（MC-DINA, MC-rDINA, MC-SDT）、縦断データ（隠れマルコフ DCM）。欠測、標本ウェイト | [多値反応](https://takuizum.github.io/flexpydcm/ja/guide/#11-多値反応)、[多肢選択](https://takuizum.github.io/flexpydcm/ja/guide/#12-多肢選択の反応)、[縦断データ](https://takuizum.github.io/flexpydcm/ja/guide/#13-縦断データ)、[標本ウェイト](https://takuizum.github.io/flexpydcm/ja/guide/#標本ウェイト) |
+| **多値属性** | pG-DINA, sp-CDM, fA-M, GDM | [多値属性](https://takuizum.github.io/flexpydcm/ja/guide/#14-多値属性) |
+| **属性の分布** | 飽和、独立、対数線形、高次、四分相関、ベイジアンネットワーク。属性階層、共変量 | [属性の分布](https://takuizum.github.io/flexpydcm/ja/guide/#8-属性の分布) |
+| **母集団** | 多母集団、混合モデル、マルチレベルモデル | [母集団](https://takuizum.github.io/flexpydcm/ja/guide/#10-多母集団混合マルチレベル) |
+| **推定** | EM による周辺最尤法（標準誤差、多重初期値、事後モード）、変分ベイズ。実験的な機能: ギブスサンプリング | [EM](https://takuizum.github.io/flexpydcm/ja/guide/#3-推定)、[変分ベイズ](https://takuizum.github.io/flexpydcm/ja/guide/#5-変分ベイズ)、[ギブスサンプリング](https://takuizum.github.io/flexpydcm/ja/guide/#18-ギブスサンプリングexperimental) |
+| **スコアリングと分類** | EAP、MAP、MLE、plausible values。分類の精度と一貫性、属性の信頼性。ノンパラメトリックな分類（NPC, GNPC, MC-NPC） | [スコアリング](https://takuizum.github.io/flexpydcm/ja/guide/#4-結果の読み方)、[分類精度](https://takuizum.github.io/flexpydcm/ja/guide/#6-適合度と分類精度)、[ノンパラメトリック](https://takuizum.github.io/flexpydcm/ja/guide/#15-ノンパラメトリックな分類) |
+| **適合度と検定** | M2・RMSEA2・SRMSR、項目適合度、個人適合度。モデル比較（テスト全体、項目ごと）。Wald 検定、スコア検定、プロファイル尤度の信頼区間、ブートストラップ | [適合度](https://takuizum.github.io/flexpydcm/ja/guide/#6-適合度と分類精度)、[モデル比較](https://takuizum.github.io/flexpydcm/ja/guide/#7-モデルの比較)、[ブートストラップ](https://takuizum.github.io/flexpydcm/ja/guide/#ブートストラップ) |
+| **DIF** | Wald 検定と尤度比検定、アンカーの純化、効果量 | [DIF](https://takuizum.github.io/flexpydcm/ja/guide/#多母集団と-dif) |
+| **リンキングと等化** | 共通項目（項目バンクの値に固定、変化の検査）、高次モデルの能力のリンキング、合計得点の等化 | [共通項目](https://takuizum.github.io/flexpydcm/ja/guide/#共通項目のある複数フォーム)、[能力](https://takuizum.github.io/flexpydcm/ja/guide/#高次モデルの能力のリンキング)、[等化](https://takuizum.github.io/flexpydcm/ja/guide/#合計得点の等化) |
+| **Q 行列** | 検証（PVAF、stepwise Wald、Hull 法）、精緻化、識別性、反応データからの推定、属性数 | [Q 行列](https://takuizum.github.io/flexpydcm/ja/guide/#9-q-行列) |
+| **そのほか** | 古典的な項目分析、データの生成、結果の JSON 保存、図 | [項目分析](https://takuizum.github.io/flexpydcm/ja/guide/#推定の前の項目分析)、[保存](https://takuizum.github.io/flexpydcm/ja/guide/#保存と読み込み)、[図](https://takuizum.github.io/flexpydcm/ja/guide/#17-図) |
 
-詳細と制限は[機能一覧](https://takuizum.github.io/flexpydcm/ja/features/)を参照。機能によっては、まだ組み合わせられないものがある。
+機能によっては、まだ組み合わせられないものがある。機能ごとの制限と、モデルごとに使える推定法は[機能一覧](https://takuizum.github.io/flexpydcm/ja/features/)に
+まとめている。R から移る人には、対応する関数を示す[R の GDINA・CDM を使っている人へ](https://takuizum.github.io/flexpydcm/ja/r_users/)がある。
 
 ## ドキュメント
-
-**<https://takuizum.github.io/flexpydcm/ja/>**
 
 - [ユーザーガイド](https://takuizum.github.io/flexpydcm/ja/guide/): モデルの指定、推定、結果の読み方と、機能ごとの使い方
 - [チュートリアルとケーススタディ](https://github.com/takuizum/flexpydcm-tutorials/blob/main/README.ja.md): 分析の目的ごとに
@@ -139,6 +146,7 @@ morphosyntactic  cohesive  lexical
 - [機能一覧](https://takuizum.github.io/flexpydcm/ja/features/): できることと制限
 - [API リファレンス](https://takuizum.github.io/flexpydcm/ja/reference/): 公開クラス・関数と引数
 - [精度と検証](https://takuizum.github.io/flexpydcm/ja/accuracy/): R との数値照合と、参照実装がない機能の確かめ方
+- [R の GDINA・CDM を使っている人へ](https://takuizum.github.io/flexpydcm/ja/r_users/): R の関数・引数と flexpydcm の対応
 
 ## フィードバック
 

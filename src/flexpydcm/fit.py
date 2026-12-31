@@ -187,7 +187,7 @@ def fit(
         Covariance of the item and latent parameters for :class:`EM`, kept as
         :attr:`FitResult.vcov` and giving the standard errors, or ``None`` to skip.
         ``"hessian"`` inverts the observed information, ``"opg"`` the outer product of the
-        per-person scores (R GDINA's default for Wald tests) and ``"sandwich"`` combines both,
+        per-person scores (R GDINA's ``SE.type = 3``) and ``"sandwich"`` combines both,
         robust to misspecification; all by automatic differentiation of the marginal
         log-likelihood. With ``weights``, ``"sandwich"`` is the design-based covariance
         :math:`H^{+}(\sum_i w_i^2 s_i s_i^\top)H^{+}` (Binder, 1983), with :math:`H` the

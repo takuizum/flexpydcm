@@ -6,6 +6,31 @@ What flexpydcm can do, by topic, with the limits of each feature. The [user guid
 how to use them, the [API reference](reference.md) lists the arguments, and
 [accuracy and validation](accuracy.md) says how each was checked.
 
+## Overview: models and estimation methods
+
+✓: available; —: not yet. Combinations have further limits, given in the sections below. Gibbs sampling
+is [experimental](reference.md#experimental).
+
+| Model | EM | Variational Bayes | Gibbs sampling |
+|---|:-:|:-:|:-:|
+| G-DINA, DINA, DINO | ✓ | ✓ | ✓ |
+| LLM | ✓ | ✓ | ✓ |
+| ACDM, RRUM | ✓ | — | — |
+| Your own item models | ✓ | ✓ (additive: logit link only) | — |
+| Monotone items | ✓ (not LLM) | — | ✓ |
+| Fixed and equal parameters | ✓ | — | — |
+| Polytomous attributes | ✓ | — | — |
+| Sequential model | ✓ | — | — |
+| MC-DINA | ✓ | ✓ | ✓ |
+| MC-rDINA, MC-SDT | — | ✓ | ✓ |
+| Longitudinal model | ✓ | ✓ (G-DINA, DINA, DINO) | ✓ |
+| Attribute hierarchy | ✓ | ✓ | ✓ |
+| Higher-order distribution | ✓ | — | ✓ |
+| Other structured attribute distributions | ✓ | — | — |
+| Multiple groups | ✓ | ✓ (G-DINA, DINA, DINO) | — |
+| Covariates, mixture and multilevel models | ✓ | — | — |
+| Sampling weights | ✓ | — | — |
+
 ## Models
 
 ### Item models
@@ -25,7 +50,7 @@ response functions cannot be added.
 Fixed item parameters (`Model.fix`) and parameters equal across items (`Model.equal_across_items`),
 EM only; the items connected by such constraints are estimated jointly.
 
-Not yet available with VB, with items freed across groups, or for `item_model_tests`, `dif` and
+Not yet available with VB, for the same item as `free_across_groups`, or for `item_model_tests`, `dif` and
 `validate_q_matrix`.
 
 ### Parameter table
@@ -116,8 +141,8 @@ with `b` and `d` in other coordinates than DeCarlo's) and equal effects with the
 two forms different restrictions, so they are refused. Monotonicity is reported (`monotonicity`),
 not enforced.
 
-Not yet available with multiple groups, structured attribute distributions, `simulate` or the
-binary-response diagnostics.
+Not yet available with EM, multiple groups, `simulate` or the binary-response diagnostics. Of the
+structured attribute distributions only `HigherOrder` is available, with Gibbs sampling.
 
 ### MC-SDT model
 
@@ -240,7 +265,8 @@ with an attribute hierarchy. All attributes are shared: single ones cannot be fr
 
 `score_distribution()`: the distribution of the total score that a model implies, in the population and
 in every latent class, for all or some of the items. Binary and sequential items, one or several groups,
-EM and VB. Not available for multiple-choice, mixture, multilevel and longitudinal models.
+EM and VB. Not available for multiple-choice, mixture, multilevel and longitudinal models, nor for VB
+with normal priors on the logit scale (`LLM`, `VB(logit_prior="normal")`).
 
 `equate_observed_scores()`: equipercentile equating of the total scores of two forms in the new, the
 old or a synthetic population, and local equating within every latent class. Same models as
@@ -544,3 +570,10 @@ mastery estimated by least squares, alternately with the classification); `MCNPC
 multiple-choice items with coded distractors (Wang, Chiu & Köhn, 2023); the Q-matrix refinement
 method `refine_q_matrix()` (Chiu, 2013). Missing responses drop out of the distances. Checked
 against R NPCDTools.
+
+## Related packages
+
+- [flexpyirt](https://github.com/takuizum/flexpyirt): item response theory in Python and JAX, with the
+  same conventions
+- [flexpyctt](https://pypi.org/project/flexpyctt/): classical test theory; flexpydcm re-exports its
+  [item analysis](#classical-item-analysis)

@@ -71,6 +71,24 @@ msgstr "項目間の等値"
 msgid "no reference (gradient, a duplicated item)"
 msgstr "参照なし（勾配、複製した項目）"
 
+msgid "Parameter table"
+msgstr "パラメタ表"
+
+msgid "no reference (the same fits with `Model.fix`, `Model.equal_across_items` and priors)"
+msgstr "参照なし（`Model.fix`・`Model.equal_across_items`・事前分布による同じ推定）"
+
+msgid "SQUAREM, posterior modes, fixed mastery proportion"
+msgstr "SQUAREM、事後モード、固定した習得率"
+
+msgid "no reference (plain EM, direct implementation in NumPy)"
+msgstr "参照なし（通常の EM、NumPy による直接の実装）"
+
+msgid "Your own item models"
+msgstr "独自の項目モデル"
+
+msgid "no reference (subclasses that repeat the built-in models)"
+msgstr "参照なし（組み込みのモデルと同じ定義のサブクラス）"
+
 msgid "Sequential models"
 msgstr "sequential モデル"
 
@@ -118,6 +136,24 @@ msgstr "R の CDM・GDINA（EM）。VB は参照実装なし（群ごとの推�
 
 msgid "Forms with common items: estimated together, or with fixed items"
 msgstr "共通項目のある複数フォーム: 同時推定、項目の固定"
+
+msgid "Standard errors with an uncertain item bank"
+msgstr "項目バンクの不確かさを含めた標準誤差"
+
+msgid "no reference (new fits at moved values, simulation)"
+msgstr "参照なし（固定値を動かした再推定、シミュレーション）"
+
+msgid "Linking the ability of higher-order models, chains of links"
+msgstr "高次モデルの能力のリンキング、リンクの連鎖"
+
+msgid "R equateIRT, plink (Haebara, Stocking-Lord); minimum distance without a reference (direct minimisation, simulation)"
+msgstr "R の equateIRT・plink（Haebara、Stocking-Lord）。最小距離法は参照なし（直接の最小化、シミュレーション）"
+
+msgid "Common ability of several groups"
+msgstr "複数の群に共通の能力"
+
+msgid "R mirt (structural part); the whole model without a reference (direct computation of the likelihood, simulation)"
+msgstr "R の mirt（構造の部分）。モデル全体は参照なし（尤度の直接計算、シミュレーション）"
 
 msgid "Distribution of the total score"
 msgstr "合計得点の分布"
@@ -200,6 +236,15 @@ msgstr "参照なし（小さい問題の厳密な事後分布、simulation-base
 msgid "M2, RMSEA2, SRMSR, item fit"
 msgstr "M2・RMSEA2・SRMSR、項目適合度"
 
+msgid "TLI, CFI"
+msgstr "TLI、CFI"
+
+msgid "R mirt (formulas and independence model)"
+msgstr "R の mirt（式と独立モデル）"
+
+msgid "Comparison of whole models: `compare_fits()`"
+msgstr "モデル全体の比較: `compare_fits()`"
+
 msgid "Sequential models: item fit, person fit"
 msgstr "sequential モデル: 項目適合度、受検者適合度"
 
@@ -215,8 +260,53 @@ msgstr "R の CDM（appropriateness）。`lz` は式との照合だけ。`likeli
 msgid "Classification accuracy"
 msgstr "分類精度"
 
+msgid "Attribute reliability"
+msgstr "属性の信頼性"
+
+msgid "R measr (given the posterior probabilities)"
+msgstr "R の measr（事後確率を与えたとき）"
+
+msgid "Discrimination indices"
+msgstr "識別力の指標"
+
+msgid "Bootstrap"
+msgstr "ブートストラップ"
+
+msgid "R GDINA (within Monte Carlo error)"
+msgstr "R の GDINA（モンテカルロ誤差の範囲）"
+
+msgid "Plausible values"
+msgstr "plausible values"
+
+msgid "draws: no reference (posteriors computed separately); pooling: R mitools, mice"
+msgstr "抽出は参照なし（別に計算した事後分布）、統合は R の mitools・mice"
+
 msgid "Item-level model tests, DIF"
 msgstr "項目ごとのモデルの検定、DIF"
+
+msgid "Purification of the anchors: `dif_screen()`"
+msgstr "アンカーの純化: `dif_screen()`"
+
+msgid "R GDINA (one data set, likelihood ratio tests); otherwise no reference (fits one by one, simulation)"
+msgstr "R の GDINA（1 つのデータの尤度比検定）。ほかは参照なし（1 つずつの推定、シミュレーション）"
+
+msgid "DIF effect sizes"
+msgstr "DIF の効果量"
+
+msgid "no reference (calculated by hand)"
+msgstr "参照なし（手計算）"
+
+msgid "Tests of hypotheses: `wald()`, `lagrange()`"
+msgstr "仮説の検定: `wald()`、`lagrange()`"
+
+msgid "no reference (item-level tests, likelihood ratio tests, numerical derivatives)"
+msgstr "参照なし（項目ごとの検定、尤度比検定、数値微分）"
+
+msgid "Profile-likelihood intervals"
+msgstr "プロファイル尤度の信頼区間"
+
+msgid "no reference (independent likelihood, grid of fits)"
+msgstr "参照なし（尤度の独立な計算、格子点での推定）"
 
 msgid "Q-matrix validation, identifiability"
 msgstr "Q 行列の検証、識別性"
@@ -230,6 +320,12 @@ msgstr "Q 行列の推定: `FactorLoading`"
 msgid "R cdmTools, psych, sirt"
 msgstr "R の cdmTools・psych・sirt"
 
+msgid "Number of attributes"
+msgstr "属性数"
+
+msgid "R `eigen` (observed eigenvalues); otherwise no reference"
+msgstr "R の `eigen`（観測された固有値）。ほかは参照なし"
+
 msgid "Q-matrix estimation: `StochasticVB`, `PenalizedEM`"
 msgstr "Q 行列の推定: `StochasticVB`, `PenalizedEM`"
 
@@ -241,6 +337,12 @@ msgstr "NPC, GNPC, MC-NPC, Q 行列の精緻化"
 
 msgid "R NPCDTools"
 msgstr "R の NPCDTools"
+
+msgid "Classical item analysis"
+msgstr "古典的な項目分析"
+
+msgid "flexpyctt, which documents its own checks"
+msgstr "flexpyctt（検証は flexpyctt の文書にある）"
 
 msgid "The figures of `flexpydcm.plotting` draw numbers from the result tables; tests read the drawn values back and compare them with the tables. The points of the mesa plot are also compared with those of R GDINA 2.13.2 `plot()` of a `Qval()` result on one simulated data set (`benchmarks/compare_mesa_plot.py`)."
 msgstr "`flexpydcm.plotting` の図は結果の表の数値を描きます。テストでは描いた値を読み戻して表と比べます。mesa plot の点は、1 つの模擬データで R GDINA 2.13.2 の `Qval()` の結果の `plot()` の点とも比べています（`benchmarks/compare_mesa_plot.py`）。"
@@ -1128,8 +1230,8 @@ msgstr "DINA"
 msgid "G-DINA"
 msgstr "G-DINA"
 
-msgid "\"others\" leaves out both extreme classes. The generating values give similar rates, and so do 250 or 4,000 persons per data set. R CDM gives the same decision for every person (4,000 persons, 24 items)"
-msgstr "「その他」は両端のクラスを除いている。データを生成した値を使っても、1 データセットを 250 人や 4,000 人にしても、同じような割合になる。R の CDM の判定は、全員で一致する（4,000 人、24 項目）"
+msgid "\"others\" leaves out both extreme classes. The generating values give similar rates: with 24 items \"high: all\" is 0.564 to 0.987 and \"low: none\" 0.193 to 0.782. So do 250 or 4,000 persons per data set. R CDM gives the same decision for every person (4,000 persons, 24 items)"
+msgstr "「その他」は両端のクラスを除いている。データを生成した値を使っても同じような割合で、24 項目では high の全習得者が 0.564〜0.987、low の未習得者が 0.193〜0.782 になる。1 データセットを 250 人や 4,000 人にしても同様である。R の CDM の判定は、全員で一致する（4,000 人、24 項目）"
 
 msgid "The cause is not the mixture of chi-square distributions: when the test is given the true class, it rejects 4% to 5% already with 12 items. The class is unknown, however, and the marginal likelihood sums over all classes. At a large rho the other classes explain the responses of a person who masters everything too (with guessing and slip 0.2, a person who masters nothing and has rho = 0.75 answers like one), so the likelihood ratio gains the prior probability of these classes. When only the proportion pi of the true class changes, the median statistic of \"high\" follows 2 log(1 / pi): 7.79 against 7.82 for pi = 0.02 and 4.04 against 4.16 for pi = 0.125. For \"low\" it is smaller (4.20 and 2.32)"
 msgstr "原因はカイ二乗分布の混合ではない。真のクラスを検定に与えると、12 項目でも棄却率は 4〜5% になる。しかし実際にはクラスは未知で、周辺尤度は全クラスについて和をとる。rho が大きいと、全属性の習得者の反応を、ほかのクラスでも説明できる（guessing と slip が 0.2 なら、どの属性も習得していない rho = 0.75 の人は、全属性の習得者と同じように答える）。このため尤度比には、それらのクラスの事前確率の分が上乗せされる。真のクラスの割合 pi だけを変えると、high の統計量の中央値は 2 log(1 / pi) に沿って動く（pi = 0.02 で 7.79 と 7.82、pi = 0.125 で 4.04 と 4.16）。low ではそれより小さい（4.20 と 2.32）"
@@ -1191,9 +1293,6 @@ msgstr "同じスクリプトでの検出力。受検者の 5%、10%、15% が�
 msgid "The appropriateness tests are not reported for sequential models. With the attempted steps as binary items, the test of high responding rejects 16% of regular persons at the 5% level, at the generating values. For 12 binary items it rejects as many (16%)"
 msgstr "sequential モデルでは、appropriateness の検定を返さない。取り組んだ段階を 2 値の項目とみなすと、異常に高い反応の検定は、データを生成した値を使っても、5% 水準で通常の受検者の 16% を棄却する。2 値の 12 項目でも同じ割合（16%）を棄却する"
 
-msgid "Discrimination indices"
-msgstr "識別力の指標"
-
 msgid "[`benchmarks/compare_discrimination.py`](../benchmarks/compare_discrimination.py): `discrimination()` against R GDINA `extract(fit, \"discrim\")` (GDI and P(1) - P(0), which agree to 1e-14) and R CDM `cdi.kli()` (CDI of the items, attributes and test, which agree to 3e-10), evaluated at each package's estimates of the DINA and G-DINA models; the CDI also with an attribute hierarchy. The formulas of the CDI were checked against the source of CDM, not the text of the articles ([`tests/test_discrimination.py`](../tests/test_discrimination.py))"
 msgstr "[`benchmarks/compare_discrimination.py`](../benchmarks/compare_discrimination.py): `discrimination()` を R の GDINA `extract(fit, \"discrim\")`（GDI と P(1) - P(0)。1e-14 で一致）、CDM `cdi.kli()`（項目・属性・テストの CDI。3e-10 で一致）と、各パッケージの DINA・G-DINA の推定値のもとで比較。CDI は属性の階層がある場合も含む（[`tests/test_discrimination.py`](../tests/test_discrimination.py)）。CDI の式は CDM のソースで確かめたもので、論文の本文とは直接照合していない"
 
@@ -1211,17 +1310,11 @@ msgstr ""
 "GDINA の `gamma` は別の推定量で（事後分布からの 2 回の抽出が一致する確率。G-DINA で 0.59、flexpydcm は 0.52）、\n"
 "2 値の項目で `Pc_est` が一致する CDM には sequential モデルがない（[`tests/test_sequential_classification.py`](../tests/test_sequential_classification.py)）"
 
-msgid "Attribute reliability"
-msgstr "属性の信頼性"
-
 msgid "[`benchmarks/compare_reliability.py`](../benchmarks/compare_reliability.py): neither R CDM nor GDINA reports the measures of `reliability()` beyond the accuracy and the consistency. They are compared with the R functions of measr 2.1.0 that compute them, evaluated at flexpydcm's posterior probabilities of the DINA and G-DINA models; no model is fitted with measr. The agreement, kappa, lambda, Youden's index, sensitivity and specificity agree to 4e-10, and the tetrachoric correlations (including the test-retest reliability) to 2e-5, within the tolerance of measr's optimiser. measr squares the tetrachoric correlation of the accuracy, flexpydcm does not. The formulas were checked against the source of measr, not the text of the articles"
 msgstr "[`benchmarks/compare_reliability.py`](../benchmarks/compare_reliability.py): `reliability()` の指標のうち、R の CDM・GDINA が出力するのは精度と一貫性だけ。そこで measr 2.1.0 の、これらを計算する R の関数を、DINA・G-DINA の flexpydcm の事後確率のもとで評価して比較する（measr でモデルの推定はしていない）。一致率、κ、λ、Youden の指標、感度、特異度は 4e-10 で一致し、四分相関（再テスト信頼性を含む）は measr の最適化の許容誤差の範囲の 2e-5 で一致する。measr は精度の四分相関を 2 乗するが、flexpydcm はしない。式は measr のソースで確かめたもので、論文の本文とは直接照合していない"
 
 msgid "[`tests/test_reliability.py`](../tests/test_reliability.py) also checks a test of one item calculated by hand, and that the measures agree within 0.025 with 40,000 simulated persons who take the test twice"
 msgstr "[`tests/test_reliability.py`](../tests/test_reliability.py) では、手計算した 1 項目のテストの値との一致と、テストを 2 回受ける 40,000 人のシミュレーションとの差が 0.025 以内であることも確かめる"
-
-msgid "Bootstrap"
-msgstr "ブートストラップ"
 
 msgid "[`benchmarks/compare_bootstrap.py`](../benchmarks/compare_bootstrap.py): standard errors of `bootstrap()` against R GDINA `bootSE()` with 500 replicates each, on 800 simulated persons and 10 items (DINA nonparametric and parametric, G-DINA nonparametric, ACDM parametric). The two draw different replicates, so they agree up to Monte Carlo error (a standard deviation of about 4.5% per ratio): the ratios are 0.89 to 1.10, their means per model 0.99 to 1.01 for the item parameters and 0.96 to 1.03 for the class proportions ([`tests/test_bootstrap_gdina.py`](../tests/test_bootstrap_gdina.py))"
 msgstr ""
@@ -1235,9 +1328,6 @@ msgstr ""
 "[`tests/test_bootstrap.py`](../tests/test_bootstrap.py): 5,000 人の G-DINA モデルで、標準誤差が漸近標準誤差と一致する（比の平均が 3% 以内、\n"
 "反復 800 回）。1 回ごとの反復は、同じ再標本データに対する `fit()` と一致する。多母集団、sequential 項目、多値属性、独立モデル、\n"
 "単調性の制約、固定・等値のパラメタ、`EM` の事前分布と習得率の固定でも確かめた。これらのモデルは `bootSE()` とは比べていない"
-
-msgid "Plausible values"
-msgstr "plausible values"
 
 msgid "The frequencies of the drawn patterns converge to posteriors computed separately with NumPy; for longitudinal models, to the joint posterior of every path by enumeration. `pool_plausible_values()` matches R mitools `MIcombine()` (estimate, total variance, degrees of freedom) and mice `pool.scalar()` (Barnard-Rubin degrees of freedom) (`benchmarks/compare_plausible_pooling.py`)."
 msgstr "引いたパターンの頻度が、NumPy で別に計算した事後確率（縦断モデルは全経路を列挙した同時事後確率）に収束することを確認している。`pool_plausible_values()` は R の mitools `MIcombine()`（推定値、全分散、自由度）と mice `pool.scalar()`（Barnard-Rubin の自由度）と一致する（`benchmarks/compare_plausible_pooling.py`）。"

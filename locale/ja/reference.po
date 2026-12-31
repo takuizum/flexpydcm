@@ -719,8 +719,8 @@ msgstr "共変量の値から求めた、受検者ごとのクラスの割合。
 msgid "As in `fit`."
 msgstr "`fit` と同じ。"
 
-msgid "Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`, `category_probs`, `history`, `score()`, `person_fit()`, `classification_accuracy()`, `discrimination()` and `summary()` as [`FitResult`](#fitresult), with posterior means and standard deviations."
-msgstr "`VB` による `fit` の結果。`item_probabilities`, `classes`, `attributes`, `category_probs`, `history`, `score()`, `person_fit()`, `classification_accuracy()`, `discrimination()`, `summary()` は [`FitResult`](#fitresult) と同じで、値は事後平均と事後標準偏差。"
+msgid "Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`, `category_probs`, `history`, `score()`, `person_fit()`, `classification_accuracy()`, `reliability()`, `discrimination()`, `to_json()` and `summary()` as [`FitResult`](#fitresult), with posterior means and standard deviations."
+msgstr "`VB` による `fit` の結果。`item_probabilities`, `classes`, `attributes`, `category_probs`, `history`, `score()`, `person_fit()`, `classification_accuracy()`, `reliability()`, `discrimination()`, `to_json()`, `summary()` は [`FitResult`](#fitresult) と同じで、値は事後平均と事後標準偏差。"
 
 msgid "Evidence lower bound."
 msgstr "対数周辺尤度の下限。"
@@ -1547,8 +1547,8 @@ msgstr "[`FitResult`](#fitresult) にあり、ほかの推定法やモデルの�
 msgid "`jax_enable_x64` is off (also a `RuntimeError`)."
 msgstr "`jax_enable_x64` が無効（`RuntimeError` でもある）。"
 
-msgid "An optional dependency is not installed: matplotlib for the figures (also an `ImportError`)."
-msgstr "省略可能な依存パッケージが入っていません（図に使う matplotlib）。`ImportError` でもあります。"
+msgid "An optional dependency is not installed: matplotlib for the figures (also an `ImportError`). `to_inference_data()` raises a separate class of the same name, [`flexpydcm.experimental.MissingDependencyError`](#experimental), when ArviZ is missing."
+msgstr "省略可能な依存パッケージが入っていません（図に使う matplotlib）。`ImportError` でもあります。ArviZ がないときに `to_inference_data()` が投げるのは、同じ名前の別のクラス [`flexpydcm.experimental.MissingDependencyError`](#experimental) です。"
 
 msgid "Base class of the warnings."
 msgstr "警告の基底クラス。"
@@ -1662,6 +1662,33 @@ msgstr ""
 msgid "Convert to ArviZ (extra `flexpydcm[arviz]`)."
 msgstr "ArviZ の形式に変換する（extra の `flexpydcm[arviz]`）。"
 
+msgid "Result of `GibbsResult.label_switching()`."
+msgstr "`GibbsResult.label_switching()` の結果。"
+
+msgid "Whether more than 5% of the draws of a chain have other labels than the rest."
+msgstr "あるチェーンで、ラベルがほかの標本と違う標本が 5% を超えるかどうか。"
+
+msgid "Whether the most frequent labels differ between the chains."
+msgstr "最も多いラベルの付き方がチェーンの間で違うかどうか。"
+
+msgid "One row per chain (longitudinal with `invariant=False`: per chain and time point): `labels`, how its labels differ from the most frequent ones, `n_switches` and `share_switched`."
+msgstr "チェーンごとに 1 行（`invariant=False` の縦断モデルではチェーンと時点の組ごと）。`labels` は最も多いラベルとの違い。ほかに `n_switches` と `share_switched`。"
+
+msgid "For every draw and class, the class that it corresponds to under the most frequent labels."
+msgstr "各標本の各クラスが、最も多いラベルの付き方でどのクラスにあたるか。"
+
+msgid "Result of `GibbsResult.posterior_predictive_check()`. A `ppp` is the share of the replicates in which the statistic is at least the observed one; it is about 0.5 under a well fitting model."
+msgstr "`GibbsResult.posterior_predictive_check()` の結果。`ppp` は、統計量が観測値以上になる複製データの割合で、よく適合するモデルでは 0.5 前後になる。"
+
+msgid "Statistics of the items and of the item pairs, observed and replicated, with their `ppp`."
+msgstr "項目と項目ペアの統計量。観測値、複製データでの値、`ppp`。"
+
+msgid "`ppp` of the statistics of the whole test."
+msgstr "テスト全体の統計量の `ppp`。"
+
+msgid "Number of data sets drawn."
+msgstr "抽出したデータセットの数。"
+
 msgid "Draw from the posterior of the MC-SDT model by Gibbs sampling, with the priors of [`fit_mc_sdt`](#fit_mc_sdt) (see the [guide](guide.md#18-gibbs-sampling-experimental)). Returns an [`MCSDTGibbsResult`](#mcsdtgibbsresult)."
 msgstr "MC-SDT モデルの事後分布から、ギブスサンプリングで標本を引く。事前分布は [`fit_mc_sdt`](#fit_mc_sdt) と同じ（[ガイド](guide.md#18-gibbs-sampling-experimental)を参照）。[`MCSDTGibbsResult`](#mcsdtgibbsresult) を返す。"
 
@@ -1763,3 +1790,21 @@ msgstr "`q_matrix`、`item_params`（切片と効果）、`inclusion_prob`、`cl
 
 msgid "As for [`GibbsResult`](#gibbsresult), for `prob_none` and `prob_all` (success probability with no and with all attributes), `n_required`, `inclusion_prob`, `loglik`, `class_probs` and `item_params`."
 msgstr "[`GibbsResult`](#gibbsresult) と同じ。対象は `prob_none` と `prob_all`（属性を 1 つももたないときと、すべてもつときの正答確率）、`n_required`、`inclusion_prob`、`loglik`、`class_probs`、`item_params`。"
+
+msgid "Convergence diagnostics of one quantity (Vehtari et al., 2021), also importable from `flexpydcm.experimental`. Every function takes the draws as an array (chains x draws) and returns a number; `summary()` of the results reports them for every parameter."
+msgstr "1 つの量の収束診断（Vehtari et al., 2021）。`flexpydcm.experimental` からも import できる。どの関数も標本の配列（チェーン x 標本）を受け取って 1 つの数を返す。結果の `summary()` には、全パラメタについての値が入っている。"
+
+msgid "Rank-normalised split R-hat, the larger of the values for the draws and the folded draws. Values above 1.01 suggest that the chains have not mixed."
+msgstr "順位で正規化した分割 R-hat。標本そのものと、中央値で折り返した標本の値のうち大きいほう。1.01 を超えると、チェーンが混ざっていない疑いがある。"
+
+msgid "Split R-hat of the draws themselves."
+msgstr "標本そのものの分割 R-hat。"
+
+msgid "Effective sample sizes for the centre and for the 5% and 95% quantiles."
+msgstr "分布の中心と、5%・95% 分位点の有効標本サイズ。"
+
+msgid "Effective sample size for the posterior mean."
+msgstr "事後平均の有効標本サイズ。"
+
+msgid "Monte Carlo standard errors of the posterior mean and standard deviation."
+msgstr "事後平均と事後標準偏差のモンテカルロ標準誤差。"

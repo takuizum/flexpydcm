@@ -177,8 +177,8 @@ msgstr "主効果のみ"
 msgid "`link` is `\"identity\"`, `\"logit\"` or `\"log\"`. For example, DINO on the logit scale:"
 msgstr "`link` は `\"identity\"`、`\"logit\"`、`\"log\"` のいずれかです。たとえば、ロジット尺度の DINO は次のように書きます。"
 
-msgid "A subclass works like the built-in model with the same `structure` and `link`: estimation, standard errors, scoring, model fit and the diagnostics of the result, sampling weights, the bootstrap, profile-likelihood intervals, DIF screening and linking by common items, with the limits these have for the built-in model. `VB` and `monotone=True` take the saturated, conjunctive and disjunctive structures only. Two things take the built-in classes only and refuse a subclass with `SpecificationError`: saving with `to_json()`, and the experimental Gibbs sampler."
-msgstr "サブクラスは、`structure` と `link` が同じ組み込みモデルと同じように動きます。推定、標準誤差、採点、モデル適合、結果の診断に加えて、標本ウェイト、ブートストラップ、プロファイル尤度の区間、DIF のスクリーニング、共通項目によるリンキングが使えます。組み込みモデルにある制限はそのまま当てはまります。`VB` と `monotone=True` が受け付ける構造は saturated、conjunctive、disjunctive だけです。次の 2 つは組み込みのクラスそのものだけを受け付け、サブクラスには `SpecificationError` を出します：`to_json()` による保存と、実験的なギブスサンプラーです。"
+msgid "A subclass works like the built-in model with the same `structure` and `link`: estimation, standard errors, scoring, model fit and the diagnostics of the result, sampling weights, the bootstrap, profile-likelihood intervals, DIF screening and linking by common items, with the limits these have for the built-in model. `monotone=True` takes the saturated, conjunctive and disjunctive structures only, and `VB` the additive structure only with the logit link. Two things take the built-in classes only and refuse a subclass with `SpecificationError`: saving with `to_json()`, and the experimental Gibbs sampler."
+msgstr "サブクラスは、`structure` と `link` が同じ組み込みモデルと同じように動きます。推定、標準誤差、採点、モデル適合、結果の診断に加えて、標本ウェイト、ブートストラップ、プロファイル尤度の区間、DIF のスクリーニング、共通項目によるリンキングが使えます。組み込みモデルにある制限はそのまま当てはまります。`monotone=True` が受け付ける構造は saturated、conjunctive、disjunctive だけで、`VB` が additive を受け付けるのはロジットリンクのときだけです。次の 2 つは組み込みのクラスそのものだけを受け付け、サブクラスには `SpecificationError` を出します：`to_json()` による保存と、実験的なギブスサンプラーです。"
 
 msgid "This is all that a subclass can change. flexpydcm does not read methods or other fields that you add, so a new response function or design matrix cannot be written this way. A missing or unknown `structure` or `link` raises `SpecificationError`. Leave the class variables `uses_levels` and `level_effects` of polytomous attributes `False`: items then use mastery of the required level, as the pG-DINA does."
 msgstr "サブクラスで変えられるのはこれだけです。追加したメソッドやほかのフィールドを flexpydcm は読まないので、この方法では新しい反応関数や設計行列は書けません。`structure` や `link` がないか未知の値であれば `SpecificationError` になります。多値属性に関わるクラス変数 `uses_levels` と `level_effects` は `False` のままにしてください。この場合、項目は pG-DINA と同じく、要求されるレベルの習得の有無を使います。"
@@ -213,9 +213,9 @@ msgstr "\"hessian\"（既定）, \"opg\", \"sandwich\", None"
 msgid "EM is accelerated by SQUAREM wherever the model supports it (see [features](features.md#estimation-methods)). It stops by the same criterion as plain EM and reaches the same maximum in fewer EM steps. When the likelihood has several local maxima, though, the two can stop at different ones; compare several starts with `EM(n_starts=...)`. `EM(squarem=False)` gives plain EM."
 msgstr "モデルが対応していれば、EM は SQUAREM で加速される（[機能と制限](features.md#estimation-methods)を参照）。収束の判定は通常の EM と同じで、より少ない EM ステップで同じ最大値に達する。ただし尤度に極大が複数あるときは、両者が別の極大で止まることがある。`EM(n_starts=...)` で複数の初期値を比べるとよい。`EM(squarem=False)` で通常の EM になる。"
 
-msgid "`\"hessian\"` inverts the observed information, `\"opg\"` uses the outer product of the scores (the default of R GDINA for Wald tests), and `\"sandwich\"` combines both."
+msgid "`\"hessian\"` inverts the observed information, `\"opg\"` uses the outer product of the scores (as R GDINA with `SE.type = 3`), and `\"sandwich\"` combines both."
 msgstr ""
-"`\"hessian\"` は観測情報行列の逆行列、`\"opg\"` はスコアの外積（R の GDINA の Wald 検定の既定）、`\"sandwich\"` は両方を\n"
+"`\"hessian\"` は観測情報行列の逆行列、`\"opg\"` はスコアの外積（R の GDINA の `SE.type = 3`）、`\"sandwich\"` は両方を\n"
 "組み合わせたものである。"
 
 msgid "Several starting points"

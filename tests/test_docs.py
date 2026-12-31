@@ -1,8 +1,8 @@
 """Keep the documentation honest, in both languages.
 
-- Every ``python`` block of README, docs/guide and docs/examples runs, top to bottom, in one
-  namespace per file and one test per ``## `` section. The English files run; the Japanese ones
-  and docs/index have the same code.
+- Every ``python`` block of README, docs/guide, docs/examples and docs/r_users runs, top to bottom,
+  in one namespace per file and one test per ``## `` section. The English files run; the
+  Japanese ones and docs/index have the same code.
 - README and CONTRIBUTING have a Japanese counterpart (``X.ja.md``); the Japanese page of every
   ``docs/X.md`` is built from ``locale/ja/X.po`` (scripts/docs_i18n.py).
 - docs/reference documents every public name, with the arguments of the implementation.
@@ -32,7 +32,7 @@ SIGNATURE = re.compile(r"^#+ `([\w.]+)`\n\n```text\n(.*?)\n```", re.M | re.S)
 DOCS_SITE = "https://takuizum.github.io/flexpydcm/"
 PAGES = sorted({p.name.split(".")[0] for p in (ROOT / "docs").glob("*.md")})
 STEMS = ["README", "CONTRIBUTING", *(f"docs/{page}" for page in PAGES)]
-RUN_DOCS = ["README.md", "docs/examples.md", "docs/guide.md"]
+RUN_DOCS = ["README.md", "docs/examples.md", "docs/guide.md", "docs/r_users.md"]
 REFERENCES = ["docs/reference.md", "docs/reference.ja.md"]
 
 

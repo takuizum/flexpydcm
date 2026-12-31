@@ -1883,7 +1883,8 @@ class FitResult(JSONResult, _BaseResult):
           with the delta-method Jacobian :math:`J = \partial h(p_j) / \partial \delta_j`
           (de la Torre & Lee, 2013; Ma, Iaconangelo & de la Torre, 2016). The covariance
           :math:`\hat V_{\delta_j}` is the item's block of :attr:`vcov`; R GDINA's
-          ``modelcomp()`` uses the outer product of gradients by default, as ``se="opg"``.
+          ``modelcomp()`` uses the outer product of gradients, by default without the class
+          proportions (``SE.type = 2``); ``se="opg"`` is its ``SE.type = 3``.
         - ``test="lr"``: the model is fitted again with only item :math:`j` replaced by the
           reduced model, and :math:`LR_j = 2(\ell - \ell_{j}) \sim \chi^2_{df}` with
           :math:`df` the difference in the number of item parameters (Sorrel, Abad, Olea, de
