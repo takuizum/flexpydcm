@@ -73,10 +73,10 @@ msgstr ""
 "M2 は有意だが RMSEA2 = 0.014、SRMSR = 0.032、TLI = 0.986、CFI = 0.988 で、近似的な適合はよい。属性ごとの分類精度は\n"
 "0.86〜0.92。"
 
-msgid "Wald tests of whether G-DINA can be replaced by a reduced model (DINA, DINO, ACDM, LLM or RRUM) item by item (with the outer-product-of-scores standard errors, the default of R GDINA):"
+msgid "Wald tests of whether G-DINA can be replaced by a reduced model (DINA, DINO, ACDM, LLM or RRUM) item by item (with the outer-product-of-scores standard errors, as R GDINA with `SE.type = 3`):"
 msgstr ""
 "項目ごとに、G-DINA を縮約モデル（DINA / DINO / ACDM / LLM / RRUM）に置き換えてよいかを Wald 検定で調べる\n"
-"（標準誤差は R GDINA の既定と同じスコアの外積）:"
+"（標準誤差は スコアの外積。R GDINA の `SE.type = 3` と同じ）:"
 
 msgid "item, model, x2, df, p, adj_p"
 msgstr "item, model, x2, df, p, adj_p"

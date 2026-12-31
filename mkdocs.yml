@@ -40,6 +40,7 @@ nav:
   - Features: features.md
   - API reference: reference.md
   - Accuracy and validation: accuracy.md
+  - For users of R GDINA and CDM: r_users.md
 
 plugins:
   - search
@@ -66,6 +67,7 @@ plugins:
             Features: 機能一覧
             API reference: API リファレンス
             Accuracy and validation: 精度と検証
+            For users of R GDINA and CDM: R の GDINA・CDM を使っている人へ
 
 markdown_extensions:
   - admonition

@@ -85,7 +85,7 @@ M2 is significant, but RMSEA2 = 0.014, SRMSR = 0.032, TLI = 0.986 and CFI = 0.98
 approximate fit. The attribute-level classification accuracy is 0.86 to 0.92.
 
 Wald tests of whether G-DINA can be replaced by a reduced model (DINA, DINO, ACDM, LLM or RRUM)
-item by item (with the outer-product-of-scores standard errors, the default of R GDINA):
+item by item (with the outer-product-of-scores standard errors, as R GDINA with `SE.type = 3`):
 
 ```python
 full = fit(spec, df, se="opg")

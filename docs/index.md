@@ -5,9 +5,9 @@ English | [日本語](https://takuizum.github.io/flexpydcm/ja/)
 Diagnostic classification models (DCMs, also called cognitive diagnosis models, CDMs) in Python,
 built on JAX. Item models of the G-DINA family are estimated by marginal maximum likelihood (EM)
 or variational Bayes, with attribute mastery scoring, model fit, model comparison, Q-matrix
-validation and DIF tests.
+validation and estimation, DIF tests and linking of test forms.
 
-- **Checked numerically against R**: features that R offers are compared with the R packages GDINA,
+- **Checked numerically**: features that R offers are compared with the R packages GDINA,
   CDM, variationalDCM and others. Features that R does not offer are implemented from the equations
   of their papers, and [accuracy and validation](accuracy.md)
   says how each was checked.
@@ -25,6 +25,10 @@ Python 3.12 or later.
 ```bash
 pip install flexpydcm  # or: uv add flexpydcm
 ```
+
+Optional extras: `pip install "flexpydcm[plot]"` adds matplotlib for the
+[figures](guide.md#17-figures), `flexpydcm[polars]` polars input, and `flexpydcm[arviz]` the
+conversion of Gibbs draws to ArviZ.
 
 To use a GPU, install the CUDA build of `jax` first (see the
 [JAX installation guide](https://docs.jax.dev/en/latest/installation.html)).
@@ -115,22 +119,27 @@ here with multiple groups, polytomous responses, longitudinal data and more, and
 [examples](examples.md) analyse real data, including model
 comparison and fit.
 
-## Features
+## What you can do
 
-| Area | What is available |
-|---|---|
-| Item models | G-DINA, DINA, DINO, ACDM, LLM, RRUM; monotone items, fixed and equal parameters |
-| Responses | binary, polytomous (sequential model), multiple-choice (MC-DINA, MC-rDINA, MC-SDT), longitudinal (hidden Markov DCM); missing responses |
-| Polytomous attributes | pG-DINA, sp-CDM, fA-M, GDM |
-| Attribute distribution | saturated, independent, log-linear, higher-order, tetrachoric, Bayesian network; attribute hierarchies, covariates |
-| Populations | multiple groups, mixture models, multilevel models |
-| Estimation | marginal maximum likelihood by EM (standard errors, several starts), variational Bayes |
-| Scoring and classification | EAP, MAP, MLE, classification accuracy and consistency; nonparametric classification (NPC, GNPC, MC-NPC) |
-| Fit and tests | M2, RMSEA2 and SRMSR, item fit, person fit, item-level model comparison, DIF |
-| Q-matrix | validation (PVAF, stepwise Wald, Hull method), identifiability, estimation from the responses, number of attributes |
+| Area | What is available | Guide |
+|---|---|---|
+| **Item models** | G-DINA, log-linear CDM, DINA, DINO, ACDM, LLM, RRUM and your own; mixed in one test; monotone items, fixed and equal parameters | [item models](guide.md#2-specifying-a-model) |
+| **Responses** | binary, polytomous (sequential model), multiple-choice (MC-DINA, MC-rDINA, MC-SDT), longitudinal (hidden Markov DCM); missing responses, sampling weights | [polytomous](guide.md#11-polytomous-responses), [multiple-choice](guide.md#12-multiple-choice-responses), [longitudinal](guide.md#13-longitudinal-data), [weights](guide.md#sampling-weights) |
+| **Polytomous attributes** | pG-DINA, sp-CDM, fA-M, GDM | [polytomous attributes](guide.md#14-polytomous-attributes) |
+| **Attribute distribution** | saturated, independent, log-linear, higher-order, tetrachoric, Bayesian network; attribute hierarchies, covariates | [attribute distribution](guide.md#8-the-distribution-of-the-attributes) |
+| **Populations** | multiple groups, mixture models, multilevel models | [groups, mixtures, clusters](guide.md#10-groups-mixtures-and-clusters) |
+| **Estimation** | marginal maximum likelihood by EM (standard errors, several starts, posterior modes), variational Bayes; experimental: Gibbs sampling | [EM](guide.md#3-fitting), [variational Bayes](guide.md#5-variational-bayes), [Gibbs sampling](guide.md#18-gibbs-sampling-experimental) |
+| **Scoring and classification** | EAP, MAP, MLE, plausible values; classification accuracy and consistency, attribute reliability; nonparametric classification (NPC, GNPC, MC-NPC) | [scoring](guide.md#4-reading-the-results), [accuracy](guide.md#6-fit-and-classification-accuracy), [nonparametric](guide.md#15-nonparametric-classification) |
+| **Fit and tests** | M2, RMSEA2 and SRMSR, item fit, person fit; model comparison, for the whole test and item by item; Wald, score and profile-likelihood inference, bootstrap | [fit](guide.md#6-fit-and-classification-accuracy), [comparing models](guide.md#7-comparing-models), [bootstrap](guide.md#bootstrap) |
+| **DIF** | Wald and likelihood ratio tests, purification of the anchors, effect sizes | [DIF](guide.md#multiple-groups-and-dif) |
+| **Linking and equating** | common items (fixed at bank values, screened for drift), linking of the ability of higher-order models, equating of total scores | [common items](guide.md#forms-with-common-items), [ability](guide.md#linking-the-ability-of-higher-order-models), [equating](guide.md#equating-total-scores) |
+| **Q-matrix** | validation (PVAF, stepwise Wald, Hull method), refinement, identifiability, estimation from the responses, number of attributes | [Q-matrix](guide.md#9-the-q-matrix) |
+| **Additional workflows** | classical item analysis, simulation, saving results as JSON, figures | [item analysis](guide.md#item-analysis-before-fitting), [saving](guide.md#saving-and-loading), [figures](guide.md#17-figures) |
 
-Not every feature combines with every other yet; [features](features.md)
-has the details and limits.
+Not every feature combines with every other yet: the [features](features.md) page lists
+every feature with its limits, and which estimation methods each model has. If you come from R,
+[for users of R GDINA and CDM](r_users.md) gives the
+corresponding functions.
 
 ## Where to go next
 
@@ -139,9 +148,12 @@ has the details and limits.
 - [Tutorials and case studies](https://github.com/takuizum/flexpydcm-tutorials): notebooks by kind of
   analysis, with every result explained, ready to run on Google Colab
 - [Examples](examples.md): analyses of the bundled data sets
-- [Features](features.md): what flexpydcm can do, with the limits
+- [Features](features.md): what flexpydcm can do, with the limits of
+  each feature
 - [API reference](reference.md): public classes and functions and
   their arguments
 - [Accuracy and validation](accuracy.md): numerical comparisons with
   R, and how features without a reference implementation are checked
+- [For users of R GDINA and CDM](r_users.md): R functions and
+  arguments and their flexpydcm counterparts
 - Source code, issues and releases: [GitHub](https://github.com/takuizum/flexpydcm)

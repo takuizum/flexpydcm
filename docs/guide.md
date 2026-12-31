@@ -142,8 +142,8 @@ fit(Model.uniform(LogitDINO(), q_matrix=q_matrix), df)
 A subclass works like the built-in model with the same `structure` and `link`: estimation,
 standard errors, scoring, model fit and the diagnostics of the result, sampling weights, the
 bootstrap, profile-likelihood intervals, DIF screening and linking by common items, with the limits
-these have for the built-in model. `VB` and `monotone=True` take the saturated, conjunctive and
-disjunctive structures only. Two things take the built-in classes only and refuse a subclass with
+these have for the built-in model. `monotone=True` takes the saturated, conjunctive and
+disjunctive structures only, and `VB` the additive structure only with the logit link. Two things take the built-in classes only and refuse a subclass with
 `SpecificationError`: saving with `to_json()`, and the experimental Gibbs sampler.
 
 This is all that a subclass can change. flexpydcm does not read methods or other fields that you
@@ -183,8 +183,8 @@ the same criterion as plain EM and reaches the same maximum in fewer EM steps. W
 has several local maxima, though, the two can stop at different ones; compare several starts with
 `EM(n_starts=...)`. `EM(squarem=False)` gives plain EM.
 
-`"hessian"` inverts the observed information, `"opg"` uses the outer product of the scores (the
-default of R GDINA for Wald tests), and `"sandwich"` combines both.
+`"hessian"` inverts the observed information, `"opg"` uses the outer product of the scores (as
+R GDINA with `SE.type = 3`), and `"sandwich"` combines both.
 
 ### Several starting points
 

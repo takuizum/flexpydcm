@@ -872,7 +872,7 @@ Class proportions of persons with given covariates.
 
 ### `VBFitResult`
 
-Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`, `category_probs`, `history`, `score()`, `person_fit()`, `classification_accuracy()`, `discrimination()` and `summary()` as [`FitResult`](#fitresult), with posterior means and standard deviations.
+Result of `fit` with `VB`. It has `item_probabilities`, `classes`, `attributes`, `category_probs`, `history`, `score()`, `person_fit()`, `classification_accuracy()`, `reliability()`, `discrimination()`, `to_json()` and `summary()` as [`FitResult`](#fitresult), with posterior means and standard deviations.
 
 | Attribute or method | Description |
 |---|---|
@@ -1686,7 +1686,7 @@ A method or attribute of [`FitResult`](#fitresult) that the result of another me
 
 ### `MissingDependencyError`
 
-An optional dependency is not installed: matplotlib for the figures (also an `ImportError`).
+An optional dependency is not installed: matplotlib for the figures (also an `ImportError`). `to_inference_data()` raises a separate class of the same name, [`flexpydcm.experimental.MissingDependencyError`](#experimental), when ArviZ is missing.
 
 ### `FlexpydcmWarning`
 
@@ -1762,6 +1762,28 @@ model; the slopes are truncated to positive values).
 | `posterior_predictive_check(data, *, key, n_replicates=500, item_names=None)` | Observed fit statistics against data sets drawn from the posterior: the tables `items` and `pairs`, and the `overall` p-values. For a longitudinal model the items are the data columns of all time points. Not for multiple-choice models. |
 | `to_inference_data()` | Convert to ArviZ (extra `flexpydcm[arviz]`). |
 
+### `LabelSwitching`
+
+Result of `GibbsResult.label_switching()`.
+
+| Attribute | Description |
+|---|---|
+| `within` | Whether more than 5% of the draws of a chain have other labels than the rest. |
+| `between` | Whether the most frequent labels differ between the chains. |
+| `chains` | One row per chain (longitudinal with `invariant=False`: per chain and time point): `labels`, how its labels differ from the most frequent ones, `n_switches` and `share_switched`. |
+| `permutations` | For every draw and class, the class that it corresponds to under the most frequent labels. |
+
+### `PosteriorPredictiveCheck`
+
+Result of `GibbsResult.posterior_predictive_check()`. A `ppp` is the share of the replicates in which the
+statistic is at least the observed one; it is about 0.5 under a well fitting model.
+
+| Attribute | Description |
+|---|---|
+| `items`, `pairs` | Statistics of the items and of the item pairs, observed and replicated, with their `ppp`. |
+| `overall` | `ppp` of the statistics of the whole test. |
+| `n_replicates` | Number of data sets drawn. |
+
 ### `fit_mc_sdt_gibbs`
 
 Draw from the posterior of the MC-SDT model by Gibbs sampling, with the priors of
@@ -1811,7 +1833,7 @@ estimate_q_matrix_gibbs(data, *, n_attributes, key, item_model=None, constraint=
 | Argument | Description |
 |---|---|
 | `data`, `n_attributes`, `item_names`, `attribute_names` | As for [`estimate_q_matrix`](#estimate_q_matrix). |
-| `key`, `n_chains`, `n_warmup`, `n_draws`, `thin`, `polya_gamma`, `progress` | As for [`fit_gibbs`](#fit_gibbs). |
+| `key`, `n_chains`, `n_warmup`, `n_draws`, `thin`, `progress` | As for [`fit_gibbs`](#fit_gibbs). |
 | `item_model` | `DINA()` (default) or `DINO()`, for all items. |
 | `constraint` | The permitted Q-matrices: `"strict"` (default), all for which the model is strictly identifiable, or `"two_identities"`, the smaller set of Chen et al. (2018). |
 | `initial_q` | Permitted Q-matrix at which all chains start. Default: random, different in every chain. |
@@ -1849,7 +1871,7 @@ estimate_general_q_matrix_gibbs(data, *, n_attributes, key, n_chains=4, n_warmup
 | Argument | Description |
 |---|---|
 | `data`, `n_attributes`, `item_names`, `attribute_names` | As for [`estimate_q_matrix`](#estimate_q_matrix). |
-| `key`, `n_chains`, `n_warmup`, `n_draws`, `thin`, `polya_gamma`, `progress` | As for [`fit_gibbs`](#fit_gibbs). |
+| `key`, `n_chains`, `n_warmup`, `n_draws`, `thin`, `progress` | As for [`fit_gibbs`](#fit_gibbs). |
 | `effect_prior` | `NormalPrior` with mean 0 on the intercepts and the active effects, on the probit scale; default `NormalPrior(0, 2)`. |
 | `inclusion_prior` | `BetaPrior` on the probability that an effect is active; default uniform. |
 | `class_prior` | `DirichletPrior` on the class proportions; default `DirichletPrior(1)`. |
@@ -1866,3 +1888,17 @@ The order of the attributes is arbitrary, as in [`QMatrixGibbsResult`](#qmatrixg
 | `threshold_q_matrix(cutoff=0.5)` | Q-matrix from the size of the effects: for every item the attributes whose effects, summed over the posterior means, exceed `cutoff` times the largest sum. |
 | `draws` | Draws (chains x draws x ...) of `q_matrix`, `item_params` (intercept and effects), `inclusion_prob` and `class_probs`. |
 | `summary()` | As for [`GibbsResult`](#gibbsresult), for `prob_none` and `prob_all` (success probability with no and with all attributes), `n_required`, `inclusion_prob`, `loglik`, `class_probs` and `item_params`. |
+
+### `flexpydcm.experimental.diagnostics`
+
+Convergence diagnostics of one quantity (Vehtari et al., 2021), also importable from
+`flexpydcm.experimental`. Every function takes the draws as an array (chains x draws) and returns a
+number; `summary()` of the results reports them for every parameter.
+
+| Function | Description |
+|---|---|
+| `rhat(draws)` | Rank-normalised split R-hat, the larger of the values for the draws and the folded draws. Values above 1.01 suggest that the chains have not mixed. |
+| `rhat_basic(draws)` | Split R-hat of the draws themselves. |
+| `ess_bulk(draws)`, `ess_tail(draws)` | Effective sample sizes for the centre and for the 5% and 95% quantiles. |
+| `ess_basic(draws)` | Effective sample size for the posterior mean. |
+| `mcse_mean(draws)`, `mcse_sd(draws)` | Monte Carlo standard errors of the posterior mean and standard deviation. |

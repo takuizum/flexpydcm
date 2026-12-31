@@ -11,9 +11,9 @@ English | [日本語](https://github.com/takuizum/flexpydcm/blob/main/README.ja.
 Diagnostic classification models (DCMs, also called cognitive diagnosis models, CDMs) in Python,
 built on JAX. Item models of the G-DINA family are estimated by marginal maximum likelihood (EM)
 or variational Bayes, with attribute mastery scoring, model fit, model comparison, Q-matrix
-validation and DIF tests.
+validation and estimation, DIF tests and linking of test forms.
 
-- **Checked numerically against R**: features that R offers are compared with the R packages GDINA,
+- **Checked numerically**: features that R offers are compared with the R packages GDINA,
   CDM, variationalDCM and others. Features that R does not offer are implemented from the equations
   of their papers, and [accuracy and validation](https://takuizum.github.io/flexpydcm/accuracy/)
   says how each was checked.
@@ -24,6 +24,8 @@ validation and DIF tests.
 
 > Under development (0.x). The public API may change before 1.0.0.
 
+**Documentation: <https://takuizum.github.io/flexpydcm/>**
+
 ## Installation
 
 Python 3.12 or later.
@@ -31,6 +33,10 @@ Python 3.12 or later.
 ```bash
 pip install flexpydcm  # or: uv add flexpydcm
 ```
+
+Optional extras: `pip install "flexpydcm[plot]"` adds matplotlib for the
+[figures](https://takuizum.github.io/flexpydcm/guide/#17-figures), `flexpydcm[polars]` polars input, and `flexpydcm[arviz]` the
+conversion of Gibbs draws to ArviZ.
 
 To use a GPU, install the CUDA build of `jax` first (see the
 [JAX installation guide](https://docs.jax.dev/en/latest/installation.html)).
@@ -121,37 +127,45 @@ here with multiple groups, polytomous responses, longitudinal data and more, and
 [examples](https://takuizum.github.io/flexpydcm/examples/) analyse real data, including model
 comparison and fit.
 
-## Features
+## What you can do
 
-| Area | What is available |
-|---|---|
-| Item models | G-DINA, DINA, DINO, ACDM, LLM, RRUM; monotone items, fixed and equal parameters |
-| Responses | binary, polytomous (sequential model), multiple-choice (MC-DINA, MC-rDINA, MC-SDT), longitudinal (hidden Markov DCM); missing responses |
-| Polytomous attributes | pG-DINA, sp-CDM, fA-M, GDM |
-| Attribute distribution | saturated, independent, log-linear, higher-order, tetrachoric, Bayesian network; attribute hierarchies, covariates |
-| Populations | multiple groups, mixture models, multilevel models |
-| Estimation | marginal maximum likelihood by EM (standard errors, several starts), variational Bayes |
-| Scoring and classification | EAP, MAP, MLE, classification accuracy and consistency; nonparametric classification (NPC, GNPC, MC-NPC) |
-| Fit and tests | M2, RMSEA2 and SRMSR, item fit, person fit, item-level model comparison, DIF |
-| Q-matrix | validation (PVAF, stepwise Wald, Hull method), identifiability, estimation from the responses, number of attributes |
+| Area | What is available | Guide |
+|---|---|---|
+| **Item models** | G-DINA, log-linear CDM, DINA, DINO, ACDM, LLM, RRUM and your own; mixed in one test; monotone items, fixed and equal parameters | [item models](https://takuizum.github.io/flexpydcm/guide/#2-specifying-a-model) |
+| **Responses** | binary, polytomous (sequential model), multiple-choice (MC-DINA, MC-rDINA, MC-SDT), longitudinal (hidden Markov DCM); missing responses, sampling weights | [polytomous](https://takuizum.github.io/flexpydcm/guide/#11-polytomous-responses), [multiple-choice](https://takuizum.github.io/flexpydcm/guide/#12-multiple-choice-responses), [longitudinal](https://takuizum.github.io/flexpydcm/guide/#13-longitudinal-data), [weights](https://takuizum.github.io/flexpydcm/guide/#sampling-weights) |
+| **Polytomous attributes** | pG-DINA, sp-CDM, fA-M, GDM | [polytomous attributes](https://takuizum.github.io/flexpydcm/guide/#14-polytomous-attributes) |
+| **Attribute distribution** | saturated, independent, log-linear, higher-order, tetrachoric, Bayesian network; attribute hierarchies, covariates | [attribute distribution](https://takuizum.github.io/flexpydcm/guide/#8-the-distribution-of-the-attributes) |
+| **Populations** | multiple groups, mixture models, multilevel models | [groups, mixtures, clusters](https://takuizum.github.io/flexpydcm/guide/#10-groups-mixtures-and-clusters) |
+| **Estimation** | marginal maximum likelihood by EM (standard errors, several starts, posterior modes), variational Bayes; experimental: Gibbs sampling | [EM](https://takuizum.github.io/flexpydcm/guide/#3-fitting), [variational Bayes](https://takuizum.github.io/flexpydcm/guide/#5-variational-bayes), [Gibbs sampling](https://takuizum.github.io/flexpydcm/guide/#18-gibbs-sampling-experimental) |
+| **Scoring and classification** | EAP, MAP, MLE, plausible values; classification accuracy and consistency, attribute reliability; nonparametric classification (NPC, GNPC, MC-NPC) | [scoring](https://takuizum.github.io/flexpydcm/guide/#4-reading-the-results), [accuracy](https://takuizum.github.io/flexpydcm/guide/#6-fit-and-classification-accuracy), [nonparametric](https://takuizum.github.io/flexpydcm/guide/#15-nonparametric-classification) |
+| **Fit and tests** | M2, RMSEA2 and SRMSR, item fit, person fit; model comparison, for the whole test and item by item; Wald, score and profile-likelihood inference, bootstrap | [fit](https://takuizum.github.io/flexpydcm/guide/#6-fit-and-classification-accuracy), [comparing models](https://takuizum.github.io/flexpydcm/guide/#7-comparing-models), [bootstrap](https://takuizum.github.io/flexpydcm/guide/#bootstrap) |
+| **DIF** | Wald and likelihood ratio tests, purification of the anchors, effect sizes | [DIF](https://takuizum.github.io/flexpydcm/guide/#multiple-groups-and-dif) |
+| **Linking and equating** | common items (fixed at bank values, screened for drift), linking of the ability of higher-order models, equating of total scores | [common items](https://takuizum.github.io/flexpydcm/guide/#forms-with-common-items), [ability](https://takuizum.github.io/flexpydcm/guide/#linking-the-ability-of-higher-order-models), [equating](https://takuizum.github.io/flexpydcm/guide/#equating-total-scores) |
+| **Q-matrix** | validation (PVAF, stepwise Wald, Hull method), refinement, identifiability, estimation from the responses, number of attributes | [Q-matrix](https://takuizum.github.io/flexpydcm/guide/#9-the-q-matrix) |
+| **Additional workflows** | classical item analysis, simulation, saving results as JSON, figures | [item analysis](https://takuizum.github.io/flexpydcm/guide/#item-analysis-before-fitting), [saving](https://takuizum.github.io/flexpydcm/guide/#saving-and-loading), [figures](https://takuizum.github.io/flexpydcm/guide/#17-figures) |
 
-Not every feature combines with every other yet; [features](https://takuizum.github.io/flexpydcm/features/)
-has the details and limits.
+Not every feature combines with every other yet: the [features](https://takuizum.github.io/flexpydcm/features/) page lists
+every feature with its limits, and which estimation methods each model has. If you come from R,
+[for users of R GDINA and CDM](https://takuizum.github.io/flexpydcm/r_users/) gives the
+corresponding functions.
 
 ## Documentation
-
-**<https://takuizum.github.io/flexpydcm/>**
 
 - [User guide](https://takuizum.github.io/flexpydcm/guide/): specifying and fitting models, reading
   the results, and how to use each feature
 - [Tutorials and case studies](https://github.com/takuizum/flexpydcm-tutorials): notebooks by kind of
   analysis, with every result explained, ready to run on Google Colab
 - [Examples](https://takuizum.github.io/flexpydcm/examples/): analyses of the bundled data sets
-- [Features](https://takuizum.github.io/flexpydcm/features/): what flexpydcm can do, with the limits
+- [Features](https://takuizum.github.io/flexpydcm/features/): what flexpydcm can do, with the limits of
+  each feature
 - [API reference](https://takuizum.github.io/flexpydcm/reference/): public classes and functions and
   their arguments
 - [Accuracy and validation](https://takuizum.github.io/flexpydcm/accuracy/): numerical comparisons with
   R, and how features without a reference implementation are checked
+- [For users of R GDINA and CDM](https://takuizum.github.io/flexpydcm/r_users/): R functions and
+  arguments and their flexpydcm counterparts
+
+Every document is also available in Japanese ([日本語サイト](https://takuizum.github.io/flexpydcm/ja/)).
 
 ## Feedback
 

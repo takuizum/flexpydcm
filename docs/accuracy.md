@@ -27,6 +27,9 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Monotone items | R GDINA |
 | Fixed item parameters | R CDM, GDINA |
 | Parameters equal across items | no reference (gradient, a duplicated item) |
+| Parameter table | no reference (the same fits with `Model.fix`, `Model.equal_across_items` and priors) |
+| SQUAREM, posterior modes, fixed mastery proportion | no reference (plain EM, direct implementation in NumPy) |
+| Your own item models | no reference (subclasses that repeat the built-in models) |
 | Sequential models | R GDINA |
 | Polytomous attributes: pG-DINA, GDM | R GDINA, CDM |
 | Polytomous attributes: hierarchies, multiple groups, monotone items | R GDINA |
@@ -38,6 +41,9 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Covariates | R nnet, `glm` and `optim` (structural part); R poLCA (one whole model) |
 | Multiple groups | R CDM, GDINA (EM); no reference for VB (separate fits, direct implementation in NumPy) |
 | Forms with common items: estimated together, or with fixed items | R CDM, GDINA |
+| Standard errors with an uncertain item bank | no reference (new fits at moved values, simulation) |
+| Linking the ability of higher-order models, chains of links | R equateIRT, plink (Haebara, Stocking-Lord); minimum distance without a reference (direct minimisation, simulation) |
+| Common ability of several groups | R mirt (structural part); the whole model without a reference (direct computation of the likelihood, simulation) |
 | Distribution of the total score | no reference (enumeration of all response patterns, simulation) |
 | Equipercentile equating of total scores | R equate (equating of given distributions) |
 | Local equating of total scores | no reference (definition, exact arithmetic, simulation) |
@@ -52,14 +58,26 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Variational Bayes | R variationalDCM; with normal priors on the logit scale no reference (lower bound integrated numerically and maximised by a general optimiser, exact evidence of a tiny problem, EM and Gibbs sampling) |
 | Gibbs sampling (experimental) | no reference (exact posterior of small problems, simulation-based calibration, EM and VB estimates; for the DINA model the draws of R dina); R posterior (R-hat, effective sample sizes) |
 | M2, RMSEA2, SRMSR, item fit | R GDINA |
+| TLI, CFI | R mirt (formulas and independence model) |
+| Comparison of whole models: `compare_fits()` | R GDINA, CDM |
 | Sequential models: item fit, person fit | no reference (binary special case, independent calculation, simulation) |
 | Person fit | R CDM (appropriateness); `lz` only against its formula; `likelihood="conditional"` without a reference |
 | Classification accuracy | R CDM, GDINA |
+| Attribute reliability | R measr (given the posterior probabilities) |
+| Discrimination indices | R GDINA, CDM |
+| Bootstrap | R GDINA (within Monte Carlo error) |
+| Plausible values | draws: no reference (posteriors computed separately); pooling: R mitools, mice |
 | Item-level model tests, DIF | R GDINA, CDM |
+| Purification of the anchors: `dif_screen()` | R GDINA (one data set, likelihood ratio tests); otherwise no reference (fits one by one, simulation) |
+| DIF effect sizes | no reference (calculated by hand) |
+| Tests of hypotheses: `wald()`, `lagrange()` | no reference (item-level tests, likelihood ratio tests, numerical derivatives) |
+| Profile-likelihood intervals | no reference (independent likelihood, grid of fits) |
 | Q-matrix validation, identifiability | R GDINA, cdmTools |
 | Q-matrix estimation: `FactorLoading` | R cdmTools, psych, sirt |
+| Number of attributes | R `eigen` (observed eigenvalues); otherwise no reference |
 | Q-matrix estimation: `StochasticVB`, `PenalizedEM` | no reference (recovery of simulated Q-matrices, stationarity) |
 | NPC, GNPC, MC-NPC, Q-matrix refinement | R NPCDTools |
+| Classical item analysis | flexpyctt, which documents its own checks |
 
 The figures of `flexpydcm.plotting` draw numbers from the result tables; tests read the drawn values
 back and compare them with the tables. The points of the mesa plot are also compared with those of R
@@ -1031,8 +1049,8 @@ the other models, because CDM computes a different quantity in two ways:
   | G-DINA | 24 | 3 | 0.128 | 0.698 | 0.052 | 0.126 | 0.760 | 0.046 |
   | G-DINA | 96 | 3 | 0.101 | 0.407 | 0.056 | 0.102 | 0.433 | 0.056 |
 
-  "others" leaves out both extreme classes. The generating values give similar rates, and so do 250 or
-  4,000 persons per data set. R CDM gives the same decision for every person (4,000 persons, 24 items)
+  "others" leaves out both extreme classes. The generating values give similar rates: with 24 items
+  "high: all" is 0.564 to 0.987 and "low: none" 0.193 to 0.782. So do 250 or 4,000 persons per data set. R CDM gives the same decision for every person (4,000 persons, 24 items)
 - The cause is not the mixture of chi-square distributions: when the test is given the true class, it
   rejects 4% to 5% already with 12 items. The class is unknown, however, and the marginal likelihood
   sums over all classes. At a large rho the other classes explain the responses of a person who masters

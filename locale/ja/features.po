@@ -15,6 +15,84 @@ msgstr ""
 "flexpydcm でできることと、それぞれの制限をテーマ別にまとめる。使い方は[ユーザーガイド](guide.md)、引数は\n"
 "[API リファレンス](reference.md)、何で確かめたかは[精度と検証](accuracy.md)を参照。"
 
+msgid "Overview: models and estimation methods"
+msgstr "一覧: モデルと推定法"
+
+msgid "✓: available; —: not yet. Combinations have further limits, given in the sections below. Gibbs sampling is [experimental](reference.md#experimental)."
+msgstr "✓: 使える、—: 未対応。組み合わせの制限はほかにもあり、以下の各節に書いている。ギブスサンプリングは[実験的な機能](reference.md#experimental)。"
+
+msgid "Model"
+msgstr "モデル"
+
+msgid "EM"
+msgstr "EM"
+
+msgid "Variational Bayes"
+msgstr "変分ベイズ"
+
+msgid "Gibbs sampling"
+msgstr "ギブスサンプリング"
+
+msgid "G-DINA, DINA, DINO"
+msgstr "G-DINA、DINA、DINO"
+
+msgid "LLM"
+msgstr "LLM"
+
+msgid "ACDM, RRUM"
+msgstr "ACDM、RRUM"
+
+msgid "Your own item models"
+msgstr "独自の項目モデル"
+
+msgid "✓ (additive: logit link only)"
+msgstr "✓（加法的な構造はロジットリンクのみ）"
+
+msgid "Monotone items"
+msgstr "単調な項目"
+
+msgid "✓ (not LLM)"
+msgstr "✓（LLM を除く）"
+
+msgid "Fixed and equal parameters"
+msgstr "パラメタの固定と等値"
+
+msgid "Polytomous attributes"
+msgstr "多値属性"
+
+msgid "Sequential model"
+msgstr "sequential モデル"
+
+msgid "MC-DINA"
+msgstr "MC-DINA"
+
+msgid "MC-rDINA, MC-SDT"
+msgstr "MC-rDINA、MC-SDT"
+
+msgid "Longitudinal model"
+msgstr "縦断モデル"
+
+msgid "✓ (G-DINA, DINA, DINO)"
+msgstr "✓（G-DINA、DINA、DINO）"
+
+msgid "Attribute hierarchy"
+msgstr "属性階層"
+
+msgid "Higher-order distribution"
+msgstr "高次の分布"
+
+msgid "Other structured attribute distributions"
+msgstr "そのほかの構造化した属性の分布"
+
+msgid "Multiple groups"
+msgstr "多母集団"
+
+msgid "Covariates, mixture and multilevel models"
+msgstr "共変量、混合モデル、マルチレベルモデル"
+
+msgid "Sampling weights"
+msgstr "標本ウェイト"
+
 msgid "Models"
 msgstr "モデル"
 
@@ -29,16 +107,13 @@ msgstr ""
 msgid "Your own item models: a subclass of `ItemModel` with one of the four structures (saturated, conjunctive, disjunctive, additive) and one of the three links. It has no reference in R; tests check that subclasses which repeat the definitions of DINA and G-DINA give the results of the built-in models in estimation, standard errors, scoring, model fit, diagnostics, sampling weights, DIF screening and linking by common items. A fit with them cannot be saved with `to_json()`. New response functions cannot be added."
 msgstr "独自の項目モデル：4 つの構造（saturated、conjunctive、disjunctive、additive）のいずれかと 3 つのリンクのいずれかを持つ `ItemModel` のサブクラスです。R に参照実装はありません。DINA と G-DINA の定義をそのまま繰り返したサブクラスが、推定、標準誤差、採点、モデル適合、診断、標本ウェイト、DIF のスクリーニング、共通項目によるリンキングで組み込みモデルと同じ結果になることをテストで確かめています。これらを使った当てはめは `to_json()` で保存できません。新しい反応関数は追加できません。"
 
-msgid "Fixed and equal parameters"
-msgstr "パラメタの固定と等値"
-
 msgid "Fixed item parameters (`Model.fix`) and parameters equal across items (`Model.equal_across_items`), EM only; the items connected by such constraints are estimated jointly."
 msgstr ""
 "項目パラメタの固定（`Model.fix`）と項目間の等値（`Model.equal_across_items`）。EM のみで、制約でつながる項目は\n"
 "合同に推定する。"
 
-msgid "Not yet available with VB, with items freed across groups, or for `item_model_tests`, `dif` and `validate_q_matrix`."
-msgstr "VB、群別にした項目、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない。"
+msgid "Not yet available with VB, for the same item as `free_across_groups`, or for `item_model_tests`, `dif` and `validate_q_matrix`."
+msgstr "VB、`free_across_groups` で群別にした項目そのもの、`item_model_tests`・`dif`・`validate_q_matrix` とはまだ併用できない。"
 
 msgid "Parameter table"
 msgstr "パラメタ表"
@@ -49,9 +124,6 @@ msgstr "`Model.parameter_table()` は、固定した値・等値のパラメタ�
 msgid "The table expresses what `Model.fix`, `Model.equal_across_items`, `EM(item_prior=...)` and `EM(init=...)` do, with the same limits. EM only; not with covariates, multilevel or longitudinal models. The latent distribution takes starting values only."
 msgstr "表で指定できるのは `Model.fix`・`Model.equal_across_items`・`EM(item_prior=...)`・`EM(init=...)` と同じ内容で、制限も同じ。EM のみ。共変量、マルチレベルモデル、縦断モデルではまだ使えない。属性の分布は初期値だけを指定できる。"
 
-msgid "Monotone items"
-msgstr "単調な項目"
-
 msgid "Monotone items (`monotone=True` for `GDINA`, `SPCDM`, `DINA` and `DINO`), EM and Gibbs sampling (see [estimation methods](#estimation-methods)) only: the M-step of EM is the isotonic regression of the success proportions on the order of the attribute patterns, the exact maximum under the order. G-DINA items with at most 4 required attributes. With polytomous attributes the order is that of the indicators of the required levels (pG-DINA) or of the levels (`SPCDM`; for example two required attributes with up to 5 levels, not three with 3 levels). The standard errors ignore the order restrictions (as for unconstrained items). The constrained likelihood can have several local maxima. `LLM(monotone=True)`, whose main effects are not negative, works with Gibbs sampling only."
 msgstr ""
 "単調な項目（`GDINA`・`SPCDM`・`DINA`・`DINO` の `monotone=True`）。EM とギブスサンプリング（[推定法](#estimation-methods)を参照）のみ。\n"
@@ -59,9 +131,6 @@ msgstr ""
 "G-DINA は必要な属性が 4 つまでの項目。多値属性での順序は、pG-DINA では求める水準に達したかの指示変数の順序、`SPCDM` では水準の順序\n"
 "（たとえば 5 水準までの 2 属性の項目。3 水準の 3 属性は不可）。標準誤差は順序制約を考慮しない（制約のない項目と同じ計算）。制約付きの尤度には複数の極大がありうる。\n"
 "主効果が負にならない `LLM(monotone=True)` は、ギブスサンプリングだけで使える。"
-
-msgid "Polytomous attributes"
-msgstr "多値属性"
 
 msgid "Polytomous attributes (`attribute_levels`): pG-DINA for the G-DINA family (the indicators of the required levels), `SPCDM`, the saturated polytomous-attribute CDM (sp-CDM; an effect for every level and every combination of levels of the required attributes; on binary attributes the G-DINA model), `FAM`, its main effects only (the fA-M with the identity link, the logit sp-CDM without interactions with the logit link, the RUM-PA with the log link; on binary attributes the ACDM, LLM and RRUM), optionally with the required level as a maximum (`required_level=\"maximum\"`, max-fA-M) or a minimum (`\"minimum\"`, min-fA-M), and `GDM`, the 2PL-type general diagnostic model with equally spaced levels, optionally capped at the required level (`GDM(required_level=\"maximum\")`, the GDM-PA: logit P = delta_0 + sum_k delta_k min(q_jk, alpha_k)). On data that identify the classes poorly (few items per attribute and level) the sp-CDM's likelihood can have several maxima; try several starts (`EM(n_starts=...)`). EM with the saturated distribution or the higher-order model (`HigherOrder`, with adjacent-category logits for every polytomous attribute; Zhan, Wang & Li, 2020). Attribute hierarchies (`with_hierarchy`) relate levels: `(\"A1>=2\", \"A2\")` permits level 1 of A2 only from level 2 of A1, and a name alone means level 1 or higher. Multiple groups (`with_groups`, `free_across_groups`) and monotone items work as for binary attributes, and so do item fit (`item_fit()`, `item_pair_fit()`) and the DIF tests (`dif()`, `dif_screen()`)."
 msgstr ""
@@ -117,10 +186,10 @@ msgstr ""
 "正答が先のとき（`d` は同じ）。属性に対応づけた錯乱肢、効果のグループ、正答が先でない順序での等しい効果は、\n"
 "softmax の形とは別の制約になるので受け付けない。単調性は報告するだけで強制しない（`monotonicity`）。"
 
-msgid "Not yet available with multiple groups, structured attribute distributions, `simulate` or the binary-response diagnostics."
+msgid "Not yet available with EM, multiple groups, `simulate` or the binary-response diagnostics. Of the structured attribute distributions only `HigherOrder` is available, with Gibbs sampling."
 msgstr ""
-"多母集団、\n"
-"構造化した属性の分布、`simulate`、2 値反応を前提にした診断とはまだ併用できない。"
+"EM、多母集団、`simulate`、2 値反応を前提にした診断とはまだ併用できない。構造化した属性の分布は、\n"
+"ギブスサンプリングで `HigherOrder` だけが使える。"
 
 msgid "MC-SDT model"
 msgstr "MC-SDT モデル"
@@ -209,9 +278,6 @@ msgstr ""
 "マルチレベルモデル、`VB` とはまだ併用できない。全員に共通のクラスの割合を前提にする診断（適合度、分類精度、項目モデルの検定、\n"
 "個人適合度、Q 行列の検証）はエラーになる。共変量は標準化せず、カテゴリ変数は数値に直して渡す。"
 
-msgid "Multiple groups"
-msgstr "多母集団"
-
 msgid "A latent distribution per group with `Model.with_groups`, and group-specific item parameters with `free_across_groups` (George & Robitzsch, 2014), by EM or by `VB` (`GDINA`, `DINA` and `DINO` items with the saturated distribution; not compared with a reference implementation, see [accuracy and validation](accuracy.md)). `item_model_tests()` (EM) tests a shared item with the information of all groups, and a freed item once: the reduced model holds in every group. Fit and classification accuracy are for a single group only."
 msgstr "`Model.with_groups` で群ごとの潜在分布、`free_across_groups` で群別の項目パラメタ（George & Robitzsch, 2014）を、EM または `VB`（飽和分布の `GDINA`・`DINA`・`DINO` 項目。参照実装とは照合していない。[精度と検証](accuracy.md)を参照）で推定する。`item_model_tests()`（EM）は、群間で共通の項目を全群の情報で検定し、群別の項目は「縮約モデルが全群で成り立つ」ことを 1 回で検定する。適合度と分類精度は単一母集団のみ。"
 
@@ -230,8 +296,8 @@ msgstr "`Model.with_common_ability` は、`HigherOrder` モデルの各群を 1 
 msgid "Total scores"
 msgstr "合計得点"
 
-msgid "`score_distribution()`: the distribution of the total score that a model implies, in the population and in every latent class, for all or some of the items. Binary and sequential items, one or several groups, EM and VB. Not available for multiple-choice, mixture, multilevel and longitudinal models."
-msgstr "`score_distribution()`: モデルから導かれる合計得点の分布。母集団全体と潜在クラスごとの分布を、全項目または一部の項目について求める。2 値の項目と逐次モデルの項目、単一の母集団と多母集団、EM と VB に対応する。多肢選択、混合、マルチレベル、縦断のモデルには未対応。"
+msgid "`score_distribution()`: the distribution of the total score that a model implies, in the population and in every latent class, for all or some of the items. Binary and sequential items, one or several groups, EM and VB. Not available for multiple-choice, mixture, multilevel and longitudinal models, nor for VB with normal priors on the logit scale (`LLM`, `VB(logit_prior=\"normal\")`)."
+msgstr "`score_distribution()`: モデルから導かれる合計得点の分布。母集団全体と潜在クラスごとの分布を、全項目または一部の項目について求める。2 値の項目と逐次モデルの項目、単一の母集団と多母集団、EM と VB に対応する。多肢選択、混合、マルチレベル、縦断のモデルと、ロジット尺度に正規事前分布を置く VB（`LLM`、`VB(logit_prior=\"normal\")`）には未対応。"
 
 msgid "`equate_observed_scores()`: equipercentile equating of the total scores of two forms in the new, the old or a synthetic population, and local equating within every latent class. Same models as `score_distribution()`. No standard errors, smoothing or other kernels than the uniform one."
 msgstr "`equate_observed_scores()`: 2 つのフォームの合計得点の等化。新しいフォーム、古いフォーム、または合成した母集団での等パーセンタイル等化と、潜在クラスごとの局所等化ができる。対応するモデルは `score_distribution()` と同じ。標準誤差、平滑化、一様以外のカーネルには未対応。"
@@ -508,3 +574,12 @@ msgstr ""
 "重み付きハミング距離・罰則付きハミング距離）と `GNPC`（Chiu, Sun & Bian, 2018。一部の属性を習得したパターンの\n"
 "理想反応を分類と交互に最小二乗法で推定）、錯乱肢をコード化した多肢選択式項目の `MCNPC`（Wang, Chiu & Köhn,\n"
 "2023）、Q 行列の精緻化 `refine_q_matrix()`（Chiu, 2013）。欠測の反応は距離に入れない。R の NPCDTools と照合済み。"
+
+msgid "Related packages"
+msgstr "関連パッケージ"
+
+msgid "[flexpyirt](https://github.com/takuizum/flexpyirt): item response theory in Python and JAX, with the same conventions"
+msgstr "[flexpyirt](https://github.com/takuizum/flexpyirt): Python と JAX による項目反応理論。命名や設計は flexpydcm と共通"
+
+msgid "[flexpyctt](https://pypi.org/project/flexpyctt/): classical test theory; flexpydcm re-exports its [item analysis](#classical-item-analysis)"
+msgstr "[flexpyctt](https://pypi.org/project/flexpyctt/): 古典的テスト理論。flexpydcm は[項目分析](#classical-item-analysis)の関数を再エクスポートしている"
