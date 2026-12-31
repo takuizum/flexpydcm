@@ -16,6 +16,8 @@ statistic does not depend on which such :math:`R` is used.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -25,7 +27,14 @@ from flexpydcm import _core
 from flexpydcm._design import LINK_IDS, Design, attribute_patterns, structure_columns
 from flexpydcm.items import ItemModel
 
-__all__ = ["item_wald_tests", "restriction_matrix", "usable_covariance", "wald_statistic"]
+__all__ = [
+    "is_special_case",
+    "item_wald_tests",
+    "orthogonal_complement",
+    "restriction_matrix",
+    "usable_covariance",
+    "wald_statistic",
+]
 
 
 def restriction_matrix(
@@ -51,12 +60,28 @@ def restriction_matrix(
         :math:`K^* + 1` for the additive models (:math:`2^{K^*} - K^* - 1` restrictions).
     """
     design = structure_columns(attribute_patterns(n_required), structure)
-    if occurs is not None:
-        design = design[occurs]
+    return orthogonal_complement(design if occurs is None else design[occurs])
+
+
+def orthogonal_complement(design: np.ndarray) -> np.ndarray:
+    """Orthonormal rows ``R`` that span the vectors orthogonal to the columns of ``design``."""
     u, singular, _ = np.linalg.svd(design, full_matrices=True)
     rank = int((singular > singular.max() * 1e-10).sum())
     restriction: np.ndarray = u[:, rank:].T
     return restriction
+
+
+def is_special_case(reduced: np.ndarray, design: np.ndarray) -> bool:
+    r"""Whether an item design is a proper special case of a saturated one.
+
+    Both have one row per attribute pattern. The saturated design has a free success
+    probability for every distinct row, so that a reduced model is a special case, whatever its
+    link, when its columns lie in the column space of ``design``; it is a proper one when its
+    rank is lower.
+    """
+    rank = np.linalg.matrix_rank
+    n_params = int(rank(design))
+    return int(rank(np.hstack([design, reduced]))) == n_params and int(rank(reduced)) < n_params
 
 
 def usable_covariance(vcov: np.ndarray, *, tol: float = 1e-8) -> bool:
@@ -104,6 +129,9 @@ def item_wald_tests(
     delta: np.ndarray,
     vcov: np.ndarray,
     models: list[ItemModel],
+    *,
+    n_groups: int = 1,
+    reduced_designs: Sequence[np.ndarray] | None = None,
 ) -> list[tuple[float, int, float]]:
     r"""Wald tests of reduced models for one saturated item.
 
@@ -114,24 +142,34 @@ def item_wald_tests(
     covariance :math:`J \hat V_{\delta_j} J^\top`, :math:`J = \partial h(p_j) / \partial
     \delta_j`, computed by automatic differentiation.
 
+    For an item freed across groups, :math:`\delta_j = (\delta^{(1)}_j, \dots,
+    \delta^{(G)}_j)` stacks the parameters of the groups and the hypothesis is that the reduced
+    model holds in every group, :math:`(I_G \otimes R)\,h(p_j) = 0`, with :math:`G` times the
+    degrees of freedom.
+
     Parameters
     ----------
     design : Design
         Compiled design; the item must have the saturated structure.
     item : int
-        Item index.
-    delta : ndarray, shape (n_params_j,)
-        Free parameters of the item.
-    vcov : ndarray, shape (n_params_j, n_params_j)
+        Item index (design row); for an item freed across groups, that of any group.
+    delta : ndarray, shape (n_groups * n_params_j,)
+        Free parameters of the item, group by group.
+    vcov : ndarray, shape (n_groups * n_params_j, n_groups * n_params_j)
         Their covariance.
     models : list of ItemModel
         Reduced models to test.
+    n_groups : int
+        Number of groups whose parameters are stacked in ``delta``.
+    reduced_designs : sequence of ndarray, shape (L, P), optional
+        Design matrix of every reduced model over the latent classes (default: the structures
+        of the models over the indicators of the required attributes).
 
     Returns
     -------
     list of (x2, df, p)
     """
-    n_params = len(delta)
+    n_params = len(delta) // n_groups
     n_required = int(design.n_required[item])
     _, classes = design.reduced_patterns(item)
     occurs = np.isin(np.arange(len(classes)), design.reduced[item][design.class_mask])
@@ -139,17 +177,21 @@ def item_wald_tests(
     M = jnp.asarray(design.M[item][classes][:, :n_params])
     own_link = jnp.asarray(design.link_id[item])
     results = []
-    for model in models:
+    for m, model in enumerate(models):
         link = jnp.asarray(LINK_IDS[model.link])
 
         def transformed(values: jax.Array, link: jax.Array = link) -> jax.Array:
-            probabilities = _core._inverse_link(M @ values, own_link)
-            return _core._link(probabilities, link)
+            probabilities = _core._inverse_link(values.reshape(n_groups, -1) @ M.T, own_link)
+            return _core._link(probabilities, link).ravel()
 
         point = jnp.asarray(delta)
         estimate = np.asarray(transformed(point))
         jacobian = np.asarray(jax.jacfwd(transformed)(point))
-        R = restriction_matrix(model.structure, n_required, occurs)
+        if reduced_designs is None:
+            restriction = restriction_matrix(model.structure, n_required, occurs)
+        else:
+            restriction = orthogonal_complement(reduced_designs[m][classes])
+        R = np.kron(np.eye(n_groups), restriction)
         x2, df = wald_statistic(estimate, jacobian @ vcov @ jacobian.T, R)
         results.append((x2, df, float(stats.chi2.sf(x2, df)) if df > 0 else np.nan))
     return results

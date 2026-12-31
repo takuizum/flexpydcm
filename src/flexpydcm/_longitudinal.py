@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 import jax
 import jax.numpy as jnp
@@ -27,6 +27,7 @@ from flexpydcm._history import (
     hmm_vb_history,
     join_history,
 )
+from flexpydcm._json import JSONResult
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem as cross_sectional_problem
 from flexpydcm._problem import check_conjugate, vb_item_priors, vb_item_start
@@ -34,9 +35,11 @@ from flexpydcm._report import run_reported, stage
 from flexpydcm._se import SEMethod
 from flexpydcm._starts import multi_start, random_start
 from flexpydcm._tables import parameter_frame
+from flexpydcm._unsupported import LONGITUDINAL_EM, LONGITUDINAL_VB, ExplainsUnsupported
 from flexpydcm.errors import SpecificationError
 from flexpydcm.method import EM, VB
 from flexpydcm.model import Model
+from flexpydcm.plausible import check_plausible_arguments, plausible_path_frame
 
 __all__ = ["LongitudinalFitResult", "LongitudinalVBFitResult"]
 
@@ -462,6 +465,66 @@ def fit_longitudinal(
     )
 
 
+def free_parameter_labels(result: LongitudinalFitResult) -> tuple[list[str], np.ndarray]:
+    r"""Name every free parameter of an EM fit and return the structural ones.
+
+    The free parameters are ordered as in :attr:`LongitudinalFitResult.vcov`: the item
+    parameters (``"item: param"``), then the structural parameters of :class:`_Parameterization`:
+    the log-odds of the initial classes against the largest one (``"initial 01 vs 00"``),
+    and either, per distinct transition matrix and origin class, the log-odds of the allowed
+    destinations against the most likely one (``"transition 1->2: 00 -> 01 vs 00 -> 00"``,
+    ``*`` for a homogeneous matrix), or, for independent transitions, the logits of learning
+    and forgetting (``"learn A1 (1->2)"``).
+
+    Returns
+    -------
+    labels : list of str
+        Labels of all free parameters, in the order of ``vcov``.
+    structural : ndarray
+        Values of the structural parameters (log-odds and logits), in the same order as the
+        structural labels at the end of ``labels``.
+    """
+    design = result._design
+    structure = TransitionStructure.of(result.spec, design)
+    with np.errstate(divide="ignore"):
+        log_initial = np.log(np.asarray(result.initial_probs))
+        log_transition = np.log(np.asarray(result.transition_probs))
+    parameterization = _Parameterization.from_estimates(
+        design, structure, log_initial, log_transition
+    )
+    theta = parameterization.pack(np.zeros(design.mask.shape), log_initial, log_transition)
+    structural = np.asarray(theta[parameterization.n_item_params :])
+    classes = pattern_labels(np.asarray(design.patterns))
+    times = result.spec.times
+    labels = [f"{row.item}: {row.param}" for row in result.parameters.itertuples()]
+    reference = parameterization.initial_reference
+    labels += [
+        f"initial {classes[c]} vs {classes[reference]}"
+        for c in range(len(classes))
+        if c != reference
+    ]
+    for t in range(structure.n_blocks):
+        pair = "*" if structure.homogeneous else f"{times[t]}->{times[t + 1]}"
+        if structure.kind == "independent":
+            for kind, kept in (
+                ("learn", np.ones_like(structure.can_forget)),
+                ("forget", structure.can_forget),
+            ):
+                labels += [
+                    f"{kind} {name} ({pair})"
+                    for k, name in enumerate(result.spec.attribute_names)
+                    if kept[k]
+                ]
+        else:
+            for c in range(len(classes)):
+                top = classes[parameterization.transition_reference[t, c]]
+                labels += [
+                    f"transition {pair}: {classes[c]} -> {classes[d]} vs {classes[c]} -> {top}"
+                    for d in parameterization._destinations(t, c)
+                ]
+    return labels, structural
+
+
 def _attribute_transition_frame(
     spec: Model,
     structure: TransitionStructure,
@@ -600,25 +663,66 @@ class _LongitudinalTables:
             rows, columns=["from_time", "to_time", "attribute", "from", "to", "probability"]
         )
 
-    def score(self, data: Any, *, item_names: Any = None) -> pd.DataFrame:
-        r"""Posterior mastery probability of every attribute at every time point.
+    def score(
+        self,
+        data: Any,
+        *,
+        item_names: Any = None,
+        method: Literal["EAP", "PV"] = "EAP",
+        n_draws: int = 5,
+        key: jax.Array | None = None,
+    ) -> pd.DataFrame:
+        r"""Posterior mastery probability of every attribute at every time point, or draws.
 
         :math:`P(\alpha_{ikt} = 1 \mid x_i)` by the forward-backward algorithm, using the
         responses at all time points. A variational Bayes result uses the expected log
         parameters, as its fit does.
 
+        With ``method="PV"``, plausible values: each draws a person's whole path of attribute
+        patterns from its joint posterior (forward filtering, backward sampling), so that the
+        changes between time points within a set are draws too.
+
+        Parameters
+        ----------
+        data : DataFrame or array-like
+            Responses at all time points, as for :func:`~flexpydcm.fit`.
+        item_names : sequence of str, optional
+            Column names when ``data`` is an array.
+        method : {"EAP", "PV"}
+            Posterior probabilities or plausible values.
+        n_draws : int, default 5
+            Number of plausible values per person (``"PV"`` only).
+        key : JAX PRNG key, optional
+            E.g. ``jax.random.key(0)``; required for ``"PV"`` and only used by it.
+
         Returns
         -------
         DataFrame
-            One row per person (the index of ``data``) and columns (``time``, ``attribute``).
+            One row per person (the index of ``data``) and columns (``time``, ``attribute``),
+            for ``"PV"`` (``draw``, ``time``, ``attribute``) with 0/1 values.
         """
         check_x64()
+        if method not in ("EAP", "PV"):
+            raise SpecificationError(f"Unknown method={method!r}; use 'EAP' or 'PV'.")
+        check_plausible_arguments(method, n_draws, key)
         responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
         problem = build_problem(self.spec, self._design, responses, observed)
         log_p, log_1mp, log_initial, log_transition = self._log_parameters()
         emission = _core.time_log_likelihoods(
             jnp.asarray(log_p), jnp.asarray(log_1mp), problem.X, problem.W
         )
+        if key is not None:  # method="PV"
+            return plausible_path_frame(
+                emission,
+                log_initial,
+                log_transition,
+                self._design.patterns,
+                n_draws=n_draws,
+                key=key,
+                index=index,
+                times=self.spec.times,
+                attribute_names=self.spec.attribute_names,
+            )
         posterior = np.asarray(_forward_backward(emission, log_initial, log_transition)[0])
         mastery = posterior @ self._design.patterns  # (N, T, K)
         columns = pd.MultiIndex.from_product(
@@ -628,11 +732,13 @@ class _LongitudinalTables:
 
 
 @dataclass(frozen=True, eq=False, repr=False)
-class LongitudinalFitResult(_LongitudinalTables):
+class LongitudinalFitResult(ExplainsUnsupported, JSONResult, _LongitudinalTables):
     """Result of fitting a longitudinal (hidden Markov) model by EM.
 
     See :meth:`flexpydcm.Model.longitudinal`.
     """
+
+    _unsupported = LONGITUDINAL_EM
 
     spec: Model
     """Model specification that was estimated."""
@@ -737,6 +843,10 @@ def fit_longitudinal_vb(
     check_x64()
     if spec.no_forgetting or spec.transition_kind != "unrestricted" or spec.homogeneous:
         raise SpecificationError("VB does not support restricted transitions yet; use EM.")
+    if method.logit_prior == "normal" and any(model.link == "logit" for _, model in spec.items):
+        raise SpecificationError(
+            "VB(logit_prior='normal') does not support longitudinal models yet; use 'beta'."
+        )
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
     design = compile_design(spec.measurement_model())
     check_conjugate(spec.measurement_model().items, design, "GDINA, DINA and DINO items")
@@ -794,12 +904,14 @@ def fit_longitudinal_vb(
 
 
 @dataclass(frozen=True, eq=False, repr=False)
-class LongitudinalVBFitResult(_LongitudinalTables):
+class LongitudinalVBFitResult(ExplainsUnsupported, JSONResult, _LongitudinalTables):
     """Result of fitting a longitudinal (hidden Markov) model by variational Bayes.
 
     See :meth:`flexpydcm.Model.longitudinal` and :class:`flexpydcm.VB`. ``item_class_probs``,
     ``initial_probs`` and ``transition_probs`` are posterior means.
     """
+
+    _unsupported = LONGITUDINAL_VB
 
     spec: Model
     """Model specification that was estimated."""

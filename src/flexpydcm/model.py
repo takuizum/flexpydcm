@@ -10,8 +10,9 @@ from typing import Any, Literal, get_args
 import numpy as np
 import pandas as pd
 
+from flexpydcm._polars import q_to_pandas
 from flexpydcm.errors import SpecificationError
-from flexpydcm.items import ItemModel, OptionGroups, OptionUtilities
+from flexpydcm.items import ItemModel, OptionGroups, OptionUtilities, check_item_model
 from flexpydcm.latent import (
     MAX_TETRACHORIC_ATTRIBUTES,
     BayesNet,
@@ -45,7 +46,8 @@ class Model:
     latent : LatentSpec
         Distribution of the attribute patterns (see :meth:`with_latent`).
     prerequisites : tuple of (str, str)
-        Attribute hierarchy as (prerequisite, attribute) pairs (see :meth:`with_hierarchy`).
+        Attribute hierarchy as (prerequisite, attribute) pairs, each an attribute name or
+        ``"name>=level"`` (see :meth:`with_hierarchy`).
     groups : tuple of (str, LatentSpec) or None
         Groups of a multiple-group model and their latent distributions (see
         :meth:`with_groups`); ``None`` for a single population.
@@ -89,6 +91,9 @@ class Model:
     covariate_names : tuple of str
         Person covariates that explain the attribute patterns (see :meth:`with_covariates`);
         empty when the latent distribution is shared by all persons.
+    ability_reference : str or None
+        Group whose ability is N(0, 1) when all groups share the higher-order structure (see
+        :meth:`with_common_ability`); ``None`` when every group has its own.
     """
 
     items: tuple[tuple[str, ItemModel], ...]
@@ -111,6 +116,7 @@ class Model:
     components: tuple[str, ...] = ()
     covariate_names: tuple[str, ...] = ()
     cluster_classes: tuple[str, ...] = ()
+    ability_reference: str | None = None
 
     def __post_init__(self) -> None:
         """Validate the specification."""
@@ -154,6 +160,7 @@ class Model:
                     f"Item {name!r} needs an ItemModel instance such as GDINA(), "
                     f"got {item_model!r}."
                 )
+            check_item_model(item_model)  # a subclass may not have run __post_init__
         if not isinstance(self.latent, LatentSpec):
             raise SpecificationError(
                 f"latent needs a LatentSpec instance such as Saturated(), got {self.latent!r}."
@@ -173,17 +180,16 @@ class Model:
             )
         if isinstance(self.latent, Tetrachoric):
             self._validate_tetrachoric(self.latent)
-        for prerequisite, attribute in self.prerequisites:
-            unknown = {prerequisite, attribute} - set(self.attribute_names)
-            if unknown:
+        for first, _, second, _ in self.hierarchy_steps:
+            if first == second:
                 raise SpecificationError(
-                    f"Unknown attribute in the hierarchy: {', '.join(sorted(unknown))}."
+                    f"{self.attribute_names[first]!r} cannot be its own prerequisite."
                 )
-            if prerequisite == attribute:
-                raise SpecificationError(f"{attribute!r} cannot be its own prerequisite.")
         if isinstance(self.latent, BayesNet):
             self._validate_bayes_net(self.latent)
         self._validate_groups()
+        if self.ability_reference is not None:
+            self._validate_common_ability(self.ability_reference)
         if self.components:
             self._validate_mixture()
         if self.cluster_classes:
@@ -255,27 +261,18 @@ class Model:
             raise SpecificationError(
                 f"A required level exceeds the highest level of {', '.join(too_high)}."
             )
-        if self.has_polytomous_attributes:
-            if (
-                self.steps
-                or self.groups is not None
-                or self.fixed
-                or self.equal_items
-                or self.prerequisites
-                or self.times
-                or not isinstance(self.latent, Saturated | HigherOrder)
-            ):
-                raise SpecificationError(
-                    "Polytomous attributes are available for single-population models of binary "
-                    "items with the saturated or higher-order attribute distribution and no "
-                    "hierarchy, fixed or equal parameters yet."
-                )
-            monotone = [name for name, model in self.items if model.monotone]
-            if monotone:
-                raise SpecificationError(
-                    f"monotone=True is not available with polytomous attributes yet "
-                    f"({', '.join(monotone)})."
-                )
+        if self.has_polytomous_attributes and (
+            self.steps
+            or self.fixed
+            or self.equal_items
+            or self.times
+            or not isinstance(self.latent, Saturated | HigherOrder)
+        ):
+            raise SpecificationError(
+                "Polytomous attributes are available for models of binary items with the "
+                "saturated or higher-order attribute distribution and no fixed or equal "
+                "parameters yet."
+            )
 
     def _validate_times(self) -> None:
         if len(self.times) < 2 or len(set(self.times)) != len(self.times):
@@ -333,12 +330,12 @@ class Model:
 
     def _validate_bayes_net(self, latent: BayesNet) -> None:
         parents = latent.parents(self.attribute_names)
-        index = {name: k for k, name in enumerate(self.attribute_names)}
-        for prerequisite, attribute in self.prerequisites:
-            if index[prerequisite] not in parents[index[attribute]]:
+        names = self.attribute_names
+        for first, _, second, _ in self.hierarchy_steps:
+            if first not in parents[second]:
                 raise SpecificationError(
                     f"With BayesNet, every prerequisite must be a parent of its attribute: add "
-                    f"the edge ({prerequisite!r}, {attribute!r})."
+                    f"the edge ({names[first]!r}, {names[second]!r})."
                 )
 
     def _validate_covariates(self) -> None:
@@ -410,6 +407,34 @@ class Model:
         unknown = [name for name in self.free_items if name not in self.item_names]
         if unknown:
             raise SpecificationError(f"Unknown items: {', '.join(unknown)}.")
+
+    def _validate_common_ability(self, reference: str) -> None:
+        if self.groups is None:
+            raise SpecificationError("with_common_ability() needs groups; use with_groups() first.")
+        if not isinstance(self.latent, HigherOrder):
+            raise SpecificationError(
+                f"with_common_ability() needs the HigherOrder latent distribution in every group, "
+                f"got {type(self.latent).__name__}."
+            )
+        if self.prerequisites:
+            raise SpecificationError(
+                "with_common_ability() is not available with an attribute hierarchy yet."
+            )
+        if reference not in self.group_names:
+            raise SpecificationError(
+                f"Unknown reference group {reference!r}; the groups are "
+                f"{', '.join(self.group_names)}."
+            )
+        slopes, n_groups = self.latent.slopes, len(self.groups)
+        n_params = sum(self.levels) - self.n_attributes + n_groups - 1
+        if slopes != "fixed":
+            n_params += (self.n_attributes if slopes == "free" else 1) + n_groups - 1
+        if n_params > n_groups * (self.n_classes - 1):
+            raise SpecificationError(
+                f"with_common_ability() with slopes={slopes!r} has {n_params} structural "
+                f"parameters, more than the {n_groups * (self.n_classes - 1)} class proportions of "
+                "the groups can identify; use more attributes or slopes='fixed'."
+            )
 
     @classmethod
     def uniform(
@@ -484,6 +509,7 @@ class Model:
         Model
         """
         names = [str(name) for name in items]
+        q_matrix = q_to_pandas(q_matrix, items=names)
         if isinstance(q_matrix, pd.DataFrame):
             missing = [name for name in names if name not in q_matrix.index.astype(str)]
             if missing or len(names) != len(q_matrix):
@@ -550,6 +576,7 @@ class Model:
         ... )
         >>> spec = Model.sequential(GDINA(), q_matrix=q)  # doctest: +SKIP
         """
+        q_matrix = q_to_pandas(q_matrix, levels=2)
         if not isinstance(q_matrix, pd.DataFrame) or q_matrix.index.nlevels != 2:
             raise SpecificationError(
                 "q_matrix of a sequential model must be a DataFrame indexed by (item, step)."
@@ -674,7 +701,8 @@ class Model:
         The offsets :math:`c_t` make the options equally likely when all utilities are 0.
         The utilities enter the branches of stick-breaking (Linderman, Johnson & Adams, 2015)
         as differences of consecutive options, so their posterior is normal under Pólya-Gamma
-        augmentation, and the model is estimated by :class:`~flexpydcm.VB` only.
+        augmentation: :func:`~flexpydcm.fit` estimates the model by :class:`~flexpydcm.VB` only,
+        and :func:`~flexpydcm.experimental.fit_gibbs` (experimental) draws from its posterior.
 
         DeCarlo (2025) takes the option probabilities as the softmax of the utilities. The two
         forms give the same family of option probabilities in the settings allowed here, so
@@ -1048,7 +1076,8 @@ class Model:
         **latents : LatentSpec
             One distribution per group, by group name, for example
             ``with_groups(grade4=Saturated(), grade5=Saturated())``. At least two groups; all
-            must currently be the same distribution.
+            must currently be the same distribution. Its parameters are separate in every group;
+            :meth:`with_common_ability` shares those of ``HigherOrder``.
 
         Returns
         -------
@@ -1058,6 +1087,57 @@ class Model:
         groups = tuple((str(name), dist) for name, dist in latents.items())
         first = groups[0][1] if groups else self.latent
         return replace(self, groups=groups, latent=first)
+
+    def with_common_ability(self, *, reference: str | None = None) -> Model:
+        r"""Return a multiple-group model that measures the ability on one scale in all groups.
+
+        For groups (:meth:`with_groups`) with the :class:`~flexpydcm.HigherOrder` distribution.
+        The intercepts and slopes of the attributes are the same in every group, and the groups
+        differ in the mean and the standard deviation of the ability,
+
+        .. math::
+
+            P(\alpha_{ik} = 1 \mid \theta_i) = \sigma(a_k\theta_i + d_k), \qquad
+            \theta_i \sim N(\mu_{g(i)}, \sigma^2_{g(i)}),
+
+        the multiple-group model of item response theory (Bock & Zimowski, 1997) applied to the
+        attributes of the higher-order model (de la Torre & Douglas, 2004). The scale is set by
+        the reference group, with :math:`\mu = 0` and :math:`\sigma = 1`. With
+        ``HigherOrder(slopes="fixed")`` the slopes of 1 set the unit already, and
+        :math:`\sigma_g = 1` in every group: only the means are estimated. Polytomous attributes
+        share the intercepts :math:`d_{km}` of all their levels.
+
+        Without this method every group has its own :math:`a_k` and :math:`d_k` and an ability
+        with mean 0 and standard deviation 1, so that the abilities of the groups are not
+        comparable until :func:`~flexpydcm.link_abilities` links them.
+        :func:`~flexpydcm.lr_test` of the two fits tests whether the attributes relate to the
+        ability in the same way in all groups. The means and standard deviations are in
+        :attr:`FitResult.ability <flexpydcm.FitResult.ability>`.
+
+        Not available with an attribute hierarchy yet.
+
+        Parameters
+        ----------
+        reference : str, optional
+            The group with the N(0, 1) ability (default: the first group).
+
+        Returns
+        -------
+        Model
+
+        References
+        ----------
+        Bock, R. D., & Zimowski, M. F. (1997). Multiple group IRT. In W. J. van der Linden &
+        R. K. Hambleton (Eds.), *Handbook of modern item response theory* (pp. 433-448).
+        Springer.
+
+        de la Torre, J., & Douglas, J. A. (2004). Higher-order latent trait models for cognitive
+        diagnosis. *Psychometrika, 69*(3), 333-353.
+        """
+        if self.groups is None:
+            raise SpecificationError("with_common_ability() needs groups; use with_groups() first.")
+        chosen = self.group_names[0] if reference is None else str(reference)
+        return replace(self, ability_reference=chosen)
 
     def with_covariates(self, names: Iterable[str]) -> Model:
         r"""Return a model whose attribute patterns are regressed on person covariates.
@@ -1150,21 +1230,46 @@ class Model:
         return replace(self, free_items=tuple(n for n in self.response_items if n in chosen))
 
     def with_hierarchy(self, prerequisites: Iterable[tuple[str, str]]) -> Model:
-        """Return a model whose attribute patterns respect an attribute hierarchy.
+        r"""Return a model whose attribute patterns respect an attribute hierarchy.
 
         Patterns that master an attribute without all of its prerequisites get probability
-        zero (GDINA's ``att.str``).
+        zero (GDINA's ``att.str``; Leighton, Gierl & Hunka, 2004).
+
+        For polytomous attributes a prerequisite is a relation between levels: a pair with the
+        levels :math:`m` and :math:`n` permits only the patterns with
+
+        .. math::
+
+            \alpha_{cl} \ge n \implies \alpha_{ck} \ge m .
+
+        An attribute with M levels is equivalent to :math:`M - 1` binary attributes
+        :math:`1\{\alpha_k \ge m\}` in a linear hierarchy (de la Torre, Qiu & Santos, 2025), so
+        that this is the usual hierarchy among these binary attributes. The papers do not
+        define prerequisites between two polytomous attributes; this definition is
+        flexpydcm's.
 
         Parameters
         ----------
         prerequisites : iterable of (str, str)
             Pairs ``(prerequisite, attribute)``: ``attribute`` can only be mastered when
             ``prerequisite`` is. A linear hierarchy A1 → A2 → A3 is
-            ``[("A1", "A2"), ("A2", "A3")]``.
+            ``[("A1", "A2"), ("A2", "A3")]``. ``"A1>=2"`` names a level of a polytomous
+            attribute, and an attribute name alone means level 1 or higher:
+            ``("A1>=2", "A2")`` permits level 1 of A2 only from level 2 of A1. For a level of
+            A2 that never exceeds the level of A1 (with three levels) give
+            ``[("A1", "A2"), ("A1>=2", "A2>=2")]``.
 
         Returns
         -------
         Model
+
+        References
+        ----------
+        - Leighton, J. P., Gierl, M. J., & Hunka, S. M. (2004). The attribute hierarchy method
+          for cognitive assessment. *Journal of Educational Measurement, 41*, 205-237.
+        - de la Torre, J., Qiu, X.-L., & Santos, K. C. (2025). The generalized cognitive
+          diagnosis model framework for polytomous attributes. *Psychometrika*.
+          doi:10.1017/psy.2024.16
         """
         self._cross_sectional_only("with_hierarchy()")
         pairs = tuple((str(first), str(second)) for first, second in prerequisites)
@@ -1236,6 +1341,43 @@ class Model:
         if not names:
             raise SpecificationError("equal_across_items() needs at least one parameter.")
         return replace(self, equal_items=(*self.equal_items, (tuple(dict.fromkeys(chosen)), names)))
+
+    def parameter_table(self) -> pd.DataFrame:
+        r"""Return the table of all parameters, to edit and pass to ``fit(..., table=...)``.
+
+        One row per item parameter and, with ``item == "__latent__"``, per parameter of the
+        latent distribution. The index names the rows: ``item.param`` as in
+        :meth:`FitResult.free_parameter_names`, ``latent.param`` for the latent distribution
+        (and ``item.step2.param``, ``group.item.param``, ``group.latent.param``). Edit it with
+        pandas:
+
+        - ``value``: the value of a fixed parameter, the starting value of a free one, on the
+          scale of the item's link. For :class:`Saturated` the latent rows are the proportions
+          of the permitted attribute patterns (rescaled to sum to 1).
+        - ``free``: ``False`` fixes the parameter at ``value``, as :meth:`fix`. The latent
+          distribution is always free.
+        - ``free_id``: number of the free parameter (``-1`` if fixed). Rows of different items
+          with the same number are one common parameter, as with :meth:`equal_across_items`.
+          Newly freed rows may keep ``-1``.
+        - ``prior``: a :class:`BetaPrior` or ``None``. As ``EM(item_prior=...)`` it applies to
+          every success probability of the item, so all rows of an item need the same one. It is
+          ignored for an item whose parameters are all fixed.
+        - ``lower``, ``upper``: the range that valid probabilities allow, for information; they
+          cannot be changed.
+
+        ``item``, ``param`` (and ``step``, ``group``, ``component``) identify the rows, which can
+        be reordered but not added or removed. :meth:`FitResult.parameter_table` returns the same
+        table with the estimates as values.
+
+        Returns
+        -------
+        DataFrame
+            Values are the default starting values of :class:`EM`. Not available for
+            longitudinal, multilevel and MC-rDINA models or with covariates.
+        """
+        from flexpydcm._parameter_table import model_table
+
+        return model_table(self)
 
     def _binary_only(self, feature: str) -> None:
         self._cross_sectional_only(feature)
@@ -1332,6 +1474,34 @@ class Model:
         return self.attribute_levels or (2,) * len(self.attribute_names)
 
     @property
+    def hierarchy_steps(self) -> tuple[tuple[int, int, int, int], ...]:
+        r"""The attribute hierarchy as (k, m, l, n) with attribute indices and levels.
+
+        Each entry permits only the patterns with :math:`\alpha_l \ge n \implies
+        \alpha_k \ge m` (see :meth:`with_hierarchy`).
+        """
+        return tuple(
+            (*self._attribute_step(first), *self._attribute_step(second))
+            for first, second in self.prerequisites
+        )
+
+    def _attribute_step(self, label: str) -> tuple[int, int]:
+        """Read ``"A1"`` or ``"A1>=2"`` as an attribute index and a level."""
+        names = self.attribute_names
+        if label in names:
+            return names.index(label), 1
+        name, separator, level = label.rpartition(">=")
+        name, level = name.strip(), level.strip()
+        if not separator or name not in names:
+            raise SpecificationError(f"Unknown attribute in the hierarchy: {label}.")
+        k = names.index(name)
+        if not (level.isascii() and level.isdigit() and 1 <= int(level) < self.levels[k]):
+            raise SpecificationError(
+                f"{label!r} in the hierarchy needs a level from 1 to {self.levels[k] - 1}."
+            )
+        return k, int(level)
+
+    @property
     def has_polytomous_attributes(self) -> bool:
         """Whether an attribute has more than two levels."""
         return any(m > 2 for m in self.levels)
@@ -1341,6 +1511,9 @@ def _resolve_q_matrix(
     q_matrix: Any, items: Iterable[Any] | None, attribute_names: Iterable[Any] | None
 ) -> tuple[np.ndarray, tuple[str, ...], tuple[str, ...]]:
     """Return the Q-matrix as an integer array with item and attribute names."""
+    if items is not None:
+        items = list(items)
+    q_matrix = q_to_pandas(q_matrix, items=items)
     frame = q_matrix if isinstance(q_matrix, pd.DataFrame) else None
     try:
         q = np.asarray(q_matrix, dtype=float)
@@ -1374,6 +1547,7 @@ def _multiple_choice_items(
     the q-vectors of its options in that order and the key's q-vector; and the attribute
     names.
     """
+    q_matrix = q_to_pandas(q_matrix, levels=2)
     if not isinstance(q_matrix, pd.DataFrame) or q_matrix.index.nlevels != 2:
         raise SpecificationError(
             f"q_matrix of an {model_name} model must be a DataFrame indexed by (item, option)."

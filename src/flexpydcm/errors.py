@@ -11,8 +11,10 @@ __all__ = [
     "FlexpydcmError",
     "FlexpydcmWarning",
     "IdentificationWarning",
+    "MissingDependencyError",
     "PrecisionError",
     "SpecificationError",
+    "UnsupportedResultError",
 ]
 
 
@@ -28,11 +30,29 @@ class SpecificationError(FlexpydcmError, ValueError):
     """
 
 
+class UnsupportedResultError(SpecificationError, AttributeError):
+    """The requested method or attribute does not exist for this kind of result.
+
+    Raised when a method or attribute of :class:`~flexpydcm.FitResult` is accessed on the result
+    of another method or model, such as ``m2`` on a :class:`~flexpydcm.VBFitResult`. The message
+    says why and, where possible, what to use instead. Also an ``AttributeError``, so that
+    ``hasattr()`` returns ``False``.
+    """
+
+
 class PrecisionError(FlexpydcmError, RuntimeError):
     """64-bit floating point is not enabled in JAX.
 
     flexpydcm requires ``jax_enable_x64``. It never changes this global setting on the user's
     behalf.
+    """
+
+
+class MissingDependencyError(FlexpydcmError, ImportError):
+    """An optional dependency is not installed.
+
+    matplotlib for :mod:`flexpydcm.plotting`, or ArviZ for the ``to_inference_data()`` methods
+    of :mod:`flexpydcm.experimental`, which exports this same class.
     """
 
 

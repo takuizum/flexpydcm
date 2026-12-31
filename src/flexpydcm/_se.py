@@ -11,6 +11,18 @@ product of the per-person scores :math:`I = \sum_i s_i s_i^\top`,
 
 (White, 1982; for DCMs Philipp, Strobl, de la Torre & Zeileis, 2018; Liu, Xin, Andersson &
 Tian, 2019), with Moore-Penrose inverses.
+
+With sampling weights :math:`w_i` the estimate solves :math:`\sum_i w_i s_i(\hat\theta) = 0` and
+:math:`H` is the information of :math:`\sum_i w_i \log L_i`. The sandwich is then the design-based
+(linearization) covariance of a sample drawn with unequal probabilities (Binder, 1983),
+
+.. math::
+
+    V_{\text{sandwich}} = H^{+} \Bigl(\sum_i w_i^2 s_i s_i^\top\Bigr) H^{+},
+
+which does not change when all weights are multiplied by a constant. :math:`H^{+}` and
+:math:`V_{\text{opg}} = (\sum_i w_i s_i s_i^\top)^{+}` are those of data with row :math:`i` repeated
+:math:`w_i` times: valid for frequency weights only.
 """
 
 from __future__ import annotations
@@ -118,6 +130,7 @@ def covariance(
     kind: SEMethod,
     *,
     n_values: int | None = None,
+    weights: np.ndarray | None = None,
 ) -> np.ndarray:
     r"""Return :math:`H^{+}`, :math:`I^{+}` or :math:`H^{+} I H^{+}` at ``theta``.
 
@@ -133,6 +146,10 @@ def covariance(
     n_values : int, optional
         Size of the largest intermediate array of the likelihood (persons x classes), which
         bounds the number of parameters differentiated together (see :func:`batch_size`).
+    weights : ndarray, shape (N,), optional
+        Sampling weights :math:`w_i`, already applied in ``log_likelihood`` and not in
+        ``person_logliks``. The outer product is :math:`\sum_i w_i^2 s_i s_i^\top` for
+        ``"sandwich"`` and :math:`\sum_i w_i s_i s_i^\top` for ``"opg"`` (see the module).
     """
     estimate = jnp.asarray(theta)
     hessian_inverse = None
@@ -142,7 +159,11 @@ def covariance(
         if kind == "hessian":
             return hessian_inverse
     scores = person_scores(person_logliks, estimate, n_values=n_values)
-    outer = scores.T @ scores
+    if weights is None:
+        outer = scores.T @ scores
+    else:
+        multiplier = weights**2 if kind == "sandwich" else weights
+        outer = scores.T @ (multiplier[:, None] * scores)
     if hessian_inverse is None:
         return np.linalg.pinv(outer, hermitian=True)
     sandwich = hessian_inverse @ outer @ hessian_inverse

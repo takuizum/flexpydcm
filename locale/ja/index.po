@@ -1,0 +1,252 @@
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: flexpydcm docs\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "flexpydcm"
+msgstr "flexpydcm"
+
+msgid "Diagnostic classification models (DCMs, also called cognitive diagnosis models, CDMs) in Python, built on JAX. Item models of the G-DINA family are estimated by marginal maximum likelihood (EM) or variational Bayes, with attribute mastery scoring, model fit, model comparison, Q-matrix validation and estimation, DIF tests and linking of test forms."
+msgstr ""
+"Python + JAX による診断分類モデル（DCM / 認知診断モデル, CDM）のライブラリ。G-DINA 族の項目モデルを\n"
+"周辺最尤法（EM）または変分ベイズで推定し、属性の習得状態の推定、適合度、モデル比較、Q 行列の検証と推定、DIF、\n"
+"テストのリンキングまで扱う。"
+
+msgid "**Checked numerically**: features that R offers are compared with the R packages GDINA, CDM, variationalDCM and others. Features that R does not offer are implemented from the equations of their papers, and [accuracy and validation](accuracy.md) says how each was checked."
+msgstr ""
+"**数値で検証**: R にある機能は R の GDINA・CDM・variationalDCM などと数値で照合している。R に参照実装がない機能は\n"
+"論文の式から実装し、何で確かめたかを[精度と検証](accuracy.md)に書いている。"
+
+msgid "**Standard errors from automatic differentiation**: information matrices and scores are exact JAX derivatives. Estimation is compiled with JAX and also runs on GPUs."
+msgstr ""
+"**自動微分による標準誤差**: 情報行列・スコアは JAX の自動微分で厳密に求める。推定は JAX でコンパイルされ、\n"
+"GPU でも動く。"
+
+msgid "**DataFrames in and out**: responses and Q-matrices are pandas DataFrames, and so are the estimates."
+msgstr "**DataFrame で入出力**: 応答と Q 行列は pandas の DataFrame で渡し、推定値も DataFrame で返る。"
+
+msgid "Under development (0.x). The public API may change before 1.0.0."
+msgstr "開発中（0.x）。1.0.0 までは公開 API が変わりうる。"
+
+msgid "Installation"
+msgstr "インストール"
+
+msgid "Python 3.12 or later."
+msgstr "Python 3.12 以上。"
+
+msgid "Optional extras: `pip install \"flexpydcm[plot]\"` adds matplotlib for the [figures](guide.md#17-figures), `flexpydcm[polars]` polars input, and `flexpydcm[arviz]` the conversion of Gibbs draws to ArviZ."
+msgstr ""
+"追加の依存: `pip install \"flexpydcm[plot]\"` は[図](guide.md#17-figures)のための matplotlib、`flexpydcm[polars]` は\n"
+"polars の入力、`flexpydcm[arviz]` はギブスサンプリングの標本の ArviZ への変換に使う。"
+
+msgid "To use a GPU, install the CUDA build of `jax` first (see the [JAX installation guide](https://docs.jax.dev/en/latest/installation.html))."
+msgstr "GPU で使う場合は、先に CUDA 版の `jax` を入れる（[JAX のインストールガイド](https://docs.jax.dev/en/latest/installation.html)）。"
+
+msgid "Basic usage"
+msgstr "基本的な使い方"
+
+msgid "The data are a DataFrame with one row per person and one column per item (0/1, missing as NaN) and a Q-matrix with items as rows and attributes as columns (0/1). The example uses the bundled ECPE data, so it runs as is."
+msgstr ""
+"データは 1 行 1 受検者・1 列 1 項目の DataFrame（0/1、欠測は NaN）と、行 = 項目・列 = 属性の Q 行列\n"
+"（0/1）。以下は同梱の ECPE データを使うので、そのまま動く。"
+
+msgid "double precision is required"
+msgstr "倍精度が必須（ライブラリ側では設定を変えない）"
+
+msgid "2922 persons x 28 items; 28 items x 3 attributes"
+msgstr "2922 人 × 28 項目、28 項目 × 3 属性"
+
+msgid "the G-DINA model for every item"
+msgstr "全項目に G-DINA モデル"
+
+msgid "marginal maximum likelihood (EM)"
+msgstr "周辺最尤法 (EM)"
+
+msgid "`jax_enable_x64` is a global setting, so the library leaves it to you. Enable it once before `fit()`; otherwise `fit()` raises `PrecisionError`."
+msgstr ""
+"`jax_enable_x64` はユーザーのグローバル設定なので、ライブラリは変更しない。`fit()` の前に一度有効にする\n"
+"（無効のままだと `fit()` が `PrecisionError` を出す）。"
+
+msgid "**Item parameters** (with standard errors) and the success probability of each attribute pattern:"
+msgstr "**項目パラメタ**（標準誤差つき）と、属性パターンごとの正答確率:"
+
+msgid "item, param, estimate, se"
+msgstr "item, param, estimate, se"
+
+msgid "item, pattern, probability"
+msgstr "item, pattern, probability"
+
+msgid "**Attribute mastery** is estimated with `res.score()`. `\"EAP\"` (the default) gives the mastery probability of each attribute; `\"MAP\"` and `\"MLE\"` give a 0/1 attribute pattern:"
+msgstr ""
+"**属性の習得状態**は `res.score()` で推定する。`\"EAP\"`（既定）は属性ごとの習得確率、`\"MAP\"` / `\"MLE\"` は\n"
+"0/1 の属性パターン:"
+
+msgid "posterior mastery probability of each attribute"
+msgstr "属性ごとの事後習得確率"
+
+msgid "number of persons per estimated pattern"
+msgstr "推定された属性パターンの人数"
+
+msgid "The other item models work the same way: replace `GDINA()` with `DINA()`, `DINO()`, `ACDM()`, `LLM()` or `RRUM()`. The [user guide](guide.md) continues from here with multiple groups, polytomous responses, longitudinal data and more, and the [examples](examples.md) analyse real data, including model comparison and fit."
+msgstr ""
+"ほかの項目モデルも同じように使える: `GDINA()` を `DINA()`, `DINO()`, `ACDM()`, `LLM()`, `RRUM()` に\n"
+"置き換える。多母集団・多値反応・縦断データなどは[ユーザーガイド](guide.md)、\n"
+"適合度やモデル比較まで行う実データの例は[分析例](examples.md)を参照。"
+
+msgid "What you can do"
+msgstr "できること"
+
+msgid "Area"
+msgstr "分野"
+
+msgid "What is available"
+msgstr "できること"
+
+msgid "Guide"
+msgstr "ガイド"
+
+msgid "**Item models**"
+msgstr "**項目モデル**"
+
+msgid "G-DINA, log-linear CDM, DINA, DINO, ACDM, LLM, RRUM and your own; mixed in one test; monotone items, fixed and equal parameters"
+msgstr "G-DINA、対数線形 CDM、DINA、DINO、ACDM、LLM、RRUM、独自の項目モデル。1 つのテストに混ぜてよい。単調な項目、パラメタの固定・等値"
+
+msgid "[item models](guide.md#2-specifying-a-model)"
+msgstr "[項目モデル](guide.md#2-specifying-a-model)"
+
+msgid "**Responses**"
+msgstr "**反応の種類**"
+
+msgid "binary, polytomous (sequential model), multiple-choice (MC-DINA, MC-rDINA, MC-SDT), longitudinal (hidden Markov DCM); missing responses, sampling weights"
+msgstr "2 値、多値（sequential モデル）、多肢選択（MC-DINA, MC-rDINA, MC-SDT）、縦断データ（隠れマルコフ DCM）。欠測、標本ウェイト"
+
+msgid "[polytomous](guide.md#11-polytomous-responses), [multiple-choice](guide.md#12-multiple-choice-responses), [longitudinal](guide.md#13-longitudinal-data), [weights](guide.md#sampling-weights)"
+msgstr "[多値反応](guide.md#11-polytomous-responses)、[多肢選択](guide.md#12-multiple-choice-responses)、[縦断データ](guide.md#13-longitudinal-data)、[標本ウェイト](guide.md#sampling-weights)"
+
+msgid "**Polytomous attributes**"
+msgstr "**多値属性**"
+
+msgid "pG-DINA, sp-CDM, fA-M, GDM"
+msgstr "pG-DINA, sp-CDM, fA-M, GDM"
+
+msgid "[polytomous attributes](guide.md#14-polytomous-attributes)"
+msgstr "[多値属性](guide.md#14-polytomous-attributes)"
+
+msgid "**Attribute distribution**"
+msgstr "**属性の分布**"
+
+msgid "saturated, independent, log-linear, higher-order, tetrachoric, Bayesian network; attribute hierarchies, covariates"
+msgstr "飽和、独立、対数線形、高次、四分相関、ベイジアンネットワーク。属性階層、共変量"
+
+msgid "[attribute distribution](guide.md#8-the-distribution-of-the-attributes)"
+msgstr "[属性の分布](guide.md#8-the-distribution-of-the-attributes)"
+
+msgid "**Populations**"
+msgstr "**母集団**"
+
+msgid "multiple groups, mixture models, multilevel models"
+msgstr "多母集団、混合モデル、マルチレベルモデル"
+
+msgid "[groups, mixtures, clusters](guide.md#10-groups-mixtures-and-clusters)"
+msgstr "[母集団](guide.md#10-groups-mixtures-and-clusters)"
+
+msgid "**Estimation**"
+msgstr "**推定**"
+
+msgid "marginal maximum likelihood by EM (standard errors, several starts, posterior modes), variational Bayes; experimental: Gibbs sampling"
+msgstr "EM による周辺最尤法（標準誤差、多重初期値、事後モード）、変分ベイズ。実験的な機能: ギブスサンプリング"
+
+msgid "[EM](guide.md#3-fitting), [variational Bayes](guide.md#5-variational-bayes), [Gibbs sampling](guide.md#18-gibbs-sampling-experimental)"
+msgstr "[EM](guide.md#3-fitting)、[変分ベイズ](guide.md#5-variational-bayes)、[ギブスサンプリング](guide.md#18-gibbs-sampling-experimental)"
+
+msgid "**Scoring and classification**"
+msgstr "**スコアリングと分類**"
+
+msgid "EAP, MAP, MLE, plausible values; classification accuracy and consistency, attribute reliability; nonparametric classification (NPC, GNPC, MC-NPC)"
+msgstr "EAP、MAP、MLE、plausible values。分類の精度と一貫性、属性の信頼性。ノンパラメトリックな分類（NPC, GNPC, MC-NPC）"
+
+msgid "[scoring](guide.md#4-reading-the-results), [accuracy](guide.md#6-fit-and-classification-accuracy), [nonparametric](guide.md#15-nonparametric-classification)"
+msgstr "[スコアリング](guide.md#4-reading-the-results)、[分類精度](guide.md#6-fit-and-classification-accuracy)、[ノンパラメトリック](guide.md#15-nonparametric-classification)"
+
+msgid "**Fit and tests**"
+msgstr "**適合度と検定**"
+
+msgid "M2, RMSEA2 and SRMSR, item fit, person fit; model comparison, for the whole test and item by item; Wald, score and profile-likelihood inference, bootstrap"
+msgstr "M2・RMSEA2・SRMSR、項目適合度、個人適合度。モデル比較（テスト全体、項目ごと）。Wald 検定、スコア検定、プロファイル尤度の信頼区間、ブートストラップ"
+
+msgid "[fit](guide.md#6-fit-and-classification-accuracy), [comparing models](guide.md#7-comparing-models), [bootstrap](guide.md#bootstrap)"
+msgstr "[適合度](guide.md#6-fit-and-classification-accuracy)、[モデル比較](guide.md#7-comparing-models)、[ブートストラップ](guide.md#bootstrap)"
+
+msgid "**DIF**"
+msgstr "**DIF**"
+
+msgid "Wald and likelihood ratio tests, purification of the anchors, effect sizes"
+msgstr "Wald 検定と尤度比検定、アンカーの純化、効果量"
+
+msgid "[DIF](guide.md#multiple-groups-and-dif)"
+msgstr "[DIF](guide.md#multiple-groups-and-dif)"
+
+msgid "**Linking and equating**"
+msgstr "**リンキングと等化**"
+
+msgid "common items (fixed at bank values, screened for drift), linking of the ability of higher-order models, equating of total scores"
+msgstr "共通項目（項目バンクの値に固定、変化の検査）、高次モデルの能力のリンキング、合計得点の等化"
+
+msgid "[common items](guide.md#forms-with-common-items), [ability](guide.md#linking-the-ability-of-higher-order-models), [equating](guide.md#equating-total-scores)"
+msgstr "[共通項目](guide.md#forms-with-common-items)、[能力](guide.md#linking-the-ability-of-higher-order-models)、[等化](guide.md#equating-total-scores)"
+
+msgid "**Q-matrix**"
+msgstr "**Q 行列**"
+
+msgid "validation (PVAF, stepwise Wald, Hull method), refinement, identifiability, estimation from the responses, number of attributes"
+msgstr "検証（PVAF、stepwise Wald、Hull 法）、精緻化、識別性、反応データからの推定、属性数"
+
+msgid "[Q-matrix](guide.md#9-the-q-matrix)"
+msgstr "[Q 行列](guide.md#9-the-q-matrix)"
+
+msgid "**Additional workflows**"
+msgstr "**そのほか**"
+
+msgid "classical item analysis, simulation, saving results as JSON, figures"
+msgstr "古典的な項目分析、データの生成、結果の JSON 保存、図"
+
+msgid "[item analysis](guide.md#item-analysis-before-fitting), [saving](guide.md#saving-and-loading), [figures](guide.md#17-figures)"
+msgstr "[項目分析](guide.md#item-analysis-before-fitting)、[保存](guide.md#saving-and-loading)、[図](guide.md#17-figures)"
+
+msgid "Not every feature combines with every other yet: the [features](features.md) page lists every feature with its limits, and which estimation methods each model has. If you come from R, [for users of R GDINA and CDM](r_users.md) gives the corresponding functions."
+msgstr ""
+"機能によっては、まだ組み合わせられないものがある。機能ごとの制限と、モデルごとに使える推定法は[機能一覧](features.md)に\n"
+"まとめている。R から移る人には、対応する関数を示す[R の GDINA・CDM を使っている人へ](r_users.md)がある。"
+
+msgid "Where to go next"
+msgstr "次に読むもの"
+
+msgid "[User guide](guide.md): specifying and fitting models, reading the results, and how to use each feature"
+msgstr "[ユーザーガイド](guide.md): モデルの指定、推定、結果の読み方と、機能ごとの使い方"
+
+msgid "[Tutorials and case studies](https://github.com/takuizum/flexpydcm-tutorials): notebooks by kind of analysis, with every result explained, ready to run on Google Colab"
+msgstr ""
+"[チュートリアルとケーススタディ](https://github.com/takuizum/flexpydcm-tutorials): 分析の目的ごとに結果を 1 つずつ説明する\n"
+"ノートブック。Google Colab ですぐに動かせる"
+
+msgid "[Examples](examples.md): analyses of the bundled data sets"
+msgstr "[分析例](examples.md): 同梱の実データを使った分析"
+
+msgid "[Features](features.md): what flexpydcm can do, with the limits of each feature"
+msgstr "[機能一覧](features.md): できることと、機能ごとの制限"
+
+msgid "[API reference](reference.md): public classes and functions and their arguments"
+msgstr "[API リファレンス](reference.md): 公開クラス・関数と引数"
+
+msgid "[Accuracy and validation](accuracy.md): numerical comparisons with R, and how features without a reference implementation are checked"
+msgstr "[精度と検証](accuracy.md): R との数値照合と、参照実装がない機能の確かめ方"
+
+msgid "[For users of R GDINA and CDM](r_users.md): R functions and arguments and their flexpydcm counterparts"
+msgstr "[R の GDINA・CDM を使っている人へ](r_users.md): R の関数・引数と flexpydcm の対応"
+
+msgid "Source code, issues and releases: [GitHub](https://github.com/takuizum/flexpydcm)"
+msgstr "ソースコード・issue・リリース: [GitHub](https://github.com/takuizum/flexpydcm)"

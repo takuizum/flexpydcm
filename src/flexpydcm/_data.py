@@ -9,10 +9,11 @@ import numpy as np
 import pandas as pd
 
 from flexpydcm._design import Design
+from flexpydcm._polars import frame_to_pandas
 from flexpydcm.errors import SpecificationError
 from flexpydcm.model import Model
 
-__all__ = ["expand_responses", "prepare_groups", "prepare_responses"]
+__all__ = ["expand_responses", "prepare_groups", "prepare_responses", "prepare_weights"]
 
 
 def prepare_responses(
@@ -44,6 +45,7 @@ def prepare_responses(
         If the columns are not exactly the model's items or a response is not 0, 1 (up to
         the number of steps of a sequential item) or NaN.
     """
+    data = frame_to_pandas(data)
     if isinstance(data, pd.DataFrame):
         frame = data.set_axis(data.columns.astype(str), axis=1)
     else:
@@ -159,6 +161,49 @@ def prepare_groups(
     if require_all and empty:
         raise SpecificationError(f"No persons in group {', '.join(empty)}.")
     return index
+
+
+def prepare_weights(
+    weights: Any, group_index: np.ndarray, group_names: Sequence[str] = ()
+) -> np.ndarray:
+    """Return the sampling weights of the persons, as given (not rescaled).
+
+    Parameters
+    ----------
+    weights : array-like of shape (n_persons,)
+        One finite, non-negative number per person, in the order of the data.
+    group_index : ndarray of int, shape (n_persons,)
+        Group of every person (:func:`prepare_groups`).
+    group_names : sequence of str
+        Names of the groups (empty for a single population).
+
+    Returns
+    -------
+    ndarray of float, shape (n_persons,)
+
+    Raises
+    ------
+    SpecificationError
+        If ``weights`` is not numeric, has the wrong length, contains a negative or non-finite
+        value, or gives a whole group (or all persons) weight 0.
+    """
+    try:
+        values = np.array(weights, dtype=float)
+    except (TypeError, ValueError) as error:
+        raise SpecificationError("weights must be numeric, one number per person.") from error
+    n_persons = len(group_index)
+    if values.shape != (n_persons,):
+        raise SpecificationError(
+            f"weights has shape {values.shape}, but the data have {n_persons} persons."
+        )
+    if not (np.isfinite(values) & (values >= 0)).all():
+        raise SpecificationError("weights must be finite and non-negative.")
+    if not (values > 0).any():
+        raise SpecificationError("weights must not all be 0.")
+    empty = [name for g, name in enumerate(group_names) if not (values[group_index == g] > 0).any()]
+    if empty:
+        raise SpecificationError(f"All weights are 0 in group {', '.join(empty)}.")
+    return values
 
 
 def expand_responses(

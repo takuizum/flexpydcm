@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import jax.numpy as jnp
@@ -14,7 +16,28 @@ from flexpydcm._design import Design, apply_link, starting_delta
 from flexpydcm.errors import SpecificationError
 from flexpydcm.method import EM
 
-__all__ = ["constrained_start", "multi_start", "random_start"]
+__all__ = ["StartingValues", "constrained_start", "multi_start", "random_start"]
+
+
+@dataclass(frozen=True, eq=False)
+class StartingValues:
+    """Starting values of EM given by a parameter table, in place of ``EM(init=FitResult)``.
+
+    Attributes
+    ----------
+    delta : ndarray, shape (J, P)
+        Item parameters of every design row.
+    latent : ndarray, shape (n_groups, ...)
+        Latent parameters of every group (log class proportions for ``Saturated``).
+    """
+
+    delta: np.ndarray
+    latent: np.ndarray
+
+
+ROUNDING_TOLERANCE = 1e-9
+"""Rounding error allowed when a probability is at the bound, e.g. an estimate used as a fixed
+value."""
 
 
 def constrained_start(design: Design, delta0: np.ndarray, bound: float) -> np.ndarray:
@@ -43,7 +66,8 @@ def constrained_start(design: Design, delta0: np.ndarray, bound: float) -> np.nd
             jnp.einsum("jlp,jp->jl", design.M, delta), jnp.asarray(design.link_id)[:, None]
         )
     )
-    outside = ~((probabilities >= bound) & (probabilities <= 1 - bound)).all(axis=1)
+    low = bound - ROUNDING_TOLERANCE
+    outside = ~((probabilities >= low) & (probabilities <= 1 - low)).all(axis=1)
     if (outside & design.constrained).any():
         names = sorted(
             {design.item_rows[j][0] for j in np.flatnonzero(outside & design.constrained)}
@@ -120,6 +144,9 @@ def random_start(
         permitted = design.class_mask.astype(bool)
         for g in range(latent.shape[0]):
             latent[g, permitted] = np.log(rng.dirichlet(np.ones(int(permitted.sum()))))
+    elif design.shared_latent is not None:
+        noise = rng.normal(0, 0.5, design.n_free_latent_params)
+        latent = latent + np.where(design.latent_entry < 0, 0.0, noise[design.latent_entry])
     else:
         latent = latent + rng.normal(0, 0.5, latent.shape)
     return delta, latent
@@ -132,13 +159,14 @@ def multi_start(
     draw: Any,
     restart: Any,
     *,
+    objective: Callable[[Any], Any] = lambda out: out.loglik,
     progress: bool = False,
 ) -> tuple[Any, pd.DataFrame, Any]:
     """Run EM from ``method.n_starts`` starting points and keep the highest maximum.
 
     Start 0 is the default start ``first``; the others come from ``draw(rng)`` (see
     :func:`random_start`). Every start runs ``method.screen_iter`` iterations, and the
-    ``method.n_refine`` with the highest log-likelihood continue from there to convergence.
+    ``method.n_refine`` with the highest ``objective`` continue from there to convergence.
 
     Parameters
     ----------
@@ -153,6 +181,9 @@ def multi_start(
         ``draw(rng)`` returns a random starting point.
     restart : callable
         ``restart(out)`` returns the starting point that continues an output.
+    objective : callable, optional
+        ``objective(out)`` returns the value that ranks and selects the starts: the
+        log-likelihood by default, the log posterior of an EM with priors.
     progress : bool, default False
         Show one status line with the start that is running (the iterations of the starts are
         not shown); at verbose level 2 every start is reported as it finishes.
@@ -177,7 +208,8 @@ def multi_start(
                 f"{int(screened[k].n_iter)} iterations"
             )
         screen_loglik = np.array([float(out.loglik) for out in screened])
-        ranked = np.argsort(-np.nan_to_num(screen_loglik, nan=-np.inf), kind="stable")
+        screen_objective = np.array([float(objective(out)) for out in screened])
+        ranked = np.argsort(-np.nan_to_num(screen_objective, nan=-np.inf), kind="stable")
         refined: dict[int, Any] = {}
         for i, k in enumerate(ranked[: method.n_refine]):
             screen = screened[k]
@@ -192,7 +224,7 @@ def multi_start(
                 f"{int(refined[int(k)].n_iter)} more iterations"
             )
     final = {k: float(out.loglik) for k, out in refined.items()}
-    best = max(final, key=lambda k: np.nan_to_num(final[k], nan=-np.inf))
+    best = max(refined, key=lambda k: np.nan_to_num(float(objective(refined[k])), nan=-np.inf))
     starts = pd.DataFrame(
         {
             "start": np.arange(method.n_starts),

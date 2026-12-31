@@ -15,7 +15,6 @@ from flexpydcm import (
     DINA,
     EM,
     GDINA,
-    VB,
     HigherOrder,
     LogLinear,
     Model,
@@ -182,8 +181,6 @@ def test_errors(q_matrix):
         grouped.free_across_groups(items=["nope"])
     with pytest.raises(SpecificationError, match="with_groups"):
         grouped.with_latent(LogLinear())
-    with pytest.raises(SpecificationError, match="VB"):
-        fit(grouped, data, group=labels, method=VB())
     with pytest.raises(SpecificationError, match="simulate"):
         simulate(grouped, 10)
     result = fit(grouped, data, group=labels, se="opg")
@@ -191,7 +188,6 @@ def test_errors(q_matrix):
         lambda: result.m2(data),
         lambda: result.item_fit(data),
         lambda: result.classification_accuracy(data),
-        lambda: result.item_model_tests(),
     ):
         with pytest.raises(SpecificationError, match="multiple-group"):
             call()

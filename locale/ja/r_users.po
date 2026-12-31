@@ -1,0 +1,209 @@
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: flexpydcm docs\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "For users of R GDINA and CDM"
+msgstr "R の GDINA・CDM を使っている人へ"
+
+msgid "If you know the R packages GDINA or CDM, this page tells you what the same analysis is called in flexpydcm, and where the defaults differ. The R names and defaults are those of GDINA 2.13.2 and CDM 8.3.14, the versions of our comparisons. How closely the results agree, and where the programs differ on purpose, is on the page [accuracy and validation](accuracy.md)."
+msgstr "R の GDINA や CDM を使っている人のために、同じ分析を flexpydcm でどう書くかと、既定値の違いをまとめる。R の名前と既定値は、照合に使った GDINA 2.13.2 と CDM 8.3.14 のもの。結果がどこまで一致するかと、意図して変えている点は[精度と検証](accuracy.md)にある。"
+
+msgid "One analysis in both"
+msgstr "同じ分析を両方で"
+
+msgid "A G-DINA fit with item parameters, classification, item-level Wald tests, model fit and Q-matrix validation:"
+msgstr "G-DINA の推定、項目パラメタ、分類、項目ごとの Wald 検定、適合度、Q 行列の検証:"
+
+msgid "delta, with standard errors"
+msgstr "delta と標準誤差"
+
+msgid "mastery probabilities"
+msgstr "習得確率"
+
+msgid "Wald tests of the reduced models"
+msgstr "縮約モデルの Wald 検定"
+
+msgid "M2, RMSEA2, SRMSR, TLI, CFI"
+msgstr "M2, RMSEA2, SRMSR, TLI, CFI"
+
+msgid "PVAF"
+msgstr "PVAF"
+
+msgid "Three things to know before you start:"
+msgstr "始める前に知っておくこと:"
+
+msgid "**The model is an object of its own.** `Model` holds the item models, the Q-matrix, the groups and the attribute distribution; `fit()` takes the model and the data. The names of the items and attributes come from the index and columns of the Q-matrix."
+msgstr "**モデルは独立したオブジェクト。** 項目モデル、Q 行列、群、属性の分布は `Model` に入れ、`fit()` にはモデルとデータを渡す。項目と属性の名前は Q 行列の index と列名から取る。"
+
+msgid "**Methods take the data again.** A result does not keep the responses, so `res.m2(df)` and `res.score(df)` need them."
+msgstr "**メソッドにもう一度データを渡す。** 結果は反応データを持たないので、`res.m2(df)` や `res.score(df)` のように渡す。"
+
+msgid "**64-bit floats are required.** `fit()` raises `PrecisionError` unless `jax_enable_x64` is on."
+msgstr "**64 ビット浮動小数点数が必要。** `jax_enable_x64` が有効でないと、`fit()` は `PrecisionError` を投げる。"
+
+msgid "Specifying and fitting models"
+msgstr "モデルの指定と推定"
+
+msgid "flexpydcm"
+msgstr "flexpydcm"
+
+msgid "`model = c(\"GDINA\", \"DINA\", ...)`, one model per item"
+msgstr "`model = c(\"GDINA\", \"DINA\", ...)`（項目ごとのモデル）"
+
+msgid "`model = \"logitGDINA\"`, `\"logGDINA\"`; `linkfct =` (CDM)"
+msgstr "`model = \"logitGDINA\"`、`\"logGDINA\"`、`linkfct =`（CDM）"
+
+msgid "`Model.sequential(GDINA(), q_matrix=Q)`, with the Q-matrix indexed by (item, step)"
+msgstr "`Model.sequential(GDINA(), q_matrix=Q)`。Q 行列の index は (項目, ステップ)"
+
+msgid "`mcdina()` (CDM)"
+msgstr "`mcdina()`（CDM）"
+
+msgid "`Model.mc_dina(q_matrix=Q)`, with the Q-matrix indexed by (item, option)"
+msgstr "`Model.mc_dina(q_matrix=Q)`。Q 行列の index は (項目, 選択肢)"
+
+msgid "Q-matrix with levels above 1"
+msgstr "1 より大きい水準のある Q 行列"
+
+msgid "`gdm(irtmodel = \"2PL\", skillspace = \"full\")` (CDM)"
+msgstr "`gdm(irtmodel = \"2PL\", skillspace = \"full\")`（CDM）"
+
+msgid "`att.str =` (attribute hierarchy)"
+msgstr "`att.str =`（属性階層）"
+
+msgid "`.with_groups(a=Saturated(), b=Saturated())` and `fit(..., group=group)`"
+msgstr "`.with_groups(a=Saturated(), b=Saturated())` と `fit(..., group=group)`"
+
+msgid "`invariance =` (CDM), the items that differ between groups"
+msgstr "`invariance =`（CDM）。群によって異なる項目"
+
+msgid "`delta.fixed =` (CDM)"
+msgstr "`delta.fixed =`（CDM）"
+
+msgid "`weights =` (CDM)"
+msgstr "`weights =`（CDM）"
+
+msgid "`fit(..., weights=weights, se=\"sandwich\")`; CDM rescales the weights to sum to the number of persons, flexpydcm does not"
+msgstr "`fit(..., weights=weights, se=\"sandwich\")`。CDM はウェイトの合計を人数に合わせて調整するが、flexpydcm は調整しない"
+
+msgid "Results, tests and fit"
+msgstr "結果、検定、適合度"
+
+msgid "`extract(fit, \"posterior.prob\")`, the class proportions"
+msgstr "`extract(fit, \"posterior.prob\")`（クラスの割合）"
+
+msgid "`res.vcov` of a fit with `se=\"opg\"` (item parameters and class distribution)"
+msgstr "`se=\"opg\"` で推定した結果の `res.vcov`（項目パラメタと属性の分布）"
+
+msgid "`CA(fit)`, `cdm.est.class.accuracy()` (CDM)"
+msgstr "`CA(fit)`、`cdm.est.class.accuracy()`（CDM）"
+
+msgid "`anova(fit1, fit2)`, `IRT.compareModels()` (CDM)"
+msgstr "`anova(fit1, fit2)`、`IRT.compareModels()`（CDM）"
+
+msgid "`personfit.appropriateness()` (CDM)"
+msgstr "`personfit.appropriateness()`（CDM）"
+
+msgid "`extract(fit, \"discrim\")`, `cdi.kli()` (CDM)"
+msgstr "`extract(fit, \"discrim\")`、`cdi.kli()`（CDM）"
+
+msgid "`res.dif(df, group=group)` of a multiple-group fit"
+msgstr "多母集団で推定した結果の `res.dif(df, group=group)`"
+
+msgid "Different defaults"
+msgstr "既定値の違い"
+
+msgid "Setting"
+msgstr "設定"
+
+msgid "Standard errors"
+msgstr "標準誤差"
+
+msgid "GDINA: outer product of the scores, `SE.type = 2` for the Wald tests and `dif()`, which leaves the class proportions out"
+msgstr "GDINA: スコアの外積。Wald 検定と `dif()` では `SE.type = 2` で、クラスの割合を除く"
+
+msgid "`se=\"hessian\"`, the observed information; `se=\"opg\"` is `SE.type = 3`"
+msgstr "`se=\"hessian\"`（観測情報行列）。`se=\"opg\"` が `SE.type = 3` にあたる"
+
+msgid "Covariance between groups in the Wald test of `dif()`"
+msgstr "`dif()` の Wald 検定での群間の共分散"
+
+msgid "GDINA: left out"
+msgstr "GDINA: 除く"
+
+msgid "included"
+msgstr "含める"
+
+msgid "Attribute distribution"
+msgstr "属性の分布"
+
+msgid "CDM `gdina()`: a reduced (log-linear) skill space with more than four attributes, unless `reduced.skillspace = FALSE`"
+msgstr "CDM の `gdina()`: 属性が 5 つ以上なら縮約した（対数線形の）分布。`reduced.skillspace = FALSE` で飽和"
+
+msgid "saturated"
+msgstr "飽和"
+
+msgid "Estimation of the ACDM and LLM"
+msgstr "ACDM と LLM の推定"
+
+msgid "CDM `gdina()`: weighted least squares in the M-step"
+msgstr "CDM の `gdina()`: M ステップで重み付き最小二乗法"
+
+msgid "maximum likelihood"
+msgstr "最尤法"
+
+msgid "Convergence"
+msgstr "収束の判定"
+
+msgid "GDINA: largest change of the success probabilities and class proportions below `1e-4`"
+msgstr "GDINA: 正答確率とクラスの割合の変化の最大値が `1e-4` 未満"
+
+msgid "Starting values"
+msgstr "初期値"
+
+msgid "GDINA: 3 sets"
+msgstr "GDINA: 3 組"
+
+msgid "one; `EM(n_starts=...)` for more"
+msgstr "1 組。`EM(n_starts=...)` で増やせる"
+
+msgid "Expected values of the item fit"
+msgstr "項目適合度の期待値"
+
+msgid "GDINA: simulated"
+msgstr "GDINA: シミュレーション"
+
+msgid "exact"
+msgstr "厳密に計算"
+
+msgid "Other R packages"
+msgstr "そのほかの R パッケージ"
+
+msgid "`tdcm()` (TDCM)"
+msgstr "`tdcm()`（TDCM）"
+
+msgid "`Model.longitudinal(times=2)`; `forget.att =` is `no_forgetting=` with the attributes that cannot be lost"
+msgstr "`Model.longitudinal(times=2)`。`forget.att =` は、失われない属性を渡す `no_forgetting=` にあたる"
+
+msgid "`variationalDCM(model = \"dina\")`, `\"satu_dcm\"`, `\"mc_dina\"`, `\"hm_dcm\"` (variationalDCM)"
+msgstr "`variationalDCM(model = \"dina\")`、`\"satu_dcm\"`、`\"mc_dina\"`、`\"hm_dcm\"`（variationalDCM）"
+
+msgid "`fit(..., method=VB())` with the DINA, G-DINA, MC-DINA and longitudinal models"
+msgstr "DINA、G-DINA、MC-DINA、縦断のモデルと `fit(..., method=VB())`"
+
+msgid "`glca()` with `ncluster` (glca)"
+msgstr "`ncluster` を指定した `glca()`（glca）"
+
+msgid "`valQ()`, `is.Qid()`, `estQ()` (cdmTools)"
+msgstr "`valQ()`、`is.Qid()`、`estQ()`（cdmTools）"
+
+msgid "`NPC()`, `GNPC()`, `MCNPC()`, `QR()` (NPCDTools)"
+msgstr "`NPC()`、`GNPC()`、`MCNPC()`、`QR()`（NPCDTools）"
+
+msgid "`classify()` with `NPC()`, `GNPC()`, `MCNPC()`; `refine_q_matrix()`"
+msgstr "`NPC()`・`GNPC()`・`MCNPC()` を渡した `classify()`、`refine_q_matrix()`"

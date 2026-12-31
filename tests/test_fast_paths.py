@@ -43,10 +43,14 @@ def test_cavi_complete_path_matches_generic(q_matrix, max_iter):
     responses = simulate(spec, 300, seed=12).responses
     design = compile_design(spec)
     problem = build_problem(design, *prepare_responses(spec, responses)[:2])
-    start = (jnp.full(design.H.shape[::2], 3.0), jnp.full(design.H.shape[::2], 2.0), jnp.ones(8))
+    start = (
+        jnp.full(design.H.shape[::2], 3.0),
+        jnp.full(design.H.shape[::2], 2.0),
+        jnp.ones((1, 8)),
+    )
     start = (start[0] + jnp.arange(8.0), start[1], start[2] + 300 / 8)
     settings = {
-        "prior_a": 1.0, "prior_b": 1.0, "prior_dirichlet": jnp.ones(8), "tol": 0.0,
+        "prior_a": 1.0, "prior_b": 1.0, "prior_dirichlet": jnp.ones((1, 8)), "tol": 0.0,
         "max_iter": max_iter,
     }  # fmt: skip
     generic = _core.cavi(problem, *start, **settings, complete=False)

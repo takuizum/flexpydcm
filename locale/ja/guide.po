@@ -1,0 +1,1464 @@
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: flexpydcm docs\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "User guide"
+msgstr "ユーザーガイド"
+
+msgid "How to specify, fit and interpret diagnostic classification models with flexpydcm. The code on this page runs top to bottom as one script, on simulated data. For analyses of real data with their output, see the [examples](examples.md); for one kind of analysis at a time, explained step by step in notebooks, the [tutorials](https://github.com/takuizum/flexpydcm-tutorials); for the limits of each feature, [features](features.md); for the arguments of each function, the [API reference](reference.md)."
+msgstr ""
+"flexpydcm で診断分類モデルを指定し、推定し、結果を読む方法をまとめる。このページのコードは、シミュレーションデータを\n"
+"使い、上から順に 1 つのスクリプトとして動く。実データの分析と出力は[分析例](examples.md)、分析の種類ごとに手順を 1 つずつ説明する\n"
+"ノートブックは[チュートリアル](https://github.com/takuizum/flexpydcm-tutorials)、機能ごとの制限は[機能一覧](features.md)、関数の引数は\n"
+"[API リファレンス](reference.md)を参照。"
+
+msgid "[Setup and data](#1-setup-and-data)"
+msgstr "[準備とデータ](#1-setup-and-data)"
+
+msgid "[Specifying a model](#2-specifying-a-model)"
+msgstr "[モデルの指定](#2-specifying-a-model)"
+
+msgid "[Fitting](#3-fitting)"
+msgstr "[推定](#3-fitting)"
+
+msgid "[Reading the results](#4-reading-the-results)"
+msgstr "[結果の読み方](#4-reading-the-results)"
+
+msgid "[Variational Bayes](#5-variational-bayes)"
+msgstr "[変分ベイズ](#5-variational-bayes)"
+
+msgid "[Fit and classification accuracy](#6-fit-and-classification-accuracy)"
+msgstr "[適合度と分類精度](#6-fit-and-classification-accuracy)"
+
+msgid "[Comparing models](#7-comparing-models)"
+msgstr "[モデルの比較](#7-comparing-models)"
+
+msgid "[The distribution of the attributes](#8-the-distribution-of-the-attributes)"
+msgstr "[属性の分布](#8-the-distribution-of-the-attributes)"
+
+msgid "[The Q-matrix](#9-the-q-matrix)"
+msgstr "[Q 行列](#9-the-q-matrix)"
+
+msgid "[Groups, mixtures and clusters](#10-groups-mixtures-and-clusters)"
+msgstr "[多母集団・混合・マルチレベル](#10-groups-mixtures-and-clusters)"
+
+msgid "[Polytomous responses](#11-polytomous-responses)"
+msgstr "[多値反応](#11-polytomous-responses)"
+
+msgid "[Multiple-choice responses](#12-multiple-choice-responses)"
+msgstr "[多肢選択の反応](#12-multiple-choice-responses)"
+
+msgid "[Longitudinal data](#13-longitudinal-data)"
+msgstr "[縦断データ](#13-longitudinal-data)"
+
+msgid "[Polytomous attributes](#14-polytomous-attributes)"
+msgstr "[多値属性](#14-polytomous-attributes)"
+
+msgid "[Nonparametric classification](#15-nonparametric-classification)"
+msgstr "[ノンパラメトリックな分類](#15-nonparametric-classification)"
+
+msgid "[Errors and warnings](#16-errors-and-warnings)"
+msgstr "[エラーと警告](#16-errors-and-warnings)"
+
+msgid "[Figures](#17-figures)"
+msgstr "[図](#17-figures)"
+
+msgid "[Gibbs sampling (experimental)](#18-gibbs-sampling-experimental)"
+msgstr "[ギブスサンプリング（experimental）](#18-gibbs-sampling-experimental)"
+
+msgid "1. Setup and data"
+msgstr "1. 準備とデータ"
+
+msgid "flexpydcm needs 64-bit floating point. `jax_enable_x64` is a global JAX setting, so the library leaves it to you: enable it once, before the first fit. Otherwise `fit()` raises `PrecisionError`."
+msgstr ""
+"flexpydcm は 64 bit 浮動小数点で計算する。`jax_enable_x64` は JAX のグローバル設定なので、ライブラリは変更しない。\n"
+"最初の推定の前に一度有効にする。無効のままだと `fit()` が `PrecisionError` を出す。"
+
+msgid "**Responses**: a DataFrame with one row per person and one column per item. Values are 0/1, and missing responses are NaN (missing at random; they are left out of the likelihood)."
+msgstr ""
+"**反応データ**: 1 行 1 受検者、1 列 1 項目の DataFrame。値は 0/1 で、欠測は NaN（ランダムな欠測とみなし、尤度に\n"
+"入れない）。"
+
+msgid "**Q-matrix**: a DataFrame with items as rows and attributes as columns; 1 means that the item requires the attribute. Its index and columns give the item and attribute names, and the columns of the responses must be exactly the items of the model."
+msgstr ""
+"**Q 行列**: 行が項目、列が属性の DataFrame。1 は、その項目がその属性を必要とすることを表す。インデックスと列名が\n"
+"項目名と属性名になる。反応データの列は、モデルの項目と過不足なく一致していなければならない。"
+
+msgid "NumPy arrays also work; name the items and attributes with `items=` and `attribute_names=` when you build the model. The data of this page are 1000 persons who answer 15 items on 3 attributes:"
+msgstr ""
+"NumPy の配列も使える。そのときはモデルを作るときに `items=` と `attribute_names=` で名前を付ける。このページの\n"
+"データは、1000 人が 3 属性・15 項目に答えたものである。"
+
+msgid "persons x items"
+msgstr "受検者 × 項目"
+
+msgid "the true attribute patterns"
+msgstr "真の属性パターン"
+
+msgid "`simulate()` also generates data for sequential, MC-DINA and longitudinal models. It refuses models with groups, mixture components or clusters: simulate each group, component or cluster from the model without them, with its own `class_probs`, and concatenate the responses."
+msgstr "`simulate()` は sequential モデル、MC-DINA モデル、縦断モデルのデータも作れる。集団、混合の成分、クラスタのあるモデルはエラーになる。その場合は、それらを外したモデルから、集団・成分・クラスタごとに固有の `class_probs` で反応を生成し、連結する。"
+
+msgid "polars DataFrames"
+msgstr "polars の DataFrame"
+
+msgid "polars DataFrames are accepted wherever a DataFrame is (`pip install \"flexpydcm[polars]\"`); results are pandas. polars has no row labels, so persons are matched by their position, and a Q-matrix is read as follows:"
+msgstr "DataFrame を受け取る場所には polars の DataFrame も渡せる（`pip install \"flexpydcm[polars]\"`）。結果は pandas。polars には行ラベルがないので、受検者は位置で対応づける。Q 行列は次のように読む。"
+
+msgid "one row per item: a first string column gives the item names; without one, the rows are in item order, as for an array;"
+msgstr "1 項目 1 行: 先頭が文字列の列ならそれが項目名。そうでなければ、配列と同じく行は項目の順。"
+
+msgid "one row per (item, option) or (item, step): the first two columns are those two."
+msgstr "（項目, 選択肢）または（項目, 段階）ごとに 1 行: 先頭の 2 列がその 2 つ。"
+
+msgid "Item analysis before fitting"
+msgstr "推定の前の項目分析"
+
+msgid "Before specifying a model, the items can be checked without one. These functions come from [flexpyctt](https://pypi.org/project/flexpyctt/), which is installed with flexpydcm (it needs only NumPy, SciPy and pandas); flexpydcm re-exports them as they are, as flexpyirt does. They take a pandas DataFrame or a NumPy array."
+msgstr "モデルを指定する前に、モデルを使わずに項目を確かめられる。以下の関数は [flexpyctt](https://pypi.org/project/flexpyctt/)（flexpydcm と一緒に入る。依存は NumPy・SciPy・pandas だけ）のもので、flexpyirt と同じく、flexpydcm はそのまま再公開している。引数は pandas の DataFrame か NumPy の配列。"
+
+msgid "difficulty, item-total and item-rest correlations"
+msgstr "難易度、項目-合計・項目-残りの相関"
+
+msgid "DIF matched on the observed score"
+msgstr "観測得点でマッチングする DIF"
+
+msgid "2. Specifying a model"
+msgstr "2. モデルの指定"
+
+msgid "A `Model` holds the item models, the Q-matrix and the distribution of the attributes. It is immutable: every method returns a new model."
+msgstr "`Model` は、項目モデル、Q 行列、属性の分布を持つ。変更できないオブジェクトで、どのメソッドも新しいモデルを返す。"
+
+msgid "the same model for every item"
+msgstr "全項目に同じモデル"
+
+msgid "one model per item"
+msgstr "項目ごとにモデルを指定"
+
+msgid "The item models for binary attributes are `GDINA` (saturated; link `\"identity\"`, `\"logit\"` or `\"log\"`), `DINA`, `DINO`, `ACDM`, `LLM` and `RRUM`."
+msgstr ""
+"2 値属性の項目モデルは `GDINA`（飽和モデル。リンク関数は `\"identity\"`・`\"logit\"`・`\"log\"`）、`DINA`、`DINO`、\n"
+"`ACDM`、`LLM`、`RRUM` である。"
+
+msgid "Monotone items"
+msgstr "単調な項目"
+
+msgid "With `monotone=True` the success probability never decreases when an attribute is added (for DINA, guessing stays below one minus slip):"
+msgstr "`monotone=True` にすると、属性が増えても正答確率が下がらない（DINA では当て推量が 1 − slip を超えない）。"
+
+msgid "Your own item models"
+msgstr "独自の項目モデル"
+
+msgid "A subclass of `ItemModel` is an item model. It defines two class variables, which choose the effects of the required attributes and the scale on which they add up:"
+msgstr "`ItemModel` のサブクラスは項目モデルです。2 つのクラス変数を定義します。必要な属性のどの効果を入れるかと、その効果をどの尺度で足し合わせるかを選ぶ変数です。"
+
+msgid "Effects in the model"
+msgstr "モデルに入る効果"
+
+msgid "Built-in models"
+msgstr "組み込みのモデル"
+
+msgid "every main effect and interaction"
+msgstr "すべての主効果と交互作用"
+
+msgid "having all required attributes"
+msgstr "必要な属性をすべて習得している"
+
+msgid "having at least one required attribute"
+msgstr "必要な属性を 1 つ以上習得している"
+
+msgid "main effects only"
+msgstr "主効果のみ"
+
+msgid "`link` is `\"identity\"`, `\"logit\"` or `\"log\"`. For example, DINO on the logit scale:"
+msgstr "`link` は `\"identity\"`、`\"logit\"`、`\"log\"` のいずれかです。たとえば、ロジット尺度の DINO は次のように書きます。"
+
+msgid "A subclass works like the built-in model with the same `structure` and `link`: estimation, standard errors, scoring, model fit and the diagnostics of the result, sampling weights, the bootstrap, profile-likelihood intervals, DIF screening and linking by common items, with the limits these have for the built-in model. `monotone=True` takes the saturated, conjunctive and disjunctive structures only, and `VB` the additive structure only with the logit link. Two things take the built-in classes only and refuse a subclass with `SpecificationError`: saving with `to_json()`, and the experimental Gibbs sampler."
+msgstr "サブクラスは、`structure` と `link` が同じ組み込みモデルと同じように動きます。推定、標準誤差、採点、モデル適合、結果の診断に加えて、標本ウェイト、ブートストラップ、プロファイル尤度の区間、DIF のスクリーニング、共通項目によるリンキングが使えます。組み込みモデルにある制限はそのまま当てはまります。`monotone=True` が受け付ける構造は saturated、conjunctive、disjunctive だけで、`VB` が additive を受け付けるのはロジットリンクのときだけです。次の 2 つは組み込みのクラスそのものだけを受け付け、サブクラスには `SpecificationError` を出します：`to_json()` による保存と、実験的なギブスサンプラーです。"
+
+msgid "This is all that a subclass can change. flexpydcm does not read methods or other fields that you add, so a new response function or design matrix cannot be written this way. A missing or unknown `structure` or `link` raises `SpecificationError`. Leave the class variables `uses_levels` and `level_effects` of polytomous attributes `False`: items then use mastery of the required level, as the pG-DINA does."
+msgstr "サブクラスで変えられるのはこれだけです。追加したメソッドやほかのフィールドを flexpydcm は読まないので、この方法では新しい反応関数や設計行列は書けません。`structure` や `link` がないか未知の値であれば `SpecificationError` になります。多値属性に関わるクラス変数 `uses_levels` と `level_effects` は `False` のままにしてください。この場合、項目は pG-DINA と同じく、要求されるレベルの習得の有無を使います。"
+
+msgid "Fixed and equal parameters"
+msgstr "パラメタの固定と等値"
+
+msgid "Parameters have the names of `res.parameters` and values on the scale of the item's link:"
+msgstr "パラメタの名前は `res.parameters` と同じで、値は項目のリンク関数の尺度で渡す。"
+
+msgid "fix the intercept of q4 at 0.2"
+msgstr "q4 の切片を 0.2 に固定"
+
+msgid "drop an interaction"
+msgstr "交互作用を除く"
+
+msgid "one guessing for all"
+msgstr "当て推量を全項目で共通に"
+
+msgid "3. Fitting"
+msgstr "3. 推定"
+
+msgid "`fit()` estimates by marginal maximum likelihood with the EM algorithm unless told otherwise."
+msgstr "`fit()` は、指定がなければ EM アルゴリズムによる周辺最尤法で推定する。"
+
+msgid "The settings of the algorithm are in `EM`, and `se` selects the standard errors:"
+msgstr "アルゴリズムの設定は `EM` に、標準誤差の種類は `se` に渡す。"
+
+msgid "\"hessian\" (default), \"opg\", \"sandwich\" or None"
+msgstr "\"hessian\"（既定）, \"opg\", \"sandwich\", None"
+
+msgid "EM is accelerated by SQUAREM wherever the model supports it (see [features](features.md#estimation-methods)). It stops by the same criterion as plain EM and reaches the same maximum in fewer EM steps. When the likelihood has several local maxima, though, the two can stop at different ones; compare several starts with `EM(n_starts=...)`. `EM(squarem=False)` gives plain EM."
+msgstr "モデルが対応していれば、EM は SQUAREM で加速される（[機能と制限](features.md#estimation-methods)を参照）。収束の判定は通常の EM と同じで、より少ない EM ステップで同じ最大値に達する。ただし尤度に極大が複数あるときは、両者が別の極大で止まることがある。`EM(n_starts=...)` で複数の初期値を比べるとよい。`EM(squarem=False)` で通常の EM になる。"
+
+msgid "`\"hessian\"` inverts the observed information, `\"opg\"` uses the outer product of the scores (as R GDINA with `SE.type = 3`), and `\"sandwich\"` combines both."
+msgstr ""
+"`\"hessian\"` は観測情報行列の逆行列、`\"opg\"` はスコアの外積（R の GDINA の `SE.type = 3`）、`\"sandwich\"` は両方を\n"
+"組み合わせたものである。"
+
+msgid "Several starting points"
+msgstr "複数の初期値"
+
+msgid "The likelihood of some models has several local maxima. `EM(n_starts=...)` runs a short EM from random starting points, continues the best ones to convergence and keeps the highest maximum:"
+msgstr ""
+"尤度に局所最大が複数あるモデルもある。`EM(n_starts=...)` は、乱数の初期値から短い EM を回し、よいものだけ収束まで\n"
+"続けて、最も高い最大値を採る。"
+
+msgid "log-likelihood of every start"
+msgstr "初期値ごとの対数尤度"
+
+msgid "Posterior modes, starting values and a fixed mastery proportion"
+msgstr "事後モード、初期値、習得率の固定"
+
+msgid "With priors, `EM` finds the posterior mode instead of the maximum of the likelihood, which keeps the estimates of small samples away from 0 and 1. The priors add pseudo-counts to the M-step, so their shapes must be at least 1:"
+msgstr "事前分布を与えると、`EM` は尤度の最大値の代わりに事後モードを求める。小さな標本でも推定値が 0 や 1 に張り付きにくくなる。事前分布は M ステップに擬似度数を足すので、形状母数は 1 以上にする:"
+
+msgid "the log-likelihood at the posterior mode"
+msgstr "事後モードでの対数尤度"
+
+msgid "`item_prior` also takes a mapping from item names to priors; items left out get none. `init` starts from an earlier fit of the same model, and `fixed_mastery` fixes the mastery proportion of one attribute. Fits over a grid of values give its profile likelihood:"
+msgstr "`item_prior` には項目名から事前分布への対応も渡せる。含めなかった項目には事前分布を置かない。`init` は同じモデルの前の推定結果から始め、`fixed_mastery` は 1 つの属性の習得率を固定する。値を変えて推定すればプロファイル尤度になる:"
+
+msgid "Editing the parameter table"
+msgstr "パラメタ表の編集"
+
+msgid "`Model.parameter_table()` lists every parameter with its starting value, whether it is free, its prior and its number `free_id`. Edit the table with pandas and pass it to `fit(..., table=...)`:"
+msgstr "`Model.parameter_table()` は、すべてのパラメタについて、初期値、自由に推定するか、事前分布、番号 `free_id` を一覧にする。pandas で編集して `fit(..., table=...)` に渡す:"
+
+msgid "make them equal"
+msgstr "等しくする"
+
+msgid "change only the starting value"
+msgstr "初期値だけを変える"
+
+msgid "The table replaces the fixed and equal parameters of the model. Settings that it cannot express raise an error that names the rows."
+msgstr "表は、モデルの固定・等値の指定を置き換える。表で表せない指定は、該当する行の名前を示すエラーになる。"
+
+msgid "`FitResult.parameter_table()` is the same table with the estimates as values. Rows have the same names in every model, so the values of an item bank can be copied into the table of a new form:"
+msgstr "`FitResult.parameter_table()` は、推定値が入った同じ形の表を返す。行の名前はどのモデルでも同じ付け方なので、項目バンクの値を新しいフォームの表に写せる:"
+
+msgid "the other items and the class proportions"
+msgstr "残りの項目とクラスの割合"
+
+msgid "Sampling weights"
+msgstr "標本ウェイト"
+
+msgid "For a sample drawn with unequal probabilities (large-scale assessments, other surveys), pass one weight per person with `weights=`. The estimates then maximise the weighted log-likelihood $\\sum_i w_i \\log L_i$. Use `se=\"sandwich\"`, the design-based standard errors (Binder, 1983):"
+msgstr "等しくない確率で抽出した標本（大規模学力調査などの調査データ）では、`weights=` に 1 人 1 つの重みを渡す。推定値は重み付き対数尤度 $\\sum_i w_i \\log L_i$ を最大にする。標準誤差には、設計に基づく `se=\"sandwich\"`（Binder, 1983）を使う:"
+
+msgid "yours come with the survey"
+msgstr "実際には調査データに付いている重みを使う"
+
+msgid "optional: the weights sum to the number of persons"
+msgstr "任意: 重みの和を人数にそろえる"
+
+msgid "\"persons: ... (sum of weights ...)\""
+msgstr "「persons: ... (sum of weights ...)」と表示される"
+
+msgid "The weights are used as given, not rescaled:"
+msgstr "重みは渡された値のまま使い、正規化しない:"
+
+msgid "`loglik`, `deviance`, `aic` and `bic` are on the scale of the weights, and `bic` uses the logarithm of the sum of the weights in place of $\\log N$. Rescale the weights as above to compare them with an unweighted fit. R CDM always rescales them so."
+msgstr "`loglik`・`deviance`・`aic`・`bic` は重みの尺度での値になる。`bic` は $\\log N$ の代わりに重みの和の対数を使う。重みなしの推定と比べるときは、上のように重みの和をそろえる。R CDM は常にこの正規化をする。"
+
+msgid "The estimates and the sandwich standard errors do not change when all weights are multiplied by the same number. With the priors of `EM(item_prior=..., class_prior=...)` they do, because the pseudo-counts of a prior are not weighted."
+msgstr "すべての重みを同じ数倍しても、推定値とサンドイッチ標準誤差は変わらない。ただし `EM(item_prior=..., class_prior=...)` の事前分布を使うと変わる。事前分布の擬似度数には重みがかからないため。"
+
+msgid "`n_persons` counts the persons with a positive weight. Persons with weight 0 do not enter the estimation, but keep their row in `posterior`."
+msgstr "`n_persons` は重みが正の人数。重みが 0 の人は推定に入らないが、`posterior` の行は残る。"
+
+msgid "Integer weights give the same fit as repeating the rows. Only then are `se=\"hessian\"` (the default) and `se=\"opg\"` valid, so `fit()` warns when `weights` is used with them."
+msgstr "整数の重みは、行をその回数だけ繰り返したデータと同じ推定になる。`se=\"hessian\"`（既定）と `se=\"opg\"` が正しいのはこの場合だけなので、`weights` と一緒に使うと `fit()` が警告する。"
+
+msgid "What you can do with a weighted fit:"
+msgstr "重み付きの結果でできること:"
+
+msgid "Uses the weighted estimates and their covariance"
+msgstr "重み付きの推定値とその共分散を使う"
+
+msgid "Fits again with the same weights"
+msgstr "同じ重みで推定し直す"
+
+msgid "`dif()`, `screen_common_items(data=...)`; `dif_screen()` takes `weights=` itself"
+msgstr "`dif()`、`screen_common_items(data=...)`。`dif_screen()` には `weights=` を直接渡す"
+
+msgid "Information criteria only, no tests"
+msgstr "情報量規準だけで、検定はしない"
+
+msgid "`compare_fits()`; the fits must have the same weights"
+msgstr "`compare_fits()`。すべての結果の重みが同じでなければならない"
+
+msgid "`m2()`, `item_fit()`, `item_pair_fit()`, `classification_accuracy()`, `reliability()`, `validate_q_matrix()`, `lagrange()`, `bootstrap()`, `profile_ci()`, `lr_test()`, and `test=\"lr\"` of `item_model_tests()`, `dif()` and `dif_screen()`"
+msgstr "`m2()`・`item_fit()`・`item_pair_fit()`・`classification_accuracy()`・`reliability()`・`validate_q_matrix()`・`lagrange()`・`bootstrap()`・`profile_ci()`・`lr_test()` と、`item_model_tests()`・`dif()`・`dif_screen()` の `test=\"lr\"`"
+
+msgid "The functions in the last row count every person once, or their reference distribution does not hold for a weighted likelihood. The Wald tests take their covariance from `se=`, so they too need `se=\"sandwich\"`."
+msgstr "最後の行の関数は、全員を 1 回ずつ数えるか、重み付き尤度では参照分布が成り立たない。Wald 検定の共分散は `se=` で決まるので、Wald 検定にも `se=\"sandwich\"` が必要になる。"
+
+msgid "`weights` needs `EM` and does not support covariates, multilevel or longitudinal models yet. Clusters and strata of the sampling design are not taken into account; persons sampled within schools usually have larger standard errors than those reported here. (`cluster=` is the argument of [multilevel models](#multilevel-models), not of the standard errors.)"
+msgstr "`weights` は `EM` だけで使える。共変量、マルチレベルモデル、縦断モデルにはまだ対応していない。標本設計のクラスターと層は考慮しない。学校の中から人を抽出したデータでは、実際の標準誤差はふつうここで報告する値より大きい（`cluster=` は[マルチレベルモデル](#multilevel-models)の引数で、標準誤差の引数ではない）。"
+
+msgid "Watching a fit"
+msgstr "推定の経過を見る"
+
+msgid "`fit(..., progress=True)` shows one status line on `stderr`, and `verbose=1` or `2` logs through the `flexpydcm` logger. `track=True` records the iterations (also in `VB`), without the extrapolated points of SQUAREM:"
+msgstr "`fit(..., progress=True)` は `stderr` に状態を 1 行で表示し、`verbose=1`・`2` は `flexpydcm` ロガーに記録を出す。`track=True` は反復ごとの値を記録する（`VB` でも使える）。SQUAREM が外挿した点は記録に入らない。"
+
+msgid "iter, loglik, max_change"
+msgstr "iter, loglik, max_change"
+
+msgid "iter, item, param, estimate"
+msgstr "iter, item, param, estimate"
+
+msgid "Reusing compiled programs"
+msgstr "コンパイル結果の再利用"
+
+msgid "`fit()` compiles its programs with JAX the first time a process sees a model of a given size. For scripts that are run again and again (simulation studies), `fd.enable_compilation_cache()` (with `import flexpydcm as fd`), called before the first fit, keeps the compiled programs on disk for later processes. It is off unless you call it, because it changes JAX's configuration for the whole process. Estimates do not change. The default directory is `~/.cache/flexpydcm/jax` on Linux."
+msgstr "`fit()` は、あるサイズのモデルをプロセスで初めて推定するときに JAX でプログラムをコンパイルする。同じスクリプトを何度も流す場合（シミュレーションなど）は、最初の推定の前に `fd.enable_compilation_cache()`（`import flexpydcm as fd`）を呼ぶと、コンパイル結果がディスクに残り、後のプロセスで使われる。JAX の設定をプロセス全体で変えるので、呼ばない限り無効。推定値は変わらない。既定の場所は Linux では `~/.cache/flexpydcm/jax`。"
+
+msgid "4. Reading the results"
+msgstr "4. 結果の読み方"
+
+msgid "item, param, estimate, se"
+msgstr "item, param, estimate, se"
+
+msgid "item, pattern, probability"
+msgstr "item, pattern, probability"
+
+msgid "pattern, proportion"
+msgstr "pattern, proportion"
+
+msgid "attribute, prevalence"
+msgstr "attribute, prevalence"
+
+msgid "covariance matrix of the free parameters, in the order of res.free_parameters"
+msgstr "自由パラメタの共分散行列。順序は res.free_parameters と同じ"
+
+msgid "Attribute mastery comes from `score()`, for the fitted persons or for new ones:"
+msgstr "属性の習得状態は `score()` で推定する。推定に使った受検者にも、新しい受検者にも使える。"
+
+msgid "\"EAP\": posterior mastery probability of each attribute"
+msgstr "\"EAP\": 属性ごとの事後習得確率"
+
+msgid "0/1 pattern with the highest posterior probability"
+msgstr "事後確率が最も高い 0/1 のパターン"
+
+msgid "0/1 pattern with the highest likelihood"
+msgstr "尤度が最も高い 0/1 のパターン"
+
+msgid "Total scores"
+msgstr "合計得点"
+
+msgid "`score_distribution()` gives the distribution of the total score that the model implies, for example to compare it with the observed scores or to see how well the total score separates the classes:"
+msgstr "`score_distribution()` は、モデルから導かれる合計得点の分布を返す。観測された得点と比べたり、合計得点がクラスをどれだけ分けるかを見たりするのに使う:"
+
+msgid "score, probability"
+msgstr "score, probability"
+
+msgid "of these items only"
+msgstr "この 3 項目だけの得点"
+
+msgid "pattern, score, probability: one per class"
+msgstr "pattern, score, probability。クラスごとに 1 つの分布"
+
+msgid "It is the distribution of complete answers. If persons took only some of the items, name these items. A sequential item scores the steps completed, and a multiple-group model needs `group=`."
+msgstr "これは全項目に答えたときの分布になる。一部の項目しか受けていない受検者については、その項目を指定する。逐次モデルの項目の得点は完了したステップの数で、多母集団のモデルでは `group=` が要る。"
+
+msgid "Bootstrap"
+msgstr "ブートストラップ"
+
+msgid "`bootstrap()` gives standard errors and percentile intervals of the item parameters, class proportions and attribute prevalences without relying on the asymptotic approximation:"
+msgstr "`bootstrap()` は、項目パラメタ・クラスの割合・属性の習得率の標準誤差とパーセンタイル区間を、漸近近似に頼らずに求める。"
+
+msgid "item, param, estimate, se, boot_mean, boot_se, bias, lower, upper"
+msgstr "item, param, estimate, se, boot_mean, boot_se, bias, lower, upper"
+
+msgid "the same columns, without se"
+msgstr "同じ列（se なし）"
+
+msgid "intervals at another level"
+msgstr "別の水準の区間"
+
+msgid "replicates that converged; the others are left out"
+msgstr "収束した反復の数。収束しなかった反復は除く"
+
+msgid "`method=\"nonparametric\"` (the default) draws persons with replacement and `method=\"parametric\"` simulates responses from the fitted model."
+msgstr "`method=\"nonparametric\"`（既定）は受検者を復元抽出し、`method=\"parametric\"` は当てはめたモデルから反応を生成する。"
+
+msgid "Plausible values"
+msgstr "plausible values"
+
+msgid "A point estimate hides how uncertain a classification is, so analyses that relate mastery to other variables should not treat it as observed. Plausible values are draws of each person's attribute pattern from its posterior distribution. Run the analysis on every set and combine the results by Rubin's rules:"
+msgstr "点推定は分類の不確かさを隠すので、習得をほかの変数と関連づける分析では、点推定を観測値のように扱ってはいけません。plausible values は、各受検者の属性パターンを事後分布から引いた値です。引いた組ごとに分析を行い、Rubin の規則で統合します:"
+
+msgid "the first set; columns A1, A2, A3"
+msgstr "1 組目。列は A1, A2, A3"
+
+msgid "The `key` is required: the same key, data and model give the same draws. `\"PV\"` works wherever the EAP does: single and multiple groups (`group=`), covariates (`covariates=`, each person's own prior), mixtures (the pattern is drawn, not the component), sequential, multiple-choice and polytomous-attribute models (levels are drawn), EM and variational Bayes. A longitudinal result draws whole paths over the time points (`long.score(df_long, method=\"PV\", key=key)`), so the changes within a set are draws too. Multilevel results have no `score()` and so no plausible values."
+msgstr "`key` は必須です。同じ key、データ、モデルからは同じ値が出ます。`\"PV\"` は EAP が使える場面で使えます: 単一の集団と多母集団（`group=`）、共変量（`covariates=`、受検者ごとの事前分布）、混合モデル（引くのはパターンで、成分ではない）、sequential・多肢選択・多値属性のモデル（水準を引く）、EM と変分ベイズ。縦断モデルの結果は時点をまたぐ経路全体を引く（`long.score(df_long, method=\"PV\", key=key)`）ので、組の中の時点間の変化も抽出値です。マルチレベルの結果には `score()` がないため、plausible values もありません。"
+
+msgid "The draws are conditional on the estimated parameters (the variational expectations for VB): they carry the uncertainty about a person's pattern, not about the parameters. To relate the pattern to a variable without bias, put that variable into the model as a covariate."
+msgstr "抽出は推定したパラメタ（VB では変分期待値）を条件としています。受検者のパターンの不確かさは反映しますが、パラメタの不確かさは反映しません。パターンと変数の関係を偏りなく調べるには、その変数を共変量としてモデルに入れてください。"
+
+msgid "Saving and loading"
+msgstr "保存と読み込み"
+
+msgid "`to_json()` saves a fit as plain JSON (never `pickle`), and `from_json()` of the same class (`FitResult`, `VBFitResult`, `LongitudinalFitResult` and so on; `fit_mc_sdt` returns an `MCSDTResult`) loads it without fitting again: the tables are the same to the last bit, and `score()` and the diagnostics work as before (those that take the data need the same data again)."
+msgstr "`to_json()` は推定結果をただの JSON（`pickle` は使わない）で保存し、同じクラス（`FitResult`、`VBFitResult`、`LongitudinalFitResult` など。`fit_mc_sdt` の結果は `MCSDTResult`）の `from_json()` が推定し直さずに読み込む。表は 1 ビットも変わらず、`score()` と診断も同じように使える（データを引数に取るメソッドには同じデータをもう一度渡す）。"
+
+msgid "or res.to_json(\"fit.json\") to write a file"
+msgstr "ファイルに書くなら res.to_json(\"fit.json\")"
+
+msgid "or FitResult.from_json(\"fit.json\")"
+msgstr "または FitResult.from_json(\"fit.json\")"
+
+msgid "The file has a schema version and is read strictly: an unknown or missing field, or a version this flexpydcm does not know, is an error. It holds the posterior class probabilities (and, if used, the sampling weights) of every fitted person, and for multilevel and MC-SDT models also the labels of the clusters or persons, so treat it as you treat the data. `EM(init=...)` and user-defined item models are not saved, and labels that are dates, categories or tuples cannot be saved."
+msgstr "ファイルにはスキーマのバージョンがあり、厳密に読む。未知のフィールドや欠けたフィールド、この flexpydcm が知らないバージョンはエラーになる。当てはめた受検者全員のクラス事後確率（使った場合は標本ウェイトも）が入り、マルチレベルと MC-SDT のモデルではクラスタや受検者のラベルも入るので、データと同じように扱うこと。`EM(init=...)` と利用者が定義した項目モデルは保存できず、日付・カテゴリ・タプルのラベルも保存できない。"
+
+msgid "5. Variational Bayes"
+msgstr "5. 変分ベイズ"
+
+msgid "`VB` is a deterministic coordinate ascent with conjugate priors, for `GDINA`, `DINA` and `DINO` items, multiple-choice models and longitudinal models:"
+msgstr ""
+"`VB` は共役事前分布を使う決定論的な座標上昇法である。`GDINA`・`DINA`・`DINO` の項目、多肢選択のモデル、縦断モデルに\n"
+"使える。"
+
+msgid "lower bound of the log marginal likelihood, for model comparison"
+msgstr "対数周辺尤度の下限。モデル比較に使える"
+
+msgid "item, param, mean, sd"
+msgstr "item, param, mean, sd"
+
+msgid "item, pattern, probability, sd"
+msgstr "item, pattern, probability, sd"
+
+msgid "`LLM` items get normal priors on the intercept and on the main effects, and normal posteriors on the logit scale (Pólya-Gamma augmentation; Polson, Scott & Windle, 2013). The defaults are those of [Gibbs sampling](#18-gibbs-sampling-experimental):"
+msgstr "`LLM` 項目では、切片と主効果に正規事前分布を置き、ロジット尺度の正規事後分布を求めます（Pólya-Gamma 補助変数。Polson, Scott & Windle, 2013）。既定の事前分布は[ギブスサンプリング](#18-gibbs-sampling-experimental)と同じです。"
+
+msgid "item, param, mean, sd on the logit scale"
+msgstr "item, param, mean, sd（ロジット尺度）"
+
+msgid "The saturated log-linear CDM, `GDINA(link=\"logit\")`, keeps the Beta prior on the success probabilities by default, which gives the fit of `GDINA()`: its updates are closed form without augmentation, but the parameters on the logit scale have no posterior in closed form. `logit_prior=\"normal\"` gives it the normal priors instead, and `parameters` their posterior:"
+msgstr "飽和の対数線形 CDM である `GDINA(link=\"logit\")` は、既定では成功確率に Beta 事前分布を置き、`GDINA()` と同じ結果になります。補助変数なしで更新が閉形式になりますが、ロジット尺度のパラメタの事後分布は閉形式では求まりません。`logit_prior=\"normal\"` を指定すると代わりに正規事前分布を置き、`parameters` でその事後分布が得られます。"
+
+msgid "The standard deviations of `VB` are too small, because the approximation treats the item parameters and the persons' classes as independent: with 24 items they are typically 0.7 to 0.85 of those of [Gibbs sampling](#18-gibbs-sampling-experimental), and about 85% of the 95% intervals contain the true value. Use `EM` or Gibbs sampling for standard errors and intervals. With normal priors all items of the model must have the logit link, with binary attributes and a single group. An `LLM` in which every item requires one attribute only is the saturated model, and `logit_prior` applies to it."
+msgstr "`VB` の標準偏差は小さすぎます。項目パラメタと受検者のクラスを独立とみなす近似だからです。24 項目では[ギブスサンプリング](#18-gibbs-sampling-experimental)の 0.7〜0.85 倍が普通で、95% 区間が真値を含む割合は約 85% です。標準誤差や区間には `EM` かギブスサンプリングを使ってください。正規事前分布を使うには、モデルの全項目がロジットリンクで、属性が 2 値、母集団が 1 つである必要があります。どの項目にも属性が 1 つしか要らない `LLM` は飽和モデルと同じなので、`logit_prior` に従います。"
+
+msgid "6. Fit and classification accuracy"
+msgstr "6. 適合度と分類精度"
+
+msgid "M2, RMSEA2 with its 90% interval, SRMSR, TLI, CFI"
+msgstr "M2, RMSEA2 と 90% 区間, SRMSR, TLI, CFI"
+
+msgid "per item: proportion-correct residual, largest |z| with other items"
+msgstr "項目ごと: 正答率の残差と、ほかの項目との最大の |z|"
+
+msgid "residual correlations and log odds ratios of item pairs"
+msgstr "項目対ごとの相関・対数オッズ比の残差"
+
+msgid "per person: lz, and LR tests of spuriously high / low responding"
+msgstr "受検者ごと: lz と、異常に高い・低い反応の尤度比検定"
+
+msgid "per attribute: test-retest reliability, kappa and other agreement measures"
+msgstr "属性ごと: 再テスト信頼性、κ などの一致の指標"
+
+msgid "accuracy and consistency of the classification"
+msgstr "分類の精度と一貫性"
+
+msgid "GDI, P(1) - P(0) and CDI of the items, attributes and test"
+msgstr "項目・属性・テストの GDI、P(1) - P(0)、CDI"
+
+msgid "The likelihood ratio tests of `person_fit()` flag too many regular persons. A small `p_high` says little about a person who masters all attributes, and a small `p_low` little about one who masters none: in simulations with 24 items and no misfit, 48% to 99% of the persons who master all attributes had `p_high < 0.05`, and 19% to 78% of those who master none had `p_low < 0.05`. For the persons in between it was 3% to 7%. See [Accuracy](accuracy.md#model-item-and-person-fit)."
+msgstr "`person_fit()` の尤度比検定は、問題のない受検者を検出しすぎる。全属性の習得者で `p_high` が小さいことや、どの属性も習得していない人で `p_low` が小さいことには、ほとんど意味がない。当てはまりに問題のない 24 項目のシミュレーションで、全属性の習得者の 48〜99% が `p_high < 0.05`、どの属性も習得していない人の 19〜78% が `p_low < 0.05` になった。その中間の人では 3〜7% だった。[精度](accuracy.md#model-item-and-person-fit)を参照。"
+
+msgid "the tests within the class of each person"
+msgstr "各受検者のクラスの中での検定"
+
+msgid "`likelihood=\"conditional\"` tests within the class the person is classified into, instead of summing over the classes. It flags at most 5% of the regular persons in our simulations, but it treats the class as known although it is estimated. To find aberrant persons, use the default: the variant misses most of the strongly aberrant ones, because their responses move them to another class, which then explains the responses. With 48 DINA items and 30% of the responses replaced by correct ones it flagged 65% of the persons, and with 50% replaced only 35%; the default flagged 87% and 95%. A large p-value is therefore no evidence of regular responding. The variant is flexpydcm's own and not compared with R: it is checked against the default test of a model with one class, against a separate calculation, and by simulation."
+msgstr "`likelihood=\"conditional\"` は、クラスについて和をとらず、受検者が分類されたクラスの中で検定する。シミュレーションで検出した問題のない受検者は 5% 以下だった。ただし、クラスは推定したものなのに、既知として扱う。異常な受検者を見つける目的なら、既定の方法を使う。この変種は、強い異常のある受検者の多くを見逃す。異常な反応のせいで別のクラスに分類され、そのクラスで反応が説明できてしまうためである。DINA の 48 項目で反応の 30% を正答に置き換えると、検出した受検者は 65%、50% を置き換えると 35% だけだった。既定の方法では 87% と 95% である。したがって、p 値が大きくても、反応に問題がないとは言えない。この変種は flexpydcm 独自のもので、R とは比べていない。クラスが 1 つのモデルでの既定の検定、別の計算、シミュレーションで確かめた。"
+
+msgid "7. Comparing models"
+msgstr "7. モデルの比較"
+
+msgid "`lr_test()` compares nested models fitted to the same data, and `item_model_tests()` tests item by item whether G-DINA can be replaced by a reduced model:"
+msgstr ""
+"`lr_test()` は同じデータに当てはめた入れ子のモデルを比べる。`item_model_tests()` は、G-DINA を縮約モデルに\n"
+"置き換えられるかを項目ごとに検定する。"
+
+msgid "restricted model first"
+msgstr "制約の強いモデルを先に渡す"
+
+msgid "Wald tests: item, model, x2, df, p, adj_p"
+msgstr "Wald 検定: item, model, x2, df, p, adj_p"
+
+msgid "likelihood ratio tests, refitting the item"
+msgstr "推定し直す尤度比検定"
+
+msgid "Use item models without `monotone=True` here, both in the fit and in `models=`. The tests assume that no order constraint is active; a constrained reduced model raises an error, and an item fitted with `monotone=True` gives a warning, because its p-values can be too large. A likelihood ratio test of such an item is NaN when the reduced model reverses the order and fits better."
+msgstr "この検定では、推定するモデルにも `models=` にも、`monotone=True` を付けない項目モデルを使う。検定は、順序の制約が効いていないことを前提にしている。`models=` に `monotone=True` の縮約モデルを渡すとエラーになる。`monotone=True` で推定した項目を検定すると、p 値が大きくなりすぎることがあるので警告が出る。このような項目の尤度比検定は、縮約モデルが順序を逆転させて、よりよく当てはまるとき NaN になる。"
+
+msgid "`compare_fits()` puts any number of models in one table: the information criteria (AIC, BIC, CAIC, SABIC) and the likelihood ratio test of each model against the one before it. Give nested models from the most restricted to the least restricted. The test is left out (NaN) when a model does not have more parameters than the one before it. As in `lr_test()`, nothing else about the nesting is checked, so read the test only for models that are nested:"
+msgstr ""
+"`compare_fits()` はモデルをいくつでも 1 つの表に並べる。情報量規準（AIC・BIC・CAIC・SABIC）と、1 つ前のモデルに対する\n"
+"尤度比検定を出す。入れ子のモデルを制約の強い順に渡す。1 つ前のモデルよりパラメタ数が多くない行では、検定の列は NaN に\n"
+"なる。`lr_test()` と同じく、入れ子かどうかをそれ以上は調べないので、検定は入れ子のモデルについてだけ読む:"
+
+msgid "`wald()` tests your own hypotheses about the free parameters, linear or not:"
+msgstr "`wald()` は、自由パラメタについて自分で立てた仮説（線形でも非線形でもよい）を検定する:"
+
+msgid "[\"q1.intercept\", \"q1.A1\", ..., \"latent.log(001/111)\", ...]"
+msgstr "[\"q1.intercept\", \"q1.A1\", ..., \"latent.log(001/111)\", ...]"
+
+msgid "equal intercepts: x2, df, p"
+msgstr "切片が等しい: x2, df, p"
+
+msgid "equal effects, by the delta method"
+msgstr "効果が等しい（デルタ法）"
+
+msgid "`lagrange()` tests whether to release a constraint from the restricted fit alone, which is quick when there are many candidates:"
+msgstr "`lagrange()` は、制約付きの推定だけを使って、制約を外すべきかを検定する。候補が多いときに速い:"
+
+msgid "G-DINA instead of DINA, item by item"
+msgstr "項目ごとに DINA を G-DINA に替える"
+
+msgid "released, x2, df, p, adj_p, expected_change"
+msgstr "released, x2, df, p, adj_p, expected_change"
+
+msgid "`profile_ci()` gives confidence intervals from the likelihood ratio. They stay inside the range of the parameter, so use them instead of the standard errors for success probabilities or mastery proportions near 0 or 1:"
+msgstr "`profile_ci()` は尤度比による信頼区間を返す。区間はパラメタの取りうる範囲に収まるので、0 や 1 に近い正答確率や習得率では標準誤差の代わりに使う:"
+
+msgid "estimate, lower, upper, ..."
+msgstr "estimate, lower, upper, ..."
+
+msgid "Every interval refits the model about ten times; without `parameters` it covers all item parameters and mastery proportions."
+msgstr "1 つの区間につきモデルを 10 回ほど推定し直す。`parameters` を省くと、すべての項目パラメタと習得率の区間を求める。"
+
+msgid "8. The distribution of the attributes"
+msgstr "8. 属性の分布"
+
+msgid "By default every attribute pattern has a free proportion (`Saturated`), which takes $2^K - 1$ parameters. `with_latent()` selects a structural model with fewer:"
+msgstr ""
+"既定では、属性パターンごとに自由な割合を推定する（`Saturated`、$2^K - 1$ 個のパラメタ）。`with_latent()` で、\n"
+"パラメタの少ない構造モデルを選べる。"
+
+msgid "param, estimate, se (intercepts and slopes)"
+msgstr "param, estimate, se（切片と傾き）"
+
+msgid "independent attributes"
+msgstr "属性が独立"
+
+msgid "log-linear, up to two-way interactions"
+msgstr "対数線形（2 次の交互作用まで）"
+
+msgid "dichotomised multivariate normal: thresholds and correlations (corr[A1,A2], ...)"
+msgstr "多変量正規を二値化したモデル: 閾値と相関（corr[A1,A2], ...）"
+
+msgid "its standard errors take long to compute"
+msgstr "このモデルの標準誤差は計算に時間がかかる"
+
+msgid "Bayesian network (soft hierarchy): P(mastery | parents), rows A2|A1=0, A2|A1=1, ..."
+msgstr "ベイジアンネットワーク（ソフトな階層）: P(習得 | 親)、行は A2|A1=0, A2|A1=1, ..."
+
+msgid "`Tetrachoric(structure=\"one_factor\")` reports loadings on one factor instead of correlations."
+msgstr "`Tetrachoric(structure=\"one_factor\")` は、相関の代わりに 1 因子への負荷量を返す。"
+
+msgid "Attribute hierarchies"
+msgstr "属性階層"
+
+msgid "A hierarchy removes the patterns it forbids. It combines with any of the distributions above:"
+msgstr "属性階層は、許されないパターンを除く。上のどの分布とも組み合わせられる。"
+
+msgid "no A2 without A1, no A3 without A2"
+msgstr "A1 なしに A2 は、A2 なしに A3 は習得できない"
+
+msgid "Person covariates"
+msgstr "受検者の共変量"
+
+msgid "The attribute distribution can depend on numeric covariates (latent class regression). The table of covariates has one row per person, in the order of the responses:"
+msgstr "属性の分布を数値の共変量で説明できる（潜在クラス回帰）。共変量の表は受検者ごとに 1 行で、反応データと同じ順に並べる。"
+
+msgid "param, covariate, estimate, se (a logistic regression per attribute)"
+msgstr "param, covariate, estimate, se（属性ごとのロジスティック回帰）"
+
+msgid "class proportions of every person"
+msgstr "受検者ごとのクラスの割合"
+
+msgid "the persons' own priors"
+msgstr "受検者ごとの事前分布で推定"
+
+msgid "With `HigherOrder` the ability is regressed on the covariates, $\\theta_i \\sim N(x_i^\\top\\gamma, 1)$."
+msgstr "`HigherOrder` では、能力を共変量に回帰する（$\\theta_i \\sim N(x_i^\\top\\gamma, 1)$）。"
+
+msgid "9. The Q-matrix"
+msgstr "9. Q 行列"
+
+msgid "Validation"
+msgstr "検証"
+
+msgid "`validate_q_matrix()` suggests corrections of the Q-matrix from a G-DINA fit:"
+msgstr "`validate_q_matrix()` は、G-DINA の推定結果から Q 行列の修正を提案する。"
+
+msgid "PVAF"
+msgstr "PVAF"
+
+msgid "suggested Q-matrix"
+msgstr "提案する Q 行列"
+
+msgid "entries that differ: item, attribute, original, suggested"
+msgstr "変わった要素: item, attribute, original, suggested"
+
+msgid "the Hull method and its table"
+msgstr "Hull 法とその表"
+
+msgid "`check_identifiability()` checks whether a Q-matrix can be identified (Gu & Xu, 2021):"
+msgstr "`check_identifiability()` は、Q 行列が識別できる条件を調べる（Gu & Xu, 2021）。"
+
+msgid "strict, generic, conditions"
+msgstr "strict, generic, conditions"
+
+msgid "`refine_q_matrix()` corrects a provisional Q-matrix without a parametric model (Chiu, 2013). It replaces the q-vector of the item with the largest residual sum of squares under the [NPC](#15-nonparametric-classification) classification by the one that minimises it, item by item:"
+msgstr ""
+"`refine_q_matrix()` は、パラメトリックなモデルを使わずに暫定の Q 行列を修正する（Chiu, 2013）。\n"
+"[NPC](#15-nonparametric-classification) の分類のもとで残差平方和が最も大きい項目の q ベクトルを、それを最小にするものに\n"
+"置き換えることを、項目ごとに繰り返す。"
+
+msgid "refined Q-matrix"
+msgstr "修正した Q 行列"
+
+msgid "changed entries: item, attribute, initial, refined"
+msgstr "変わった要素: item, attribute, initial, refined"
+
+msgid "Estimation from the responses"
+msgstr "反応データからの推定"
+
+msgid "`estimate_q_matrix()` needs only the responses and the number of attributes. The order of the attributes it returns is arbitrary; `align_q_matrix()` puts them in the order of a reference."
+msgstr ""
+"`estimate_q_matrix()` に必要なのは、反応データと属性数だけである。返ってくる属性の順序は任意なので、\n"
+"`align_q_matrix()` で参照の Q 行列の順に並べる。"
+
+msgid "`FactorLoading` dichotomises the loadings of an exploratory factor analysis (Wang, Song & Ding, 2018). It is fast and deterministic, and gives a first guess:"
+msgstr ""
+"`FactorLoading` は、探索的因子分析の負荷量を二値化する（Wang, Song & Ding, 2018）。高速で決定論的なので、最初の\n"
+"見当をつけるのに向く。"
+
+msgid "quartimin-rotated loadings (tetrachoric correlations, least squares)"
+msgstr "quartimin 回転後の負荷量（四分相関、最小二乗法）"
+
+msgid "`StochasticVB` estimates the Q-matrix of the DINA model (Oka & Okada, 2023). The mini-batches and the initial Q-matrices are random, so a seed is required; the same seed gives the same result. The settings below are smaller than the defaults, to keep the example short:"
+msgstr ""
+"`StochasticVB` は DINA モデルの Q 行列を推定する（Oka & Okada, 2023）。ミニバッチと Q 行列の初期値に乱数を使うので\n"
+"シードが必須で、同じシードなら同じ結果になる。下の設定は、例を短くするために既定値より小さくしている。"
+
+msgid "average over the iterations, before rounding"
+msgstr "反復の平均（丸める前）"
+
+msgid "`PenalizedEM` does not assume the DINA model (Chen, Liu, Xu & Ying, 2015). Every item gets the saturated logit model over all attributes, and the Q-matrix is read from the coefficients that a SCAD, lasso or truncated lasso penalty leaves non-zero. BIC chooses the penalty weight. The starting values are random, so a seed is required:"
+msgstr ""
+"`PenalizedEM` は DINA モデルを仮定しない（Chen, Liu, Xu & Ying, 2015）。各項目に全属性の飽和ロジットモデルを当て、\n"
+"SCAD・lasso・truncated lasso の罰則で 0 にならなかった係数から Q 行列を読み取る。罰則の重みは BIC で選ぶ。初期値に\n"
+"乱数を使うので、シードが必須である。"
+
+msgid "intercept, A1, ..., A1:A2, ... of the refit without a penalty"
+msgstr "罰則なしで推定し直した intercept, A1, ..., A1:A2, ..."
+
+msgid "per penalty weight: non-zero coefficients, log-likelihood, BIC"
+msgstr "罰則の重みごとの非ゼロ係数の数・対数尤度・BIC"
+
+msgid "These methods return one Q-matrix. The posterior distribution of the Q-matrix of a DINA or DINO model is in [section 18](#18-gibbs-sampling-experimental) (experimental)."
+msgstr "これらの方法は Q 行列を 1 つ返す。DINA・DINO モデルの Q 行列の事後分布は [18 節](#18-gibbs-sampling-experimental)で扱う（experimental）。"
+
+msgid "Number of attributes"
+msgstr "属性数"
+
+msgid "eigenvalues against permuted data"
+msgstr "固有値を並べ替えたデータと比べる"
+
+msgid "AIC of the fitted models"
+msgstr "当てはめたモデルの AIC"
+
+msgid "Read these suggestions with care: with the default G-DINA model `compare_n_attributes()` can favour too many attributes (see [accuracy and validation](accuracy.md#q-matrix-and-number-of-attributes))."
+msgstr ""
+"これらの提案は慎重に読む。既定の G-DINA モデルでは、`compare_n_attributes()` が多すぎる属性数を選ぶことがある\n"
+"（[精度と検証](accuracy.md#q-matrix-and-number-of-attributes)）。"
+
+msgid "10. Groups, mixtures and clusters"
+msgstr "10. 多母集団・混合・マルチレベル"
+
+msgid "Multiple groups and DIF"
+msgstr "多母集団と DIF"
+
+msgid "Every group has its own attribute distribution; the item parameters are shared unless freed:"
+msgstr "群ごとに属性の分布を推定する。項目パラメタは、指定した項目を除いて群の間で共通である。"
+
+msgid "group label of each person"
+msgstr "受検者ごとの群"
+
+msgid "group, pattern, proportion"
+msgstr "group, pattern, proportion"
+
+msgid "q3, q7 per group"
+msgstr "q3, q7 は群ごとに推定"
+
+msgid "group, pattern, proportion, sd"
+msgstr "group, pattern, proportion, sd"
+
+msgid "DIF tests: item, converged, x2, df, p, adj_p"
+msgstr "DIF 検定: item, converged, x2, df, p, adj_p"
+
+msgid "reduced models, with the information of all groups"
+msgstr "縮約モデルの検定。全群の情報を使う"
+
+msgid "`item_model_tests()` tests an item that is free across groups once: the reduced model holds in every group. To test a group by itself, fit the model to that group only."
+msgstr "`item_model_tests()` は、群別の項目を「縮約モデルが全群で成り立つ」という仮説で 1 回だけ検定する。1 つの群だけを検定するには、その群だけにモデルを当てはめる。"
+
+msgid "`dif()` tests an item with all other items as anchors. If some of those have DIF too, items without DIF are flagged as well. Name items known to be free of DIF with `anchors=`, or let `dif_screen()` remove the flagged items from the anchors:"
+msgstr "`dif()` はほかの全項目をアンカーにして項目を検定する。その中にも DIF のある項目があると、DIF のない項目まで検出される。DIF がないと分かっている項目を `anchors=` で指定するか、`dif_screen()` で検出された項目をアンカーから外す。"
+
+msgid "every item tested against the final anchors"
+msgstr "最終的なアンカーに対する各項目の検定"
+
+msgid "the tests of every round"
+msgstr "各ラウンドの検定"
+
+msgid "the model with the flagged items free across groups"
+msgstr "検出された項目を群別にしたモデル"
+
+msgid "With `scheme=\"drop_sequential\"` a flag is never removed, so an item flagged in the first round because of the other items stays flagged; read its `adj_p` in `screen.table`."
+msgstr "`scheme=\"drop_sequential\"` では一度付いた検出が外れない。ほかの項目の影響で最初のラウンドに検出された項目は検出されたまま残るので、`screen.table` の `adj_p` を見る。"
+
+msgid "In a large sample a small difference is significant too. `dif_effect_sizes()` gives the size of the differences between the groups in score points, per item and for the whole test:"
+msgstr "標本が大きいと小さな差も有意になる。`dif_effect_sizes()` は群の間の差の大きさを、項目ごととテスト全体について得点の単位で示す。"
+
+msgid "signed_, unsigned_ and maximum_difference; also takes `screen`"
+msgstr "signed_・unsigned_・maximum_difference。`screen` も渡せる"
+
+msgid "Items shared across groups have differences of 0. `flexpydcm.plotting.plot_dif_effects(freed)` draws the signed and unsigned differences of the freed items ([Figures](#17-figures))."
+msgstr "群の間で共通の項目の差は 0 になる。`flexpydcm.plotting.plot_dif_effects(freed)` は、群別の項目の符号つきの差と符号なしの差を描く（[図](#17-figures)）。"
+
+msgid "Forms with common items"
+msgstr "共通項目のある複数フォーム"
+
+msgid "With a correct model and the saturated distribution of the attributes, the item parameters of a DCM do not depend on the population (de la Torre & Lee, 2010). Forms with common items therefore need no transformation of a scale. Either estimate the forms together, with one group per form and missing values for the items of the other form:"
+msgstr "モデルが正しく、属性の分布が飽和なら、DCM の項目パラメタは母集団によらない（de la Torre & Lee, 2010）。そのため、共通項目のあるフォームに尺度の変換は要らない。1 つの方法は、フォームごとに群を分け、相手のフォームの項目を欠測にして同時に推定すること:"
+
+msgid "items 5 to 8 are in both forms"
+msgstr "項目 5〜8 は両方のフォームにある"
+
+msgid "NaN where a form lacks an item"
+msgstr "フォームにない項目は NaN"
+
+msgid "the item parameters are shared"
+msgstr "項目パラメタは共通"
+
+msgid "or fix the common items at the values of an earlier fit, the item bank, and estimate the new items and the class proportions of the new population:"
+msgstr "もう 1 つは、共通項目を以前の推定値（項目バンク）に固定し、新しい項目と新しい母集団のクラスの比率を推定すること:"
+
+msgid "bank: also a saved parameter_table()"
+msgstr "bank には保存した parameter_table() も渡せる"
+
+msgid "The standard errors of this fit take the values of the bank as known, so they are too small, above all those of the class proportions. `propagate_bank_uncertainty()` adds the sampling error of the bank:"
+msgstr "この推定の標準誤差は、バンクの値を既知とみなすので小さすぎる。特にクラスの割合で差が大きい。`propagate_bank_uncertainty()` は、バンクの標本誤差を加える:"
+
+msgid "se_fixed (bank taken as known) and the corrected se"
+msgstr "se_fixed（バンクを既知とみなした値）と、補正した se"
+
+msgid "the same estimates with the corrected vcov, e.g. for wald()"
+msgstr "推定値は同じで、vcov を補正した結果。wald() などに使う"
+
+msgid "`linked` is also the bank of the next form, with the items of both forms and their joint covariance: fit `fix_common_items(spec_c, linked)` and pass `linked` as `bank` again, so that the errors add up along the chain. The persons of the bank and of the new form must be different."
+msgstr "`linked` は次のフォームのバンクにもなり、両方のフォームの項目とその同時共分散をもつ。`fix_common_items(spec_c, linked)` を推定し、`bank` にも `linked` を渡すと、誤差が連鎖に沿って積み上がる。バンクの受検者と新しいフォームの受検者は、別の人でなければならない。"
+
+msgid "Check first whether common items have changed since the bank was made (item parameter drift), which the standard errors do not show:"
+msgstr "バンクを作ったあとに共通項目が変わっていないか（項目パラメタのドリフト）を、先に確かめる。変化の影響は標準誤差に表れない:"
+
+msgid "the new form by itself"
+msgstr "新しいフォームだけの推定"
+
+msgid "item, x2, df, p, adj_p, rmsd, maximum_difference, flagged"
+msgstr "item, x2, df, p, adj_p, rmsd, maximum_difference, flagged"
+
+msgid "form_b with the unflagged common items fixed at the bank's values"
+msgstr "フラグのない共通項目をバンクの値に固定した form_b の推定"
+
+msgid "The Wald tests flag small changes in large samples; `statistic=\"rmsd\"` flags by the size of the difference instead. An item model that does not fit also makes the parameters differ between populations. To test the common items within the joint model use `dif_screen(both, forms, group=form, items=[...])` with the names of the common items."
+msgstr "Wald 検定は、標本が大きいと小さな変化もフラグする。`statistic=\"rmsd\"` は差の大きさでフラグする。項目モデルが合っていないときも、母集団の間でパラメタに差が出る。同時推定のモデルの中で共通項目を検定するには、共通項目の名前を渡して `dif_screen(both, forms, group=form, items=[...])` を使う。"
+
+msgid "Linking the ability of higher-order models"
+msgstr "高次モデルの能力のリンキング"
+
+msgid "The item parameters need no transformation, but the ability behind `HigherOrder` does: every fit gives its population the mean 0 and the standard deviation 1. `link_abilities()` puts the ability $\\theta$ of one fit on the scale of another, $\\theta^* = A\\theta + B$. The attributes take the place of the common items, so the forms need no items in common:"
+msgstr "項目パラメタに変換は要らないが、`HigherOrder` の能力には要る。どの推定でも、その母集団の能力を平均 0、標準偏差 1 とするからである。`link_abilities()` は、ある推定の能力 $\\theta$ を別の推定の尺度に移す（$\\theta^* = A\\theta + B$）。共通項目の役割は属性が果たすので、フォームに共通項目がなくてもよい:"
+
+msgid "related attributes: simulated class proportions of two populations, 000, 001, ..., 111"
+msgstr "関連のある属性: 2 つの母集団のクラスの割合（000, 001, ..., 111 の順）から生成したデータ"
+
+msgid "mean and standard deviation of the ability in population b on the scale of a"
+msgstr "母集団 b の能力の平均と標準偏差（a の尺度）"
+
+msgid "test that the attributes depend on the ability in the same way in both populations"
+msgstr "属性と能力の関係が両方の母集団で同じかどうかの検定"
+
+msgid "intercepts and slopes of b on the scale of a, their difference and its se"
+msgstr "a の尺度に移した b の切片と傾き、a との差とその標準誤差"
+
+msgid "If the test rejects, look for the attribute with the largest `difference / se` and link by the others with `attributes=[...]`. When the attributes are hardly related, their slopes are near 0 and there is no scale: the constants are NaN, with a warning. `method=\"haebara\"` and `method=\"stocking_lord\"` compare the curves $P(\\alpha_k = 1 \\mid \\theta)$ instead of the parameters. Polytomous attributes are linked in the same way, with one intercept per level; the attributes must have the same levels in both fits. For a multiple-group fit give the same result twice, with `source_group=` and `target_group=`."
+msgstr "検定が有意なら、`difference / se` の絶対値が最大の属性を調べ、`attributes=[...]` で残りの属性だけを使う。属性どうしの関連がほとんどないと、傾きが 0 に近く尺度が定まらない。このとき A と B は NaN になり、警告が出る。`method=\"haebara\"` と `method=\"stocking_lord\"` は、パラメタではなく曲線 $P(\\alpha_k = 1 \\mid \\theta)$ を比べる。多値の属性も同じようにリンキングでき、切片は水準ごとにある。属性の水準の数は両方の推定で同じでなければならない。多母集団の推定では、同じ結果を 2 回渡し、`source_group=` と `target_group=` を指定する。"
+
+msgid "The constants depend on the few attributes alone, so they are imprecise in small samples: with three or four attributes take a few thousand persons (see [accuracy and validation](accuracy.md)). The levels of the `GDM` are fixed numbers: it has no scale to link."
+msgstr "A と B は少数の属性だけで決まるので、標本が小さいと精度が低い。属性が 3〜4 個なら数千人のデータを使う（[精度と検証](accuracy.md)を参照）。`GDM` の属性の水準は固定された数値なので、リンキングする尺度がない。"
+
+msgid "`chain_ability_links()` follows the links of three or more forms or occasions, given in their order. The last one gives the scale:"
+msgstr "`chain_ability_links()` は、3 つ以上のフォームや実施回を順に渡すと、リンクをつないでいく。最後のものが尺度の基準になる。"
+
+msgid "form, A, A_se, B, B_se: the ability of every population on the scale of 2023"
+msgstr "form, A, A_se, B, B_se: 各母集団の能力（2023 年の尺度）"
+
+msgid "test of invariance between 2025 and 2024"
+msgstr "2025 年と 2024 年の間の不変性の検定"
+
+msgid "from 2024 to 2025"
+msgstr "2024 年から 2025 年への変化"
+
+msgid "chain.vcov: A and B of 2025, A and B of 2024, ..."
+msgstr "chain.vcov: 2025 年の A と B、2024 年の A と B、…"
+
+msgid "Only neighbouring forms need common attributes, so the forms can measure partly different ones. The covariance includes that two neighbouring links use the same estimates of the form between them. The errors of the links add up: if the first and the last form have enough attributes in common whose parameters have not changed, link them directly."
+msgstr "共通の属性が必要なのは隣り合うフォームだけなので、フォームごとに測る属性が一部違っていてもよい。隣り合う 2 つのリンクは、間にあるフォームの同じ推定値を使う。共分散にはこのことも含まれる。リンクの誤差は積み重なる。最初と最後のフォームに、パラメタの変わっていない共通の属性が十分にあるなら、直接リンキングする。"
+
+msgid "One ability scale for several groups"
+msgstr "複数の群を 1 つの能力の尺度で推定する"
+
+msgid "If the data of all populations are at hand, `with_common_ability()` estimates them on one scale in a single fit. The attributes have the same intercepts and slopes in every group; the ability has the mean 0 and the standard deviation 1 in the reference group, and its own mean and standard deviation in the others:"
+msgstr "すべての母集団のデータが手元にあれば、`with_common_ability()` で 1 回の推定により同じ尺度に載せられます。属性の切片と傾きは全群で同じです。能力は、基準の群で平均 0・標準偏差 1 とし、ほかの群ではそれぞれの平均と標準偏差を推定します。"
+
+msgid "group, mean, mean_se, sd, sd_se"
+msgstr "group, mean, mean_se, sd, sd_se"
+
+msgid "the shared intercepts and slopes"
+msgstr "共通の切片と傾き"
+
+msgid "do the attributes work in the same way in both groups?"
+msgstr "属性と能力の関係は両群で同じか"
+
+msgid "With three or more groups this replaces a chain of links, and in small samples the slopes are more stable than in separate fits. Use `link_abilities()` when only the earlier fits are available, when single attributes have changed (`attributes=[...]`), or when the groups measure partly different attributes. With `HigherOrder(slopes=\"fixed\")` only the means differ between the groups."
+msgstr "3 群以上でも、リンクをつながずに済みます。小さい標本では、別々に推定するより傾きが安定します。以前の推定結果しかない場合、一部の属性が変わった場合（`attributes=[...]`）、群によって測る属性が一部違う場合は、`link_abilities()` を使います。`HigherOrder(slopes=\"fixed\")` では、群の間で違うのは平均だけです。"
+
+msgid "Equating total scores"
+msgstr "合計得点の等化"
+
+msgid "`equate_observed_scores()` gives the total score on an old form that is equivalent to each score on a new one. Under the model the forms need no common items for this, only the same attributes with the same meaning (common items are a way to check that):"
+msgstr "`equate_observed_scores()` は、新しいフォームの各得点に対応する、古いフォームの合計得点を求める。モデルのもとでは共通項目は要らず、両フォームの属性が同じで、その意味も同じならよい（共通項目は、それを確かめる手段になる）:"
+
+msgid "score, equated: in the population of the new form"
+msgstr "score, equated。新しいフォームの母集団での等化"
+
+msgid "One transformation for everybody does not give persons with the same attributes equivalent scores. `method=\"local\"` equates within every latent class (van der Linden, 2000, 2002; Xin & Zhang, 2015). The class of a person is not known: use the transformation of the class with the highest posterior probability, or the mean of all transformations over the posterior probabilities of the person:"
+msgstr "全員に 1 つの変換を使うと、同じ属性を持つ受検者の得点が同等にならない。`method=\"local\"` は潜在クラスごとに等化する（van der Linden, 2000, 2002; Xin & Zhang, 2015）。受検者のクラスは未知なので、事後確率が最も高いクラスの変換を使うか、全クラスの変換を受検者の事後確率で平均する:"
+
+msgid "pattern, score, equated"
+msgstr "pattern, score, equated"
+
+msgid "by the estimated class"
+msgstr "推定したクラスで選ぶ"
+
+msgid "posterior mean"
+msgstr "事後平均"
+
+msgid "Compare the Q-matrices before you equate. Xin and Zhang (2015) ask that they are equal, or that both contain the reachability matrix of the attribute hierarchy (without a hierarchy an item for every single attribute) and are similar: in their study the forms have the same number of items that require one, two and three attributes. Forms with very different Q-matrices, such as tests for different grades, should not be equated, even with the same attributes and hierarchy. `method=\"local\"` warns if the Q-matrices differ and one of them does not contain the reachability matrix. Whether they are similar is for you to judge."
+msgstr "等化する前に Q 行列を比べる。Xin and Zhang (2015) は、Q 行列が等しいか、どちらも属性の階層の到達可能性行列を含み（階層がなければ、属性ごとにそれだけを測る項目がある）、かつ似ていることを求めている。この論文の研究では、属性を 1 個、2 個、3 個必要とする項目の数が両フォームで同じである。学年の違うテストのように Q 行列が大きく違うフォームは、属性と階層が同じでも等化すべきでない。`method=\"local\"` は、Q 行列が異なり、どちらかが到達可能性行列を含まないときに警告を出す。似ているかどうかは利用者が判断する。"
+
+msgid "There are no standard errors of the equated scores yet. Leave out persons with missing answers: their total score is too low."
+msgstr "等化した得点の標準誤差はまだない。欠測のある受検者は合計得点が低く出るので除く。"
+
+msgid "Mixture models"
+msgstr "混合モデル"
+
+msgid "The groups are not observed. Use several starts, because the likelihood can have several maxima:"
+msgstr "群が観測されていない場合に使う。尤度に局所最大が複数ありうるので、複数の初期値を試す。"
+
+msgid "q3, q7 per component"
+msgstr "q3, q7 は成分ごとに推定"
+
+msgid "use more starts and the default tol in practice"
+msgstr "実際の分析では初期値を増やし、tol は既定値にする"
+
+msgid "component, proportion (decreasing)"
+msgstr "component, proportion（大きい順）"
+
+msgid "posterior probability of each component, per person"
+msgstr "受検者ごとの成分の事後確率"
+
+msgid "Multilevel models"
+msgstr "マルチレベルモデル"
+
+msgid "Persons are nested in clusters such as schools. Every cluster belongs to a latent cluster class with its own attribute distribution:"
+msgstr ""
+"受検者が学校などのクラスタに属する場合に使う。各クラスタは潜在的なクラスタクラスのどれかに属し、クラスタクラスごとに\n"
+"属性の分布が違う。"
+
+msgid "cluster of each person"
+msgstr "受検者ごとのクラスタ"
+
+msgid "cluster_class, proportion (decreasing)"
+msgstr "cluster_class, proportion（大きい順）"
+
+msgid "posterior probability of each cluster class, per cluster"
+msgstr "クラスタごとの、クラスタクラスの事後確率"
+
+msgid "cluster_class, pattern, proportion"
+msgstr "cluster_class, pattern, proportion"
+
+msgid "11. Polytomous responses"
+msgstr "11. 多値反応"
+
+msgid "Responses `0, 1, ..., H` follow the sequential model (Ma & de la Torre, 2016). The Q-matrix has one row per step, indexed by (item, step):"
+msgstr ""
+"反応 `0, 1, ..., H` は sequential モデルで扱う（Ma & de la Torre, 2016）。Q 行列は 1 行が 1 段階で、インデックスは\n"
+"(item, step) である。"
+
+msgid "values 0, 1, 2"
+msgstr "値は 0, 1, 2"
+
+msgid "item, step, param, estimate, se"
+msgstr "item, step, param, estimate, se"
+
+msgid "P(X_j = h | class), index (item, category)"
+msgstr "P(X_j = h | クラス)。インデックスは (item, category)"
+
+msgid "per step: item, step, model, x2, df, p, adj_p"
+msgstr "段階ごと: item, step, model, x2, df, p, adj_p"
+
+msgid "one row per (item, step)"
+msgstr "1 行が (item, step)"
+
+msgid "per item and step: proportion with a score of at least `step`, worst pair"
+msgstr "項目と段階ごと: 得点が `step` 以上の割合、最も合わない項目対"
+
+msgid "correlation of the scores, log odds ratio at step_1 and step_2"
+msgstr "得点の相関、step_1 と step_2 での対数オッズ比"
+
+msgid "lz"
+msgstr "lz"
+
+msgid "The steps of an item may require different attributes, and items may have different numbers of steps. Item and pair fit extend the statistics for binary responses to polytomous scores in flexpydcm's own way. The tests are conservative: a true model is rejected less often than the nominal level (see [Accuracy](accuracy.md#model-item-and-person-fit))."
+msgstr "1 つの項目の中で、段階ごとに必要な属性が違ってもよく、項目ごとに段階の数が違ってもよい。項目と項目対の適合度は、2 値の反応の統計量を、多値の得点へ flexpydcm が独自に広げたもの。検定は控えめで、正しいモデルを棄却する割合は名目の水準より低い（[精度](accuracy.md#model-item-and-person-fit)を参照）。"
+
+msgid "12. Multiple-choice responses"
+msgstr "12. 多肢選択の反応"
+
+msgid "The responses are option codes, and the Q-matrix has one row per option, indexed by (item, option)."
+msgstr "反応は選択肢のコードで、Q 行列は 1 行が 1 選択肢、インデックスは (item, option) である。"
+
+msgid "MC-DINA"
+msgstr "MC-DINA"
+
+msgid "In the MC-DINA model (de la Torre, 2009) distractors can be coded to attributes too. Uncoded distractors have a row of zeros, and the key's q-vector contains those of the other options:"
+msgstr ""
+"MC-DINA モデル（de la Torre, 2009）では、錯乱肢も属性に対応づけられる。対応づけない錯乱肢は 0 の行にし、正答（key）の\n"
+"q ベクトルは、ほかの選択肢の q ベクトルを含むようにする。"
+
+msgid "option 1 is the key, 2 a coded distractor, 3 uncoded"
+msgstr "1 が正答、2 は対応づけた錯乱肢、3 は対応づけない錯乱肢"
+
+msgid "values 1, 2, 3"
+msgstr "値は 1, 2, 3"
+
+msgid "item, group (options coded for the group), option, estimate, se"
+msgstr "item, group（グループに対応する選択肢）, option, estimate, se"
+
+msgid "P(X_j = option | class)"
+msgstr "P(X_j = 選択肢 | クラス)"
+
+msgid "Dirichlet priors: item, group, option, mean, sd"
+msgstr "Dirichlet 事前分布: item, group, option, mean, sd"
+
+msgid "The classification of the persons is evaluated as for binary responses, also for the MC-rDINA model below:"
+msgstr "受検者の分類は、2 値反応と同じ方法で評価できる。次の MC-rDINA モデルでも同じ:"
+
+msgid "per attribute: test-retest reliability and agreement measures"
+msgstr "属性ごと: 再検査信頼性と一致の指標"
+
+msgid "Both are somewhat too high in small samples, as for binary responses: with 500 simulated persons the estimated accuracy of the patterns was 0.79 and the actual one 0.75. The tests of model and item fit and the other diagnostics of [section 6](#6-fit-and-classification-accuracy) are not available for multiple-choice models."
+msgstr "どちらも、2 値反応と同じく小標本ではやや高めに出る。500 人のシミュレーションでは、パターンの精度の推定値が 0.79、実際の値が 0.75 だった。モデルや項目の適合度の検定など、[6 節](#6-fit-and-classification-accuracy)のほかの診断は多肢選択モデルでは使えない。"
+
+msgid "MC-rDINA"
+msgstr "MC-rDINA"
+
+msgid "The MC-rDINA model (DeCarlo, 2025) puts the item parameters on the logit scale: every distractor has a utility relative to the key, `b + d * eta`, where `eta` is 1 for the persons who master the key's attributes and 0 for the others. flexpydcm writes it by stick-breaking on the differences of the utilities of consecutive options, which gives normal posteriors under Pólya-Gamma augmentation (`fit()` takes `VB` only; for draws from the posterior see [section 18](#18-gibbs-sampling-experimental)). This is DeCarlo's softmax model in other coordinates only when the distractors are not coded to attributes, so only such items are allowed:"
+msgstr ""
+"MC-rDINA モデル（DeCarlo, 2025）は項目パラメタを logit 尺度で持つ。錯乱肢ごとに、正答に対する効用\n"
+"`b + d * eta`（`eta` は正答の属性を持つ受検者で 1、ほかは 0）がある。flexpydcm は、隣り合う選択肢の効用の差による stick-breaking でこのモデルを書き、\n"
+"Pólya-Gamma 拡張でパラメタの事後分布を正規分布で求める（`fit()` で使えるのは `VB` のみ。事後分布からの標本は [18 節](#18-gibbs-sampling-experimental)を参照）。これが DeCarlo の softmax のモデルを座標を変えて\n"
+"書いたものになるのは、錯乱肢を属性に対応づけないときだけなので、そうした項目だけを受け付ける。"
+
+msgid "only the keys are coded"
+msgstr "属性に対応づけるのは正答だけ"
+
+msgid "item, param (intercept, discrimination), option, mean, sd"
+msgstr "item, param (intercept, discrimination), option, mean, sd"
+
+msgid "do masters choose the key more often? (not enforced)"
+msgstr "習得者のほうが正答を選ぶか（強制はしない）"
+
+msgid "one d for all distractors of an item; per item: {\"q1\": \"equal\"}"
+msgstr "項目の錯乱肢すべてに共通の d。項目ごとなら {\"q1\": \"equal\"}"
+
+msgid "Signal detection (MC-SDT)"
+msgstr "信号検出（MC-SDT）"
+
+msgid "The multiple-choice signal detection model (DeCarlo, 2021) has no attributes: a person knows the answer to an item or not, with a probability `lambda` of their own, and knowing it raises the key's utility by `d`:"
+msgstr ""
+"多肢選択の信号検出モデル（DeCarlo, 2021）は属性を持たない。受検者は項目の正答を知っているかいないかのどちらかで、\n"
+"知っている確率 `lambda` を受検者ごとに持つ。知っていると、正答の効用が `d` だけ上がる。"
+
+msgid "posterior of lambda per person: mean, sd, a, b"
+msgstr "受検者ごとの lambda の事後分布: mean, sd, a, b"
+
+msgid "q(knows the answer) per person and item"
+msgstr "受検者と項目ごとの q(正答を知っている)"
+
+msgid "P(option | does not know, knows)"
+msgstr "P(選択肢 | 知らない, 知っている)"
+
+msgid "The estimates of `d` are biased upwards, above all with few items; see [features](features.md#mc-sdt-model) for the size of the bias. [Gibbs sampling](#18-gibbs-sampling-experimental) avoids the approximation behind it."
+msgstr ""
+"`d` の推定値は上に偏り、項目が少ないほど偏りが大きい。偏りの大きさは[機能と制限](features.md#mc-sdt-model)を参照。\n"
+"[ギブスサンプリング](#18-gibbs-sampling-experimental)なら、その原因の近似を使わない。"
+
+msgid "13. Longitudinal data"
+msgstr "13. 縦断データ"
+
+msgid "In the hidden Markov DCM the attribute patterns follow a first-order Markov chain over the time points (with two time points, the transition DCM). The data have one column per item and time point, named `f\"{item}_{time}\"`:"
+msgstr ""
+"隠れマルコフ DCM では、時点の間で属性パターンが 1 次マルコフ連鎖に従う（2 時点なら遷移 DCM と同じ）。データは項目と\n"
+"時点ごとに 1 列で、列名は `f\"{item}_{time}\"` である。"
+
+msgid "q1_pre, ..., q1_post, ..."
+msgstr "q1_pre, ..., q1_post, ..."
+
+msgid "from_time, to_time, from, to, probability"
+msgstr "from_time, to_time, from, to, probability"
+
+msgid "P(attribute at t + 1 | attribute at t)"
+msgstr "P(t + 1 時点の属性 | t 時点の属性)"
+
+msgid "time, attribute, prevalence"
+msgstr "time, attribute, prevalence"
+
+msgid "mastery per person; columns (time, attribute)"
+msgstr "受検者ごとの習得確率。列は (time, attribute)"
+
+msgid "Dirichlet priors on the transition rows"
+msgstr "遷移行列の各行に Dirichlet 事前分布"
+
+msgid "The item parameters are the same at every time point; `invariant=False` estimates them per time point. The transitions can be restricted (EM and Gibbs sampling):"
+msgstr "項目パラメタは全時点で共通で、`invariant=False` にすると時点ごとに推定する。遷移には制約を置ける（EM とギブスサンプリング）。"
+
+msgid "A1 is never lost once mastered"
+msgstr "A1 は一度習得したら失わない"
+
+msgid "the same transitions between all time points"
+msgstr "すべての時点の間で同じ遷移"
+
+msgid "learn and forget probabilities, se"
+msgstr "習得と忘却の確率、se"
+
+msgid "14. Polytomous attributes"
+msgstr "14. 多値属性"
+
+msgid "Attributes can have levels `0, ..., M_k - 1`. A Q-matrix entry is then the level that the item requires:"
+msgstr "属性は水準 `0, ..., M_k - 1` を持てる。このとき Q 行列の要素は、項目が求める水準である。"
+
+msgid "attribute, level, proportion"
+msgstr "attribute, level, proportion"
+
+msgid "P(level) per person; columns (attribute, level)"
+msgstr "受検者ごとの各水準の確率。列は (attribute, level)"
+
+msgid "levels"
+msgstr "水準"
+
+msgid "Item model"
+msgstr "項目モデル"
+
+msgid "Use of the levels"
+msgstr "水準の使い方"
+
+msgid "Indicators \"level >= required level\" (pG-DINA; Chen & de la Torre, 2013)"
+msgstr "「水準が求める水準以上」の指示変数（pG-DINA; Chen & de la Torre, 2013）"
+
+msgid "An effect for every level and every combination of levels of the required attributes (de la Torre, Qiu & Santos, 2025)"
+msgstr "必要な属性の水準と、その組み合わせごとに効果を持つ（de la Torre, Qiu & Santos, 2025）"
+
+msgid "The main effects of `SPCDM` only; `required_level=\"maximum\"` or `\"minimum\"` uses the required level as a bound"
+msgstr "`SPCDM` の主効果だけ。`required_level=\"maximum\"`・`\"minimum\"` で、求める水準を上限・下限に使う"
+
+msgid "The levels themselves on the logit scale (von Davier, 2008)"
+msgstr "水準そのものを logit 尺度で使う（von Davier, 2008）"
+
+msgid "several local maxima are common: try more starts (for example 20)"
+msgstr "局所最大が複数あることが多いので、初期値を増やす（20 個など）"
+
+msgid "A hierarchy among polytomous attributes relates levels. `\"A1>=2\"` names a level, and a name alone means level 1 or higher:"
+msgstr "多値属性どうしの階層は、水準の間の関係として書く。`\"A1>=2\"` のように水準を指定し、属性名だけなら水準 1 以上を表す。"
+
+msgid "no level of A2 without level 2 of A1"
+msgstr "A1 が水準 2 でなければ、A2 は水準 1 以上にならない"
+
+msgid "01, 02, 11 and 12 have proportion 0"
+msgstr "01・02・11・12 の割合は 0"
+
+msgid "the level of A2 never exceeds the level of A1"
+msgstr "A2 の水準は A1 の水準を超えない"
+
+msgid "Multiple groups and monotone items work as for binary attributes. The success probability of a monotone item never decreases when a level rises:"
+msgstr "多母集団と単調な項目は、2 値属性と同じように使える。単調な項目の正答確率は、水準が上がっても下がらない。"
+
+msgid "one label per person"
+msgstr "1 人に 1 つのラベル"
+
+msgid "group, attribute, level, proportion"
+msgstr "群・属性・水準・割合"
+
+msgid "Item fit and the DIF tests are called as for binary attributes:"
+msgstr "項目適合と DIF 検定の呼び方は 2 値属性と同じです。"
+
+msgid "`item_model_tests()` tests whether a simpler model can replace the model of an item. For `SPCDM` items the default candidates are the pG-DINA (`GDINA`: only reaching the required level matters) and the fA-M (`FAM`: no interactions), and other special cases can be named:"
+msgstr "`item_model_tests()` は、項目のモデルをより単純なモデルに置き換えられるかを検定します。`SPCDM` の項目の既定の候補は pG-DINA（`GDINA`。求める水準に達したかだけが効く）と fA-M（`FAM`。交互作用がない）で、ほかの特殊型も指定できます。"
+
+msgid "DINA, DINO, ACDM, LLM and RRUM of the required levels"
+msgstr "求める水準についての DINA・DINO・ACDM・LLM・RRUM"
+
+msgid "GDINA, FAM, FAM(link='logit'), FAM(link='log')"
+msgstr "GDINA, FAM, FAM(link='logit'), FAM(link='log')"
+
+msgid "15. Nonparametric classification"
+msgstr "15. ノンパラメトリックな分類"
+
+msgid "`classify()` estimates no item parameters and no distribution of the attribute patterns, so it suits samples too small for EM. Every person is assigned to the pattern whose ideal responses are closest to the person's responses. Ties are broken at random, reproducibly for a seed."
+msgstr ""
+"`classify()` は項目パラメタも属性パターンの分布も推定しないので、EM には小さすぎる標本でも使える。受検者を、理想反応が\n"
+"受検者の反応に最も近い属性パターンに分類する。距離が同じパターンからは乱数で選び、シードで再現できる。"
+
+msgid "`NPC` uses the ideal responses of the DINA (`gate=\"and\"`) or DINO (`gate=\"or\"`) model and the Hamming distance (Chiu & Douglas, 2013)."
+msgstr "`NPC` は、DINA（`gate=\"and\"`）または DINO（`gate=\"or\"`）モデルの理想反応とハミング距離を使う（Chiu & Douglas, 2013）。"
+
+msgid "`GNPC` estimates the ideal responses of partial mastery from the data, alternately with the classification, and so suits any model of the G-DINA family (Chiu, Sun & Bian, 2018)."
+msgstr ""
+"`GNPC` は、一部の属性だけを習得したパターンの理想反応を、分類と交互にデータから推定する。G-DINA 族のどのモデルにも\n"
+"合う（Chiu, Sun & Bian, 2018）。"
+
+msgid "`MCNPC` classifies multiple-choice responses whose distractors are coded to attributes (Wang, Chiu & Köhn, 2023). The coded distractors need not be nested in the key."
+msgstr ""
+"`MCNPC` は、錯乱肢を属性に対応づけた多肢選択の反応を分類する（Wang, Chiu & Köhn, 2023）。対応づけた錯乱肢が正答に\n"
+"入れ子になっている必要はない。"
+
+msgid "persons x attributes (0/1)"
+msgstr "受検者 × 属性（0/1）"
+
+msgid "distance of every person to every pattern"
+msgstr "受検者と各パターンの距離"
+
+msgid "patterns at the smallest distance (above 1: drawn at random)"
+msgstr "最小の距離をとるパターンの数（2 以上なら乱数で選んだ）"
+
+msgid "estimated ideal responses: patterns x items"
+msgstr "推定した理想反応: パターン × 項目"
+
+msgid "iteration, changed (proportion of persons), total_distance"
+msgstr "iteration, changed（受検者の割合）, total_distance"
+
+msgid "ideal option: patterns x items (NaN: any non-coded option)"
+msgstr "理想の選択肢: パターン × 項目（NaN は対応づけていないどの選択肢でもよい）"
+
+msgid "16. Errors and warnings"
+msgstr "16. エラーと警告"
+
+msgid "All errors derive from `flexpydcm.errors.FlexpydcmError` and all warnings from `flexpydcm.errors.FlexpydcmWarning`."
+msgstr "エラーはすべて `flexpydcm.errors.FlexpydcmError` の、警告はすべて `flexpydcm.errors.FlexpydcmWarning` の派生クラスである。"
+
+msgid "Class"
+msgstr "クラス"
+
+msgid "Meaning"
+msgstr "意味"
+
+msgid "The model, the data and the method do not fit together. Raised before estimation starts"
+msgstr "モデル・データ・推定法が合っていない。推定を始める前に出る"
+
+msgid "This kind of result does not have the method or attribute. The message gives the reason and, where there is one, the alternative"
+msgstr "この種類の結果には、そのメソッドや属性がありません。メッセージに理由と、あれば代わりの手段が出ます"
+
+msgid "`jax_enable_x64` is off"
+msgstr "`jax_enable_x64` が無効"
+
+msgid "`max_iter` was reached. Raise it, or check whether the model is identified"
+msgstr "`max_iter` に達した。値を増やすか、モデルが識別されているかを確かめる"
+
+msgid "Some standard errors cannot be computed, or structural parameters diverge"
+msgstr "標準誤差を計算できないパラメタがあるか、構造モデルのパラメタが発散している"
+
+msgid "`UnsupportedResultError` is raised when a method or attribute of `FitResult` is used on the result of another method or model: `VBFitResult`, `UtilityVBFitResult`, `LogitVBFitResult`, and the longitudinal and multilevel results. For example, `m2()` needs maximum likelihood estimates, so a `VB` fit does not have it. The error is also a `SpecificationError` and an `AttributeError`, so `hasattr(result, \"m2\")` is `False`."
+msgstr "`FitResult` のメソッドや属性を、ほかの推定法やモデルの結果（`VBFitResult`、`UtilityVBFitResult`、`LogitVBFitResult`、縦断モデルとマルチレベルモデルの結果）で使うと、`UnsupportedResultError` になります。たとえば `m2()` には最尤推定値が必要なので、`VB` の結果にはありません。このエラーは `SpecificationError` でも `AttributeError` でもあるので、`hasattr(result, \"m2\")` は `False` を返します。"
+
+msgid "17. Figures"
+msgstr "17. 図"
+
+msgid "`flexpydcm.plotting` draws the tables of a result with matplotlib, an optional dependency: `pip install \"flexpydcm[plot]\"`. Every function draws into one matplotlib `Axes` (the one given as `ax`, or a new figure) and returns it. The [API reference](reference.md#plotting) lists the figures."
+msgstr "`flexpydcm.plotting` は結果の表を matplotlib で描きます。matplotlib は省略可能な依存で、`pip install \"flexpydcm[plot]\"` で入ります。どの関数も 1 つの matplotlib `Axes`（`ax` で渡したもの、または新しい図）に描いて返します。図の一覧は [API リファレンス](reference.md#plotting)にあります。"
+
+msgid "18. Gibbs sampling (experimental)"
+msgstr "18. ギブスサンプリング（experimental）"
+
+msgid "`flexpydcm.experimental` holds estimators whose interface may still change; calling one emits an `ExperimentalWarning`. `fit_gibbs()` draws from the posterior of a DINA or DINO model (Culpepper, 2015) with `guessing < 1 - slip`, or of a G-DINA model (see below). Unlike variational Bayes it does not approximate the posterior, so its standard deviations are not too small. It needs a random `key`; the same key gives the same draws."
+msgstr ""
+"`flexpydcm.experimental` には、使い方がまだ変わりうる推定法を置く。呼び出すと `ExperimentalWarning` が出る。\n"
+"`fit_gibbs()` は、`guessing < 1 - slip` の制約のもとでの DINA・DINO モデル（Culpepper, 2015）や、G-DINA モデル（後述）の\n"
+"事後分布から標本を引く。変分ベイズと違って事後分布を近似しないので、標準偏差が小さく出すぎない。乱数の `key` が必要で、\n"
+"同じ `key` なら同じ標本になる。"
+
+msgid "mean, sd, 95% interval, R-hat and effective sample sizes per parameter"
+msgstr "パラメタごとの平均、標準偏差、95% 区間、R-hat、有効標本サイズ"
+
+msgid "chains x draws x items"
+msgstr "チェーン × 標本 × 項目"
+
+msgid "posterior mastery probabilities of the persons"
+msgstr "受検者の事後習得確率"
+
+msgid "Check `rhat` (close to 1; a `ConvergenceWarning` above 1.05) and the effective sample sizes before using the results. `gibbs.to_inference_data()` converts the draws for ArviZ, which the extra `flexpydcm[arviz]` installs."
+msgstr ""
+"結果を使う前に、`rhat`（1 に近いこと。1.05 を超えると `ConvergenceWarning`）と有効標本サイズを確かめる。\n"
+"`gibbs.to_inference_data()` は標本を ArviZ の形式に変換する。ArviZ は extra の `flexpydcm[arviz]` で入る。"
+
+msgid "A G-DINA item with the identity link has one success probability per pattern of its required attributes, each with the Beta prior `GibbsPriors(success=...)`. With `monotone=True` every draw satisfies the constraint that mastering more attributes never lowers the success probability (Yamaguchi & Templin, 2022). Prefer it to the default `monotone=False`: without the constraint a chain may exchange the meaning of the classes."
+msgstr ""
+"恒等リンクの G-DINA 項目は、必要な属性のパターンごとに 1 つの正答確率をもち、それぞれにベータ分布の事前分布 `GibbsPriors(success=...)` を置く。\n"
+"`monotone=True` にすると、習得した属性が増えても正答確率が下がらないという制約を、すべての標本が満たす（Yamaguchi & Templin, 2022）。\n"
+"既定の `monotone=False` よりこちらを勧める。制約がないと、チェーンの途中でクラスの意味が入れ替わることがある。"
+
+msgid "one row per item and pattern, e.g. q4[10]"
+msgstr "項目とパターンごとに 1 行。例: q4[10]"
+
+msgid "chains x draws x items x patterns, NaN where an item has fewer"
+msgstr "チェーン × 標本 × 項目 × パターン。パターンが少ない項目の余りは NaN"
+
+msgid "Items on the logit scale, `LLM` and `GDINA(link=\"logit\")` (the log-linear CDM), have normal priors on their intercept and effects and are drawn by Pólya-Gamma augmentation (Balamuta & Culpepper, 2022). They cannot be mixed with the item models above. The draws also hold the coefficients. The chains need more draws than those of the other models for the same effective sample size."
+msgstr ""
+"ロジット尺度の項目（`LLM` と、対数線形 CDM にあたる `GDINA(link=\"logit\")`）は、切片と効果に正規分布の事前分布を置き、\n"
+"Pólya-Gamma のデータ拡大で標本を引く（Balamuta & Culpepper, 2022）。上の項目モデルとは混ぜられない。標本には係数も入る。\n"
+"同じ有効標本サイズを得るのに必要な標本は、ほかのモデルより多い。"
+
+msgid "The Pólya-Gamma variables of these items, of the MC-rDINA model and of the MC-SDT model below are drawn in one of two ways. The default, `polya_gamma=\"approximate\"`, draws their sum over the persons of a class at once: the time hardly depends on the number of persons, and the approximation is far below the Monte Carlo error (see [accuracy](accuracy.md)). `polya_gamma=\"exact\"` draws one variable per response without approximation, in a time proportional to the number of persons: with 1000 persons and 15 items it took about ten times as long. The two give different draws for the same `key`."
+msgstr ""
+"これらの項目、MC-rDINA モデル、後述の MC-SDT モデルの Pólya-Gamma 変数の引き方は、2 つから選べる。\n"
+"既定の `polya_gamma=\"approximate\"` は、同じクラスの受検者についての和を一度に引く。時間は人数にほとんど左右されず、近似の誤差はモンテカルロ誤差よりはるかに小さい（[精度と検証](accuracy.md)を参照）。\n"
+"`polya_gamma=\"exact\"` は、近似なしで反応ごとに 1 つずつ引く。時間は人数に比例し、1000 人・15 項目では約 10 倍かかった。\n"
+"同じ `key` でも、2 つの標本は異なる。"
+
+msgid "one row per coefficient, e.g. q4[intercept] and q4[A1]"
+msgstr "係数ごとに 1 行。例: q4[intercept] と q4[A1]"
+
+msgid "If the meaning of a class changes along a chain, `rhat` is large. A prior on the effects with a positive mean, as here, makes that less likely; `LLM(monotone=True)` and `GDINA(link=\"logit\", monotone=True)` do not allow the success probability to fall when an attribute is added, for the `LLM` by keeping every effect at 0 or above. `EM` does not fit `LLM(monotone=True)`."
+msgstr ""
+"チェーンの途中でクラスの意味が変わると、`rhat` が大きくなる。この例のように効果の事前平均を正にすると、起こりにくくなる。\n"
+"`LLM(monotone=True)` と `GDINA(link=\"logit\", monotone=True)` では、属性が増えたときに正答確率が下がらない。\n"
+"`LLM` では、すべての効果を 0 以上に保つ。`EM` は `LLM(monotone=True)` を推定できない。"
+
+msgid "An MC-DINA model ([section 12](#12-multiple-choice-responses)) has option probabilities in every group of an item, each with the Dirichlet prior `GibbsPriors(options=...)`:"
+msgstr ""
+"MC-DINA モデル（[12 節](#12-multiple-choice-responses)）は、項目の各グループに選択肢の確率をもつ。それぞれの事前分布は、\n"
+"ディリクレ分布 `GibbsPriors(options=...)`:"
+
+msgid "q4[2]:1 is option 1 in the group coded to option 2"
+msgstr "q4[2]:1 は、選択肢 2 にコードされたグループが選択肢 1 を選ぶ確率"
+
+msgid "chains x draws x items x groups x options"
+msgstr "チェーン × 標本 × 項目 × グループ × 選択肢"
+
+msgid "The chains start where every group prefers the options coded to it, but nothing enforces that. When the options do not separate the groups, other labels of the classes may fit as well. With more than a few persons the chains then stay near the labels they start with, and `rhat` need not show it. With `relabel=True` every sweep also redraws the labels, so that the chains visit each labelling in proportion to its posterior probability:"
+msgstr ""
+"チェーンは、各グループが自分にコードされた選択肢を選びやすい状態から始まるが、そうなるように強制はしない。選択肢がグループをよく\n"
+"分けないときは、クラスの別のラベルも同じくらい当てはまることがある。受検者が数人より多いと、チェーンは最初のラベルの近くに留まり、\n"
+"`rhat` に表れるとは限らない。`relabel=True` を指定すると、1 回の更新ごとにラベルも引き直すので、チェーンはそれぞれのラベルを事後確率に\n"
+"比例して訪れる。"
+
+msgid "as without relabel=True if the data determine the labels"
+msgstr "データからラベルが決まるなら、relabel=True なしと同じ"
+
+msgid "If the two summaries agree, the data determine the labels. If they do not, the posterior means over all labels mix classes with different meanings; the run without `relabel=True` then describes only the labels near its start, and the choice of these labels rests on the coding of the options and not on the data. When every item codes a single attribute, exchanging mastery and non-mastery always fits equally well. `relabel=True` also works for `GDINA()` items without the monotonicity constraint, but not for longitudinal models, and needs at most 4 attributes."
+msgstr ""
+"2 つの要約が一致すれば、ラベルはデータから決まっている。一致しなければ、すべてのラベルにわたる事後平均は意味の違うクラスを混ぜている。\n"
+"このとき `relabel=True` なしの結果は最初のラベルの近くだけを表し、そのラベルを選ぶ根拠はデータではなく選択肢のコードにある。\n"
+"すべての項目が属性を 1 つだけコードするときは、習得と未習得を入れ替えても必ず同じだけ当てはまる。`relabel=True` は単調性の制約のない\n"
+"`GDINA()` 項目にも使えるが、縦断モデルには使えない。属性は 4 つまで。"
+
+msgid "An MC-rDINA model ([section 12](#12-multiple-choice-responses)) has normal priors on the utilities of the distractors, `GibbsPriors(intercept=...)` for `b` and `GibbsPriors(effects=...)` for `d`. The draws hold the utilities and the option probabilities that follow from them:"
+msgstr ""
+"MC-rDINA モデル（[12 節](#12-multiple-choice-responses)）では、錯乱肢の効用に正規分布の事前分布を置く。`b` には `GibbsPriors(intercept=...)`、`d` には\n"
+"`GibbsPriors(effects=...)` を使う。標本には、効用と、そこから決まる選択肢の確率が入る:"
+
+msgid "e.g. q1[intercept:2] and q1[discrimination:2]"
+msgstr "例: q1[intercept:2] と q1[discrimination:2]"
+
+msgid "the key is the first option of rdina_spec.options"
+msgstr "正答は rdina_spec.options の先頭の選択肢"
+
+msgid "P(masters choose the key more often)"
+msgstr "P(習得者のほうが正答をよく選ぶ)"
+
+msgid "The means agree with `VB` here, but the standard deviations are larger (0.13 instead of 0.09 for the first intercept), as `VB` ignores the uncertainty of the persons' classes. Nothing enforces that masters prefer the key: the chains start there, and with few persons they may move to other labels of the classes. `relabel=True` does not work for this model; compare the chains."
+msgstr ""
+"ここでは平均は `VB` と一致するが、標準偏差は大きい（最初の切片で 0.09 に対して 0.13）。`VB` は受検者のクラスの不確かさを無視するからである。\n"
+"習得者が正答をより好むという制約はない。チェーンはその状態から始まるが、受検者が少ないと、クラスのラベルが違う状態へ移ることがある。\n"
+"`relabel=True` はこのモデルには使えないので、チェーンどうしを比べること。"
+
+msgid "The priors are on the utilities, and `order` decides how these give the probabilities. The same priors with another `order` are therefore another prior of the probabilities, which matters more the fewer persons there are."
+msgstr "事前分布は効用に置く。効用から確率を求める式は `order` で決まるので、同じ事前分布でも `order` を変えると、確率の事前分布は変わる。影響は受検者が少ないほど大きい。"
+
+msgid "The MC-SDT model ([section 12](#12-multiple-choice-responses)) has its own function, as it has no attributes. The arguments are those of `fit_mc_sdt()` and the priors separate arguments:"
+msgstr "MC-SDT モデル（[12 節](#12-multiple-choice-responses)）は属性がないので、専用の関数を使う。引数は `fit_mc_sdt()` と同じで、事前分布は別々の引数で渡す:"
+
+msgid "too short to converge: shows the output only"
+msgstr "収束には短すぎる。出力を示すためだけの実行"
+
+msgid "e.g. q1[intercept:2] and q1[discrimination]"
+msgstr "例: q1[intercept:2] と q1[discrimination]"
+
+msgid "posterior mean and sd of lambda per person"
+msgstr "受検者ごとの lambda の事後平均と標準偏差"
+
+msgid "P(knows the answer) per person and item"
+msgstr "P(正答を知っている)、受検者 x 項目"
+
+msgid "The chains mix slowly, as the knowledge states and `d` are drawn in turn: start with the default of 1000 warm-up sweeps and 1000 draws and check `rhat`. With 1500 persons and 30 items the default took about a minute on 6 cores, and about 20 with `polya_gamma=\"exact\"`. `d` depends on the prior of `lambda` even with many persons, so repeat the analysis with another `ability_prior` (see [features](features.md#mc-sdt-model)). Every `d` is constrained to be positive. With `monotone=False` an item with a wrong key can show a negative `d`."
+msgstr ""
+"正答を知っているかどうかと `d` を交互に引くので、チェーンの混合は遅い。既定のウォームアップ 1000 回と標本 1000 個から始め、`rhat` を確かめる。\n"
+"1500 人・30 項目では、既定の設定で 6 コアを使って約 1 分、`polya_gamma=\"exact\"` では約 20 分かかった。\n"
+"人数が多くても `d` は `lambda` の事前分布に左右されるので、別の `ability_prior` でも分析する（[機能と制限](features.md#mc-sdt-model)を参照）。\n"
+"`d` はすべて正に制約される。`monotone=False` にすると、正答キーを誤った項目で `d` が負になりうる。"
+
+msgid "When the Q-matrix is not known, `estimate_q_matrix_gibbs()` draws it together with the parameters of a DINA or DINO model (Chen, Culpepper, Chen & Douglas, 2018). It needs only the responses and the number of attributes:"
+msgstr "Q 行列がわからないときは、`estimate_q_matrix_gibbs()` で DINA・DINO モデルのパラメタと一緒に引ける（Chen, Culpepper, Chen & Douglas, 2018）。必要なのは反応と属性の数だけである:"
+
+msgid "posterior mode"
+msgstr "事後分布の最頻値"
+
+msgid "its posterior probability"
+msgstr "その事後確率"
+
+msgid "P(the item requires the attribute)"
+msgstr "P(項目が属性を必要とする)"
+
+msgid "Compare the chains: `rhat` of `n_required` and `loglik` in `gibbs.summary()` is large when they have settled at different Q-matrices. In our simulations up to 10% of the chains stayed at a wrong one, with a much lower `loglik` than the others ([accuracy](accuracy.md)), so use at least the default of 4 chains. The results pool all chains; if one has stayed behind, repeat the analysis with another `key`. A small `q_matrix_prob` means that many Q-matrices fit about equally well; then read `q_probs`. Only identifiable Q-matrices are considered, so every attribute has an item that measures nothing else (see [features](features.md#estimation-gibbs-sampling)). If your items cannot meet this, the result is wrong however large the sample."
+msgstr "連鎖を比べること。連鎖が別々の Q 行列に落ち着くと、`gibbs.summary()` の `n_required` と `loglik` の `rhat` が大きくなる。シミュレーションでは、最大で 10% の連鎖が誤った Q 行列に留まり、その `loglik` はほかの連鎖よりずっと低かった（[精度と検証](accuracy.md)）。そのため、連鎖は既定の 4 本以上にする。結果はすべての連鎖をまとめたものなので、取り残された連鎖があるときは、別の `key` で推定し直す。`q_matrix_prob` が小さいときは、同じくらい当てはまる Q 行列が多いので、`q_probs` を読む。識別できる Q 行列だけを考えるので、どの属性にも、それだけを測る項目があることになる（[機能](features.md#estimation-gibbs-sampling)を参照）。項目がこれを満たさないなら、標本がどれだけ大きくても結果は誤りになる。"
+
+msgid "If the items may follow other models than DINA or DINO, `estimate_general_q_matrix_gibbs()` draws the Q-matrix of a general model (Chen, Culpepper & Liang, 2020): a G-DINA model with a probit link in which every main effect and interaction can be zero:"
+msgstr "項目が DINA・DINO 以外のモデルに従うかもしれないときは、`estimate_general_q_matrix_gibbs()` で一般のモデルの Q 行列を引く（Chen, Culpepper & Liang, 2020）。リンクがプロビットの G-DINA モデルで、主効果と交互作用のそれぞれが 0 になりうる:"
+
+msgid "8 items on 2 attributes, to save time"
+msgstr "時間を省くため、2 属性の 8 項目だけを使う"
+
+msgid "P(the effect is not zero), with columns A1, A2 and A1:A2"
+msgstr "P(効果が 0 でない)。列は A1、A2、A1:A2"
+
+msgid "attributes with large effects only"
+msgstr "効果の大きい属性だけ"
+
+msgid "The chains mix slowly. With 3 attributes the largest `rhat` is often between 1.05 and 1.2 with the default of 4 chains, 2000 warm-up sweeps and 2000 draws, and with 4 attributes nearly always above 1.05. Then use `n_warmup=5000, n_draws=10000`; in our simulations this brought it to about 1.06 with 4 attributes, and the Q-matrix was right about as often. An `rhat` far above that means that a chain has stayed at a wrong Q-matrix, with a much lower `loglik` (in 19 of 50 data sets with 4 attributes and 2000 persons, see [accuracy](accuracy.md)), or that `n_attributes` is wrong: compare the chains, and repeat the analysis with another `key`. An attribute counts as required in `q_matrix` even when its effect is tiny, and `threshold_q_matrix()` leaves out small effects, the rule of the paper; with 3 attributes it was right more often. The model needs at least `2 * n_attributes + 1` items, two of which measure only the attribute, for every attribute."
+msgstr "連鎖の混合は遅い。既定の 4 連鎖、ウォームアップ 2000 反復、標本 2000 個では、`rhat` の最大は、3 属性ではしばしば 1.05〜1.2 になり、4 属性ではほとんどの場合 1.05 を超える。そのときは `n_warmup=5000, n_draws=10000` にする。シミュレーションでは、4 属性で 1.06 ほどに下がり、Q 行列が正しい割合はほぼ同じだった。`rhat` がそれよりずっと大きいときは、連鎖が誤った Q 行列に留まって `loglik` がほかよりずっと低い（4 属性・2000 人では 50 データセット中 19。[精度](accuracy.md)を参照）か、`n_attributes` が間違っている。連鎖を比べ、別の `key` で推定し直す。`q_matrix` では、効果がごく小さくても、その属性は必要と数える。`threshold_q_matrix()` は論文の規則で、小さい効果を除く。3 属性では、こちらのほうが正しいことが多かった。このモデルには `2 * n_attributes + 1` 個以上の項目が必要で、どの属性にも、それだけを測る項目が 2 つ要る。"
+
+msgid "A longitudinal model ([section 13](#13-longitudinal-data)) with binary items works in the same way. Every row of the transition matrices has the Dirichlet prior `GibbsPriors(transitions=...)`, and a sweep draws the whole path of a person at once:"
+msgstr ""
+"2 値の項目の縦断モデル（[13 節](#13-longitudinal-data)）にも同じように使える。遷移行列の各行にはディリクレ事前分布\n"
+"`GibbsPriors(transitions=...)` を置き、1 回の更新で受検者の経路全体を一度に引く。"
+
+msgid "one row per move, e.g. pre->post: 000->100"
+msgstr "遷移ごとに 1 行。例: pre->post: 000->100"
+
+msgid "chains x draws x time points x attributes"
+msgstr "チェーン × 標本 × 時点 × 属性"
+
+msgid "When few persons are in a class, the data say little about the moves from it, and the posterior of that row stays close to the prior. Restricting the transitions helps then. All restrictions of `Model.longitudinal` work, in any combination: with `no_forgetting` the prior of a row covers only the classes that can be reached, and `homogeneous=True` pools the moves of all time points. With `transitions=\"independent\"` the learning and forgetting probabilities of every attribute have the Beta priors `GibbsPriors(learning=..., forgetting=...)`:"
+msgstr ""
+"あるクラスの受検者が少ないと、そこからの遷移についてデータからわかることは少なく、その行の事後分布は事前分布に近いままになる。\n"
+"そのようなときは遷移に制約を置くとよい。`Model.longitudinal` の制約はどの組み合わせでも使える。`no_forgetting` では、各行の事前分布は\n"
+"移ることのできるクラスだけに置く。`homogeneous=True` では、全時点の遷移をまとめて数える。`transitions=\"independent\"` では、属性ごとの\n"
+"習得と忘却の確率にベータ事前分布 `GibbsPriors(learning=..., forgetting=...)` を置く。"
+
+msgid "e.g. pre->post: A1"
+msgstr "例: pre->post: A1"
+
+msgid "The higher-order model ([section 8](#8-the-distribution-of-the-attributes)) works too, for binary and MC-DINA items. The intercept and slope of every attribute have the normal priors `GibbsPriors(attribute_intercepts=..., attribute_slopes=...)`; the slopes are positive:"
+msgstr ""
+"高次モデル（[8 節](#8-the-distribution-of-the-attributes)）にも、2 値の項目と MC-DINA 項目で使える。属性ごとの切片と傾きには正規分布の事前分布\n"
+"`GibbsPriors(attribute_intercepts=..., attribute_slopes=...)` を置く。傾きは正の値に限る。"
+
+msgid "the attributes go together"
+msgstr "属性の習得は互いに関連する"
+
+msgid "the common slope is named *"
+msgstr "共通の傾きの名前は *"
+
+msgid "The prior matters more for free slopes (`slopes=\"free\"`) than for a common one, above all with few attributes. In this example a prior standard deviation of 1, 2 and 5 gives a common slope of 2.8, 2.9 and 2.9, but a free slope of `A2` of 3.1, 3.7 and 4.6: repeat the analysis with another prior before reading the slopes. An attribute hierarchy cannot be combined with this model."
+msgstr ""
+"事前分布の影響は、共通の傾きよりも属性ごとの自由な傾き（`slopes=\"free\"`）で大きく、属性が少ないときは特に大きい。\n"
+"この例で事前分布の標準偏差を 1・2・5 にすると、共通の傾きは 2.8・2.9・2.9 だが、自由な傾きでは `A2` の値が 3.1・3.7・4.6 になる。\n"
+"傾きを解釈する前に、別の事前分布でも分析してみること。このモデルは属性の階層と併用できない。"
+
+msgid "Two methods check a result. `label_switching()` looks for classes that exchange their meaning along a chain or between the chains, which can happen without a monotonicity constraint. `posterior_predictive_check()` compares the statistics of `item_fit()` and `item_pair_fit()` with those of data sets drawn from the posterior. Neither supports multiple-choice models yet:"
+msgstr ""
+"結果を確かめるメソッドが 2 つある。`label_switching()` は、チェーンの途中やチェーンの間で意味が入れ替わったクラスを探す。\n"
+"単調性の制約がないと起こりうる。`posterior_predictive_check()` は、`item_fit()` と `item_pair_fit()` の統計量を、\n"
+"事後分布から生成したデータの統計量と比べる。どちらも多肢選択式のモデルにはまだ使えない。"
+
+msgid "both False here"
+msgstr "ここではどちらも False"
+
+msgid "per chain: its labels, number of switches, share of switched draws"
+msgstr "チェーンごとのラベル、入れ替えの回数、入れ替わった標本の割合"
+
+msgid "one p-value each for the correlations and the log odds ratios of all pairs"
+msgstr "全項目対の相関と対数オッズ比について、p 値を 1 つずつ"
+
+msgid "proportion correct and the worst pair of every item"
+msgstr "各項目の正答率と、最もずれの大きい項目対"
+
+msgid "correlation and log odds ratio of every pair"
+msgstr "各項目対の相関と対数オッズ比"
+
+msgid "A posterior predictive p-value is near 0.5 under a well fitting model. For `overall` and the `max_z` columns a value near 0 means misfit; for a proportion, a correlation or a log odds ratio, a value near 0 or 1. The data are used twice, so the p-values are conservative: an inconspicuous one is weak evidence of fit. `label_switching()` does not question labels that all chains share, so also check that the success probabilities rise with the attributes."
+msgstr ""
+"事後予測 p 値は、当てはまりのよいモデルでは 0.5 に近い。`overall` と `max_z` の列では 0 に近い値が、正答率・相関・対数オッズ比では\n"
+"0 か 1 に近い値が、当てはまりの悪さを示す。データを 2 回使うので p 値は保守的で、目立たない値は当てはまりのよさの弱い根拠にしかならない。\n"
+"`label_switching()` は、すべてのチェーンが同じラベルをもつ場合はそのラベルを疑わない。属性を習得すると正答確率が上がっているかも確かめる。"
+
+msgid "For a longitudinal model `label_switching()` matches the labels of all time points together. With `invariant=False` the classes of every time point can exchange their roles separately, so `chains` has a row per chain and time point. `posterior_predictive_check()` takes the items of all time points and all their pairs. With invariant item parameters a proportion correct with a value near 0 or 1 points to an item whose difficulty changes over time. When the pairs of items at different time points are more associated than predicted (values near 0), the classes are more stable than in the model. The prior can be the reason: with many classes and few persons per class the default uniform prior of the transitions expects moves from every class to every other. A smaller concentration, `GibbsPriors(transitions=DirichletPrior(0.1))`, or restricted transitions help."
+msgstr ""
+"縦断モデルでは、`label_switching()` は全時点のラベルをまとめて照合する。`invariant=False` では、クラスの役割が時点ごとに別々に\n"
+"入れ替わりうるので、`chains` はチェーンと時点の組ごとに 1 行になる。`posterior_predictive_check()` は、全時点の項目とそのすべての対を調べる。\n"
+"項目パラメタが時点間で共通のとき、正答率の p 値が 0 か 1 に近い項目は、難しさが時点によって変わっている疑いがある。違う時点の項目の対の関連が\n"
+"予測より強いとき（0 に近い値）は、クラスがモデルの想定より変わりにくい。事前分布が原因のこともある。クラスが多く、クラスあたりの人数が\n"
+"少ないと、遷移の既定の一様な事前分布は、どのクラスからどのクラスへも移ると想定するからである。集中度を小さくする\n"
+"（`GibbsPriors(transitions=DirichletPrior(0.1))`）か、遷移を制約するとよい。"

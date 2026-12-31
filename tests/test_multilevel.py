@@ -221,3 +221,10 @@ def test_matches_glca():
             assert diff["bic"] < 1e-7
             assert max(diff["omega"], diff["gamma"], diff["rho"]) < 1e-7
             assert mine["n_params"] == theirs["n_params"]
+
+
+def test_simulate_refuses_clusters():
+    """simulate() has no cluster classes: it would draw every person from one population."""
+    spec = Model.uniform(DINA(), q_matrix=Q)
+    with pytest.raises(SpecificationError, match="does not support multilevel models"):
+        simulate(spec.with_clusters(2), 10)

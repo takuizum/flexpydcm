@@ -16,6 +16,7 @@ from scipy.optimize import linear_sum_assignment
 from flexpydcm import _factor, _qpenalized, _qvb
 from flexpydcm._data import prepare_responses
 from flexpydcm._design import attribute_patterns, pattern_labels
+from flexpydcm._polars import frame_to_pandas, q_to_pandas
 from flexpydcm._precision import check_x64
 from flexpydcm.errors import SpecificationError
 from flexpydcm.items import DINA
@@ -363,6 +364,7 @@ def align_q_matrix(q_matrix: Any, reference: Any) -> tuple[Any, np.ndarray]:
     SpecificationError
         If the shapes differ.
     """
+    q_matrix, reference = q_to_pandas(q_matrix), q_to_pandas(reference)
     values, target = np.asarray(q_matrix), np.asarray(reference)
     if values.ndim != 2 or values.shape != target.shape:
         raise SpecificationError(
@@ -377,6 +379,54 @@ def align_q_matrix(q_matrix: Any, reference: Any) -> tuple[Any, np.ndarray]:
             aligned = aligned.set_axis(reference.columns, axis=1)
         return aligned, order
     return values[:, order], order
+
+
+def prepare_exploratory(
+    data: Any,
+    n_attributes: Any,
+    *,
+    item_names: Sequence[str] | None,
+    attribute_names: Iterable[Any] | None,
+) -> tuple[Model, np.ndarray, np.ndarray, pd.Index]:
+    """Validate the data and the number of attributes of a model without a Q-matrix.
+
+    Returns
+    -------
+    spec : Model
+        DINA model of all items with a Q-matrix of ones, which holds the names.
+    responses, observed, index
+        See :func:`flexpydcm._data.prepare_responses`.
+    """
+    if isinstance(n_attributes, bool) or not isinstance(n_attributes, int | np.integer):
+        raise SpecificationError(f"n_attributes must be an integer, got {n_attributes!r}.")
+    if n_attributes < 1:
+        raise SpecificationError(f"n_attributes must be at least 1, got {n_attributes}.")
+    data = frame_to_pandas(data)
+    if isinstance(data, pd.DataFrame):
+        names: Sequence[str] | None = [str(column) for column in data.columns]
+    else:
+        names = item_names
+    n_items = np.shape(data)[1] if np.ndim(data) == 2 else 0
+    if n_items == 0:
+        raise SpecificationError("data must have persons as rows and items as columns.")
+    spec = Model.uniform(
+        DINA(),
+        q_matrix=np.ones((n_items, n_attributes), dtype=int),
+        items=names,
+        attribute_names=attribute_names,
+    )
+    return spec, *prepare_responses(spec, data, item_names=item_names)
+
+
+def check_initial_q(initial_q: Any, spec: Model) -> np.ndarray:
+    """Return ``initial_q`` as an array of 0 and 1 with the shape of ``spec.q_matrix``."""
+    start = np.asarray(q_to_pandas(initial_q))
+    n_items, n_attributes = spec.q_matrix.shape
+    if start.shape != (n_items, n_attributes) or not np.isin(start, (0, 1)).all():
+        raise SpecificationError(
+            f"initial_q must be a {n_items} x {n_attributes} matrix of 0 and 1."
+        )
+    return start
 
 
 def estimate_q_matrix(
@@ -426,35 +476,14 @@ def estimate_q_matrix(
             "method must be StochasticVB, PenalizedEM or FactorLoading, got "
             f"{type(method).__name__}."
         )
-    if isinstance(n_attributes, bool) or not isinstance(n_attributes, int | np.integer):
-        raise SpecificationError(f"n_attributes must be an integer, got {n_attributes!r}.")
-    if n_attributes < 1:
-        raise SpecificationError(f"n_attributes must be at least 1, got {n_attributes}.")
-    if isinstance(data, pd.DataFrame):
-        names: Sequence[str] | None = [str(column) for column in data.columns]
-    else:
-        names = item_names
-    n_items = np.shape(data)[1] if np.ndim(data) == 2 else 0
-    if n_items == 0:
-        raise SpecificationError("data must have persons as rows and items as columns.")
-    spec = Model.uniform(
-        DINA(),
-        q_matrix=np.ones((n_items, n_attributes), dtype=int),
-        items=names,
-        attribute_names=attribute_names,
+    spec, responses, observed, _ = prepare_exploratory(
+        data, n_attributes, item_names=item_names, attribute_names=attribute_names
     )
-    responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
     if isinstance(method, FactorLoading):
         if initial_q is not None:
             raise SpecificationError("FactorLoading does not use initial_q.")
         return _estimate_factor_loading(spec, responses, observed, method)
-    start = None
-    if initial_q is not None:
-        start = np.asarray(initial_q)
-        if start.shape != (n_items, n_attributes) or not np.isin(start, (0, 1)).all():
-            raise SpecificationError(
-                f"initial_q must be a {n_items} x {n_attributes} matrix of 0 and 1."
-            )
+    start = None if initial_q is None else check_initial_q(initial_q, spec)
     if isinstance(method, PenalizedEM):
         return _estimate_penalized(spec, responses, observed, method, start)
     return _estimate_stochastic_vb(spec, responses, observed, method, start)

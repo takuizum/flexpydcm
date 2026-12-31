@@ -17,6 +17,8 @@ import jax.numpy as jnp
 from jax import Array
 from jax.scipy.special import digamma, gammaln, log_ndtr, logsumexp, ndtr
 
+from flexpydcm._polya_gamma import log_cosh_half, polya_gamma_mean
+
 __all__ = [
     "CAVIOutput",
     "EMOutput",
@@ -59,6 +61,9 @@ def _report(
         jax.debug.callback(on_iteration, it, value, change, ordered=True)
 
 
+BOUND_ROUNDING = 1e-12
+"""Rounding error, relative to one plus the bound on the link scale, with which a linear
+predictor of an additive item counts as at its bound."""
 N_LINE_SEARCH_STEPS = 12
 """Step sizes ``1, 1/2, 1/4, ...`` tried by the Newton line searches."""
 EMPTY_GROUP_COUNT = 1e-10
@@ -132,6 +137,13 @@ class Problem(NamedTuple):
 
     ``regression`` holds the person covariates of a structural model with covariates; the
     class proportions are then those of every person, shape (N, L).
+
+    ``person_weight`` (N,) holds the sampling weights :math:`w_i` of the persons, ``None`` for an
+    unweighted fit. They multiply the log-likelihood of a person and its expected counts in
+    :func:`em` and :func:`marginal_loglik`; the other kernels do not take them.
+
+    ``latent_map`` (n_groups, n_latent, F) gives the latent parameters of every group as a linear
+    function of free parameters that groups share, ``None`` when every group has its own.
     """
 
     X: Array
@@ -156,6 +168,8 @@ class Problem(NamedTuple):
     upper_sets: Array
     relevance: Array
     regression: Regression | None = None
+    person_weight: Array | None = None
+    latent_map: Array | None = None
 
 
 def log_item_probs(P: Array, problem: Problem) -> tuple[Array, Array]:
@@ -182,6 +196,9 @@ class EMOutput(NamedTuple):
     history: _History = ()
     """Log-likelihood, convergence criterion, ``delta``, ``latent_params`` and
     ``log_class_probs`` after every iteration (see ``history_size`` of :func:`em`)."""
+    log_posterior: Array | None = None
+    """Objective that :func:`em` maximises: ``loglik`` plus the log densities (up to a constant)
+    of the item and class priors; ``loglik`` itself without priors."""
 
 
 class CAVIOutput(NamedTuple):
@@ -380,6 +397,10 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
       :math:`\sum_k \sum_{h \le \alpha_{ck}} d_{kh}`. Since the classes are all combinations
       of the levels, the product of the normalising constants of the attributes is the sum
       over the classes.
+    - ``"common_ability_free"`` / ``"_equal"`` / ``"_fixed"``: the higher-order model of one of
+      several groups with the ability :math:`\theta \sim N(\mu, \sigma^2)`; ``params`` ends with
+      :math:`\mu` and :math:`\log\sigma`. The quadrature grid moves with the group,
+      :math:`\theta_q = \mu + \sigma u_q` for the standard normal nodes :math:`u_q`.
     - ``"tetrachoric_unstructured"`` / ``"tetrachoric_one_factor_free"`` / ``"_equal"``:
       orthant probabilities of :math:`z \sim N_K(0, R)` with :math:`\alpha_k = 1\{z_k >
       \kappa_k\}`; ``params`` holds the thresholds and the free entries of the Cholesky factor
@@ -409,11 +430,15 @@ def latent_log_probs(kind: str, params: Array, problem: Problem) -> Array:
     else:
         K = problem.patterns.shape[1]
         n_steps = problem.latent_design.shape[1]
+        ability = problem.nodes
+        if kind.startswith("common_ability_"):
+            ability = params[-2] + jnp.exp(params[-1]) * ability
+            params = params[:-2]
         slopes = {"free": params[n_steps:], "equal": params[n_steps:], "fixed": jnp.ones(1)}[
-            kind.removeprefix("higher_order_")
+            kind.removeprefix("higher_order_").removeprefix("common_ability_")
         ]
         eta = (
-            problem.nodes[:, None] * (problem.patterns @ jnp.broadcast_to(slopes, (K,)))
+            ability[:, None] * (problem.patterns @ jnp.broadcast_to(slopes, (K,)))
             + problem.latent_design @ params[:n_steps]
         )  # (n_points, L)
         log_joint = eta - logsumexp(eta, axis=1, keepdims=True)
@@ -566,6 +591,7 @@ def class_posterior(
     W: Array,
     *,
     complete: bool = False,
+    person_weight: Array | None = None,
 ) -> tuple[Array, Array]:
     r"""Posterior class membership and the summed log normalising constants.
 
@@ -585,6 +611,9 @@ def class_posterior(
 
     instead of two contractions. The result is the same up to the order of summation.
 
+    With ``person_weight`` :math:`w_i` (N,) the log normalising constants are summed as
+    :math:`\sum_i w_i \log L_i`; the posterior of a person does not depend on its weight.
+
     Returns
     -------
     posterior : Array, shape (N, L)
@@ -593,6 +622,8 @@ def class_posterior(
     """
     joint = _joint_log_probs(log_p, log_1mp, log_class_probs, X, W, complete=complete)
     normaliser = logsumexp(joint, axis=1, keepdims=True)
+    if person_weight is not None:
+        return jnp.exp(joint - normaliser), person_weight @ normaliser[:, 0]
     return jnp.exp(joint - normaliser), normaliser.sum()
 
 
@@ -634,7 +665,8 @@ def person_logliks(
         \log L_i = \log \sum_c \pi_c \prod_j P_{jc}^{w_{ij} x_{ij}}
         (1 - P_{jc})^{w_{ij}(1 - x_{ij})}
 
-    Their sum is :func:`marginal_loglik`; their gradients are the per-person scores used by
+    Their sum (weighted by ``problem.person_weight``, if any; the values returned here are not)
+    is :func:`marginal_loglik`; their gradients are the per-person scores used by
     outer-product-of-gradients standard errors and limited-information fit statistics.
     """
     P = item_probabilities(delta, problem.M, problem.link_id, bound)
@@ -710,10 +742,11 @@ def marginal_loglik(
     *,
     complete: bool = False,
 ) -> Array:
-    """Marginal log-likelihood of the item parameters and class proportions.
+    r"""Marginal log-likelihood of the item parameters and class proportions.
 
     ``log_class_probs`` has shape (L,), (n_groups, L) in a multiple-group model, or (N, L) with
-    covariates (``problem.regression``).
+    covariates (``problem.regression``). With ``problem.person_weight`` it is the weighted
+    :math:`\sum_i w_i \log L_i`.
     """
     P = item_probabilities(delta, problem.M, problem.link_id, bound)
     log_p, log_1mp = log_item_probs(P, problem)
@@ -724,6 +757,7 @@ def marginal_loglik(
         problem.X,
         problem.W,
         complete=complete,
+        person_weight=problem.person_weight,
     )[1]
 
 
@@ -751,14 +785,97 @@ def _expected_loglik_item(
     return jnp.sum(R * jnp.log(p) + (N - R) * jnp.log1p(-p))
 
 
-def _feasible_expected_loglik_item(
-    delta: Array, M: Array, R: Array, N: Array, link_id: Array, bound: float | Array
-) -> Array:
-    """Like :func:`_expected_loglik_item` but ``-inf`` outside the probability bounds."""
-    p = _inverse_link(M @ delta, link_id)
-    feasible = jnp.all((p >= bound) & (p <= 1 - bound))
-    value = jnp.where(feasible, _expected_loglik_item(delta, M, R, N, link_id, bound), -jnp.inf)
-    return jnp.nan_to_num(value, nan=-jnp.inf, posinf=-jnp.inf)
+def _face_newton_direction(gradient: Array, curvature: Array, inward: Array) -> Array:
+    r"""Newton direction that does not leave the bounds the item is at.
+
+    With the gradient :math:`g`, the negative Hessian :math:`A` and the rows :math:`B` of the
+    probabilities at a bound (signed so that :math:`Bd \ge 0` moves into the bounds), solves
+
+    .. math::
+
+        \max_d\; g^\top d - \tfrac12 d^\top A d \quad \text{subject to } Bd \ge 0
+
+    through its dual: :math:`d = A^{-1}(g + B^\top\lambda)` with multipliers
+    :math:`\lambda \ge 0`, zero for the rows with :math:`Bd > 0`. The multipliers are a
+    nonnegative least squares problem, solved by the active-set method of Lawson & Hanson
+    (1974, ch. 23): the row that :math:`d` violates most joins the active rows, whose
+    multipliers are solved for, and a row whose multiplier would become negative leaves them.
+    Each round adds or removes one row; without a violated row there is no round and :math:`d`
+    is the Newton direction.
+
+    Parameters
+    ----------
+    gradient : Array, shape (P,)
+    curvature : Array, shape (P, P)
+        Positive definite.
+    inward : Array, shape (L, P)
+        Rows :math:`B`; rows of zeros for the probabilities that are not at a bound.
+
+    Returns
+    -------
+    Array, shape (P,)
+
+    References
+    ----------
+    Lawson, C. L., & Hanson, R. J. (1974). *Solving least squares problems*. Prentice-Hall.
+    """
+    n_params = gradient.shape[0]
+    factor = jax.scipy.linalg.cho_factor(curvature)
+    newton = jax.scipy.linalg.cho_solve(factor, gradient)
+    tolerance = 1e-12 * jnp.max(jnp.abs(inward) @ jnp.abs(newton))
+    # At most P independent rows can be active: P slots hold their indices.
+    State = tuple[Array, Array, Array, Array, Array, Array]
+
+    def violated(state: State) -> Array:
+        _, used, _, direction, solving, n_rounds = state
+        outward = jnp.min(inward @ direction) < -tolerance
+        return (solving | (outward & ~used.all())) & (n_rounds < 6 * n_params)
+
+    def round_(state: State) -> State:
+        rows, used, multipliers, direction, solving, n_rounds = state
+        # Add the most violated row, unless the multipliers are still being solved for.
+        slot = jnp.argmin(used)
+        entering = jnp.argmin(inward @ direction)
+        rows = jnp.where(solving, rows, rows.at[slot].set(entering))
+        multipliers = jnp.where(solving, multipliers, multipliers.at[slot].set(0.0))
+        used = jnp.where(solving, used, used.at[slot].set(True))
+        # Multipliers that hold the active rows at Bd = 0.
+        active = inward[rows] * used[:, None]
+        response = jax.scipy.linalg.cho_solve(factor, active.T)
+        gram = active @ response
+        scale = jnp.where(used, 1 / jnp.sqrt(jnp.where(used, jnp.diag(gram), 1.0)), 1.0)
+        gram = gram * scale[:, None] * scale + jnp.diag(jnp.where(used, 1e-14, 1.0))
+        solved = jnp.linalg.solve(gram, -scale * (active @ newton)) * scale * used
+        negative = used & (solved <= 0)
+        # Move towards them until the first multiplier reaches zero; its row leaves.
+        shares = jnp.where(
+            negative, multipliers / jnp.where(negative, multipliers - solved, 1.0), jnp.inf
+        )
+        blocked = negative.any()
+        moved = multipliers + jnp.where(blocked, jnp.min(shares), 1.0) * (solved - multipliers)
+        leaving = blocked & (jnp.arange(n_params) == jnp.argmin(shares))
+        used = used & ~leaving
+        multipliers = jnp.where(used, jnp.maximum(moved, 0.0), 0.0)
+        direction = jnp.where(blocked, direction, newton + response @ solved)
+        return rows, used, multipliers, direction, blocked, n_rounds + 1
+
+    start = (
+        jnp.zeros(n_params, dtype=int),
+        jnp.zeros(n_params, dtype=bool),
+        jnp.zeros_like(gradient),
+        newton,
+        jnp.asarray(False),
+        jnp.asarray(0),
+    )
+    return jax.lax.while_loop(violated, round_, start)[3]
+
+
+def _at_bounds(eta: Array, lower: Array, upper: Array) -> tuple[Array, Array]:
+    """Whether linear predictors are at (or beyond) their bounds, up to rounding."""
+    return (
+        eta - lower <= BOUND_ROUNDING * (1 + jnp.abs(lower)),
+        upper - eta <= BOUND_ROUNDING * (1 + jnp.abs(upper)),
+    )
 
 
 def _newton_step_item(
@@ -769,24 +886,85 @@ def _newton_step_item(
     link_id: Array,
     mask: Array,
     bound: float | Array,
+    restricted: Array,
 ) -> Array:
-    """One damped Newton step with a feasibility-preserving line search.
+    r"""One damped Newton step of an additive item within the probability bounds.
 
-    The objective is concave in delta for all three links, so the Newton direction is an ascent
-    direction; step halving keeps every probability inside the bounds.
+    Maximizes the expected complete-data log-likelihood :math:`Q_j`, which is concave in
+    :math:`\delta_j` for all three links, under :math:`\epsilon \le P_{jc} \le 1 - \epsilon`.
+    On the link scale these are the linear constraints :math:`h(\epsilon) \le M_c\delta_j \le
+    h(1 - \epsilon)`, and the step is that of an active-set method (Nocedal & Wright, 2006, ch.
+    16):
+
+    1. The direction :math:`d` is the Newton direction among those that do not move a
+       probability that is at a bound out of it (:func:`_face_newton_direction`). It is zero
+       only where the Karush-Kuhn-Tucker conditions hold,
+       :math:`\nabla Q_j = \sum_c (\mu_c - \lambda_c) M_c` with :math:`\lambda_c \ge 0` for
+       the probabilities at :math:`\epsilon`, :math:`\mu_c \ge 0` for those at
+       :math:`1 - \epsilon` and zero for the others: the constrained maximum.
+    2. The first step size tried is :math:`\min(1, s)`, where :math:`s` is the size at which
+       the first other probability reaches a bound. It is taken if :math:`Q_j` still increases
+       there (then it increases along the whole step, by concavity); otherwise the best of its
+       halvings, if it increases :math:`Q_j`.
+
+    A step can therefore end exactly at a bound, and the next one moves the other parameters
+    along it. Halving the step until every probability is inside the bounds instead would stop
+    all parameters of the item as soon as one probability is close to a bound.
+
+    Parameters
+    ----------
+    restricted : Array of bool, shape (L,)
+        Classes whose probabilities the bounds restrict: those permitted by the attribute
+        hierarchy, to which the item applies. All ``False`` for items with a closed-form
+        M-step, whose Newton steps are not used.
+
+    References
+    ----------
+    Nocedal, J., & Wright, S. J. (2006). *Numerical optimization* (2nd ed.). Springer.
     """
-    gradient = jax.grad(_expected_loglik_item)(delta, M, R, N, link_id, bound)
-    hessian = jax.hessian(_expected_loglik_item)(delta, M, R, N, link_id, bound)
-    hessian = hessian - jnp.diag(1.0 - mask) - 1e-8 * jnp.eye(delta.shape[0])
-    direction = -jnp.linalg.solve(hessian, gradient) * mask
-    step_sizes = 0.5 ** jnp.arange(N_LINE_SEARCH_STEPS)
-    values = jax.vmap(
-        lambda size: _feasible_expected_loglik_item(
-            delta + size * direction, M, R, N, link_id, bound
+    lower = _link(jnp.asarray(bound, dtype=delta.dtype), link_id)
+    upper = _link(1 - jnp.asarray(bound, dtype=delta.dtype), link_id)
+
+    def expected_loglik(delta: Array) -> Array:
+        eta = M @ delta
+        # Only the value is clipped (rounding): the derivatives are those at the bound.
+        eta = eta + jax.lax.stop_gradient(jnp.clip(eta, lower, upper) - eta)
+        p = _inverse_link(eta, link_id)
+        return jnp.sum(R * jnp.log(p) + (N - R) * jnp.log1p(-p))
+
+    # A starting point outside the bounds is pulled towards the probabilities 0.5.
+    middle = jnp.zeros_like(delta).at[0].set(_link(jnp.asarray(0.5, dtype=delta.dtype), link_id))
+    offset = M @ (delta - middle)
+    allowed = jnp.where(offset > 0, upper - middle[0], middle[0] - lower)
+    shrink = jnp.min(
+        jnp.where(
+            restricted & (jnp.abs(offset) > allowed + BOUND_ROUNDING * (1 + jnp.abs(allowed))),
+            allowed / jnp.maximum(jnp.abs(offset), allowed),
+            1.0,
         )
-    )(step_sizes)
-    best = jnp.argmax(values)
-    improved = values[best] > _feasible_expected_loglik_item(delta, M, R, N, link_id, bound)
+    )
+    delta = jnp.where(shrink < 1, middle + shrink * (delta - middle), delta)
+
+    eta = M @ delta
+    at_lower, at_upper = _at_bounds(eta, lower, upper)
+    at_lower, at_upper = at_lower & restricted, at_upper & restricted
+    gradient = jax.grad(expected_loglik)(delta) * mask
+    curvature = -jax.hessian(expected_loglik)(delta)
+    curvature = curvature + jnp.diag(1.0 - mask) + 1e-8 * jnp.eye(delta.shape[0])
+    inward = M * (at_lower.astype(delta.dtype) - at_upper.astype(delta.dtype))[:, None]
+    direction = _face_newton_direction(gradient, curvature, inward) * mask
+
+    rate = M @ direction
+    room = jnp.where(rate < 0, eta - lower, upper - eta)
+    approaches = restricted & (((rate < 0) & ~at_lower) | ((rate > 0) & ~at_upper))
+    sizes = jnp.where(approaches, room / jnp.where(approaches, jnp.abs(rate), 1.0), jnp.inf)
+    largest = jnp.minimum(1.0, jnp.min(sizes))
+    still_increasing = jax.grad(expected_loglik)(delta + largest * direction) @ direction >= 0
+    step_sizes = largest * 0.5 ** jnp.arange(N_LINE_SEARCH_STEPS)
+    values = jax.vmap(lambda size: expected_loglik(delta + size * direction))(step_sizes)
+    values = jnp.nan_to_num(values, nan=-jnp.inf, posinf=-jnp.inf)
+    best = jnp.where(still_increasing, 0, jnp.argmax(values))
+    improved = still_increasing | (values[best] > expected_loglik(delta))
     return jnp.where(improved, delta + step_sizes[best] * direction, delta)
 
 
@@ -823,6 +1001,12 @@ def isotonic_regression(values: Array, weights: Array, lower: Array, upper: Arra
     return jnp.max(jnp.where(upper > 0, inner, -jnp.inf), axis=0)
 
 
+def additive_restrictions(problem: Problem) -> Array:
+    """Probabilities that the bounds restrict in the Newton steps of additive items, (J, L)."""
+    newton = ~(problem.closed_form | problem.constrained)
+    return newton[:, None] & problem.class_mask & (problem.relevance > 0)
+
+
 def _m_step_items(
     delta: Array,
     R: Array,
@@ -832,10 +1016,22 @@ def _m_step_items(
     n_newton: int,
     constrained: bool = False,
     monotone: bool = False,
+    pseudo_counts: Array | None = None,
 ) -> Array:
+    r"""Item M-step of EM (closed form, or Newton steps for additive items).
+
+    ``pseudo_counts`` (J, 2) adds :math:`a_j - 1` successes and :math:`b_j - 1` failures to
+    every success probability of item :math:`j`, giving the mode of its Beta posterior. Only
+    the closed-form M-step uses ``pseudo_counts``; :func:`flexpydcm.fit` rejects item priors
+    for the items with Newton steps.
+    """
     # Closed form: classes sharing a success probability are pooled (proportion correct).
     R_group = jnp.einsum("jl,jlg->jg", R, problem.H)
     N_group = jnp.einsum("jl,jlg->jg", N, problem.H)
+    if pseudo_counts is not None:
+        present = (problem.H.sum(axis=1) > 0).astype(R_group.dtype)
+        R_group = R_group + pseudo_counts[:, :1] * present
+        N_group = N_group + (pseudo_counts[:, :1] + pseudo_counts[:, 1:]) * present
     weights = N_group + 2 * EMPTY_GROUP_COUNT
     proportions = (R_group + EMPTY_GROUP_COUNT) / weights
     if monotone:
@@ -850,12 +1046,16 @@ def _m_step_items(
     delta_closed = jnp.einsum("jpl,jl->jp", problem.M_pinv, _link(P, problem.link_id[:, None]))
 
     # Additive models: a few Newton steps per item (generalised EM).
+    restricted = additive_restrictions(problem)
     mask = problem.mask.astype(delta.dtype)
-    delta_newton = delta
-    for _ in range(n_newton):
-        delta_newton = jax.vmap(_newton_step_item, in_axes=(0, 0, 0, 0, 0, 0, None))(
-            delta_newton, problem.M, R, N, problem.link_id, mask, bound
+
+    def newton_step(_: int, delta: Array) -> Array:
+        return jax.vmap(_newton_step_item, in_axes=(0, 0, 0, 0, 0, 0, None, 0))(
+            delta, problem.M, R, N, problem.link_id, mask, bound, restricted
         )
+
+    # A loop, not n_newton copies of the step: the step is then compiled once.
+    delta_newton = jax.lax.fori_loop(0, n_newton, newton_step, delta)
     delta_new = jnp.where(problem.closed_form[:, None], delta_closed, delta_newton)
     if constrained:
         delta_joint = _m_step_constrained(delta, R, N, problem, bound, n_newton)
@@ -983,6 +1183,148 @@ def _m_step_latent(
     return params
 
 
+def _m_step_shared_latent(
+    kind: str,
+    params: Array,
+    class_probs: Array,
+    group_sizes: Array,
+    problem: Problem,
+    n_newton: int,
+) -> Array:
+    r"""Latent M-step when the groups share parameters (``problem.latent_map``).
+
+    Maximises :math:`\sum_g N_g \sum_c \bar r_{gc} \log\pi_c(\lambda_g)`, divided by :math:`N`,
+    over the free parameters :math:`\phi` with :math:`\lambda_g = A_g\phi`. ``params`` and the
+    result hold the parameters :math:`\lambda_g` of every group, shape (n_groups, n_latent).
+    """
+    latent_map = problem.latent_map
+    if latent_map is None:
+        raise ValueError("The groups of the problem share no latent parameters.")
+    weights = (group_sizes / group_sizes.sum())[:, None] * class_probs
+
+    def expected_loglik(free: Array) -> Array:
+        log_probs = group_latent_log_probs(kind, latent_map @ free, problem)
+        return jnp.sum(jnp.where(problem.class_mask, weights * log_probs, 0.0))
+
+    # Every latent parameter is a free one or 0, so the mean over the copies inverts the map.
+    free = jnp.einsum("gpf,gp->f", latent_map, params) / latent_map.sum(axis=(0, 1))
+    for _ in range(n_newton):
+        free = _ascent_step(expected_loglik, free)
+    result: Array = latent_map @ free
+    return result
+
+
+def class_log_prior(log_class_probs: Array, problem: Problem, pseudo_count: Array) -> Array:
+    r""":math:`(\alpha - 1)\sum_c \log\pi_c` over the permitted classes (every group)."""
+    # A flat prior (alpha = 1) adds nothing, also where a proportion is 0.
+    used = problem.class_mask & (pseudo_count > 0)
+    return pseudo_count * jnp.sum(jnp.where(used, log_class_probs, 0.0))
+
+
+def item_log_prior(
+    delta: Array, problem: Problem, pseudo_counts: Array, bound: float | Array | None = None
+) -> Array:
+    r"""Log density of Beta item priors, up to a constant (see :func:`_m_step_items`).
+
+    :math:`\sum_j\sum_g (a_j - 1)\log p_{jg} + (b_j - 1)\log(1 - p_{jg})` over the success
+    probabilities :math:`p_{jg}` that item :math:`j` estimates (its latent groups). With
+    ``bound`` the probabilities are clipped to ``[bound, 1 - bound]`` as in the likelihood of
+    :func:`em`; without it they are not, as in the standard errors. A term with a pseudo-count
+    of 0 is left out, so that an item without a prior contributes 0 (and a gradient of 0) also
+    where its probability is 0 or 1.
+    """
+    P = _inverse_link(jnp.einsum("jlp,jp->jl", problem.M, delta), problem.link_id[:, None])
+    if bound is not None:
+        P = jnp.clip(P, bound, 1 - bound)
+    sizes = problem.H.sum(axis=1)
+    present = sizes > 0
+    p_group = jnp.einsum("jl,jlg->jg", P, problem.H) / jnp.where(present, sizes, 1.0)
+    successes = jnp.where(present, pseudo_counts[:, :1], 0.0)
+    failures = jnp.where(present, pseudo_counts[:, 1:], 0.0)
+    # The probabilities are replaced inside the logarithms, which keeps the gradient finite.
+    log_p = jnp.log(jnp.where(successes > 0, p_group, 0.5))
+    log_1mp = jnp.log1p(-jnp.where(failures > 0, p_group, 0.5))
+    return jnp.sum(successes * log_p + failures * log_1mp)
+
+
+def fix_mastery(log_class_probs: Array, in_set: Array, value: Array | float) -> Array:
+    r"""Rescale saturated log class proportions so that the classes in ``in_set`` sum to ``value``.
+
+    For :math:`\max_\pi \sum_c \bar r_c\log\pi_c` subject to :math:`\sum_{c\in S}\pi_c = p`
+    and :math:`\sum_c \pi_c = 1`, the Lagrange conditions give
+    :math:`\pi_c = p\,\bar r_c / \sum_{c' \in S}\bar r_{c'}` in :math:`S` and
+    :math:`(1 - p)\,\bar r_c / \sum_{c' \notin S}\bar r_{c'}` outside, so rescaling the
+    unconstrained M-step :math:`\pi_c \propto \bar r_c` within the two sets is the constrained
+    M-step. Classes at :math:`-\infty` stay there.
+    """
+    probs = jnp.exp(log_class_probs)
+    inside = jnp.sum(probs * in_set, axis=-1, keepdims=True)
+    outside = jnp.sum(probs * (1 - in_set), axis=-1, keepdims=True)
+    scale = jnp.where(in_set > 0, value / inside, (1 - value) / outside)
+    return log_class_probs + jnp.log(scale)
+
+
+SQUAREM_FLOOR = 0.1
+"""Smallest extrapolated class proportion, relative to that of the last EM step (SQUAREM)."""
+SQUAREM_STEP_FACTOR = 4.0
+"""Factor by which the largest SQUAREM step length grows and shrinks."""
+SQUAREM_MIN_STEP = 1.01
+"""Step lengths up to this one are not extrapolated: at 1 the extrapolation is the EM step."""
+
+
+def _project_proportions(
+    candidate: Array, reference: Array, mastery: tuple[Array, Array] | None = None
+) -> Array:
+    r"""Return extrapolated class proportions to the simplex, as log proportions.
+
+    A proportion below :data:`SQUAREM_FLOOR` times the one in ``reference`` (possibly negative)
+    is raised to that floor: at 0 the EM algorithm could never leave it. Classes at 0 in
+    ``reference`` stay there. The rows are then normalised and, with ``mastery``, rescaled by
+    :func:`fix_mastery`.
+    """
+    probs = jnp.maximum(candidate, SQUAREM_FLOOR * reference)
+    log_probs = jnp.log(probs / probs.sum(axis=-1, keepdims=True))
+    return log_probs if mastery is None else fix_mastery(log_probs, *mastery)
+
+
+class _Point(NamedTuple):
+    """A point of :func:`em`: the parameters, and the probabilities that the E-step uses."""
+
+    delta: Array
+    latent_params: Array
+    P: Array
+    log_class_probs: Array
+
+
+class _SquaremState(NamedTuple):
+    """State of the SQUAREM loop of :func:`em`; every iteration is one EM step at ``point``."""
+
+    point: _Point
+    phase: Array
+    """What ``point`` is: one of the ``_*_PHASE`` constants."""
+    n_iter: Array
+    change: Array
+    """Convergence criterion of the last EM step, infinite where it does not count."""
+    history: _History
+    start: _Point
+    """First point :math:`x_0` of the cycle."""
+    first: _Point
+    """:math:`x_1 = F(x_0)`."""
+    second: _Point
+    """:math:`x_2 = F(x_1)`, to which a rejected cycle returns."""
+    objective: Array
+    """Objective at :math:`x_1`, the least that an extrapolated point must reach."""
+    loglik: Array
+    """Log-likelihood of the last accepted point (reported to ``on_iteration``)."""
+    length: Array
+    """Step length of the cycle."""
+    max_length: Array
+    """Largest step length allowed."""
+
+
+_START_PHASE, _FIRST_PHASE, _EXTRAPOLATED_PHASE, _CANDIDATE_PHASE = range(4)
+
+
 def em(
     problem: Problem,
     delta0: Array,
@@ -998,6 +1340,10 @@ def em(
     monotone: bool = False,
     on_iteration: Callable[..., None] | None = None,
     history_size: int = 0,
+    squarem: bool = False,
+    item_pseudo_counts: Array | None = None,
+    class_pseudo_count: Array | None = None,
+    mastery: tuple[Array, Array] | None = None,
 ) -> EMOutput:
     r"""Marginal maximum likelihood by EM.
 
@@ -1024,25 +1370,128 @@ def em(
     after ``t`` iterations and the convergence criterion of iteration ``t`` (NaN for
     ``t = 0`` and beyond ``n_iter``). Pass ``max_iter + 1`` to record every iteration, 0 to
     record none.
+
+    ``squarem`` (static) accelerates EM by SQUAREM (Varadhan & Roland, 2008, scheme S3). With
+    the EM map :math:`F`, a cycle from :math:`x_0` computes :math:`x_1 = F(x_0)`,
+    :math:`x_2 = F(x_1)`, :math:`r = x_1 - x_0`, :math:`v = x_2 - 2x_1 + x_0` and the step length
+    :math:`a = \lVert r\rVert / \lVert v\rVert`, extrapolates
+
+    .. math::
+
+        y = x_0 + 2a r + a^2 v = x_2 + 2\eta (x_2 - x_1) + \eta^2 v,\qquad \eta = a - 1,
+
+    and takes the stabilising EM step :math:`x' = F(y)`, the start of the next cycle. Here
+    :math:`x = (p, \pi)` holds the probabilities that the E-step uses, whatever the link and the
+    structural model: the success probability :math:`p_{jg}` of every reduced pattern of every
+    item and the class proportions. The proportions are extrapolated themselves and not their
+    logarithms, on which the classes that tend to 0 dominate the step length;
+    :func:`_project_proportions` returns them to the simplex, and :math:`p` is clipped to the
+    probability bounds. Newton steps in the M-step at :math:`y` start from the parameters of
+    :math:`x_2`. As in the R package SQUAREM (Du & Varadhan, 2020), :math:`a` is kept in
+    :math:`[1, a_{\max}]`, where :math:`a_{\max}` starts at 1 and is multiplied by
+    :data:`SQUAREM_STEP_FACTOR` when a step of that length is accepted and divided by it when one
+    is rejected.
+
+    :math:`x'` is accepted when its objective :math:`\ell` (the log-likelihood, plus the log
+    prior densities with ``item_pseudo_counts`` or ``class_pseudo_count``) is finite and at least
+    :math:`\ell(x_1)`; otherwise the next cycle starts from :math:`x_2`. Either way the objective
+    never decreases from one accepted point to the next. Every such point is an M-step output, so
+    it satisfies the constraints of the model.
+
+    Every EM step (one E-step and one M-step) counts in ``n_iter`` and ``max_iter``, as for plain
+    EM: three per accepted cycle, four with the E-step that rejects :math:`x'`. The convergence
+    criterion is that of plain EM, the change of an EM step, at :math:`x_0` and :math:`x_1`. A
+    cycle that ``max_iter`` would stop before the test of :math:`x'` is not extrapolated. The
+    history has rows for the accepted points only; those of the other steps stay NaN.
+
+    ``item_pseudo_counts`` (J, 2), when given, turns the item M-step into the mode of the
+    Beta posteriors (see :func:`_m_step_items`); ``loglik`` stays the log-likelihood.
+    ``class_pseudo_count`` (:math:`\alpha - 1` of a symmetric Dirichlet prior, saturated
+    distribution only) adds :math:`\alpha - 1` to the expected count of every permitted class:
+    :math:`\pi_c = (n_c + \alpha - 1) / (N + C^{*}(\alpha - 1))` with :math:`C^*` permitted
+    classes.
+    ``mastery`` = ``(in_set, p)``, for the saturated distribution only, fixes
+    :math:`\sum_{c \in S}\pi_c = p` for the classes :math:`S` marked by ``in_set`` (L,):
+    the latent M-step maximises :math:`\sum_c \bar r_c \log\pi_c` under the constraint by
+    :func:`fix_mastery`.
+
+    With ``problem.person_weight`` :math:`w_i` (sampling weights) EM maximises the weighted
+    log-likelihood :math:`\sum_i w_i \log L_i`: :math:`r_{ic}` is replaced by
+    :math:`w_i r_{ic}` in the expected counts and :math:`N_g` by
+    :math:`\sum_{i: g(i) = g} w_i`. The priors keep their own scale.
     """
     X, W = problem.X, problem.W
     membership = jax.nn.one_hot(problem.group, latent_params0.shape[0], dtype=X.dtype)
+    if problem.person_weight is not None:
+        membership = membership * problem.person_weight[:, None]
     group_sizes = membership.sum(axis=0)
     log_class_probs0 = group_latent_log_probs(latent_kind, latent_params0, problem)
 
-    def e_step(delta: Array, latent_params: Array) -> tuple[Array, Array, Array, Array]:
+    def probabilities(delta: Array, latent_params: Array) -> tuple[Array, Array]:
         P = item_probabilities(delta, problem.M, problem.link_id, bound)
-        log_class_probs = group_latent_log_probs(latent_kind, latent_params, problem)
+        return P, group_latent_log_probs(latent_kind, latent_params, problem)
+
+    def posterior_and_loglik(P: Array, log_class_probs: Array) -> tuple[Array, Array]:
         log_p, log_1mp = log_item_probs(P, problem)
-        posterior, loglik = class_posterior(
+        return class_posterior(
             log_p,
             log_1mp,
             log_class_probs[problem.group],
             X,
             W,
             complete=complete,
+            person_weight=problem.person_weight,
         )
-        return P, log_class_probs, posterior, loglik
+
+    def e_step(delta: Array, latent_params: Array) -> tuple[Array, Array, Array, Array]:
+        P, log_class_probs = probabilities(delta, latent_params)
+        return P, log_class_probs, *posterior_and_loglik(P, log_class_probs)
+
+    def log_posterior(loglik: Array, delta: Array, log_class_probs: Array) -> Array:
+        """Objective of EM: the log-likelihood plus the log prior densities (if any)."""
+        if item_pseudo_counts is not None:
+            loglik = loglik + item_log_prior(delta, problem, item_pseudo_counts, bound)
+        if class_pseudo_count is not None:
+            loglik = loglik + class_log_prior(log_class_probs, problem, class_pseudo_count)
+        return loglik
+
+    def m_step(delta: Array, latent_params: Array, posterior: Array) -> tuple[Array, Array]:
+        weighted = (
+            posterior
+            if problem.person_weight is None
+            else posterior * problem.person_weight[:, None]
+        )
+        R, N = expected_counts(weighted, X, W, complete=complete)
+        R, N = R * problem.relevance, N * problem.relevance
+        delta_new = _m_step_items(
+            delta, R, N, problem, bound, n_newton, constrained, monotone, item_pseudo_counts
+        )
+        group_means = (membership.T @ posterior) / group_sizes[:, None]
+        if problem.latent_map is not None:
+            latent_params_new = _m_step_shared_latent(
+                latent_kind, latent_params, group_means, group_sizes, problem, n_newton
+            )
+        else:
+            latent_params_new = jax.vmap(
+                lambda params, means: _m_step_latent(latent_kind, params, means, problem, n_newton)
+            )(latent_params, group_means)
+        if class_pseudo_count is not None:
+            # Saturated only (checked by fit): the Dirichlet mode in every group.
+            counts = membership.T @ posterior + class_pseudo_count * problem.class_mask
+            totals = counts.sum(axis=1, keepdims=True)
+            proportions = jnp.maximum(counts / totals, MIN_CLASS_PROBABILITY)
+            latent_params_new = jnp.where(problem.class_mask, jnp.log(proportions), -jnp.inf)
+        if mastery is not None:
+            latent_params_new = fix_mastery(latent_params_new, *mastery)
+        return delta_new, latent_params_new
+
+    def em_change(
+        P: Array, log_class_probs: Array, P_new: Array, log_class_probs_new: Array
+    ) -> Array:
+        return jnp.maximum(
+            jnp.max(jnp.abs(P_new - P) * problem.relevance),
+            jnp.max(jnp.abs(jnp.exp(log_class_probs_new) - jnp.exp(log_class_probs))),
+        )
 
     def iterate(
         state: tuple[Array, Array, Array, Array, _History],
@@ -1050,40 +1499,152 @@ def em(
         delta, latent_params, n_iter, _, history = state
         P, log_class_probs, posterior, loglik = e_step(delta, latent_params)
         history = _record(history, n_iter, loglik, delta, latent_params, log_class_probs)
-        R, N = expected_counts(posterior, X, W, complete=complete)
-        R, N = R * problem.relevance, N * problem.relevance
-        delta_new = _m_step_items(delta, R, N, problem, bound, n_newton, constrained, monotone)
-        group_means = (membership.T @ posterior) / group_sizes[:, None]
-        latent_params_new = jax.vmap(
-            lambda params, means: _m_step_latent(latent_kind, params, means, problem, n_newton)
-        )(latent_params, group_means)
-        P_new = item_probabilities(delta_new, problem.M, problem.link_id, bound)
-        log_class_probs_new = group_latent_log_probs(latent_kind, latent_params_new, problem)
-        change = jnp.maximum(
-            jnp.max(jnp.abs(P_new - P) * problem.relevance),
-            jnp.max(jnp.abs(jnp.exp(log_class_probs_new) - jnp.exp(log_class_probs))),
-        )
+        delta_new, latent_params_new = m_step(delta, latent_params, posterior)
+        change = em_change(P, log_class_probs, *probabilities(delta_new, latent_params_new))
         history = _record_change(history, n_iter + 1, change)
         _report(on_iteration, n_iter + 1, loglik, change)
         return delta_new, latent_params_new, n_iter + 1, change, history
 
-    def not_converged(state: tuple[Array, Array, Array, Array, _History]) -> Array:
-        return (state[2] < max_iter) & (state[3] > tol)
+    def extrapolate(
+        start: _Point, first: _Point, second: _Point, max_length: Array
+    ) -> tuple[_Point, Array]:
+        """Return the extrapolated point :math:`y` and the step length."""
+        x0, x1, x2 = ((point.P, jnp.exp(point.log_class_probs)) for point in (start, first, second))
+        s = [b - a for a, b in zip(x1, x2, strict=True)]
+        r = [b - a for a, b in zip(x0, x1, strict=True)]
+        v = [b - a for a, b in zip(r, s, strict=True)]
+        # Every distinct success probability counts once, whatever the number of its classes.
+        sizes = jnp.maximum(problem.H.sum(axis=1), 1.0)
+        share = jnp.einsum("jlg,jg->jl", problem.H, 1 / sizes)
 
-    initial = (
-        delta0,
-        latent_params0,
-        jnp.asarray(0),
-        jnp.asarray(jnp.inf),
-        _empty_history(history_size, delta0, latent_params0, log_class_probs0),
-    )
-    delta, latent_params, n_iter, change, history = jax.lax.while_loop(
-        not_converged, iterate, initial
-    )
+        def square(items: Array, classes: Array) -> Array:
+            return jnp.sum(share * items**2) + jnp.sum(classes**2)
+
+        v_square = square(*v)
+        ratio = square(*r) / jnp.where(v_square > 0, v_square, 1.0)
+        length = jnp.where(v_square > 0, jnp.sqrt(ratio), 1.0)
+        length = jnp.clip(length, 1.0, max_length)
+        eta = length - 1
+        P, probs = (a + 2 * eta * b + eta**2 * c for a, b, c in zip(x2, s, v, strict=True))
+        extrapolated = second._replace(
+            P=jnp.clip(P, bound, 1 - bound),
+            log_class_probs=_project_proportions(probs, x2[1], mastery),
+        )
+        return extrapolated, length
+
+    def accelerated(state: _SquaremState) -> _SquaremState:
+        n_iter, phase = state.n_iter, state.phase
+        x = state.point
+        posterior, loglik = posterior_and_loglik(x.P, x.log_class_probs)
+        objective = log_posterior(loglik, x.delta, x.log_class_probs)
+        accepted = jnp.isfinite(objective) & (objective >= state.objective)
+        rejected = (phase == _CANDIDATE_PHASE) & ~accepted
+        starting = (phase == _START_PHASE) | ((phase == _CANDIDATE_PHASE) & accepted)
+        halfway = phase == _FIRST_PHASE
+        counts = starting | halfway  # EM steps from a point of the sequence
+        loglik = jnp.where(counts, loglik, state.loglik)
+        # Row history_size is outside the buffers, so nothing is recorded there.
+        row = jnp.where(counts, n_iter, history_size)
+        history = _record(state.history, row, loglik, x.delta, x.latent_params, x.log_class_probs)
+
+        parameters = m_step(x.delta, x.latent_params, posterior)
+        mapped = _Point(*parameters, *probabilities(*parameters))
+        change = em_change(x.P, x.log_class_probs, mapped.P, mapped.log_class_probs)
+        history = _record_change(history, n_iter + 1, change)
+        _report(on_iteration, n_iter + 1, loglik, change)
+
+        def choose(condition: Array, one: _Point, other: _Point) -> _Point:
+            return _Point(*(jnp.where(condition, a, b) for a, b in zip(one, other, strict=True)))
+
+        start = choose(starting, x, state.start)
+        first = choose(starting, mapped, state.first)
+        second = choose(halfway, mapped, state.second)
+        extrapolated, length = extrapolate(start, first, second, state.max_length)
+        length = jnp.where(halfway, length, state.length)
+        # The test of the candidate is the third EM step from here; without it there is no use.
+        extrapolates = (
+            halfway & (length > SQUAREM_MIN_STEP) & (change > tol) & (n_iter + 3 <= max_iter)
+        )
+
+        # A step of the largest length allowed: shorter ones after a rejection, else longer ones.
+        # A cycle without extrapolation has length 1.
+        at_max = length == state.max_length
+        max_length = jnp.where(
+            rejected & at_max,
+            jnp.maximum(state.max_length / SQUAREM_STEP_FACTOR, 1.0),
+            state.max_length,
+        )
+        taken = ((phase == _CANDIDATE_PHASE) & accepted) | (halfway & ~extrapolates)
+        grows = (taken & at_max) | (rejected & (max_length == 1.0))
+        max_length = jnp.where(grows, SQUAREM_STEP_FACTOR * max_length, max_length)
+
+        point = choose(extrapolates, extrapolated, choose(rejected, state.second, mapped))
+        next_phase = jnp.select(
+            [starting, extrapolates, phase == _EXTRAPOLATED_PHASE],
+            [_FIRST_PHASE, _EXTRAPOLATED_PHASE, _CANDIDATE_PHASE],
+            _START_PHASE,
+        )
+        return _SquaremState(
+            point=point,
+            phase=next_phase,
+            n_iter=n_iter + 1,
+            change=jnp.where(counts, change, jnp.inf),
+            history=history,
+            start=start,
+            first=first,
+            second=second,
+            objective=jnp.where(halfway, objective, state.objective),
+            loglik=loglik,
+            length=length,
+            max_length=max_length,
+        )
+
+    def iterates(n_iter: Array, change: Array) -> Array:
+        return (n_iter < max_iter) & (change > tol)
+
+    history = _empty_history(history_size, delta0, latent_params0, log_class_probs0)
+    n_iter, change = jnp.asarray(0), jnp.asarray(jnp.inf)
+    if squarem:
+        point = _Point(delta0, latent_params0, *probabilities(delta0, latent_params0))
+        final = jax.lax.while_loop(
+            lambda state: iterates(state.n_iter, state.change),
+            accelerated,
+            _SquaremState(
+                point=point,
+                phase=jnp.asarray(_START_PHASE),
+                n_iter=n_iter,
+                change=change,
+                history=history,
+                start=point,
+                first=point,
+                second=point,
+                objective=jnp.asarray(-jnp.inf),
+                loglik=jnp.asarray(-jnp.inf),
+                length=jnp.asarray(1.0),
+                max_length=jnp.asarray(1.0),
+            ),
+        )
+        delta, latent_params = final.point.delta, final.point.latent_params
+        n_iter, change, history = final.n_iter, final.change, final.history
+    else:
+        delta, latent_params, n_iter, change, history = jax.lax.while_loop(
+            lambda state: iterates(state[2], state[3]),
+            iterate,
+            (delta0, latent_params0, n_iter, change, history),
+        )
     P, log_class_probs, posterior, loglik = e_step(delta, latent_params)
     history = _record(history, n_iter, loglik, delta, latent_params, log_class_probs)
     return EMOutput(
-        delta, latent_params, log_class_probs, n_iter, change <= tol, loglik, posterior, P, history
+        delta,
+        latent_params,
+        log_class_probs,
+        n_iter,
+        change <= tol,
+        loglik,
+        posterior,
+        P,
+        history,
+        log_posterior(loglik, delta, log_class_probs),
     )
 
 
@@ -1358,10 +1919,15 @@ def _kl_beta(a: Array, b: Array, a0: float | Array, b0: float | Array) -> Array:
 
 
 def _kl_dirichlet(alpha: Array, alpha0: Array, class_mask: Array) -> Array:
-    r""":math:`\mathrm{KL}(\mathrm{Dir}(\alpha)\,\|\,\mathrm{Dir}(\alpha_0))`, permitted classes."""
-    total, total0 = alpha.sum(), alpha0.sum()  # excluded classes hold 0
+    r""":math:`\mathrm{KL}(\mathrm{Dir}(\alpha)\,\|\,\mathrm{Dir}(\alpha_0))`, permitted classes.
+
+    With leading axes (the groups) the divergences are summed.
+    """
+    # Excluded classes hold 0.
+    total, total0 = alpha.sum(axis=-1, keepdims=True), alpha0.sum(axis=-1, keepdims=True)
     terms = gammaln(alpha0) - gammaln(alpha) + (alpha - alpha0) * (digamma(alpha) - digamma(total))
-    return gammaln(total) - gammaln(total0) + jnp.sum(jnp.where(class_mask, terms, 0.0))
+    normalisers = jnp.sum(gammaln(total) - gammaln(total0))
+    return normalisers + jnp.sum(jnp.where(class_mask, terms, 0.0))
 
 
 def expected_logs(
@@ -1371,13 +1937,18 @@ def expected_logs(
 
     Returns :math:`E[\log P_{jc}]`, :math:`E[\log(1 - P_{jc})]` (both of shape (J, L)) and
     :math:`E[\log\pi_c]`, which is ``-inf`` for classes excluded by ``class_mask`` (their
-    Dirichlet parameter is 0).
+    Dirichlet parameter is 0). ``dirichlet`` has shape (L,) or, with one posterior per group,
+    (n_groups, L), and so has the last result.
     """
     total = digamma(beta_a + beta_b)
     return (
         jnp.einsum("jg,jlg->jl", digamma(beta_a) - total, H),
         jnp.einsum("jg,jlg->jl", digamma(beta_b) - total, H),
-        jnp.where(class_mask, digamma(dirichlet) - digamma(dirichlet.sum()), -jnp.inf),
+        jnp.where(
+            class_mask,
+            digamma(dirichlet) - digamma(dirichlet.sum(axis=-1, keepdims=True)),
+            -jnp.inf,
+        ),
     )
 
 
@@ -1416,6 +1987,20 @@ def cavi(
     (static; a module-level function) receives ``(iteration, ELBO, max change)`` of every
     iteration through ``jax.debug.callback``.
 
+    ``dirichlet_init`` and ``prior_dirichlet`` have one row per population (``problem.group``),
+    shape (n_groups, L); a single population has one row. The class proportions
+    :math:`\pi_g \sim \mathrm{Dir}(\alpha_0)` of the populations are independent a priori and in
+    :math:`q`, so
+
+    .. math::
+
+        \alpha_{gc} = \alpha_{0c} + \sum_{i:\,g(i) = g} r_{ic}, \qquad
+        r_{ic} \propto \exp\Bigl\{E[\log \pi_{g(i)c}] + \sum_j E[\log p(x_{ij} \mid c)]\Bigr\},
+
+    and the bound has one Dirichlet divergence per population. The Beta update of a shared item
+    pools the expected counts of all persons; an item freed across groups has one row per group,
+    observed (``problem.W``) by the persons of that group only.
+
     ``prior_a`` and ``prior_b`` are scalars or arrays of shape (J, G). With the rows of a
     multiple-choice item, i.e. the steps :math:`s_{jgh} = P(X_j \ge h \mid X_j \ge h - 1)`
     observed by the persons with :math:`X_j \ge h - 1`, and the priors
@@ -1432,13 +2017,14 @@ def cavi(
     every iteration and the convergence criterion of every iteration, as in :func:`em`.
     """
     X, W, H = problem.X, problem.W, problem.H
+    membership = jax.nn.one_hot(problem.group, dirichlet_init.shape[0], dtype=X.dtype)
 
     def update_classes(beta_a: Array, beta_b: Array, dirichlet: Array) -> tuple[Array, Array]:
         log_p, log_1mp, log_class_probs = expected_logs(
             beta_a, beta_b, dirichlet, H, problem.class_mask
         )
         posterior, log_normaliser = class_posterior(
-            log_p, log_1mp, log_class_probs, X, W, complete=complete
+            log_p, log_1mp, log_class_probs[problem.group], X, W, complete=complete
         )
         elbo = (
             log_normaliser
@@ -1446,6 +2032,9 @@ def cavi(
             - _kl_dirichlet(dirichlet, prior_dirichlet, problem.class_mask)
         )
         return posterior, elbo
+
+    def proportions(dirichlet: Array) -> Array:
+        return dirichlet / dirichlet.sum(axis=1, keepdims=True)
 
     def iterate(state: _CAVIState) -> _CAVIState:
         beta_a, beta_b, dirichlet, n_iter, _, history = state
@@ -1456,10 +2045,10 @@ def cavi(
         N_group = jnp.einsum("jl,jlg->jg", N, H)
         beta_a_new = prior_a + R_group
         beta_b_new = prior_b + N_group - R_group
-        dirichlet_new = prior_dirichlet + posterior.sum(axis=0)
+        dirichlet_new = prior_dirichlet + membership.T @ posterior
         change = jnp.maximum(
             jnp.max(jnp.abs(beta_a_new / (beta_a_new + beta_b_new) - beta_a / (beta_a + beta_b))),
-            jnp.max(jnp.abs(dirichlet_new / dirichlet_new.sum() - dirichlet / dirichlet.sum())),
+            jnp.max(jnp.abs(proportions(dirichlet_new) - proportions(dirichlet))),
         )
         history = _record_change(history, n_iter + 1, change)
         _report(on_iteration, n_iter + 1, elbo, change)
@@ -1497,22 +2086,6 @@ class UtilityCAVIOutput(NamedTuple):
 
 
 _UtilityState = tuple[Array, Array, Array, Array, Array]
-
-PG_SMALL = 1e-6
-r"""Below this :math:`c`, :math:`\tanh(c/2)/(2c)` is replaced by its Taylor series."""
-
-
-def _log_cosh_half(c: Array) -> Array:
-    r""":math:`\log\cosh(c/2)`, stable for large :math:`|c|`."""
-    a = jnp.abs(c) / 2
-    return a + jnp.log1p(jnp.exp(-2 * a)) - jnp.log(2.0)
-
-
-def polya_gamma_mean(c: Array) -> Array:
-    r"""Mean of :math:`\mathrm{PG}(1, c)`: :math:`\tanh(c/2) / (2c)`, and :math:`1/4` at 0."""
-    small = jnp.abs(c) < PG_SMALL
-    safe = jnp.where(small, 1.0, c)
-    return jnp.where(small, 0.25 - c**2 / 48, jnp.tanh(safe / 2) / (2 * safe))
 
 
 def utility_moments(
@@ -1557,7 +2130,7 @@ def utility_expected_logs(
     2000). Also returns :math:`E[\log\pi_c]` (``-inf`` for excluded classes).
     """
     mu, c = utility_moments(mean, cov, branch_design, offsets, row_item)
-    common = -jnp.log(2.0) - _log_cosh_half(c)
+    common = -jnp.log(2.0) - log_cosh_half(c)
     return (
         jnp.einsum("jg,jlg->jl", -mu / 2 + common, H),
         jnp.einsum("jg,jlg->jl", mu / 2 + common, H),
@@ -1745,7 +2318,7 @@ def mc_sdt_expected_logs(
     """
     mu, c = mc_sdt_branch_moments(mean, cov, branch_design, offsets)
     return jnp.einsum("ijt,jts->ijs", chosen - reached / 2, mu) - jnp.einsum(
-        "ijt,jts->ijs", reached, jnp.log(2.0) + _log_cosh_half(c)
+        "ijt,jts->ijs", reached, jnp.log(2.0) + log_cosh_half(c)
     )
 
 

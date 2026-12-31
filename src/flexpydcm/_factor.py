@@ -17,6 +17,7 @@ __all__ = [
     "pearson",
     "quartimin",
     "tetrachoric",
+    "tetrachoric_from_proportions",
 ]
 
 _NODES, _WEIGHTS = np.polynomial.legendre.leggauss(64)
@@ -74,6 +75,42 @@ def pearson(responses: np.ndarray, observed: np.ndarray) -> np.ndarray:
     return correlation
 
 
+def tetrachoric_from_proportions(
+    p_first: np.ndarray, p_second: np.ndarray, p_both: np.ndarray
+) -> np.ndarray:
+    r"""Tetrachoric correlations of 2 x 2 tables.
+
+    With the proportions :math:`p_1`, :math:`p_2` of the two margins and :math:`p_{12}` of
+    both, solves :math:`\Phi_2(\Phi^{-1}(p_1), \Phi^{-1}(p_2); \rho) = p_{12}` by Newton's
+    method with bisection as a safeguard, within :data:`MAX_CORRELATION`.
+
+    Parameters
+    ----------
+    p_first, p_second, p_both : ndarray, shape (n,)
+
+    Returns
+    -------
+    ndarray, shape (n,)
+    """
+    if not len(p_both):
+        return np.zeros(0)
+    h, k = ndtri(p_first), ndtri(p_second)
+    low = np.full(len(p_both), -MAX_CORRELATION)
+    high = np.full(len(p_both), MAX_CORRELATION)
+    rho = np.zeros(len(p_both))
+    for _ in range(100):
+        error = bivariate_normal_cdf(h, k, rho) - p_both
+        high = np.where(error > 0, rho, high)
+        low = np.where(error <= 0, rho, low)
+        step = rho - error / _bivariate_density(h, k, rho)
+        inside = (step > low) & (step < high)
+        update: np.ndarray = np.where(inside, step, (low + high) / 2)
+        if np.max(np.abs(update - rho)) < 1e-13:
+            return update
+        rho = update
+    return rho
+
+
 def tetrachoric(responses: np.ndarray, observed: np.ndarray) -> np.ndarray:
     r"""Tetrachoric correlations of binary items.
 
@@ -107,21 +144,7 @@ def tetrachoric(responses: np.ndarray, observed: np.ndarray) -> np.ndarray:
     p_first = (correct.T @ observed)[rows, columns] / both
     p_second = (observed.T @ correct)[rows, columns] / both
     p_both = (correct.T @ correct)[rows, columns] / both
-    h, k = ndtri(p_first), ndtri(p_second)
-    low = np.full(len(rows), -MAX_CORRELATION)
-    high = np.full(len(rows), MAX_CORRELATION)
-    rho = np.zeros(len(rows))
-    for _ in range(100):
-        error = bivariate_normal_cdf(h, k, rho) - p_both
-        high = np.where(error > 0, rho, high)
-        low = np.where(error <= 0, rho, low)
-        step = rho - error / _bivariate_density(h, k, rho)
-        inside = (step > low) & (step < high)
-        update = np.where(inside, step, (low + high) / 2)
-        if np.max(np.abs(update - rho)) < 1e-13:
-            rho = update
-            break
-        rho = update
+    rho = tetrachoric_from_proportions(p_first, p_second, p_both)
     correlation = np.eye(n_items)
     correlation[rows, columns] = correlation[columns, rows] = rho
     return correlation

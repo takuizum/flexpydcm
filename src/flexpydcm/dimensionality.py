@@ -11,6 +11,7 @@ import pandas as pd
 
 from flexpydcm import _factor
 from flexpydcm._data import prepare_responses
+from flexpydcm._polars import frame_to_pandas
 from flexpydcm._precision import check_x64
 from flexpydcm.errors import SpecificationError
 from flexpydcm.fit import fit
@@ -74,6 +75,7 @@ class AttributeNumberComparison:
 def _responses(
     data: Any, item_names: Sequence[str] | None
 ) -> tuple[np.ndarray, np.ndarray, Sequence[str] | None]:
+    data = frame_to_pandas(data)
     if isinstance(data, pd.DataFrame):
         names: Sequence[str] | None = [str(column) for column in data.columns]
     else:

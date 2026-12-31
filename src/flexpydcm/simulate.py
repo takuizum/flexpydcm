@@ -75,7 +75,8 @@ def simulate(
     Parameters
     ----------
     spec : Model
-        Model specification.
+        Model specification; not an MC-rDINA model, nor one with groups, mixture components or
+        clusters (simulate each of them from the model without them and concatenate).
     n_persons : int
         Number of persons.
     guessing, slip : float or array-like of shape (n_rows,)
@@ -101,6 +102,11 @@ n_classes), optional
     Returns
     -------
     SimulatedData
+
+    Raises
+    ------
+    SpecificationError
+        If ``spec`` is not supported or the generating values are not valid.
     """
     if spec.groups is not None:
         raise SpecificationError(
@@ -112,6 +118,11 @@ n_classes), optional
     if spec.components:
         raise SpecificationError(
             "simulate() does not support mixture models; simulate each component and concatenate."
+        )
+    if spec.cluster_classes:
+        raise SpecificationError(
+            "simulate() does not support multilevel models; simulate each cluster from the model "
+            "without with_clusters(), with the class_probs of its cluster class, and concatenate."
         )
     if transition_probs is not None and not spec.is_longitudinal:
         raise SpecificationError("transition_probs is only for longitudinal models.")

@@ -48,9 +48,13 @@ def duplicated():
 
 def test_duplicated_items_reproduce_the_free_fit(duplicated):
     spec, data = duplicated
-    free = fit(spec, data, se=None)
+    # The two fits take different steps, so they agree at the maximum, not at the default tol.
+    method = EM(tol=1e-10, max_iter=5000)
+    free = fit(spec, data, method=method, se=None)
     tied = fit(
-        spec.equal_across_items(items=["item6", "item7"], params=["intercept", "A1:A2"]), data
+        spec.equal_across_items(items=["item6", "item7"], params=["intercept", "A1:A2"]),
+        data,
+        method=method,
     )
     assert tied.n_params == free.n_params - 2
     assert tied.loglik == pytest.approx(free.loglik, abs=1e-8)

@@ -51,7 +51,7 @@ def test_off_by_default_and_without_effect(saturated):
 
 def test_em_rows_are_fits_stopped_after_that_many_iterations(saturated):
     spec, data = saturated
-    result = fit(spec, data, method=EM(track=True), se=None)
+    result = fit(spec, data, method=EM(squarem=False, track=True), se=None)
     history = result.history
     trace = history.trace
     assert list(trace.columns) == ["iter", "loglik", "max_change"]
@@ -60,7 +60,8 @@ def test_em_rows_are_fits_stopped_after_that_many_iterations(saturated):
     assert (np.diff(trace["loglik"]) > -1e-8).all()  # EM is monotone
     assert trace["max_change"].iloc[-1] <= EM().tol < trace["max_change"].iloc[-2]
     for t in (0, 1, 2, 7):
-        stopped = _quiet_fit(spec, data, method=EM(max_iter=max(t, 1)), se=None)
+        method = EM(squarem=False, max_iter=max(t, 1))
+        stopped = _quiet_fit(spec, data, method=method, se=None)
         if t == 0:  # the starting values: the log-likelihood before the first iteration
             assert trace["loglik"].iloc[0] < stopped.loglik
             continue
@@ -74,6 +75,27 @@ def test_em_rows_are_fits_stopped_after_that_many_iterations(saturated):
     _same(_at(history.classes, result.n_iter), result.classes)
     assert history.latent is None
     assert history.transitions is None
+
+
+def test_squarem_rows_are_the_accepted_points(saturated):
+    """Accelerated EM has no rows for the extrapolated points; the last row is the result."""
+    spec, data = saturated
+    result = fit(spec, data, method=EM(track=True), se=None)
+    history, last = result.history, result.n_iter
+    trace = history.trace
+    assert trace["iter"].iloc[0] == 0 and trace["iter"].iloc[-1] == last
+    assert len(trace) < last + 1
+    assert trace.notna().iloc[1:].all(axis=None)
+    assert (np.diff(trace["loglik"]) > -1e-8).all()
+    assert trace["max_change"].iloc[-1] <= EM().tol
+    for frame in (history.items, history.classes, history.parameters):
+        assert frame["iter"].unique().tolist() == trace["iter"].tolist()
+    stopped = _quiet_fit(spec, data, method=EM(max_iter=6), se=None)  # 6: a tested point
+    assert trace.set_index("iter").loc[6, "loglik"] == pytest.approx(stopped.loglik, rel=1e-12)
+    _same(_at(history.parameters, 6), stopped.parameters)
+    _same(_at(history.parameters, last), result.parameters)
+    _same(_at(history.items, last), result.item_probabilities)
+    _same(_at(history.classes, last), result.classes)
 
 
 def test_groups_hierarchy_and_structural_model():
@@ -92,7 +114,7 @@ def test_groups_hierarchy_and_structural_model():
     _same(_at(history.items, last), result.item_probabilities)  # NaN for forbidden patterns
     _same(_at(history.classes, last), result.classes)
     _same(_at(history.latent, last), result.latent)
-    assert len(history.latent) == (last + 1) * len(result.latent)
+    assert len(history.latent) == len(history.trace) * len(result.latent)
 
 
 def test_vb_rows_are_fits_stopped_after_that_many_iterations(saturated):
@@ -123,17 +145,22 @@ def test_mc_dina_has_no_parameter_history():
     _same(_at(result.history.items, result.n_iter), result.item_probabilities)
 
 
-def test_multi_start_follows_the_selected_start(saturated):
+@pytest.mark.parametrize("squarem", [False, True])
+def test_multi_start_follows_the_selected_start(saturated, squarem):
     spec, data = saturated
-    method = EM(track=True, n_starts=4, screen_iter=5, n_refine=2, seed=1)
+    method = EM(track=True, n_starts=4, screen_iter=5, n_refine=2, seed=1, squarem=squarem)
     result = fit(spec, data, method=method, se=None)
     selected = result.starts[result.starts["selected"]].iloc[0]
     trace = result.history.trace
-    assert len(trace) == selected["n_iter"] + 1
-    assert trace["iter"].tolist() == list(range(len(trace)))
+    assert trace["iter"].iloc[-1] == selected["n_iter"]
+    if squarem:  # without rows for the extrapolated points
+        assert trace["iter"].is_monotonic_increasing and trace["iter"].is_unique
+        assert 5 in trace["iter"].to_numpy()  # the end of the screening
+    else:
+        assert trace["iter"].tolist() == list(range(len(trace)))
     assert (np.diff(trace["loglik"]) > -1e-8).all()  # the refinement continues the screening
     assert trace["loglik"].iloc[-1] == pytest.approx(result.loglik, rel=1e-12)
-    _same(_at(result.history.parameters, len(trace) - 1), result.parameters)
+    _same(_at(result.history.parameters, selected["n_iter"]), result.parameters)
 
 
 @pytest.fixture(scope="module")
