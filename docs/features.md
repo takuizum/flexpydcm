@@ -432,6 +432,8 @@ Liu, Douglas & Henson, 2009) and the `lz` statistic (Drasgow, Levine & Williams,
 2015). `lz` has no reference in R GDINA or CDM and is checked only against its formula. For a
 sequential model only `lz` is available, in its polytomous form. The likelihood ratio tests reject too
 often under the true model, mostly for persons who master all attributes (`high`) or none (`low`).
+`likelihood="conditional"` tests within the class of each person: fewer false alarms, but little power
+against strongly aberrant persons. This variant has no reference implementation.
 
 ### Discrimination indices
 

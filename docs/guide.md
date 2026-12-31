@@ -467,6 +467,19 @@ simulations with 24 items and no misfit, 48% to 99% of the persons who master al
 between it was 3% to 7%. See
 [Accuracy](accuracy.md#model-item-and-person-fit).
 
+```python
+res.person_fit(df, likelihood="conditional")  # the tests within the class of each person
+```
+
+`likelihood="conditional"` tests within the class the person is classified into, instead of summing over
+the classes. It flags at most 5% of the regular persons in our simulations, but it treats the class as
+known although it is estimated. To find aberrant persons, use the default: the variant misses most of
+the strongly aberrant ones, because their responses move them to another class, which then explains the
+responses. With 48 DINA items and 30% of the responses replaced by correct ones it flagged 65% of the
+persons, and with 50% replaced only 35%; the default flagged 87% and 95%. A large p-value is therefore
+no evidence of regular responding. The variant is flexpydcm's own and not compared with R: it is checked
+against the default test of a model with one class, against a separate calculation, and by simulation.
+
 ## 7. Comparing models
 
 `lr_test()` compares nested models fitted to the same data, and `item_model_tests()` tests item by

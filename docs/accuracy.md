@@ -53,7 +53,7 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Gibbs sampling (experimental) | no reference (exact posterior of small problems, simulation-based calibration, EM and VB estimates; for the DINA model the draws of R dina); R posterior (R-hat, effective sample sizes) |
 | M2, RMSEA2, SRMSR, item fit | R GDINA |
 | Sequential models: item fit, person fit | no reference (binary special case, independent calculation, simulation) |
-| Person fit | R CDM (appropriateness); `lz` only against its formula |
+| Person fit | R CDM (appropriateness); `lz` only against its formula; `likelihood="conditional"` without a reference |
 | Classification accuracy | R CDM, GDINA |
 | Item-level model tests, DIF | R GDINA, CDM |
 | Q-matrix validation, identifiability | R GDINA, cdmTools |
@@ -1041,6 +1041,53 @@ the other models, because CDM computes a different quantity in two ways:
   proportion pi of the true class changes, the median statistic of "high" follows
   2 log(1 / pi): 7.79 against 7.82 for pi = 0.02 and 4.04 against 4.16 for pi = 0.125. For "low" it
   is smaller (4.20 and 2.32)
+- `person_fit(likelihood="conditional")`, the tests within the class a person is classified into, is
+  flexpydcm's own variant and has no reference implementation. It equals the default test of a model
+  with only that class (1e-9), and rho and the statistic agree with the root of the score function
+  found by SciPy (1e-8)
+  ([`tests/test_person_fit_conditional.py`](../tests/test_person_fit_conditional.py))
+- The tests within the class reject regular persons less often. Same simulation, 3 attributes, "varied":
+  guessing and slip drawn from 0.05 to 0.35 for every item. Each cell gives the default and then the
+  test within the class:
+
+  | Model | Items | Guessing, slip | high: overall | high: all | low: overall | low: none |
+  |---|---|---|---|---|---|---|
+  | DINA | 12 | 0.2 | 0.152, 0.022 | 0.896, 0.113 | 0.063, 0.036 | 0.331, 0.166 |
+  | DINA | 24 | 0.2 | 0.158, 0.040 | 0.861, 0.077 | 0.084, 0.040 | 0.416, 0.105 |
+  | DINA | 48 | 0.2 | 0.133, 0.049 | 0.681, 0.069 | 0.094, 0.045 | 0.388, 0.092 |
+  | DINA | 12 | varied | 0.117, 0.021 | 0.668, 0.076 | 0.073, 0.024 | 0.332, 0.106 |
+  | DINA | 24 | varied | 0.120, 0.041 | 0.597, 0.098 | 0.083, 0.033 | 0.364, 0.083 |
+  | DINA | 48 | varied | 0.090, 0.043 | 0.393, 0.054 | 0.085, 0.044 | 0.314, 0.073 |
+  | DINA | 96 | varied | 0.067, 0.047 | 0.196, 0.043 | 0.064, 0.047 | 0.194, 0.067 |
+  | G-DINA | 24 | 0.2 | 0.128, 0.026 | 0.698, 0.081 | 0.126, 0.022 | 0.760, 0.065 |
+  | G-DINA | 12 | varied | 0.081, 0.014 | 0.443, 0.071 | 0.085, 0.012 | 0.469, 0.066 |
+  | G-DINA | 24 | varied | 0.100, 0.029 | 0.491, 0.104 | 0.093, 0.026 | 0.501, 0.086 |
+  | G-DINA | 48 | varied | 0.102, 0.046 | 0.394, 0.075 | 0.106, 0.048 | 0.417, 0.080 |
+
+- **The tests within the class miss strongly aberrant persons.** Share of all persons with p < 0.05 when a
+  share rho of the responses is replaced by correct (high) or incorrect (low) ones, guessing and slip
+  varied:
+
+  | Model | Items | Type | Test | rho = 0.1 | 0.2 | 0.3 | 0.5 | 0.7 |
+  |---|---|---|---|---|---|---|---|---|
+  | DINA | 24 | high | default | 0.256 | 0.462 | 0.646 | 0.867 | 0.910 |
+  | DINA | 24 | high | within the class | 0.134 | 0.244 | 0.307 | 0.274 | 0.255 |
+  | DINA | 48 | high | default | 0.343 | 0.672 | 0.870 | 0.948 | 0.921 |
+  | DINA | 48 | high | within the class | 0.277 | 0.556 | 0.652 | 0.346 | 0.237 |
+  | DINA | 48 | low | default | 0.269 | 0.504 | 0.677 | 0.835 | 0.917 |
+  | DINA | 48 | low | within the class | 0.201 | 0.354 | 0.392 | 0.370 | 0.578 |
+  | DINA | 96 | high | default | 0.504 | 0.862 | 0.944 | 0.981 | 0.956 |
+  | DINA | 96 | high | within the class | 0.478 | 0.823 | 0.833 | 0.278 | 0.323 |
+  | G-DINA | 24 | high | default | 0.165 | 0.271 | 0.389 | 0.664 | 0.867 |
+  | G-DINA | 24 | high | within the class | 0.054 | 0.088 | 0.122 | 0.181 | 0.341 |
+  | G-DINA | 48 | high | default | 0.271 | 0.509 | 0.695 | 0.861 | 0.910 |
+  | G-DINA | 48 | high | within the class | 0.172 | 0.304 | 0.351 | 0.338 | 0.382 |
+
+  The aberrant responses move the person to another class, which explains them: with 48 DINA items
+  98% of the regular persons are classified correctly, and 23% at rho = 0.5 (high). Given the true
+  class, the test rejects 95% there. More items do not help. With critical values that reject 5% of
+  the regular persons for both tests, the test within the class has slightly more power at rho = 0.1
+  (0.295 against 0.225 for 48 DINA items, high) and much less at rho = 0.5 (0.349 against 0.908)
 - Item, item-pair and person fit of sequential models are not compared with R. The `itemfit()` of R
   GDINA for sequential models is experimental and far off even for fitting models. The extension of
   the item and pair statistics to polytomous scores is flexpydcm's own: we found no paper that

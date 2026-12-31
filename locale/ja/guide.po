@@ -492,6 +492,12 @@ msgstr "項目・属性・テストの GDI、P(1) - P(0)、CDI"
 msgid "The likelihood ratio tests of `person_fit()` flag too many regular persons. A small `p_high` says little about a person who masters all attributes, and a small `p_low` little about one who masters none: in simulations with 24 items and no misfit, 48% to 99% of the persons who master all attributes had `p_high < 0.05`, and 19% to 78% of those who master none had `p_low < 0.05`. For the persons in between it was 3% to 7%. See [Accuracy](accuracy.md#model-item-and-person-fit)."
 msgstr "`person_fit()` の尤度比検定は、問題のない受検者を検出しすぎる。全属性の習得者で `p_high` が小さいことや、どの属性も習得していない人で `p_low` が小さいことには、ほとんど意味がない。当てはまりに問題のない 24 項目のシミュレーションで、全属性の習得者の 48〜99% が `p_high < 0.05`、どの属性も習得していない人の 19〜78% が `p_low < 0.05` になった。その中間の人では 3〜7% だった。[精度](accuracy.md#model-item-and-person-fit)を参照。"
 
+msgid "the tests within the class of each person"
+msgstr "各受検者のクラスの中での検定"
+
+msgid "`likelihood=\"conditional\"` tests within the class the person is classified into, instead of summing over the classes. It flags at most 5% of the regular persons in our simulations, but it treats the class as known although it is estimated. To find aberrant persons, use the default: the variant misses most of the strongly aberrant ones, because their responses move them to another class, which then explains the responses. With 48 DINA items and 30% of the responses replaced by correct ones it flagged 65% of the persons, and with 50% replaced only 35%; the default flagged 87% and 95%. A large p-value is therefore no evidence of regular responding. The variant is flexpydcm's own and not compared with R: it is checked against the default test of a model with one class, against a separate calculation, and by simulation."
+msgstr "`likelihood=\"conditional\"` は、クラスについて和をとらず、受検者が分類されたクラスの中で検定する。シミュレーションで検出した問題のない受検者は 5% 以下だった。ただし、クラスは推定したものなのに、既知として扱う。異常な受検者を見つける目的なら、既定の方法を使う。この変種は、強い異常のある受検者の多くを見逃す。異常な反応のせいで別のクラスに分類され、そのクラスで反応が説明できてしまうためである。DINA の 48 項目で反応の 30% を正答に置き換えると、検出した受検者は 65%、50% を置き換えると 35% だけだった。既定の方法では 87% と 95% である。したがって、p 値が大きくても、反応に問題がないとは言えない。この変種は flexpydcm 独自のもので、R とは比べていない。クラスが 1 つのモデルでの既定の検定、別の計算、シミュレーションで確かめた。"
+
 msgid "7. Comparing models"
 msgstr "7. モデルの比較"
 

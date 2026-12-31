@@ -14,11 +14,16 @@ mixture of 0 and a chi-square distribution with one degree of freedom. This scri
 - ``options``: the rates and the power (rho = 0.3) of three alternatives: a reference distribution
   simulated from the model, the test within the class with the highest posterior probability (MAP),
   and both;
+- ``conditional``: ``person_fit(likelihood="conditional")``, the test within the MAP class, next to
+  the default and to the test within the true class: the rates of regular persons and the power by
+  the share rho of the responses that is replaced, at the estimates, as rejected at the 5% level and
+  with the critical value that rejects 5% of the regular persons (size-adjusted), and the share of
+  persons classified correctly. The power within the MAP class can fall when rho grows;
 - ``cdm``: the rates of R CDM ``personfit.appropriateness()`` for the same responses and
   probabilities (needs R with CDM and jsonlite).
 
 Run with ``uv run python benchmarks/simulate_appropriateness.py [part ...]``. Only ``cdm`` needs R.
-All parts take about 20 minutes on one core.
+All parts take about 40 minutes on one core.
 """
 
 from __future__ import annotations
@@ -73,13 +78,24 @@ def q_matrix(n_items: int, n_attributes: int) -> np.ndarray:
 
 
 def run_test(
-    probs: np.ndarray, class_probs: np.ndarray, responses: np.ndarray, target: float
+    probs: np.ndarray,
+    class_probs: np.ndarray,
+    responses: np.ndarray,
+    target: float,
+    classes: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Statistic and p-value of every person, in batches that bound the memory."""
     batch = max(50, int(1e6 // probs.size))
     parts = [
-        appropriateness(probs, class_probs, x, np.ones_like(x), target=target)
-        for x in (responses[i : i + batch] for i in range(0, len(responses), batch))
+        appropriateness(
+            probs,
+            class_probs,
+            responses[i : i + batch],
+            np.ones_like(responses[i : i + batch]),
+            target=target,
+            classes=None if classes is None else classes[i : i + batch],
+        )
+        for i in range(0, len(responses), batch)
     ]
     return np.concatenate([p["x2"] for p in parts]), np.concatenate([p["p"] for p in parts])
 
@@ -174,6 +190,13 @@ def causes() -> None:
             )
 
 
+def map_classes(probs: np.ndarray, class_probs: np.ndarray, responses: np.ndarray) -> np.ndarray:
+    """Class with the highest posterior probability of every person."""
+    clipped = np.clip(probs, 1e-10, 1 - 1e-10)
+    loglik = responses @ np.log(clipped) + (1 - responses) @ np.log1p(-clipped)
+    return (loglik + np.log(class_probs)).argmax(axis=1)
+
+
 def options() -> None:
     """Alternatives to the present test, at the generating values."""
     rng = np.random.default_rng(2)
@@ -183,13 +206,10 @@ def options() -> None:
         def statistics(
             x: np.ndarray, target: float, probs: np.ndarray = probs, pi: np.ndarray = pi
         ) -> dict[str, tuple[np.ndarray, np.ndarray]]:
-            log_posterior = x @ np.log(probs) + (1 - x) @ np.log1p(-probs) + np.log(pi)
-            best = log_posterior.argmax(axis=1)
-            x2, p = np.zeros(len(x)), np.zeros(len(x))
-            for c in np.unique(best):
-                mine = best == c
-                x2[mine], p[mine] = run_test(probs[:, [c]], np.ones(1), x[mine], target)
-            return {"present test": run_test(probs, pi, x, target), "MAP class": (x2, p)}
+            return {
+                "present test": run_test(probs, pi, x, target),
+                "MAP class": run_test(probs, pi, x, target, map_classes(probs, pi, x)),
+            }
 
         classes, x = draw(probs, pi, 6000, rng)
         _, reference = draw(probs, pi, 6000, rng)
@@ -209,6 +229,75 @@ def options() -> None:
                         f"{by_class(alternative, mastered, 3)}",
                         flush=True,
                     )
+
+
+CONDITIONAL_DESIGNS = [
+    (model, varying, n_items)
+    for model, varying, lengths in (
+        (DINA(), False, (12, 24, 48)),
+        (DINA(), True, (12, 24, 48, 96)),
+        (GDINA(), False, (24,)),
+        (GDINA(), True, (12, 24, 48)),
+    )
+    for n_items in lengths
+]
+"""Item model, whether guessing and slip vary over the items (0.05 to 0.35), number of items."""
+SHARES = (0.0, 0.1, 0.2, 0.3, 0.5, 0.7)
+
+
+def conditional_design(
+    model: DINA | GDINA, varying: bool, n_items: int, n_replications: int = 8
+) -> dict[tuple[str, str, float], np.ndarray]:
+    """P-values of all persons by target, test and share rho; "right": the class is right."""
+    spec = Model.uniform(model, q_matrix=q_matrix(n_items, 3))
+    out: dict[tuple[str, str, float], list[np.ndarray]] = {}
+    for seed in range(n_replications):
+        rng = np.random.default_rng([seed, 5])
+        guessing, slip = (
+            (rng.uniform(0.05, 0.35, n_items), rng.uniform(0.05, 0.35, n_items))
+            if varying
+            else (GUESSING, SLIP)
+        )
+        sim = simulate(spec, 1000, guessing=guessing, slip=slip, seed=seed)
+        result = fit(spec, sim.responses, se=None)
+        probs, pi = result.item_class_probs, result.class_probs
+        patterns = np.asarray(result._design.patterns)
+        attributes = sim.attributes.to_numpy()
+        true = (attributes[:, None] == patterns[None]).all(axis=2).argmax(axis=1)
+        out.setdefault(("", "mastered", 0.0), []).append(attributes.sum(axis=1))
+        for (kind, target), share in itertools.product(TARGETS.items(), SHARES):
+            draws = np.random.default_rng([seed, int(target), int(share * 10)])
+            regular = sim.responses.to_numpy(dtype=float)
+            x = np.where(draws.random(regular.shape) < share, target, regular)
+            best = map_classes(probs, pi, x)
+            values = {
+                "marginal": run_test(probs, pi, x, target)[1],
+                "conditional": run_test(probs, pi, x, target, best)[1],
+                "true class": run_test(probs, pi, x, target, true)[1],
+                "right": best == true,
+            }
+            for name, value in values.items():
+                out.setdefault((kind, name, share), []).append(value)
+    return {key: np.concatenate(value) for key, value in out.items()}
+
+
+def conditional() -> None:
+    """The test within the MAP class against the default, 8,000 persons for every design."""
+    for model, varying, n_items in CONDITIONAL_DESIGNS:
+        values = conditional_design(model, varying, n_items)
+        items = "0.05 to 0.35" if varying else "0.2"
+        print(f"{type(model).__name__}, {n_items} items, guessing and slip {items}")
+        for kind in TARGETS:
+            for name in ("marginal", "conditional", "true class"):
+                p = {share: values[kind, name, share] for share in SHARES}
+                critical = np.quantile(p[0.0], LEVEL)
+                rates = " ".join(f"{(v < LEVEL).mean():.3f}" for v in p.values())
+                adjusted = " ".join(f"{(v < critical).mean():.3f}" for v in p.values())
+                null = by_class(p[0.0] < LEVEL, values["", "mastered", 0.0], 3)
+                print(f"  {kind:4s} {name:11s} regular {null}")
+                print(f"       by rho {rates}; size-adjusted {adjusted}")
+            right = " ".join(f"{values[kind, 'right', share].mean():.3f}" for share in SHARES)
+            print(f"       classified correctly {right}", flush=True)
 
 
 def cdm() -> None:
@@ -235,7 +324,13 @@ def cdm() -> None:
             )
 
 
-PARTS = {"grid": grid, "causes": causes, "options": options, "cdm": cdm}
+PARTS = {
+    "grid": grid,
+    "causes": causes,
+    "options": options,
+    "conditional": conditional,
+    "cdm": cdm,
+}
 
 
 def main() -> None:

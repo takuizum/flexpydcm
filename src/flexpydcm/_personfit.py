@@ -146,21 +146,25 @@ def _person_loglik(
     return logsumexp(log_class_probs + per_item.sum(axis=0))
 
 
-@partial(jax.jit, static_argnames=("target",))
+@partial(jax.jit, static_argnames=("target", "probs_axis"))
 def _appropriateness_kernel(
     responses: jax.Array,
     observed: jax.Array,
     probs: jax.Array,
     log_class_probs: jax.Array,
     target: float,
+    probs_axis: int | None = None,
 ) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
     """Maximize the person log-likelihood over rho in [0, 1] for every person.
 
+    ``probs`` has shape (J, L), or (N, J, L) with ``probs_axis=0``: one table per person.
     Returns rho-hat, the log-likelihood there, at rho = 0, and its second derivative there.
     """
     grid = jnp.linspace(0.0, 1.0, N_GRID)
 
-    def one(x: jax.Array, w: jax.Array) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
+    def one(
+        x: jax.Array, w: jax.Array, probs: jax.Array
+    ) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
         f = partial(_person_loglik, x=x, w=w, probs=probs, log_class_probs=log_class_probs)
         loglik = partial(f, target=target)
         grad = jax.grad(loglik)
@@ -191,7 +195,7 @@ def _appropriateness_kernel(
         rho = candidates[jnp.argmax(cand_values)]
         return rho, jnp.max(cand_values), loglik(jnp.asarray(0.0)), hess(rho)
 
-    return jax.vmap(one)(responses, observed)
+    return jax.vmap(one, in_axes=(0, 0, probs_axis))(responses, observed, probs)
 
 
 def appropriateness(
@@ -201,6 +205,7 @@ def appropriateness(
     observed: np.ndarray,
     *,
     target: float,
+    classes: np.ndarray | None = None,
 ) -> dict[str, np.ndarray]:
     r"""Likelihood ratio test of spuriously high (``target=1``) or low (``target=0``) responding.
 
@@ -216,12 +221,23 @@ def appropriateness(
     mixture :math:`\tfrac12\chi^2_0 + \tfrac12\chi^2_1` because the null value is on the
     boundary: :math:`p = \tfrac12 P(\chi^2_1 > T)` (Liu, Douglas & Henson, 2009).
 
+    With ``classes``, :math:`L_i` is the likelihood in the class :math:`\hat c_i` of the person,
+
+    .. math::
+
+        L_i(\rho) = \prod_j P^{*x_{ij}}_{j\hat c_i} (1 - P^*_{j\hat c_i})^{1 - x_{ij}},
+
+    as if the class were known; ``class_probs`` is then not used. This is flexpydcm's own
+    variant, and the reference distribution ignores that :math:`\hat c_i` is estimated.
+
     Parameters
     ----------
     item_class_probs : ndarray, shape (J, L)
     class_probs : ndarray, shape (L,)
     responses, observed : ndarray, shape (N, J)
     target : {0.0, 1.0}
+    classes : ndarray of int, shape (N,), optional
+        Class of every person. By default the classes are summed out.
 
     Returns
     -------
@@ -230,8 +246,12 @@ def appropriateness(
         not positive), ``x2`` (:math:`T`) and ``p``, each of shape (N,).
     """
     probs = np.clip(item_class_probs, EPS, 1 - EPS)
-    with np.errstate(divide="ignore"):
-        log_class_probs = np.log(class_probs)
+    if classes is None:
+        with np.errstate(divide="ignore"):
+            log_class_probs = np.log(class_probs)
+    else:
+        probs = probs[:, classes].T[:, :, None]  # (N, J, 1): one class per person
+        log_class_probs = np.zeros(1)
     rho, at_max, at_zero, curvature = (
         np.asarray(v)
         for v in _appropriateness_kernel(
@@ -240,6 +260,7 @@ def appropriateness(
             jnp.asarray(probs),
             jnp.asarray(log_class_probs),
             float(target),
+            None if classes is None else 0,
         )
     )
     x2 = np.maximum(2.0 * (at_max - at_zero), 0.0)
