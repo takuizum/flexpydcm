@@ -692,6 +692,7 @@ class _BaseResult:
         *,
         item_names: Sequence[str] | None = None,
         method: Literal["MAP", "MLE"] = "MAP",
+        likelihood: Literal["marginal", "conditional"] = "marginal",
     ) -> pd.DataFrame:
         r"""Person fit: the :math:`l_z` statistic and appropriateness likelihood ratio tests.
 
@@ -723,6 +724,30 @@ class _BaseResult:
             small ``p_high`` of a person classified as master of all attributes, or a small
             ``p_low`` of one classified as master of none, as misfit. The excess shrinks only
             slowly with the number of items.
+
+        **The tests within the classified class** (``likelihood="conditional"``). The likelihood
+        is that of the class :math:`\hat c_i` person :math:`i` is classified into (``method``),
+
+        .. math::
+
+            L_i(\rho) = \prod_j P^{*x_{ij}}_{j\hat c_i} (1 - P^*_{j\hat c_i})^{1 - x_{ij}},
+
+        with the same :math:`T` and reference distribution. This variant is flexpydcm's own and
+        has no reference implementation. It treats the class as known and ignores the
+        uncertainty of the classification. In simulations it rejected at most 5% of all regular
+        persons, and at most 11% (``high``) and 17% (``low``) of those who master all attributes
+        or none.
+
+        .. warning::
+
+            To find aberrant persons use the default. The tests within the class miss most
+            strongly aberrant persons, and **their power can fall as the aberrance grows**: the
+            aberrant responses move the person to another class, which explains them. With the
+            DINA model, 48 items and a share :math:`\rho` of the responses replaced by correct
+            ones, ``p_high`` was below 0.05 for 65% of the persons at :math:`\rho = 0.3` but
+            for only 35% at :math:`\rho = 0.5` (default: 87% and 95%), while the share of
+            persons classified correctly fell from 63% to 23%. A large p-value is no evidence
+            of regular responding.
 
         **lz** (Drasgow, Levine & Williams, 1985; Cui & Li, 2015). With :math:`P_{ij}` the
         success probability of item :math:`j` in the class the person is classified into
@@ -764,7 +789,12 @@ class _BaseResult:
         item_names : sequence of str, optional
             Column names when ``data`` is an array.
         method : {"MAP", "MLE"}
-            Classification used by :math:`l_z`, as in :meth:`score`.
+            Classification used by :math:`l_z` and by ``likelihood="conditional"``, as in
+            :meth:`score`.
+        likelihood : {"marginal", "conditional"}
+            Likelihood of the appropriateness tests: summed over the classes (Liu, Douglas &
+            Henson, 2009), or that of the class the person is classified into. Sequential
+            models have no appropriateness tests and accept only the default.
 
         Returns
         -------
@@ -793,6 +823,16 @@ class _BaseResult:
         self._single_group("person_fit()")
         if method not in ("MAP", "MLE"):
             raise SpecificationError(f"Unknown method={method!r}; use 'MAP' or 'MLE'.")
+        if likelihood not in ("marginal", "conditional"):
+            raise SpecificationError(
+                f"Unknown likelihood={likelihood!r}; use 'marginal' or 'conditional'."
+            )
+        if likelihood == "conditional" and self.spec.is_sequential:
+            raise SpecificationError(
+                "likelihood='conditional' selects a variant of the appropriateness tests, which "
+                "are defined for binary responses; person_fit() of a sequential model reports "
+                "only lz."
+            )
         responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
         posterior = self._posterior(responses, observed, uniform_prior=method == "MLE")
         classes = posterior.argmax(axis=1)
@@ -811,7 +851,12 @@ class _BaseResult:
         columns: dict[str, np.ndarray] = {"lz": lz, "p_lz": p_lz}
         for name, target in (("high", 1.0), ("low", 0.0)):
             test = appropriateness(
-                self.item_class_probs, self.class_probs, responses, observed, target=target
+                self.item_class_probs,
+                self.class_probs,
+                responses,
+                observed,
+                target=target,
+                classes=classes if likelihood == "conditional" else None,
             )
             columns |= {
                 f"rho_{name}": test["rho"],

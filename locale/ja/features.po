@@ -393,8 +393,8 @@ msgstr "`dif_effect_sizes()` は、群の間の期待得点の差（符号つき
 msgid "Person fit"
 msgstr "個人適合度"
 
-msgid "`person_fit()` with likelihood ratio tests of spuriously high and low responding (appropriateness; Liu, Douglas & Henson, 2009) and the `lz` statistic (Drasgow, Levine & Williams, 1985; Cui & Li, 2015). `lz` has no reference in R GDINA or CDM and is checked only against its formula. For a sequential model only `lz` is available, in its polytomous form. The likelihood ratio tests reject too often under the true model, mostly for persons who master all attributes (`high`) or none (`low`)."
-msgstr "`person_fit()` による異常に高い・低い反応の尤度比検定（appropriateness; Liu, Douglas & Henson, 2009）と `lz`（Drasgow, Levine & Williams, 1985; Cui & Li, 2015）。`lz` は R の GDINA・CDM に参照がないため、式との照合だけ。sequential モデルでは、多値の形の `lz` だけを使える。尤度比検定は、正しいモデルでも棄却しすぎる。多くは全属性の習得者（`high`）と、どの属性も習得していない人（`low`）で起きる。"
+msgid "`person_fit()` with likelihood ratio tests of spuriously high and low responding (appropriateness; Liu, Douglas & Henson, 2009) and the `lz` statistic (Drasgow, Levine & Williams, 1985; Cui & Li, 2015). `lz` has no reference in R GDINA or CDM and is checked only against its formula. For a sequential model only `lz` is available, in its polytomous form. The likelihood ratio tests reject too often under the true model, mostly for persons who master all attributes (`high`) or none (`low`). `likelihood=\"conditional\"` tests within the class of each person: fewer false alarms, but little power against strongly aberrant persons. This variant has no reference implementation."
+msgstr "`person_fit()` による異常に高い・低い反応の尤度比検定（appropriateness; Liu, Douglas & Henson, 2009）と `lz`（Drasgow, Levine & Williams, 1985; Cui & Li, 2015）。`lz` は R の GDINA・CDM に参照がないため、式との照合だけ。sequential モデルでは、多値の形の `lz` だけを使える。尤度比検定は、正しいモデルでも棄却しすぎる。多くは全属性の習得者（`high`）と、どの属性も習得していない人（`low`）で起きる。`likelihood=\"conditional\"` は受検者のクラスの中で検定する。誤検出は減るが、強い異常のある受検者をほとんど検出できない。この変種に参照実装はない。"
 
 msgid "Discrimination indices"
 msgstr "識別力の指標"

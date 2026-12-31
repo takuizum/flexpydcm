@@ -560,8 +560,11 @@ msgstr "sequential モデルでは、相関は得点どうしの相関。対数�
 msgid "Per person: likelihood ratio tests of spuriously high and low responding (Liu, Douglas & Henson, 2009) and `lz`. For a sequential model only `lz` and `p_lz`. The tests reject too often for persons who master all attributes (`p_high`) or none (`p_low`); see [Accuracy](accuracy.md#model-item-and-person-fit)."
 msgstr "受検者ごとの、異常に高い・低い反応の尤度比検定（Liu, Douglas & Henson, 2009）と `lz`。sequential モデルでは `lz` と `p_lz` だけ。検定は、全属性の習得者（`p_high`）と、どの属性も習得していない人（`p_low`）を棄却しすぎる。[精度](accuracy.md#model-item-and-person-fit)を参照。"
 
-msgid "Classification that `lz` uses."
-msgstr "`lz` で使う分類の方法。"
+msgid "Classification that `lz` and `likelihood=\"conditional\"` use."
+msgstr "`lz` と `likelihood=\"conditional\"` が使う分類。"
+
+msgid "`\"marginal\"` sums the likelihood of the tests over the classes (Liu, Douglas & Henson, 2009). `\"conditional\"` uses the class the person is classified into: fewer false alarms, but it misses strongly aberrant persons. Not for sequential models."
+msgstr "`\"marginal\"` は、検定の尤度をクラスについて足し合わせる（Liu, Douglas & Henson, 2009）。`\"conditional\"` は、受検者が分類されたクラスを使う。誤検出は減るが、強い異常のある受検者を見逃す。sequential モデルでは使えない。"
 
 msgid "Accuracy and consistency of the classification, as a [`ClassificationAccuracy`](#classificationaccuracy)."
 msgstr "分類の精度と一貫性。[`ClassificationAccuracy`](#classificationaccuracy) を返す。"
