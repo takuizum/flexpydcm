@@ -124,8 +124,11 @@ through the sequential form of the option probabilities, by EM (standard errors 
 probabilities by the delta method) or by VB with a Dirichlet prior on the option probabilities of
 every group (`VB(option_prior=...)`; Yamaguchi, 2020).
 
-Not yet available with fixed or equal parameters, items freed across groups, or the binary-response
-diagnostics.
+`classification_accuracy()` and `reliability()` work for EM and VB fits, and `wald()`, `lr_test()` and
+`compare_fits()` for EM fits. The diagnostics of binary responses are not available and raise an error:
+`m2`, `item_fit`, `item_pair_fit`, `person_fit`, `discrimination`, `item_model_tests`, `dif`,
+`validate_q_matrix`, `lagrange`, `bootstrap` and `profile_ci`. Nor are fixed or equal parameters and
+items freed across groups yet.
 
 ### MC-rDINA model
 
@@ -141,7 +144,8 @@ with `b` and `d` in other coordinates than DeCarlo's) and equal effects with the
 two forms different restrictions, so they are refused. Monotonicity is reported (`monotonicity`),
 not enforced.
 
-Not yet available with EM, multiple groups, `simulate` or the binary-response diagnostics. Of the
+`classification_accuracy()` and `reliability()` are available; the diagnostics of binary responses are
+not. Not yet available with EM, multiple groups or `simulate`. Of the
 structured attribute distributions only `HigherOrder` is available, with Gibbs sampling.
 
 ### MC-SDT model
@@ -471,7 +475,10 @@ or mixtures.
 
 ### Classification accuracy
 
-`classification_accuracy()` (Cui, Gierl & Chang, 2012; Wang et al., 2015), for both EM and VB.
+`classification_accuracy()` (Cui, Gierl & Chang, 2012; Wang et al., 2015), for both EM and VB, with
+binary, sequential, MC-DINA and MC-rDINA models. In small samples the estimates are too high, because
+they take the estimated item parameters for the true ones; so are the accuracy and the consistency of
+`reliability()` (see [accuracy](accuracy.md#classification-accuracy) for the size).
 
 ### Attribute reliability
 

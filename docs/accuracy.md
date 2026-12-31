@@ -51,6 +51,8 @@ The scripts in `benchmarks/` compute the reference values and the comparisons.
 | Mixture models | R CDM (saturated distribution) |
 | Multilevel models | R glca (saturated distribution) |
 | MC-DINA | R CDM (EM), R variationalDCM (VB) |
+| MC-DINA: classification accuracy, `lr_test()`, `compare_fits()` | R CDM (accuracy: its estimator without the simulation part) |
+| MC-DINA: `wald()`; MC-DINA and MC-rDINA: reliability; MC-rDINA: classification accuracy | no reference (independent calculation, simulation) |
 | MC-rDINA | no reference (direct implementation in NumPy, MC-DINA estimates) |
 | MC-SDT | the author's Julia code |
 | Longitudinal models | R CDM as called by TDCM (EM), R variationalDCM (VB) |
@@ -1151,6 +1153,48 @@ the other models, because CDM computes a different quantity in two ways:
   posterior; 0.59 against flexpydcm's 0.52 for the G-DINA), and CDM, whose `Pc_est` flexpydcm
   matches for binary items, has no sequential model
   ([`tests/test_sequential_classification.py`](../tests/test_sequential_classification.py))
+- [`benchmarks/compare_mc_classification.py`](../benchmarks/compare_mc_classification.py): MC-DINA fits of `data.cdm01`, the same
+  data with 5% missing responses, and simulated data against R CDM. CDM's `cdm.est.class.accuracy()`
+  stops with an error for an `mcdina` fit, in the part that simulates responses, so its own function is
+  evaluated without that part: `Pa_est` agrees to 3e-11 and `Pc_est` to 2e-6 (CDM adds 1e-7 to its
+  terms). The likelihood ratio test of uncoded against coded distractors, the AIC and the BIC agree with
+  CDM's `anova()` and fits to 3e-6
+- [`tests/test_mc_classification.py`](../tests/test_mc_classification.py): `classification_accuracy()` and the accuracy,
+  consistency, sensitivity and specificity of `reliability()` equal a calculation from the definitions,
+  with a separately computed posterior, to 1e-10 (MC-DINA by EM and VB, MC-rDINA in both orders; also
+  with 10% missing responses). MC-rDINA has no reference implementation. `wald()` equals the test from
+  the information matrix of a likelihood written in the option probabilities, for a linear and a
+  nonlinear hypothesis
+- [`benchmarks/simulate_mc_classification.py`](../benchmarks/simulate_mc_classification.py): the estimated accuracy and
+  consistency of the patterns against the shares counted with known classes and a second
+  administration (means of 20 data sets, 2 with 20,000 persons; 3 attributes, 8 MC-DINA items, 10 items
+  otherwise). The estimates are too high in small samples, for multiple-choice and binary items
+  alike, and right in large ones. The differences between the rows also reflect the items
+
+  | Model | Persons | Accuracy: estimated | actual | Consistency: estimated | actual |
+  |---|---|---|---|---|---|
+  | MC-DINA, EM | 500 | 0.786 | 0.749 | 0.645 | 0.596 |
+  | MC-DINA, EM | 1000 | 0.773 | 0.752 | 0.626 | 0.602 |
+  | MC-DINA, EM | 20000 | 0.765 | 0.761 | 0.613 | 0.606 |
+  | MC-DINA, VB | 500 | 0.778 | 0.748 | 0.634 | 0.599 |
+  | MC-DINA, VB | 1000 | 0.768 | 0.752 | 0.619 | 0.603 |
+  | MC-DINA, VB | 20000 | 0.765 | 0.761 | 0.613 | 0.606 |
+  | MC-rDINA, VB | 500 | 0.657 | 0.587 | 0.481 | 0.409 |
+  | MC-rDINA, VB | 1000 | 0.639 | 0.597 | 0.460 | 0.418 |
+  | MC-rDINA, VB | 20000 | 0.624 | 0.623 | 0.441 | 0.439 |
+  | DINA (binary), EM | 500 | 0.659 | 0.619 | 0.484 | 0.443 |
+  | DINA (binary), EM | 1000 | 0.644 | 0.622 | 0.466 | 0.451 |
+  | DINA (binary), EM | 20000 | 0.629 | 0.626 | 0.447 | 0.446 |
+  | DINA (binary), VB | 500 | 0.654 | 0.620 | 0.477 | 0.445 |
+  | DINA (binary), VB | 1000 | 0.642 | 0.622 | 0.464 | 0.452 |
+  | DINA (binary), VB | 20000 | 0.629 | 0.626 | 0.447 | 0.446 |
+  | G-DINA (binary), EM | 500 | 0.676 | 0.592 | 0.498 | 0.423 |
+  | G-DINA (binary), EM | 1000 | 0.650 | 0.612 | 0.465 | 0.437 |
+  | G-DINA (binary), EM | 20000 | 0.631 | 0.629 | 0.449 | 0.449 |
+
+  With `--lr` the script tests a true restriction with `lr_test()` (uncoded against coded distractors
+  of two MC-DINA items, 2000 persons, 500 data sets): the statistic has mean 7.9 and variance 15.5 with
+  8 degrees of freedom, and 3.6% of the 5% tests reject
 
 ### Attribute reliability
 

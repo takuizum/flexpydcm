@@ -1004,6 +1004,19 @@ mc.category_probs  # P(X_j = option | class)
 fit(mc_spec, df_mc, method=VB()).parameters  # Dirichlet priors: item, group, option, mean, sd
 ```
 
+The classification of the persons is evaluated as for binary responses, also for the MC-rDINA model
+below:
+
+```python
+mc.classification_accuracy(df_mc)  # accuracy and consistency of the classification
+mc.reliability(df_mc)  # per attribute: test-retest reliability and agreement measures
+```
+
+Both are somewhat too high in small samples, as for binary responses: with 500 simulated persons the
+estimated accuracy of the patterns was 0.79 and the actual one 0.75. The tests of model and item fit
+and the other diagnostics of [section 6](#6-fit-and-classification-accuracy) are not available for
+multiple-choice models.
+
 ### MC-rDINA
 
 The MC-rDINA model (DeCarlo, 2025) puts the item parameters on the logit scale: every distractor has
