@@ -501,6 +501,9 @@ sufficient conditions for the DINA and DINO models, and for general models the n
 and the sufficient conditions for generic identifiability. Returns `None` where the theorems decide
 nothing.
 
+The Q-matrix must have one row per item. The conditions do not cover multiple-choice and sequential
+models: a Q-matrix with rows per (item, option) or (item, step) is refused.
+
 ### Estimation: variational Bayes
 
 Q-matrix estimation for the DINA model with `estimate_q_matrix()`: variational Bayes on mini-batches

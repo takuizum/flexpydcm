@@ -507,6 +507,9 @@ msgstr ""
 "`check_identifiability()`（Gu & Xu, 2021）。DINA・DINO モデルの必要十分条件と、一般の\n"
 "モデルの必要条件・generic な識別性の十分条件。定理で決まらない場合は `None` を返す。"
 
+msgid "The Q-matrix must have one row per item. The conditions do not cover multiple-choice and sequential models: a Q-matrix with rows per (item, option) or (item, step) is refused."
+msgstr "Q 行列は 1 行を 1 項目とする。条件は多肢選択モデルと sequential モデルを対象にしていないので、（項目, 選択肢）や（項目, 段階）ごとに行がある Q 行列はエラーにする。"
+
 msgid "Estimation: variational Bayes"
 msgstr "推定: 変分ベイズ"
 

@@ -1175,6 +1175,9 @@ msgstr "Q 行列"
 msgid "Conditions for the identifiability of a Q-matrix (Gu & Xu, 2021), as a [`QMatrixIdentifiability`](#qmatrixidentifiability)."
 msgstr "Q 行列が識別できる条件（Gu & Xu, 2021）を調べ、[`QMatrixIdentifiability`](#qmatrixidentifiability) を返す。"
 
+msgid "Entries 0 or 1, one row per item. Rows per (item, option) or (item, step), as for `Model.mc_dina` and `Model.sequential`, raise a `SpecificationError`."
+msgstr "0 か 1 の要素で、1 行が 1 項目。`Model.mc_dina` や `Model.sequential` に渡すような（項目, 選択肢）や（項目, 段階）ごとの行は `SpecificationError` になる。"
+
 msgid "`\"dina\"` (DINA and DINO) or `\"general\"`."
 msgstr "`\"dina\"`（DINA と DINO）か `\"general\"`。"
 

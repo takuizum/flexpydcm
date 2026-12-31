@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from flexpydcm import EM, GDINA, Model, check_identifiability, fit
@@ -119,6 +120,23 @@ def test_dina_examples_of_gu_and_xu():
     # the theorems give local identifiability only.
     q = [[1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0], [0, 0, 1], [0, 0, 1]]
     assert check_identifiability(q).generic is None
+
+
+@pytest.mark.parametrize("model", ["dina", "general"])
+@pytest.mark.parametrize("level", ["option", "step"])
+def test_identifiability_needs_one_row_per_item(level, model):
+    # The options of one item: its 7 free response probabilities cannot identify 8 classes,
+    # but the rows would satisfy the conditions if they were items.
+    q = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]])
+    q = pd.DataFrame(np.vstack([q, [1, 1, 1]]), columns=["A1", "A2", "A3"])
+    rows = q.set_axis(pd.MultiIndex.from_product([["q1"], range(1, 9)], names=["item", level]))
+    with pytest.raises(SpecificationError, match="one row per item"):
+        check_identifiability(rows, model=model)
+    # As eight items the same rows do satisfy them, whatever their labels.
+    expected = check_identifiability(q.to_numpy(), model=model)
+    assert expected.generic
+    assert check_identifiability(q, model=model) == expected
+    assert check_identifiability(q.set_axis(["q1"] * 8), model=model) == expected
 
 
 def test_general_examples_of_gu_and_xu():

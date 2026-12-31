@@ -214,6 +214,10 @@ def test_q_matrix_tools() -> None:
         aligned, order = fd.align_q_matrix(q, Q[["sub", "add"]])
         np.testing.assert_array_equal(order, [1, 0])
         np.testing.assert_array_equal(aligned, Q[["sub", "add"]])
+    # Rows of options coded 0 and 1, which could pass for an attribute.
+    options = pl.DataFrame({"item": ["a", "a", "b", "b"], "option": [0, 1] * 2, "A": [0, 1] * 2})
+    with pytest.raises(SpecificationError, match="one row per item"):
+        fd.check_identifiability(options)
 
 
 def test_dimensionality_and_q_estimation() -> None:
