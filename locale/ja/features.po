@@ -170,8 +170,8 @@ msgstr ""
 "デルタ法）と、グループごとの選択肢の確率に Dirichlet 事前分布を置く VB（`VB(option_prior=...)`;\n"
 "Yamaguchi, 2020）。"
 
-msgid "Not yet available with fixed or equal parameters, items freed across groups, or the binary-response diagnostics."
-msgstr "固定・等値のパラメタ、群別にした項目、2 値反応を前提にした診断とはまだ併用できない。"
+msgid "`classification_accuracy()` and `reliability()` work for EM and VB fits, and `wald()`, `lr_test()` and `compare_fits()` for EM fits. The diagnostics of binary responses are not available and raise an error: `m2`, `item_fit`, `item_pair_fit`, `person_fit`, `discrimination`, `item_model_tests`, `dif`, `validate_q_matrix`, `lagrange`, `bootstrap` and `profile_ci`. Nor are fixed or equal parameters and items freed across groups yet."
+msgstr "`classification_accuracy()` と `reliability()` は EM と VB の結果で、`wald()`、`lr_test()`、`compare_fits()` は EM の結果で使える。2 値反応のための診断は使えず、エラーになる: `m2`、`item_fit`、`item_pair_fit`、`person_fit`、`discrimination`、`item_model_tests`、`dif`、`validate_q_matrix`、`lagrange`、`bootstrap`、`profile_ci`。固定・等値のパラメタと、群別にした項目にもまだ対応していない。"
 
 msgid "MC-rDINA model"
 msgstr "MC-rDINA モデル"
@@ -186,10 +186,8 @@ msgstr ""
 "正答が先のとき（`d` は同じ）。属性に対応づけた錯乱肢、効果のグループ、正答が先でない順序での等しい効果は、\n"
 "softmax の形とは別の制約になるので受け付けない。単調性は報告するだけで強制しない（`monotonicity`）。"
 
-msgid "Not yet available with EM, multiple groups, `simulate` or the binary-response diagnostics. Of the structured attribute distributions only `HigherOrder` is available, with Gibbs sampling."
-msgstr ""
-"EM、多母集団、`simulate`、2 値反応を前提にした診断とはまだ併用できない。構造化した属性の分布は、\n"
-"ギブスサンプリングで `HigherOrder` だけが使える。"
+msgid "`classification_accuracy()` and `reliability()` are available; the diagnostics of binary responses are not. Not yet available with EM, multiple groups or `simulate`. Of the structured attribute distributions only `HigherOrder` is available, with Gibbs sampling."
+msgstr "`classification_accuracy()` と `reliability()` は使えるが、2 値反応のための診断は使えない。EM、多群、`simulate` にはまだ対応していない。構造を仮定した属性分布は `HigherOrder` だけで、ギブスサンプリングで使える。"
 
 msgid "MC-SDT model"
 msgstr "MC-SDT モデル"
@@ -471,8 +469,8 @@ msgstr "`discrimination()`。GDI（de la Torre & Chiu, 2016）、P(1) - P(0)（D
 msgid "Classification accuracy"
 msgstr "分類の精度と一貫性"
 
-msgid "`classification_accuracy()` (Cui, Gierl & Chang, 2012; Wang et al., 2015), for both EM and VB."
-msgstr "`classification_accuracy()`（Cui, Gierl & Chang, 2012; Wang et al., 2015）。EM・VB の両方。"
+msgid "`classification_accuracy()` (Cui, Gierl & Chang, 2012; Wang et al., 2015), for both EM and VB, with binary, sequential, MC-DINA and MC-rDINA models. In small samples the estimates are too high, because they take the estimated item parameters for the true ones; so are the accuracy and the consistency of `reliability()` (see [accuracy](accuracy.md#classification-accuracy) for the size)."
+msgstr "`classification_accuracy()`（Cui, Gierl & Chang, 2012; Wang et al., 2015）。EM・VB の両方で、2 値・sequential・MC-DINA・MC-rDINA モデルに使える。推定した項目パラメタを真の値とみなすので、小標本では推定値が高めに出る。`reliability()` の精度と一貫性も同じ（大きさは[精度と検証](accuracy.md#classification-accuracy)を参照）。"
 
 msgid "Attribute reliability"
 msgstr "属性の信頼性"

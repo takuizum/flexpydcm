@@ -993,6 +993,15 @@ msgstr "P(X_j = 選択肢 | クラス)"
 msgid "Dirichlet priors: item, group, option, mean, sd"
 msgstr "Dirichlet 事前分布: item, group, option, mean, sd"
 
+msgid "The classification of the persons is evaluated as for binary responses, also for the MC-rDINA model below:"
+msgstr "受検者の分類は、2 値反応と同じ方法で評価できる。次の MC-rDINA モデルでも同じ:"
+
+msgid "per attribute: test-retest reliability and agreement measures"
+msgstr "属性ごと: 再検査信頼性と一致の指標"
+
+msgid "Both are somewhat too high in small samples, as for binary responses: with 500 simulated persons the estimated accuracy of the patterns was 0.79 and the actual one 0.75. The tests of model and item fit and the other diagnostics of [section 6](#6-fit-and-classification-accuracy) are not available for multiple-choice models."
+msgstr "どちらも、2 値反応と同じく小標本ではやや高めに出る。500 人のシミュレーションでは、パターンの精度の推定値が 0.79、実際の値が 0.75 だった。モデルや項目の適合度の検定など、[6 節](#6-fit-and-classification-accuracy)のほかの診断は多肢選択モデルでは使えない。"
+
 msgid "MC-rDINA"
 msgstr "MC-rDINA"
 

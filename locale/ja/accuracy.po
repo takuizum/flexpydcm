@@ -197,6 +197,18 @@ msgstr "MC-DINA"
 msgid "R CDM (EM), R variationalDCM (VB)"
 msgstr "R の CDM（EM）、R の variationalDCM（VB）"
 
+msgid "MC-DINA: classification accuracy, `lr_test()`, `compare_fits()`"
+msgstr "MC-DINA: 分類の精度、`lr_test()`、`compare_fits()`"
+
+msgid "R CDM (accuracy: its estimator without the simulation part)"
+msgstr "R CDM（精度は、シミュレーションの部分を除いた推定式）"
+
+msgid "MC-DINA: `wald()`; MC-DINA and MC-rDINA: reliability; MC-rDINA: classification accuracy"
+msgstr "MC-DINA: `wald()`、MC-DINA・MC-rDINA: 信頼性、MC-rDINA: 分類の精度"
+
+msgid "no reference (independent calculation, simulation)"
+msgstr "参照実装なし（独立な計算、シミュレーション）"
+
 msgid "MC-rDINA"
 msgstr "MC-rDINA"
 
@@ -1309,6 +1321,45 @@ msgstr ""
 "分類行列は、GDINA の推定値のもとで 3e-10、flexpydcm 自身の推定で 4e-9 で一致する。一貫性は比較していない:\n"
 "GDINA の `gamma` は別の推定量で（事後分布からの 2 回の抽出が一致する確率。G-DINA で 0.59、flexpydcm は 0.52）、\n"
 "2 値の項目で `Pc_est` が一致する CDM には sequential モデルがない（[`tests/test_sequential_classification.py`](../tests/test_sequential_classification.py)）"
+
+msgid "[`benchmarks/compare_mc_classification.py`](../benchmarks/compare_mc_classification.py): MC-DINA fits of `data.cdm01`, the same data with 5% missing responses, and simulated data against R CDM. CDM's `cdm.est.class.accuracy()` stops with an error for an `mcdina` fit, in the part that simulates responses, so its own function is evaluated without that part: `Pa_est` agrees to 3e-11 and `Pc_est` to 2e-6 (CDM adds 1e-7 to its terms). The likelihood ratio test of uncoded against coded distractors, the AIC and the BIC agree with CDM's `anova()` and fits to 3e-6"
+msgstr "[`benchmarks/compare_mc_classification.py`](../benchmarks/compare_mc_classification.py): `data.cdm01`、その 5% を欠測にしたデータ、シミュレーションデータの MC-DINA の推定を R CDM と比べる。CDM の `cdm.est.class.accuracy()` は `mcdina` の結果では反応を生成する部分でエラーになるので、その部分を除いて CDM 自身の関数を実行した。`Pa_est` は 3e-11、`Pc_est` は 2e-6 まで一致する（CDM は各項に 1e-7 を足す）。錯答肢を符号化しないモデルと符号化したモデルの尤度比検定、AIC、BIC は、CDM の `anova()` と推定結果に 3e-6 まで一致する"
+
+msgid "[`tests/test_mc_classification.py`](../tests/test_mc_classification.py): `classification_accuracy()` and the accuracy, consistency, sensitivity and specificity of `reliability()` equal a calculation from the definitions, with a separately computed posterior, to 1e-10 (MC-DINA by EM and VB, MC-rDINA in both orders; also with 10% missing responses). MC-rDINA has no reference implementation. `wald()` equals the test from the information matrix of a likelihood written in the option probabilities, for a linear and a nonlinear hypothesis"
+msgstr "[`tests/test_mc_classification.py`](../tests/test_mc_classification.py): `classification_accuracy()` と、`reliability()` の精度・一貫性・感度・特異度が、別に計算した事後確率から定義どおりに求めた値と 1e-10 まで一致する（MC-DINA の EM と VB、MC-rDINA の両方の選択肢順。10% の欠測がある場合も）。MC-rDINA には参照実装がない。`wald()` は、選択確率で書いた尤度の情報行列から求めた検定と、線形と非線形の仮説で一致する"
+
+msgid "[`benchmarks/simulate_mc_classification.py`](../benchmarks/simulate_mc_classification.py): the estimated accuracy and consistency of the patterns against the shares counted with known classes and a second administration (means of 20 data sets, 2 with 20,000 persons; 3 attributes, 8 MC-DINA items, 10 items otherwise). The estimates are too high in small samples, for multiple-choice and binary items alike, and right in large ones. The differences between the rows also reflect the items"
+msgstr "[`benchmarks/simulate_mc_classification.py`](../benchmarks/simulate_mc_classification.py): パターンの精度と一貫性の推定値を、真のクラスと 2 回目の受検から数えた割合と比べる（20 データセットの平均、20,000 人は 2 データセット。3 属性、MC-DINA は 8 項目、ほかは 10 項目）。推定値は、多肢選択でも 2 値でも小標本で高めに出て、大標本では正しい。行の間の違いには項目の違いも含まれる"
+
+msgid "Accuracy: estimated"
+msgstr "精度: 推定値"
+
+msgid "actual"
+msgstr "実際の値"
+
+msgid "Consistency: estimated"
+msgstr "一貫性: 推定値"
+
+msgid "MC-DINA, EM"
+msgstr "MC-DINA、EM"
+
+msgid "MC-DINA, VB"
+msgstr "MC-DINA、VB"
+
+msgid "MC-rDINA, VB"
+msgstr "MC-rDINA、VB"
+
+msgid "DINA (binary), EM"
+msgstr "DINA（2 値）、EM"
+
+msgid "DINA (binary), VB"
+msgstr "DINA（2 値）、VB"
+
+msgid "G-DINA (binary), EM"
+msgstr "G-DINA（2 値）、EM"
+
+msgid "With `--lr` the script tests a true restriction with `lr_test()` (uncoded against coded distractors of two MC-DINA items, 2000 persons, 500 data sets): the statistic has mean 7.9 and variance 15.5 with 8 degrees of freedom, and 3.6% of the 5% tests reject"
+msgstr "`--lr` を付けると、正しい制約を `lr_test()` で検定する（MC-DINA の 2 項目で、錯答肢を符号化しないモデルと符号化したモデル。2,000 人、500 データセット）。自由度 8 に対して統計量の平均は 7.9、分散は 15.5 で、5% 水準で棄却したのは 3.6% だった"
 
 msgid "[`benchmarks/compare_reliability.py`](../benchmarks/compare_reliability.py): neither R CDM nor GDINA reports the measures of `reliability()` beyond the accuracy and the consistency. They are compared with the R functions of measr 2.1.0 that compute them, evaluated at flexpydcm's posterior probabilities of the DINA and G-DINA models; no model is fitted with measr. The agreement, kappa, lambda, Youden's index, sensitivity and specificity agree to 4e-10, and the tetrachoric correlations (including the test-retest reliability) to 2e-5, within the tolerance of measr's optimiser. measr squares the tetrachoric correlation of the accuracy, flexpydcm does not. The formulas were checked against the source of measr, not the text of the articles"
 msgstr "[`benchmarks/compare_reliability.py`](../benchmarks/compare_reliability.py): `reliability()` の指標のうち、R の CDM・GDINA が出力するのは精度と一貫性だけ。そこで measr 2.1.0 の、これらを計算する R の関数を、DINA・G-DINA の flexpydcm の事後確率のもとで評価して比較する（measr でモデルの推定はしていない）。一致率、κ、λ、Youden の指標、感度、特異度は 4e-10 で一致し、四分相関（再テスト信頼性を含む）は measr の最適化の許容誤差の範囲の 2e-5 で一致する。measr は精度の四分相関を 2 乗するが、flexpydcm はしない。式は measr のソースで確かめたもので、論文の本文とは直接照合していない"

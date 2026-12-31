@@ -550,7 +550,8 @@ class _BaseResult:
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
-            Responses coded 0/1; NaN is missing.
+            Responses coded 0/1, :math:`0, \dots, H_j` for a sequential model, or the option
+            codes of a multiple-choice model; NaN is missing.
         item_names : sequence of str, optional
             Column names when ``data`` is an array.
         method : {"MAP", "MLE"}
@@ -919,7 +920,8 @@ class _BaseResult:
         Parameters
         ----------
         data : DataFrame or array-like, shape (n_persons, n_items)
-            Responses coded 0/1; NaN is missing.
+            Responses coded 0/1, :math:`0, \dots, H_j` for a sequential model, or the option
+            codes of a multiple-choice model; NaN is missing.
         item_names : sequence of str, optional
             Column names when ``data`` is an array.
         method : {"EAP", "MAP", "MLE"}

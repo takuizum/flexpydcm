@@ -693,10 +693,11 @@ Per person: likelihood ratio tests of spuriously high and low responding (Liu, D
 FitResult.classification_accuracy(data, *, item_names=None, method="MAP")
 ```
 
-Accuracy and consistency of the classification, as a [`ClassificationAccuracy`](#classificationaccuracy).
+Accuracy and consistency of the classification, as a [`ClassificationAccuracy`](#classificationaccuracy); also a method of `VBFitResult` and `UtilityVBFitResult`.
 
 | Argument | Description |
 |---|---|
+| `data` | 0/1 responses, the scores of a sequential model, or the option codes of a multiple-choice model. |
 | `method` | How persons are classified. |
 
 #### `FitResult.reliability`
@@ -705,7 +706,7 @@ Accuracy and consistency of the classification, as a [`ClassificationAccuracy`](
 FitResult.reliability(data, *, item_names=None, method="EAP")
 ```
 
-Reliability of every attribute; also a method of `VBFitResult`. Returns `attribute`, `retest_reliability` (tetrachoric correlation of the mastery status at two occasions; Templin & Bradshaw, 2013) and the measures of Johnson & Sinharay (2018): for the estimated against the true status `accuracy`, `accuracy_kappa`, `accuracy_lambda`, `accuracy_youden`, `accuracy_tetrachoric` (not squared), `sensitivity` and `specificity`; for two administrations of the test `consistency`, `consistency_kappa`, `consistency_lambda` and `consistency_tetrachoric`.
+Reliability of every attribute, with the same `data`; also a method of `VBFitResult` and `UtilityVBFitResult`. Returns `attribute`, `retest_reliability` (tetrachoric correlation of the mastery status at two occasions; Templin & Bradshaw, 2013) and the measures of Johnson & Sinharay (2018): for the estimated against the true status `accuracy`, `accuracy_kappa`, `accuracy_lambda`, `accuracy_youden`, `accuracy_tetrachoric` (not squared), `sensitivity` and `specificity`; for two administrations of the test `consistency`, `consistency_kappa`, `consistency_lambda` and `consistency_tetrachoric`.
 
 | Argument | Description |
 |---|---|
@@ -768,7 +769,7 @@ Names of the free parameters, in the order of `vcov` and `free_parameters`. A fi
 | Name | Parameter |
 |---|---|
 | `item.param` | Item parameter, with `param` as in `parameters`: `q3.A1:A2`. |
-| `item.step2.param` | Step 2 of an item of a sequential or MC-DINA model. |
+| `item.step2.param` | Step 2 of an item of a sequential or MC-DINA model. For MC-DINA, step `h` is the probability of not choosing the option in position `h`, given that no earlier one was chosen, and `param` lists the options coded for the group: `q1.step1.2`. |
 | `group.item.param` | Item freed across groups or mixture components. |
 | `latent.param` | Attribute distribution: `latent.slope[A1]`. For `Saturated`, log-odds against the largest estimated class: `latent.log(101/000)`. |
 | `group.latent.param` | Attribute distribution of a group. |

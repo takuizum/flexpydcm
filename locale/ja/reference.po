@@ -566,14 +566,17 @@ msgstr "`lz` と `likelihood=\"conditional\"` が使う分類。"
 msgid "`\"marginal\"` sums the likelihood of the tests over the classes (Liu, Douglas & Henson, 2009). `\"conditional\"` uses the class the person is classified into: fewer false alarms, but it misses strongly aberrant persons. Not for sequential models."
 msgstr "`\"marginal\"` は、検定の尤度をクラスについて足し合わせる（Liu, Douglas & Henson, 2009）。`\"conditional\"` は、受検者が分類されたクラスを使う。誤検出は減るが、強い異常のある受検者を見逃す。sequential モデルでは使えない。"
 
-msgid "Accuracy and consistency of the classification, as a [`ClassificationAccuracy`](#classificationaccuracy)."
-msgstr "分類の精度と一貫性。[`ClassificationAccuracy`](#classificationaccuracy) を返す。"
+msgid "Accuracy and consistency of the classification, as a [`ClassificationAccuracy`](#classificationaccuracy); also a method of `VBFitResult` and `UtilityVBFitResult`."
+msgstr "分類の精度と一貫性。[`ClassificationAccuracy`](#classificationaccuracy) を返す。`VBFitResult` と `UtilityVBFitResult` にもある。"
+
+msgid "0/1 responses, the scores of a sequential model, or the option codes of a multiple-choice model."
+msgstr "0/1 の反応、sequential モデルの得点、または多肢選択モデルの選択肢の符号。"
 
 msgid "How persons are classified."
 msgstr "分類の方法。"
 
-msgid "Reliability of every attribute; also a method of `VBFitResult`. Returns `attribute`, `retest_reliability` (tetrachoric correlation of the mastery status at two occasions; Templin & Bradshaw, 2013) and the measures of Johnson & Sinharay (2018): for the estimated against the true status `accuracy`, `accuracy_kappa`, `accuracy_lambda`, `accuracy_youden`, `accuracy_tetrachoric` (not squared), `sensitivity` and `specificity`; for two administrations of the test `consistency`, `consistency_kappa`, `consistency_lambda` and `consistency_tetrachoric`."
-msgstr "属性ごとの信頼性。`VBFitResult` にもある。列は `attribute`、`retest_reliability`（2 回の受検での習得状態の四分相関; Templin & Bradshaw, 2013）と、Johnson & Sinharay (2018) の指標。推定した状態と真の状態の一致は `accuracy`、`accuracy_kappa`、`accuracy_lambda`、`accuracy_youden`、`accuracy_tetrachoric`（2 乗しない）、`sensitivity`、`specificity`、テストを 2 回受けたときの一致は `consistency`、`consistency_kappa`、`consistency_lambda`、`consistency_tetrachoric`。"
+msgid "Reliability of every attribute, with the same `data`; also a method of `VBFitResult` and `UtilityVBFitResult`. Returns `attribute`, `retest_reliability` (tetrachoric correlation of the mastery status at two occasions; Templin & Bradshaw, 2013) and the measures of Johnson & Sinharay (2018): for the estimated against the true status `accuracy`, `accuracy_kappa`, `accuracy_lambda`, `accuracy_youden`, `accuracy_tetrachoric` (not squared), `sensitivity` and `specificity`; for two administrations of the test `consistency`, `consistency_kappa`, `consistency_lambda` and `consistency_tetrachoric`."
+msgstr "属性ごとの信頼性。`data` は同じ。`VBFitResult` と `UtilityVBFitResult` にもある。列は `attribute`、`retest_reliability`（2 回の受検での習得状態の四分相関; Templin & Bradshaw, 2013）と、Johnson & Sinharay (2018) の指標。推定した状態と真の状態の一致は `accuracy`、`accuracy_kappa`、`accuracy_lambda`、`accuracy_youden`、`accuracy_tetrachoric`（2 乗しない）、`sensitivity`、`specificity`、テストを 2 回受けたときの一致は `consistency`、`consistency_kappa`、`consistency_lambda`、`consistency_tetrachoric`。"
 
 msgid "How an attribute is classified: `\"EAP\"` (posterior probability of at least 0.5), or as in the `\"MAP\"` or `\"MLE\"` pattern, for which `accuracy` and `consistency` are those of `classification_accuracy()`."
 msgstr "属性の分類のしかた。`\"EAP\"`（事後確率が 0.5 以上なら習得）、または `\"MAP\"`・`\"MLE\"` のパターンによる分類。後の 2 つでは `accuracy` と `consistency` が `classification_accuracy()` の値と同じ。"
@@ -635,8 +638,8 @@ msgstr "パラメタ"
 msgid "Item parameter, with `param` as in `parameters`: `q3.A1:A2`."
 msgstr "項目パラメタ。`param` は `parameters` と同じ: `q3.A1:A2`。"
 
-msgid "Step 2 of an item of a sequential or MC-DINA model."
-msgstr "sequential モデル・MC-DINA モデルの項目の段階 2。"
+msgid "Step 2 of an item of a sequential or MC-DINA model. For MC-DINA, step `h` is the probability of not choosing the option in position `h`, given that no earlier one was chosen, and `param` lists the options coded for the group: `q1.step1.2`."
+msgstr "sequential モデル・MC-DINA モデルの項目の段階 2。MC-DINA の段階 `h` は、それより前の選択肢を選ばなかったときに `h` 番目の選択肢も選ばない確率で、`param` はそのグループに符号化された選択肢を並べたもの: `q1.step1.2`。"
 
 msgid "Item freed across groups or mixture components."
 msgstr "群（または混合モデルの成分）別にした項目。"
