@@ -1273,6 +1273,7 @@ Conditions for the identifiability of a Q-matrix (Gu & Xu, 2021), as a [`QMatrix
 
 | Argument | Description |
 |---|---|
+| `q_matrix` | Entries 0 or 1, one row per item. Rows per (item, option) or (item, step), as for `Model.mc_dina` and `Model.sequential`, raise a `SpecificationError`. |
 | `model` | `"dina"` (DINA and DINO) or `"general"`. |
 
 ### `QMatrixIdentifiability`

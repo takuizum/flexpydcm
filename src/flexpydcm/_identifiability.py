@@ -40,10 +40,11 @@ from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
 import numpy as np
+import pandas as pd
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import maximum_bipartite_matching
 
-from flexpydcm._polars import q_to_pandas
+from flexpydcm._polars import is_polars_frame, q_to_pandas
 from flexpydcm.errors import SpecificationError
 
 __all__ = ["QMatrixIdentifiability", "check_identifiability"]
@@ -186,7 +187,9 @@ def check_identifiability(
     Parameters
     ----------
     q_matrix : array-like or DataFrame, shape (n_items, n_attributes)
-        Entries 0 or 1.
+        Entries 0 or 1, one row per item. The rows of the options of multiple-choice items
+        (:meth:`Model.mc_dina`) or of the steps of sequential items
+        (:meth:`Model.sequential`) are not items, so the theorems do not apply to them.
     model : {"dina", "general"}
         ``"dina"`` for the DINA and DINO models, ``"general"`` for the others.
 
@@ -199,12 +202,23 @@ def check_identifiability(
     Raises
     ------
     SpecificationError
-        If ``model`` is unknown or ``q_matrix`` is not a matrix of 0 and 1 with at least one
-        attribute.
+        If ``model`` is unknown, ``q_matrix`` is not a matrix of 0 and 1 with at least one
+        attribute, or it has several rows per item: a DataFrame with an (item, option) or
+        (item, step) index, or a polars DataFrame whose column of item names has repeated names.
     """
     if model not in get_args(IdentifiabilityModel):
         raise SpecificationError(f"Unknown model={model!r}; use 'dina' or 'general'.")
-    q = np.asarray(q_to_pandas(q_matrix))
+    frame = q_to_pandas(q_matrix)
+    if isinstance(frame, pd.DataFrame) and (
+        isinstance(frame.index, pd.MultiIndex)
+        or (is_polars_frame(q_matrix) and frame.index.has_duplicates)
+    ):
+        raise SpecificationError(
+            "check_identifiability() needs a q_matrix with one row per item; the conditions do not "
+            "apply to the rows of a multiple-choice (item, option) or sequential (item, step) "
+            "q_matrix."
+        )
+    q = np.asarray(frame)
     if q.ndim != 2 or q.shape[1] == 0 or not np.isin(q, (0, 1)).all():
         raise SpecificationError("q_matrix must be a matrix of 0 and 1 with attributes.")
     q = q.astype(int)
