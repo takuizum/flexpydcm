@@ -1686,7 +1686,7 @@ A method or attribute of [`FitResult`](#fitresult) that the result of another me
 
 ### `MissingDependencyError`
 
-An optional dependency is not installed: matplotlib for the figures (also an `ImportError`). `to_inference_data()` raises a separate class of the same name, [`flexpydcm.experimental.MissingDependencyError`](#experimental), when ArviZ is missing.
+An optional dependency is not installed: matplotlib for the figures, ArviZ for `to_inference_data()` (also an `ImportError`). [`flexpydcm.experimental`](#experimental) exports the same class.
 
 ### `FlexpydcmWarning`
 

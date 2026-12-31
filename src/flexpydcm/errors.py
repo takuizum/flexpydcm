@@ -49,7 +49,11 @@ class PrecisionError(FlexpydcmError, RuntimeError):
 
 
 class MissingDependencyError(FlexpydcmError, ImportError):
-    """An optional dependency is not installed (matplotlib for :mod:`flexpydcm.plotting`)."""
+    """An optional dependency is not installed.
+
+    matplotlib for :mod:`flexpydcm.plotting`, or ArviZ for the ``to_inference_data()`` methods
+    of :mod:`flexpydcm.experimental`, which exports this same class.
+    """
 
 
 class FlexpydcmWarning(UserWarning):

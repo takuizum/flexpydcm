@@ -32,6 +32,7 @@ from flexpydcm import (
     LogLinear,
     Model,
     NormalPrior,
+    errors,
     fit,
     simulate,
 )
@@ -740,7 +741,8 @@ def test_missing_arviz_is_explained(small, monkeypatch):
     spec, data = small
     result = fit_gibbs(spec, data, key=jax.random.key(0), **SHORT)
     monkeypatch.setitem(sys.modules, "arviz", None)
-    with pytest.raises(MissingDependencyError, match=r"flexpydcm\[arviz\]"):
+    assert MissingDependencyError is errors.MissingDependencyError  # one class, two names
+    with pytest.raises(errors.MissingDependencyError, match=r"flexpydcm\[arviz\]"):
         result.to_inference_data()
 
 

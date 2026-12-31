@@ -1,10 +1,10 @@
-"""Warning and error classes of the experimental estimators."""
+"""Warning classes of the experimental estimators."""
 
 from __future__ import annotations
 
-from flexpydcm.errors import FlexpydcmError, FlexpydcmWarning
+from flexpydcm.errors import FlexpydcmWarning
 
-__all__ = ["ExperimentalWarning", "MissingDependencyError"]
+__all__ = ["ExperimentalWarning"]
 
 
 class ExperimentalWarning(FlexpydcmWarning):
@@ -12,7 +12,3 @@ class ExperimentalWarning(FlexpydcmWarning):
 
     Its API may change without a deprecation period.
     """
-
-
-class MissingDependencyError(FlexpydcmError, ImportError):
-    """An optional dependency that the called function needs is not installed."""

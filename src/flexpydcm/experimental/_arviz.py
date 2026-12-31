@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from flexpydcm._design import attribute_patterns, pattern_labels
-from flexpydcm.experimental._warnings import MissingDependencyError
+from flexpydcm.errors import MissingDependencyError
 
 if TYPE_CHECKING:
     from flexpydcm.experimental.gibbs import GibbsResult
