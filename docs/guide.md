@@ -612,6 +612,13 @@ from flexpydcm import check_identifiability
 check_identifiability(q_matrix, model="dina")  # strict, generic, conditions
 ```
 
+Check this before you read the estimates. When the data cannot tell some classes apart, the EM still
+converges, but the proportions of these classes, and the mastery probabilities that depend on them,
+stay where the starting values put them. An example is a DINA model in which `A2` is measured only by
+items that also require `A1`: persons without `A1` answer in the same way with and without `A2`.
+`fit()` gives an `IdentificationWarning` and no standard errors for such parameters, but only when it
+computes standard errors: not with `se=None`, nor with `VB`.
+
 `refine_q_matrix()` corrects a provisional Q-matrix without a parametric model (Chiu, 2013). It
 replaces the q-vector of the item with the largest residual sum of squares under the
 [NPC](#15-nonparametric-classification) classification by the one that minimises it, item by item:

@@ -1565,8 +1565,8 @@ msgstr "警告の基底クラス。"
 msgid "The estimation stopped at `max_iter`."
 msgstr "`max_iter` で推定が止まった。"
 
-msgid "Some parameters seem not to be identified, or diverge."
-msgstr "識別されていないか、発散しているパラメタがある。"
+msgid "Some parameters seem not to be identified, or diverge. Parameters that are not identified have no standard errors (NaN), and their rows and columns of `vcov` are 0. Not checked with `se=None` or `VB`; see [`check_identifiability`](#check_identifiability)."
+msgstr "識別されていないか、発散しているパラメタがある。識別されていないパラメタの標準誤差は NaN になり、`vcov` の対応する行と列は 0 になる。`se=None` と `VB` では調べない。[`check_identifiability`](#check_identifiability) を参照。"
 
 msgid "Experimental"
 msgstr "Experimental"

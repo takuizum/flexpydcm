@@ -1701,7 +1701,7 @@ The estimation stopped at `max_iter`.
 
 ### `IdentificationWarning`
 
-Some parameters seem not to be identified, or diverge.
+Some parameters seem not to be identified, or diverge. Parameters that are not identified have no standard errors (NaN), and their rows and columns of `vcov` are 0. Not checked with `se=None` or `VB`; see [`check_identifiability`](#check_identifiability).
 
 ## Experimental
 

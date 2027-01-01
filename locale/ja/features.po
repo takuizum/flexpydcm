@@ -335,6 +335,9 @@ msgstr ""
 "短い EM を回し、よいものだけ収束まで続けて最も高い最大値を採る（`res.starts`）。縦断モデルでは遷移行列の各行も\n"
 "ランダムに引く"
 
+msgid "Parameters that are not locally identified get no standard errors and an `IdentificationWarning` (with any `se` but `None`): those that take part in a direction in which the log-likelihood of no person changes and its curvature is 0. Classes with a proportion near 0 can be missed (they keep a very large standard error) unless `EM(tol=...)` is small. A model can still be unidentified in other ways, such as exchanged classes"
+msgstr "局所的に識別できないパラメタは、標準誤差を出さずに `IdentificationWarning` を出す（`se` が `None` のとき以外）。対象は、どの人の対数尤度も変わらず、曲率も 0 になる方向にかかわるパラメタ。比率がほぼ 0 のクラスは、`EM(tol=...)` を小さくしないと見逃すことがある（標準誤差は非常に大きい値のまま）。クラスの入れ替わりなど、これ以外の形で識別できないモデルもある"
+
 msgid "SQUAREM acceleration of `EM`, on by default (Varadhan & Roland, 2008, scheme S3). It extrapolates the success probabilities and the class proportions themselves, not their logits or logarithms, and returns to the plain EM step when the log-likelihood falls, so the log-likelihood never decreases. Same convergence criterion as plain EM, and `max_iter` and `n_iter` count EM steps in both. On ECPE with G-DINA, 169 EM steps instead of 1181. Where the likelihood has several local maxima it can stop at another one than plain EM. Monotone items, mixture, multilevel and longitudinal models, and covariates still use plain EM; `EM(squarem=False)` uses it for every model"
 msgstr "SQUAREM による `EM` の加速。既定でオン（Varadhan & Roland, 2008 のスキーム S3）。正答確率とクラスの割合を、ロジットや対数ではなくそのままの尺度で外挿する。外挿で対数尤度が下がったときは EM を進めた点に戻るので、対数尤度は下がらない。収束の判定は通常の EM と同じで、`max_iter` と `n_iter` はどちらも EM ステップを数える。ECPE の G-DINA では、1181 回の EM ステップが 169 回になる。尤度に極大が複数あるときは、通常の EM と別の極大で止まることがある。単調な項目、混合モデル、マルチレベルモデル、縦断モデル、共変量では、今も通常の EM を使う。`EM(squarem=False)` にすると、どのモデルも通常の EM になる"
 

@@ -1081,7 +1081,8 @@ class FitResult(JSONResult, _BaseResult):
     vcov: np.ndarray | None
     """Covariance matrix of the free parameters, or ``None`` when fitted with ``se=None``.
 
-    Rows and columns follow :attr:`free_parameters`.
+    Rows and columns follow :attr:`free_parameters`. Those of parameters that are not identified
+    are 0.
     """
     se_method: SEMethod | None
     """How :attr:`vcov` was computed (``"hessian"``), or ``None``."""

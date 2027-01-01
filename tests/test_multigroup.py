@@ -87,7 +87,10 @@ def test_loglik_with_missing_data_and_hierarchy(q_matrix, latent):
     assert np.isfinite(result.parameters["se"]).all()
     if not isinstance(latent, Saturated):
         assert list(result.latent["group"].unique()) == ["a", "b"]
-        assert np.isfinite(result.latent["se"]).all()
+        # A2 requires A1, so the terms A2 and A1:A2 are equal in every permitted class (#263).
+        confounded = result.latent["param"].isin(["A2", "A1:A2"])
+        assert confounded.sum() == (4 if isinstance(latent, LogLinear) else 0)
+        assert (np.isnan(result.latent["se"]) == confounded).all()
 
 
 def test_all_items_free_equals_separate_fits(q_matrix):
