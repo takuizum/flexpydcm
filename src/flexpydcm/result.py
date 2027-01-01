@@ -16,7 +16,7 @@ from scipy import stats
 from flexpydcm import _core
 from flexpydcm._classification import ClassificationAccuracy, classification_statistics
 from flexpydcm._covariates import CovariateDesign, prepare_covariates
-from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
+from flexpydcm._data import expand_responses, person_index, prepare_groups, prepare_responses
 from flexpydcm._design import Design, attribute_patterns, item_columns, pattern_labels
 from flexpydcm._discrimination import (
     attribute_kl_discrimination,
@@ -440,7 +440,9 @@ class _BaseResult:
             raise SpecificationError(f"Unknown method={method!r}; use 'EAP', 'MAP', 'MLE' or 'PV'.")
         check_plausible_arguments(method, n_draws, key)
         responses, observed, index = prepare_responses(self.spec, data, item_names=item_names)
-        group_index = prepare_groups(self.spec, group, responses.shape[0], require_all=False)
+        group_index = prepare_groups(
+            self.spec, group, responses.shape[0], require_all=False, index=person_index(data)
+        )
         log_priors = (
             self._covariate_log_priors(
                 covariates, responses.shape[0], index if isinstance(data, pd.DataFrame) else None

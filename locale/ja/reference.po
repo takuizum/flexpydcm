@@ -353,6 +353,9 @@ msgstr "`stderr` に状態を 1 行で表示する。環境変数 `FLEXPYDCM_PRO
 msgid "`1` logs every stage and `2` every iteration, through the `flexpydcm` logger."
 msgstr "`flexpydcm` ロガーに、`1` は段階ごと、`2` は反復ごとの記録を出す。"
 
+msgid "When `data` is a pandas DataFrame, a pandas `group`, `covariates`, `cluster` or `weights` must have the same index in the same order; otherwise an error is raised. Arrays and lists are matched by position. The same holds wherever a method takes `group`."
+msgstr "`data` が pandas の DataFrame のとき、pandas で渡す `group`・`covariates`・`cluster`・`weights` は、同じ index を同じ順で持つ必要があります。違えばエラーになります。配列とリストは位置で対応づけます。`group` を受け取るほかのメソッドでも同じです。"
+
 msgid "Settings of marginal maximum likelihood estimation."
 msgstr "周辺最尤法の設定。"
 

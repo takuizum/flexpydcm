@@ -714,6 +714,9 @@ msgstr "群ごとに属性の分布を推定する。項目パラメタは、指
 msgid "group label of each person"
 msgstr "受検者ごとの群"
 
+msgid "a pandas Series needs the same index as df"
+msgstr "pandas の Series は df と同じ index が必要"
+
 msgid "group, pattern, proportion"
 msgstr "group, pattern, proportion"
 

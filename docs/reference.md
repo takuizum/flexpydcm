@@ -461,6 +461,8 @@ Estimate a model. Returns a [`FitResult`](#fitresult) for `EM` and a [`VBFitResu
 | `progress` | Show a status line on `stderr`. The environment variable `FLEXPYDCM_PROGRESS=0` turns it off. |
 | `verbose` | `1` logs every stage and `2` every iteration, through the `flexpydcm` logger. |
 
+When `data` is a pandas DataFrame, a pandas `group`, `covariates`, `cluster` or `weights` must have the same index in the same order; otherwise an error is raised. Arrays and lists are matched by position. The same holds wherever a method takes `group`.
+
 ### `EM`
 
 ```text

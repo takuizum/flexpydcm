@@ -13,7 +13,47 @@ from flexpydcm._polars import frame_to_pandas
 from flexpydcm.errors import SpecificationError
 from flexpydcm.model import Model
 
-__all__ = ["expand_responses", "prepare_groups", "prepare_responses", "prepare_weights"]
+__all__ = [
+    "check_person_index",
+    "expand_responses",
+    "person_index",
+    "prepare_groups",
+    "prepare_responses",
+    "prepare_weights",
+]
+
+
+def person_index(data: Any) -> pd.Index | None:
+    """Return the row labels of a pandas DataFrame; ``None`` for data without row labels."""
+    return data.index if isinstance(data, pd.DataFrame) else None
+
+
+def check_person_index(values: Any, index: pd.Index | None, name: str) -> None:
+    """Raise if a pandas ``values`` has other row labels than the responses.
+
+    Parameters
+    ----------
+    values : object
+        Argument with one value per person. Only a pandas object has row labels to compare;
+        anything else is matched with the responses by position.
+    index : Index or None
+        Row labels of the responses (:func:`person_index`); ``None`` checks nothing.
+    name : str
+        Name of the argument, for the message.
+
+    Raises
+    ------
+    SpecificationError
+        If the labels differ, or have another order.
+    """
+    if index is None or not isinstance(values, pd.Series | pd.DataFrame):
+        return
+    if not values.index.equals(index):
+        raise SpecificationError(
+            f"{name} must have the same index as the responses, in the same order. Reorder it "
+            f"with {name}.loc[data.index], or pass {name}.to_numpy() to match the persons by "
+            "position."
+        )
 
 
 def prepare_responses(
@@ -107,7 +147,12 @@ def _option_positions(spec: Model, responses: np.ndarray, observed: np.ndarray) 
 
 
 def prepare_groups(
-    spec: Model, group: Any, n_persons: int, *, require_all: bool = True
+    spec: Model,
+    group: Any,
+    n_persons: int,
+    *,
+    require_all: bool = True,
+    index: pd.Index | None = None,
 ) -> np.ndarray:
     """Return the group index of every person.
 
@@ -123,6 +168,8 @@ def prepare_groups(
     require_all : bool
         Whether every group must have persons: required for estimation, not for scoring with
         estimated parameters.
+    index : Index, optional
+        Row labels of the responses; when given, a pandas ``group`` must have the same.
 
     Returns
     -------
@@ -132,8 +179,9 @@ def prepare_groups(
     Raises
     ------
     SpecificationError
-        If ``group`` is missing or given when it should not be, has the wrong length, contains
-        an unknown label, or (with ``require_all``) a group has no persons.
+        If ``group`` is missing or given when it should not be, has the wrong length or other
+        row labels than the responses, contains an unknown label, or (with ``require_all``) a
+        group has no persons.
     """
     names = spec.group_names
     if not names:
@@ -151,20 +199,25 @@ def prepare_groups(
         raise SpecificationError(
             f"group has shape {labels.shape}, but the data have {n_persons} persons."
         )
+    check_person_index(group, index, "group")
     unknown = sorted(set(labels) - set(names))
     if unknown:
         raise SpecificationError(
             f"Unknown groups: {', '.join(unknown)}; the model has {', '.join(names)}."
         )
-    index = np.array([names.index(label) for label in labels], dtype=int)
-    empty = [name for g, name in enumerate(names) if not (index == g).any()]
+    codes = np.array([names.index(label) for label in labels], dtype=int)
+    empty = [name for g, name in enumerate(names) if not (codes == g).any()]
     if require_all and empty:
         raise SpecificationError(f"No persons in group {', '.join(empty)}.")
-    return index
+    return codes
 
 
 def prepare_weights(
-    weights: Any, group_index: np.ndarray, group_names: Sequence[str] = ()
+    weights: Any,
+    group_index: np.ndarray,
+    group_names: Sequence[str] = (),
+    *,
+    index: pd.Index | None = None,
 ) -> np.ndarray:
     """Return the sampling weights of the persons, as given (not rescaled).
 
@@ -176,6 +229,8 @@ def prepare_weights(
         Group of every person (:func:`prepare_groups`).
     group_names : sequence of str
         Names of the groups (empty for a single population).
+    index : Index, optional
+        Row labels of the responses; when given, a pandas ``weights`` must have the same.
 
     Returns
     -------
@@ -184,8 +239,9 @@ def prepare_weights(
     Raises
     ------
     SpecificationError
-        If ``weights`` is not numeric, has the wrong length, contains a negative or non-finite
-        value, or gives a whole group (or all persons) weight 0.
+        If ``weights`` is not numeric, has the wrong length or other row labels than the
+        responses, contains a negative or non-finite value, or gives a whole group (or
+        all persons) weight 0.
     """
     try:
         values = np.array(weights, dtype=float)
@@ -196,6 +252,7 @@ def prepare_weights(
         raise SpecificationError(
             f"weights has shape {values.shape}, but the data have {n_persons} persons."
         )
+    check_person_index(weights, index, "weights")
     if not (np.isfinite(values) & (values >= 0)).all():
         raise SpecificationError("weights must be finite and non-negative.")
     if not (values > 0).any():

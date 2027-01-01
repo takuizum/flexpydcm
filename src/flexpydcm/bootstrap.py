@@ -16,7 +16,7 @@ import pandas as pd
 from jax import Array
 
 from flexpydcm import _core, _progress, _verbose
-from flexpydcm._data import expand_responses, prepare_groups, prepare_responses
+from flexpydcm._data import expand_responses, person_index, prepare_groups, prepare_responses
 from flexpydcm._design import Design
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem, is_complete
@@ -330,7 +330,7 @@ def bootstrap(
             f"data has {n_persons} persons, but the model was fitted to {result.n_persons}; "
             "give the data of the fit."
         )
-    group_index = prepare_groups(spec, group, n_persons)
+    group_index = prepare_groups(spec, group, n_persons, index=person_index(data))
     problem = build_problem(design, responses, observed, group_index)
     if batch_size is None:
         fitting = int(MAX_BATCH_VALUES // (n_persons * design.M.shape[1]))
