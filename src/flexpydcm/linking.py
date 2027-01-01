@@ -27,7 +27,7 @@ import pandas as pd
 from scipy import stats
 
 from flexpydcm import _core
-from flexpydcm._data import prepare_groups, prepare_responses
+from flexpydcm._data import person_index, prepare_groups, prepare_responses
 from flexpydcm._hypothesis import items_at_bound
 from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
 from flexpydcm._polars import frame_to_pandas
@@ -719,7 +719,7 @@ def propagate_bank_uncertainty(
     )
     names = None if item_names is None else list(item_names)
     responses, observed, _ = prepare_responses(spec, data, item_names=names)
-    group_index = prepare_groups(spec, group, responses.shape[0])
+    group_index = prepare_groups(spec, group, responses.shape[0], index=person_index(data))
     different = "data (or group) are not those the model was fitted to"
     if responses.shape[0] != len(result.posterior):
         raise SpecificationError(f"{different}: the number of persons differs.")

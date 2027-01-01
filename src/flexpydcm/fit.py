@@ -21,7 +21,7 @@ from flexpydcm._covariates import (
     covariate_frame,
     prepare_covariates,
 )
-from flexpydcm._data import prepare_groups, prepare_responses, prepare_weights
+from flexpydcm._data import person_index, prepare_groups, prepare_responses, prepare_weights
 from flexpydcm._design import Design, compile_design, starting_delta
 from flexpydcm._history import History, em_history, history_arrays, join_history, vb_history
 from flexpydcm._logit_vb import fit_logit_items, needs_logit_vb
@@ -154,7 +154,9 @@ def fit(
         Responses coded 0/1; NaN is missing (MAR). Columns must be exactly the model's items.
     group : array-like of shape (n_persons,), optional
         Group of every person, for a model with :meth:`Model.with_groups` (required there and
-        not allowed otherwise).
+        not allowed otherwise). When ``data`` is a DataFrame, a pandas ``group``, ``cluster`` or
+        ``weights`` must have the same index in the same order; arrays and lists are matched
+        by position.
     covariates : DataFrame, optional
         Person covariates of a model with :meth:`Model.with_covariates` (required there and
         not allowed otherwise): one row per person, in the order of ``data`` (with the same
@@ -349,10 +351,12 @@ def fit(
         raise SpecificationError(f"VB does not support {spec.polytomous_kind} yet; use EM.")
     if isinstance(method, VB) and spec.has_polytomous_attributes:
         raise SpecificationError("VB does not support polytomous attributes yet; use EM.")
-    responses, observed, index = prepare_responses(spec, data, item_names=item_names)
-    group_index = prepare_groups(spec, group, responses.shape[0])
+    responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
+    group_index = prepare_groups(spec, group, responses.shape[0], index=person_index(data))
     person_weight = (
-        None if weights is None else prepare_weights(weights, group_index, spec.group_names)
+        None
+        if weights is None
+        else prepare_weights(weights, group_index, spec.group_names, index=person_index(data))
     )
     # Persons with weight 0 do not enter the estimation.
     used = slice(None) if person_weight is None else person_weight > 0
@@ -360,7 +364,7 @@ def fit(
         spec,
         covariates,
         responses.shape[0],
-        index=index if isinstance(data, pd.DataFrame) else None,
+        index=person_index(data),
     )
     design = compile_design(spec)
     if not design.class_mask.any():

@@ -57,7 +57,7 @@ import pandas as pd
 from scipy import stats
 
 from flexpydcm import _core, _se
-from flexpydcm._data import prepare_groups, prepare_responses
+from flexpydcm._data import person_index, prepare_groups, prepare_responses
 from flexpydcm._design import Design, compile_design
 from flexpydcm._hypothesis import item_parameter_names, items_at_bound
 from flexpydcm._padjust import PAdjust, adjust_p, check_p_adjust
@@ -600,7 +600,7 @@ def lagrange(
     pseudo_counts = _item_pseudo_counts(result, released, tests, release)
 
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
-    group_index = prepare_groups(spec, group, responses.shape[0])
+    group_index = prepare_groups(spec, group, responses.shape[0], index=person_index(data))
     problem = build_problem(released.design, responses, observed, group_index)
     complete = is_complete(problem)
     parameterization = released.parameterization

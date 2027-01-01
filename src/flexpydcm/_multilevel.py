@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from flexpydcm import _core, _se
-from flexpydcm._data import prepare_responses
+from flexpydcm._data import check_person_index, person_index, prepare_responses
 from flexpydcm._design import Design, compile_design, pattern_labels, starting_delta
 from flexpydcm._json import JSONResult
 from flexpydcm._params import FreeParameterization
@@ -41,13 +41,16 @@ CLUSTER_START_TILT = 1.0
 from :math:`-1` to :math:`1`. Equal starts are a fixed point of EM that never separates."""
 
 
-def prepare_clusters(cluster: Any, n_persons: int) -> tuple[np.ndarray, pd.Index]:
+def prepare_clusters(
+    cluster: Any, n_persons: int, *, index: pd.Index | None = None
+) -> tuple[np.ndarray, pd.Index]:
     """Return the cluster index of every person and the cluster labels (in order of appearance).
 
     Raises
     ------
     SpecificationError
-        If ``cluster`` is missing, has the wrong length or missing labels.
+        If ``cluster`` is missing, has the wrong length or missing labels, or is a pandas object
+        with other row labels than the responses (``index``).
     """
     if cluster is None:
         raise SpecificationError(
@@ -58,6 +61,7 @@ def prepare_clusters(cluster: Any, n_persons: int) -> tuple[np.ndarray, pd.Index
         raise SpecificationError(
             f"cluster has {len(labels)} entries, but the data have {n_persons} persons."
         )
+    check_person_index(cluster, index, "cluster")
     if labels.isna().any():
         raise SpecificationError("cluster must not contain missing labels.")
     codes, names = pd.factorize(labels, sort=False)
@@ -164,7 +168,7 @@ def fit_multilevel(
             "Multilevel models do not support fixed or equal item parameters yet."
         )
     responses, observed, _ = prepare_responses(spec, data, item_names=item_names)
-    codes, cluster_names = prepare_clusters(cluster, responses.shape[0])
+    codes, cluster_names = prepare_clusters(cluster, responses.shape[0], index=person_index(data))
     n_clusters = len(cluster_names)
     design = _class_design(spec)
     if not design.class_mask.any():

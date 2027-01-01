@@ -696,7 +696,7 @@ from flexpydcm import Saturated
 
 group = np.repeat(["grade4", "grade5"], 500)  # group label of each person
 grouped = spec.with_groups(grade4=Saturated(), grade5=Saturated())
-mg = fit(grouped, df, group=group)
+mg = fit(grouped, df, group=group)  # a pandas Series needs the same index as df
 mg.classes  # group, pattern, proportion
 mg.score(df, group=group)
 fit(grouped.free_across_groups(items=["q3", "q7"]), df, group=group)  # q3, q7 per group

@@ -38,7 +38,7 @@ import pandas as pd
 from scipy import optimize, stats
 
 from flexpydcm import _core
-from flexpydcm._data import prepare_groups, prepare_responses
+from flexpydcm._data import person_index, prepare_groups, prepare_responses
 from flexpydcm._hypothesis import accepted_names, item_parameter_names
 from flexpydcm._precision import check_x64
 from flexpydcm._problem import build_problem, is_complete
@@ -347,7 +347,7 @@ def _fitted_problem(
 ) -> _core.Problem:
     """Prepare ``data``; raise unless its log-likelihood at the estimates is that of the fit."""
     responses, observed, _ = prepare_responses(result.spec, data, item_names=item_names)
-    group_index = prepare_groups(result.spec, group, responses.shape[0])
+    group_index = prepare_groups(result.spec, group, responses.shape[0], index=person_index(data))
     problem = build_problem(result._design, responses, observed, group_index)
     parameterization = result._parameterization
     loglik = float(
