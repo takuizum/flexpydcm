@@ -85,16 +85,17 @@ def is_special_case(reduced: np.ndarray, design: np.ndarray) -> bool:
 
 
 def usable_covariance(vcov: np.ndarray, *, tol: float = 1e-8) -> bool:
-    r"""Whether a covariance matrix is finite and positive semidefinite.
+    r"""Whether a covariance matrix is finite and positive semidefinite, with positive variances.
 
     An inverse information matrix that is not positive semidefinite (an estimate at the
     boundary, a likelihood that is not locally concave) can make the Wald quadratic form
     negative. The smallest eigenvalue must not be below :math:`-\text{tol}` times the largest
-    absolute eigenvalue.
+    absolute eigenvalue. A variance of 0 means that the parameter is not identified
+    (:func:`flexpydcm._se.covariance`).
     """
     if vcov.size == 0:
         return True
-    if not np.isfinite(vcov).all():
+    if not np.isfinite(vcov).all() or not (np.diag(vcov) > 0).all():
         return False
     eigenvalues = np.linalg.eigvalsh(0.5 * (vcov + vcov.T))
     scale = max(float(np.abs(eigenvalues).max()), np.finfo(float).tiny)

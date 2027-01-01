@@ -304,6 +304,11 @@ within the cluster classes is checked against R glca.
   seed=...)`): random starting points run a short EM, the best continue to convergence and
   the highest maximum is kept (`res.starts`); a longitudinal model also draws every row of
   its transition matrices
+- Parameters that are not locally identified get no standard errors and an `IdentificationWarning`
+  (with any `se` but `None`): those that take part in a direction in which the log-likelihood of no
+  person changes and its curvature is 0. Classes with a proportion near 0 can be missed (they keep a
+  very large standard error) unless `EM(tol=...)` is small. A model can still be unidentified in other
+  ways, such as exchanged classes
 - SQUAREM acceleration of `EM`, on by default (Varadhan & Roland, 2008, scheme S3). It extrapolates
   the success probabilities and the class proportions themselves, not their logits or logarithms,
   and returns to the plain EM step when the log-likelihood falls, so the log-likelihood never

@@ -144,6 +144,11 @@ the other models, because CDM computes a different quantity in two ways:
 - [`benchmarks/compare_se.py`](../benchmarks/compare_se.py): the covariance of the item parameters with `se="opg"` agrees with
   R GDINA `vcov(fit, SE.type = 3)` ([`tests/test_se.py`](../tests/test_se.py)). Parameters on the probability boundary
   are differentiated as interior points, as in GDINA
+- [`tests/test_unidentified.py`](../tests/test_unidentified.py): the parameters reported as not
+  identified, without a reference. In a DINA model that cannot tell two classes apart, only the log-odds
+  of these classes lose their standard errors, and those of the items are the same as in the model that
+  merges the classes by an attribute hierarchy. The G-DINA and DINA models of the ECPE data, with a class
+  proportion near 0, lose none
 - [`benchmarks/compare_weights.py`](../benchmarks/compare_weights.py): fits with sampling weights
   (`fit(..., weights=...)`) agree with R CDM `gdina(weights =)` for DINA and G-DINA, one population and
   two groups: the log-likelihood to 6e-12, the item probabilities to 1e-9 and the class proportions to

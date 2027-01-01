@@ -637,6 +637,9 @@ msgstr "`check_identifiability()` は、Q 行列が識別できる条件を調�
 msgid "strict, generic, conditions"
 msgstr "strict, generic, conditions"
 
+msgid "Check this before you read the estimates. When the data cannot tell some classes apart, the EM still converges, but the proportions of these classes, and the mastery probabilities that depend on them, stay where the starting values put them. An example is a DINA model in which `A2` is measured only by items that also require `A1`: persons without `A1` answer in the same way with and without `A2`. `fit()` gives an `IdentificationWarning` and no standard errors for such parameters, but only when it computes standard errors: not with `se=None`, nor with `VB`."
+msgstr "推定値を読む前に確かめてください。データがいくつかのクラスを区別できないときも EM は収束しますが、そのクラスの比率と、それに左右される習得確率は、初期値で決まった値のままです。例は、`A2` を、`A1` も必要な項目だけで測る DINA モデルです。`A1` を持たない人の解答は、`A2` があってもなくても同じになります。`fit()` はこのようなパラメタの標準誤差を出さず、`IdentificationWarning` を出します。ただし、標準誤差を計算するときだけです。`se=None` と `VB` では出ません。"
+
 msgid "`refine_q_matrix()` corrects a provisional Q-matrix without a parametric model (Chiu, 2013). It replaces the q-vector of the item with the largest residual sum of squares under the [NPC](#15-nonparametric-classification) classification by the one that minimises it, item by item:"
 msgstr ""
 "`refine_q_matrix()` は、パラメトリックなモデルを使わずに暫定の Q 行列を修正する（Chiu, 2013）。\n"

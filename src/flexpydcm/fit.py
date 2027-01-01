@@ -233,12 +233,15 @@ def fit(
     ConvergenceWarning
         If ``max_iter`` is reached before convergence.
     IdentificationWarning
-        If the EM fit has free parameters whose standard errors cannot be computed (their
-        variances are not positive: the information matrix is not positive definite, because
-        they are not identified or an estimate is at the boundary), or structural parameters
+        If the EM fit has free parameters whose standard errors cannot be computed (the
+        information matrix is not positive definite, because they are not identified or an
+        estimate is at the boundary; the rows and columns of parameters that are not identified
+        are 0 in ``vcov``), or structural parameters
         of :class:`~flexpydcm.HigherOrder` or :class:`~flexpydcm.LogLinear` beyond
         :math:`\pm 20` on their logit or log scale (diverging towards the boundary).
-        ``converged`` only says that the EM stopped.
+        ``converged`` only says that the EM stopped. Without standard errors (``se=None``,
+        :class:`VB`) parameters that are not identified are not found; check the Q-matrix with
+        :func:`~flexpydcm.check_identifiability`.
     FlexpydcmWarning
         If ``weights`` is used with ``se="hessian"`` or ``"opg"``, which are valid variance
         estimates only when the weights are frequencies (repeated rows).
@@ -322,6 +325,17 @@ def fit(
                 ConvergenceWarning,
                 stacklevel=3,
             )
+        if multilevel.vcov is not None:
+            n_missing = int((~(np.diag(multilevel.vcov) > 0)).sum())
+            if n_missing:
+                warnings.warn(
+                    f"The standard errors of {n_missing} of {multilevel.n_params} free parameters "
+                    "cannot be computed: the information matrix is not positive definite there. "
+                    "They may not be identified (see check_identifiability()), or an estimate is "
+                    "at the boundary (a probability at the bound, a proportion near 0).",
+                    IdentificationWarning,
+                    stacklevel=3,
+                )
         return multilevel  # type: ignore[return-value]
     if cluster is not None:
         raise SpecificationError(
@@ -526,9 +540,10 @@ def _warn_identification(result: FitResult, covariate_scales: np.ndarray | None 
             warnings.warn(
                 f"The standard errors of {len(unidentified)} of {len(free)} free parameters "
                 "cannot be computed: the information matrix is not positive definite there "
-                f"({_parameter_labels(unidentified)}). They may not be identified, or an "
-                "estimate is at the boundary (a probability at the bound, a class proportion "
-                "near 0); see FitResult.parameters, latent and classes.",
+                f"({_parameter_labels(unidentified)}). They may not be identified (see "
+                "check_identifiability()), or an estimate is at the boundary (a probability at "
+                "the bound, a class proportion near 0); see FitResult.parameters, latent and "
+                "classes.",
                 IdentificationWarning,
                 stacklevel=4,
             )

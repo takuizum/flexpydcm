@@ -765,6 +765,8 @@ def propagate_bank_uncertainty(
     cross = D @ V_bank[used]  # with every parameter of the bank
     V = result.vcov + D @ V_bank[np.ix_(used, used)] @ D.T
     V = 0.5 * (V + V.T)
+    identified = np.diag(result.vcov) > 0  # the others keep a missing standard error
+    V = V * np.outer(identified, identified)
     corrected = with_covariance(result, V)
 
     frame = result.free_parameters.copy()
@@ -788,7 +790,15 @@ def _warn_invalid_bank(bank: FitResult | LinkedFitResult, items: list[str]) -> N
     names = np.array([name for name, _ in design.item_rows])
     at_bound = set(names[items_at_bound(bank)])
     fixed = {item for item, _, _ in bank.spec.fixed}
+    table, vcov, _ = _bank_covariance(bank)
+    free = np.isin(table["item"], list(fixed), invert=True)
+    missing = set(table["item"][free & ~(np.diag(vcov) > 0)]) - at_bound
     for invalid, why in [
+        (
+            missing,
+            "parameters without a standard error in the bank (they may not be identified), whose "
+            "sampling error is taken as 0",
+        ),
         (at_bound, "a success probability at the bound of the EM, so its covariance is not valid"),
         (
             fixed,
